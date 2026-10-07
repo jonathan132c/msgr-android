@@ -1,8 +1,23 @@
+import java.net.URI
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.detekt)
+    alias(libs.plugins.ktlint)
 }
+
+// Server endpoint + TLS pin, both from gradle.properties (overridable with -P). Security-relevant:
+// MSGR_BASE_URL is enforced https:// by verifyMsgrBaseUrl below; MSGR_HOST_PIN, when set, adds a <pin-set> for
+// the base URL's host on top of the committed cleartext-blocking network_security_config.xml.
+val msgrBaseUrl: Provider<String> = providers.gradleProperty("MSGR_BASE_URL").orElse("")
+val msgrHostPin: Provider<String> = providers.gradleProperty("MSGR_HOST_PIN").orElse("")
+val msgrHostPins: List<String> = msgrHostPin.get().split(',').map { it.trim() }.filter { it.isNotEmpty() }
+
+// Detekt signal fixture (config/detekt/fixtures/bad/) joins the debug source set ONLY when CI asks for it with
+// -PdetektFixtures=true, so it never ships and the normal gate stays green.
+val detektFixtures: Boolean = providers.gradleProperty("detektFixtures").map { it.toBoolean() }.getOrElse(false)
 
 android {
     namespace = "app.msgr.android"
@@ -14,6 +29,13 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        buildConfigField("String", "MSGR_BASE_URL", "\"${msgrBaseUrl.get()}\"")
+        buildConfigField("String", "MSGR_HOST_PIN", "\"${msgrHostPin.get()}\"")
+        // Blank pin => the committed no-pin baseline; otherwise the generated config that adds the <pin-set>.
+        manifestPlaceholders["networkSecurityConfig"] =
+            if (msgrHostPins.isEmpty()) "@xml/network_security_config" else "@xml/network_security_config_pinned"
     }
 
     buildTypes {
@@ -30,6 +52,29 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
+    }
+
+    sourceSets {
+        if (detektFixtures) {
+            getByName("debug").kotlin.srcDir(rootProject.file("config/detekt/fixtures/bad"))
+        }
+    }
+
+    testOptions {
+        unitTests.all { it.useJUnitPlatform() }
+        // Gradle Managed Device: `./gradlew mediumPhoneApi35DebugAndroidTest` boots a headless emulator and runs
+        // app/src/androidTest — the gate's `instrumented` phase, so the Compose-screen criteria are executed, not
+        // just compiled. Image downloads once (system-images;android-35;google_apis;arm64-v8a).
+        managedDevices {
+            localDevices {
+                create("mediumPhoneApi35") {
+                    device = "Medium Phone"
+                    apiLevel = 35
+                    systemImageSource = "google"
+                }
+            }
+        }
     }
 
     lint {
@@ -47,6 +92,115 @@ kotlin {
     }
 }
 
+detekt {
+    buildUponDefaultConfig = true
+    config.setFrom(rootProject.file("config/detekt/detekt.yml"))
+}
+
+ktlint {
+    version.set(libs.versions.ktlint)
+    android.set(true)
+}
+
+// ktlint-gradle wires its per-source-set check tasks into `check` directly, so the aggregate `ktlintCheck` never
+// appears in a `./gradlew build check` run. Make `check` go through it, so the task listing names it (AC1).
+tasks.named("check") { dependsOn("ktlintCheck") }
+
+// ForbiddenMethodCall (no android.util.Log / println / System.out) needs type resolution, which only the
+// per-variant tasks have; the plain `detekt` task (which `check` runs) silently skips it on Android. Make
+// `detekt` pull in the type-resolved runs so both `./gradlew detekt` and `./gradlew check` enforce the rule.
+tasks.named("detekt") {
+    dependsOn("detektDebug", "detektRelease")
+}
+
+tasks.withType<io.gitlab.arturbosch.detekt.Detekt>().configureEach {
+    jvmTarget = "17"
+}
+
+// Build-time https:// check for MSGR_BASE_URL, run before every variant build. Fails (never warns): a cleartext
+// base URL would be refused at runtime by network_security_config anyway, so catch it where it is cheapest.
+// Also logs loudly when MSGR_HOST_PIN is blank — allowed (CI has no pin), but never silent.
+val verifyMsgrBaseUrl =
+    tasks.register("verifyMsgrBaseUrl") {
+        val baseUrl = msgrBaseUrl
+        val pinBlank = msgrHostPins.isEmpty()
+        doLast {
+            val url = baseUrl.get()
+            if (!url.startsWith("https://")) {
+                throw GradleException(
+                    "MSGR_BASE_URL must start with https:// (set in gradle.properties or -PMSGR_BASE_URL) — got '$url'",
+                )
+            }
+            if (URI(url).host.isNullOrBlank()) {
+                throw GradleException("MSGR_BASE_URL has no host — got '$url'")
+            }
+            if (pinBlank) {
+                logger.warn(
+                    "MSGR_HOST_PIN IS BLANK — PIN-SET OMITTED. This build trusts any CA-valid certificate for " +
+                        "$url (cleartext is still blocked). Set MSGR_HOST_PIN for a release build.",
+                )
+            }
+        }
+    }
+tasks.named("preBuild") { dependsOn(verifyMsgrBaseUrl) }
+
+/** Writes res/xml/network_security_config_pinned.xml (baseline + <pin-set> for the base URL's host). */
+abstract class GeneratePinnedNetworkSecurityConfig : DefaultTask() {
+    @get:Input
+    abstract val baseUrl: Property<String>
+
+    @get:Input
+    abstract val pins: ListProperty<String>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val dir = outputDir.get().asFile
+        dir.deleteRecursively()
+        if (pins.get().isEmpty()) return
+        val host = URI(baseUrl.get()).host
+        val pinLines = pins.get().joinToString("\n") { "            <pin digest=\"SHA-256\">$it</pin>" }
+        val xml = dir.resolve("xml/network_security_config_pinned.xml")
+        xml.parentFile.mkdirs()
+        xml.writeText(
+            """
+            |<?xml version="1.0" encoding="utf-8"?>
+            |<!-- GENERATED from MSGR_HOST_PIN by :app:generate<Variant>PinnedNetworkSecurityConfig — do not edit. -->
+            |<network-security-config>
+            |    <base-config cleartextTrafficPermitted="false">
+            |        <trust-anchors>
+            |            <certificates src="system" />
+            |        </trust-anchors>
+            |    </base-config>
+            |    <domain-config cleartextTrafficPermitted="false">
+            |        <domain includeSubdomains="false">$host</domain>
+            |        <pin-set>
+            |$pinLines
+            |        </pin-set>
+            |    </domain-config>
+            |</network-security-config>
+            |
+            """.trimMargin(),
+        )
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        // One generator per variant: AGP owns each task's output location and merges it into that variant's res.
+        val generator =
+            tasks.register<GeneratePinnedNetworkSecurityConfig>(
+                "generate${variant.name.replaceFirstChar { it.uppercase() }}PinnedNetworkSecurityConfig",
+            ) {
+                baseUrl.set(msgrBaseUrl)
+                pins.set(msgrHostPins)
+            }
+        variant.sources.res?.addGeneratedSourceDirectory(generator, GeneratePinnedNetworkSecurityConfig::outputDir)
+    }
+}
+
 dependencies {
     implementation(project(":core"))
     implementation(libs.androidx.core.ktx)
@@ -54,4 +208,15 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.navigation.compose)
+
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
+
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.okhttp)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

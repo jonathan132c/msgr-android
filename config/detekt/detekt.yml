@@ -1,0 +1,50 @@
+# detekt config for :core and :app. Applied with buildUponDefaultConfig = true, so this file lists only the
+# deltas from detekt's default ruleset.
+#
+# NOTE: ForbiddenMethodCall is a type-resolution rule. The plain `detekt` task on an Android/JVM module runs
+# WITHOUT type resolution and silently skips it, so each module's build file makes `detekt` depend on the
+# type-resolved variants (detektMain / detektDebug / detektRelease). The fixture under fixtures/bad/ exists to
+# prove that wiring: `./gradlew detekt -PdetektFixtures=true` must go red.
+
+style:
+  ForbiddenMethodCall:
+    active: true
+    # Logging goes through app.msgr.core.log.Logger (event names only). The ONLY place allowed to touch the
+    # platform log or stdout is its :app implementation in the app.msgr.android.log package.
+    excludes:
+      - '**/app/msgr/android/log/**'
+    methods:
+      - reason: 'Log through app.msgr.core.log.Logger (event names only), never android.util.Log.'
+        value: 'android.util.Log.v'
+      - reason: 'Log through app.msgr.core.log.Logger (event names only), never android.util.Log.'
+        value: 'android.util.Log.d'
+      - reason: 'Log through app.msgr.core.log.Logger (event names only), never android.util.Log.'
+        value: 'android.util.Log.i'
+      - reason: 'Log through app.msgr.core.log.Logger (event names only), never android.util.Log.'
+        value: 'android.util.Log.w'
+      - reason: 'Log through app.msgr.core.log.Logger (event names only), never android.util.Log.'
+        value: 'android.util.Log.e'
+      - reason: 'Log through app.msgr.core.log.Logger (event names only), never android.util.Log.'
+        value: 'android.util.Log.wtf'
+      - reason: 'Log through app.msgr.core.log.Logger (event names only), never android.util.Log.'
+        value: 'android.util.Log.println'
+      - reason: 'stdout is a log sink; use app.msgr.core.log.Logger.'
+        value: 'kotlin.io.print'
+      - reason: 'stdout is a log sink; use app.msgr.core.log.Logger.'
+        value: 'kotlin.io.println'
+      - reason: 'System.out is a log sink; use app.msgr.core.log.Logger.'
+        value: 'java.io.PrintStream.print'
+      - reason: 'System.out is a log sink; use app.msgr.core.log.Logger.'
+        value: 'java.io.PrintStream.println'
+      - reason: 'System.out is a log sink; use app.msgr.core.log.Logger.'
+        value: 'java.io.PrintStream.printf'
+  MagicNumber:
+    # Design tokens (colors, dp/sp sizes) are named property declarations by construction.
+    ignorePropertyDeclaration: true
+    ignoreCompanionObjectPropertyDeclaration: true
+
+naming:
+  FunctionNaming:
+    # Composable functions are PascalCase by Compose convention.
+    ignoreAnnotated:
+      - 'Composable'

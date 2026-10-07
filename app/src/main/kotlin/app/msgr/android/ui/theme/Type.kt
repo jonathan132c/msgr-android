@@ -1,0 +1,94 @@
+package app.msgr.android.ui.theme
+
+import androidx.compose.material3.Typography
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import app.msgr.android.R
+
+// Static-weight TTFs bundled under res/font (OFL; licenses in assets/licenses). Exactly the weights the design
+// canvas loads — variable-font instances are unreliable below API 29 and minSdk is 26.
+private val BricolageGrotesque =
+    FontFamily(
+        Font(R.font.bricolage_grotesque_medium, FontWeight.Medium),
+        Font(R.font.bricolage_grotesque_bold, FontWeight.Bold),
+    )
+
+private val HankenGrotesk =
+    FontFamily(
+        Font(R.font.hanken_grotesk_regular, FontWeight.Normal),
+        Font(R.font.hanken_grotesk_medium, FontWeight.Medium),
+        Font(R.font.hanken_grotesk_semibold, FontWeight.SemiBold),
+    )
+
+private val JetBrainsMono =
+    FontFamily(
+        Font(R.font.jetbrains_mono_medium, FontWeight.Medium),
+    )
+
+/** msgr's named text styles, sized from the design canvas; display/title are Bricolage, body/caption Hanken. */
+object MsgrTypography {
+    /** Screen titles ("Chats"): Bricolage 700, 32sp, tightened tracking. */
+    val display =
+        TextStyle(
+            fontFamily = BricolageGrotesque,
+            fontWeight = FontWeight.Bold,
+            fontSize = 32.sp,
+            letterSpacing = (-0.5).sp,
+        )
+
+    /** Section and sheet titles: Bricolage 700, 20sp. */
+    val title =
+        TextStyle(
+            fontFamily = BricolageGrotesque,
+            fontWeight = FontWeight.Bold,
+            fontSize = 20.sp,
+        )
+
+    /** Default running text: Hanken 400, 15sp. */
+    val body =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.Normal,
+            fontSize = 15.sp,
+        )
+
+    /** Secondary lines and timestamps: Hanken 400, 13sp. */
+    val caption =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.Normal,
+            fontSize = 13.sp,
+        )
+
+    /** Tab bar labels: Hanken 12sp (600 when selected). */
+    val tabLabel =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.Normal,
+            fontSize = 12.sp,
+        )
+
+    /** Codes, safety numbers, usernames: JetBrains Mono 500, 14sp. */
+    val mono =
+        TextStyle(
+            fontFamily = JetBrainsMono,
+            fontWeight = FontWeight.Medium,
+            fontSize = 14.sp,
+        )
+}
+
+/** Maps [MsgrTypography] onto Material 3 slots so stock components pick up msgr's fonts. */
+internal val MsgrMaterialTypography =
+    Typography(
+        displaySmall = MsgrTypography.display,
+        headlineLarge = MsgrTypography.display,
+        titleLarge = MsgrTypography.title,
+        bodyLarge = MsgrTypography.body,
+        bodyMedium = MsgrTypography.body,
+        bodySmall = MsgrTypography.caption,
+        labelMedium = MsgrTypography.tabLabel,
+        labelSmall = MsgrTypography.tabLabel,
+    )

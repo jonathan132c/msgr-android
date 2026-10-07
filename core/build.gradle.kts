@@ -1,5 +1,7 @@
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.detekt)
+    alias(libs.plugins.ktlint)
 }
 
 java {
@@ -12,6 +14,30 @@ kotlin {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
         allWarningsAsErrors.set(true)
     }
+}
+
+detekt {
+    buildUponDefaultConfig = true
+    config.setFrom(rootProject.file("config/detekt/detekt.yml"))
+}
+
+ktlint {
+    version.set(libs.versions.ktlint)
+}
+
+// ktlint-gradle wires its per-source-set check tasks into `check` directly, so the aggregate `ktlintCheck` never
+// appears in a `./gradlew build check` run. Make `check` go through it, so the task listing names it (AC1).
+tasks.named("check") { dependsOn("ktlintCheck") }
+
+// ForbiddenMethodCall (no android.util.Log / println / System.out) needs type resolution, which only the
+// per-source-set tasks have; the plain `detekt` task (which `check` runs) silently skips it. Make `detekt`
+// pull in the type-resolved run so both `./gradlew detekt` and `./gradlew check` enforce the rule.
+tasks.named("detekt") {
+    dependsOn("detektMain", "detektTest")
+}
+
+tasks.withType<io.gitlab.arturbosch.detekt.Detekt>().configureEach {
+    jvmTarget = "17"
 }
 
 dependencies {

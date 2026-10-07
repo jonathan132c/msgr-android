@@ -1,25 +1,34 @@
 ---
 name: quality-gate
-description: Use when checking that a change is ready: runs msgr-android's gate (./gradlew build check), which compiles both modules, runs the :core JUnit 5 tests, runs Android lint with warnings as errors, and assembles the debug and release APKs.
+description: Use when checking that a change is ready: runs msgr-android's gate as three phases — `./gradlew build check` (compile, :core + :app unit tests, detekt, ktlintCheck, Android lint with warnings as errors, debug + release APKs), the detekt bad-fixture signal pin, and the instrumented tests on a Gradle Managed Device emulator.
 ---
 
 !`git status --short`
 
-Run the gate from the repo root:
+## Phase manifest — declare EXACTLY these rows, in this order, from the repo root
 
-```
-./gradlew build check
-```
+| name | kind | argv | what it proves |
+|---|---|---|---|
+| `check` | check | `./gradlew build check --console=plain` | compiles both modules; runs `:core:test`, `:app:testDebugUnitTest`, `:core:detekt`, `:app:detekt`, `:core:ktlintCheck`, `:app:ktlintCheck`, `:app:lintDebug` (warnings as errors); assembles debug + release |
+| `detekt-fixture` | check | `bash scripts/gate/detekt-fixture.sh` | runs `./gradlew detekt -PdetektFixtures=true` with the committed bad-Log fixture compiled in and REQUIRES it to fail naming `BadLogUsage.kt:<line>` — the signal pin that the ForbiddenMethodCall rule is live |
+| `instrumented` | test | `./gradlew mediumPhoneApi35DebugAndroidTest --console=plain` | boots a headless emulator (Gradle Managed Device, API 35) and runs every test under `app/src/androidTest` — the Compose-screen, FLAG_SECURE, Keystore and network-policy criteria live here |
 
-This single command covers everything: :core:test, :app:lintDebug, and :app:assembleDebug plus :app:assembleRelease, with Kotlin allWarningsAsErrors on both modules. A non-zero exit is red. Fix the reported failure and do not bypass it: never add `-x test`, never widen the lint disable list, and never turn off warningsAsErrors.
+**Do NOT split `check` into per-task phases** (`:core:test`, `:app:lintDebug`, `:app:assembleDebug`, ...). `check` is Gradle's aggregate task and the acceptance criteria name this exact argv; a split run never executes detekt or ktlintCheck and proves nothing about them. The three rows above are already the independent phases.
 
-When working on one module, you can iterate faster with these, but always finish on the full gate:
+All three are REQUIRED. `instrumented` is slow (first run downloads the system image; later runs boot in ~1–2 min) — that is the cost of actually executing the UI criteria instead of only compiling them.
+
+## Iterating
+
+While working on one module these are faster, but they are NOT gate phases and the gate always finishes on the manifest above:
 - `./gradlew :core:test`
 - `./gradlew :app:lintDebug`
+- `./gradlew detekt ktlintCheck`
 - `./gradlew :app:assembleDebug :app:assembleRelease`
 
-The lint report is at app/build/reports/lint-results-debug.html. The test reports are under core/build/reports/tests/.
+Reports: lint `app/build/reports/lint-results-debug.html`; unit tests `core/build/reports/tests/`, `app/build/reports/tests/`; instrumented `app/build/reports/androidTests/managedDevice/`.
+
+A non-zero exit is red. Fix the reported failure and do not bypass it: never add `-x test`, never widen the lint disable list, never turn off warningsAsErrors, never loosen `config/detekt/detekt.yml`, never `@Suppress` a detekt rule without a comment naming why.
 
 ---
 
-The gate is exactly ./gradlew build check. A red result is fixed, never bypassed.
+The gate is exactly the three-row manifest above. A red result is fixed, never bypassed.

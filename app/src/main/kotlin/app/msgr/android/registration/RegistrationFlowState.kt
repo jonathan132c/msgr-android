@@ -102,6 +102,13 @@ class RegistrationFlowState(
     var wrongPin by mutableStateOf(false)
         private set
 
+    /**
+     * True once PUT /verify succeeded on this session. The server then answers 409 SESSION_VERIFIED to another
+     * verify or code request, so a retry after a failed POST /registration must go straight to registration.
+     */
+    var sessionVerified by mutableStateOf(false)
+        private set
+
     private var sessionId: String? = null
     private var pendingKeys: NewDeviceKeys? = null
 
@@ -122,6 +129,8 @@ class RegistrationFlowState(
             when (val session = deps.client.createSession(e164)) {
                 is RegistrationResult.Success -> {
                     sessionId = session.value.sessionId
+                    // A new session (e.g. after Back from the code screen) starts unverified.
+                    sessionVerified = false
                     nextCodeAtMs = session.value.nextCodeAtMs
                     requestCode(fromPhone = true)
                 }
@@ -130,16 +139,32 @@ class RegistrationFlowState(
         }
     }
 
-    /** "Resend code": asks for another SMS code on the current session. */
-    suspend fun resendCode(): RegistrationStep = inFlight { requestCode(fromPhone = false) }
+    /**
+     * "Resend code": asks for another SMS code on the current session. A no-op once the session is verified —
+     * the server would answer 409 and the session (still good for POST /registration) would be thrown away.
+     */
+    suspend fun resendCode(): RegistrationStep {
+        if (sessionVerified) return RegistrationStep.Stay
+        return inFlight { requestCode(fromPhone = false) }
+    }
 
-    /** Verifies [code]; on success generates this device's keys and registers it. */
+    /**
+     * Verifies [code]; on success generates this device's keys and registers it. Once the session is verified a
+     * retry (after a failed registration) skips verify and only repeats POST /registration.
+     */
     suspend fun submitCode(code: String): RegistrationStep {
         val id = sessionId ?: return startAgain(PhoneMessage.StartAgain)
         return inFlight {
-            when (val verified = deps.client.verifyCode(id, code)) {
-                is RegistrationResult.Success -> register(pin = null)
-                is RegistrationFailure -> codeFailure(verified)
+            if (sessionVerified) {
+                register(pin = null)
+            } else {
+                when (val verified = deps.client.verifyCode(id, code)) {
+                    is RegistrationResult.Success -> {
+                        sessionVerified = true
+                        register(pin = null)
+                    }
+                    is RegistrationFailure -> codeFailure(verified)
+                }
             }
         }
     }
@@ -155,6 +180,7 @@ class RegistrationFlowState(
         retryAtMs = 0L
         lockTimeRemainingMs = 0L
         wrongPin = false
+        sessionVerified = false
         codeMessage = null
     }
 
@@ -283,6 +309,7 @@ class RegistrationFlowState(
                     state.retryAtMs,
                     state.lockTimeRemainingMs,
                     state.wrongPin,
+                    state.sessionVerified,
                 )
             },
             restore = { saved ->
@@ -294,6 +321,7 @@ class RegistrationFlowState(
                     retryAtMs = slots.next() as Long
                     lockTimeRemainingMs = slots.next() as Long
                     wrongPin = slots.next() as Boolean
+                    sessionVerified = slots.next() as Boolean
                 }
             },
         )

@@ -62,7 +62,9 @@ fun CodeScreen(
         }
         RegistrationButton(
             text = stringResource(R.string.registration_verify),
-            enabled = !state.busy && code.length == CODE_LENGTH,
+            // Once verified, Verify only retries POST /registration: the code is not resent (and may be gone after a
+            // rotation), but a 429's retryAfter still holds.
+            enabled = !state.busy && if (state.sessionVerified) now >= state.retryAtMs else code.length == CODE_LENGTH,
             onClick = { onVerify(code) },
         )
         when {
@@ -80,11 +82,14 @@ fun CodeScreen(
                     color = MsgrColors.muted,
                 )
         }
-        RegistrationButton(
-            text = stringResource(R.string.registration_resend_code),
-            enabled = !state.busy && now >= waitUntil,
-            onClick = onResend,
-        )
+        // A verified session cannot get another code (the server answers 409), so Resend is hidden.
+        if (!state.sessionVerified) {
+            RegistrationButton(
+                text = stringResource(R.string.registration_resend_code),
+                enabled = !state.busy && now >= waitUntil,
+                onClick = onResend,
+            )
+        }
     }
 }
 

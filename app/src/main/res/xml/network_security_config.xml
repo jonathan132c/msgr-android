@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Baseline network policy: TLS only, no cleartext to ANY host (debug builds included — there is no
+    debug-overrides block, so a local http:// server is refused too) and only system CAs (no user-installed
+    CAs). When MSGR_HOST_PIN is set, the build generates network_security_config_pinned.xml (this policy plus a
+    <pin-set> for MSGR_BASE_URL's host) and the manifest's ${networkSecurityConfig} placeholder points at that
+    instead, which is why this file is unused in a pinned build.
+-->
+<network-security-config xmlns:tools="http://schemas.android.com/tools" tools:ignore="UnusedResources">
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

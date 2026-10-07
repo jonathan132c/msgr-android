@@ -27,3 +27,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build and check
         run: ./gradlew build check
+      # Signal pin for the detekt gate (AGENTS.md): ForbiddenMethodCall silently no-ops without type
+      # resolution, so a green gate alone proves nothing. Compile the committed bad fixture into :app's debug
+      # source set and REQUIRE detekt to fail naming it.
+      - name: Detekt catches the committed bad-Log fixture
+        run: bash scripts/gate/detekt-fixture.sh

@@ -20,9 +20,26 @@ Root: `settings.gradle.kts`, `build.gradle.kts`, `gradle.properties`,
 ```
 
 That single command is the gate. It is exactly what CI runs: it compiles both
-modules, runs the `:core` unit tests, runs Android lint with warnings as
-errors, and assembles the debug and release APKs. A non-zero exit is red; fix
-it, do not bypass it.
+modules, runs the `:core` and `:app` JVM unit tests, runs Android lint with
+warnings as errors, runs detekt (`config/detekt/detekt.yml`, type-resolved) and
+ktlint on both modules, and assembles the debug and release APKs. A non-zero
+exit is red; fix it, do not bypass it.
+
+CI additionally proves the detekt gate is live: it compiles the committed
+`config/detekt/fixtures/bad/BadLogUsage.kt` into `:app`'s debug source set with
+`./gradlew detekt -PdetektFixtures=true` and requires that run to FAIL naming
+the fixture. Instrumented tests (`app/src/androidTest`) need a device:
+`./gradlew :app:connectedDebugAndroidTest`.
+
+Build properties (`gradle.properties`, overridable with `-P`):
+
+- `MSGR_BASE_URL` — server base URL, exposed as `BuildConfig.MSGR_BASE_URL`.
+  The build fails unless it starts with `https://`. The committed value is a
+  `.invalid` placeholder until a production host is chosen.
+- `MSGR_HOST_PIN` — SHA-256 SPKI pin(s), base64, comma-separated, for that
+  host. Blank (as in CI) keeps the committed no-pin
+  `network_security_config.xml` and logs `PIN-SET OMITTED`; set, the build
+  generates a config with a `<pin-set>` for the host.
 
 Toolchain: Gradle 8.11.1 (wrapper), AGP 8.9.3, Kotlin 2.1.21, Compose via the
 Kotlin Compose compiler plugin. Runs on JDK 17 through 23 (CI uses Temurin 21).
@@ -39,3 +56,14 @@ or `ANDROID_HOME`.
   disk in plaintext.
 - Screenshots are blocked on sensitive screens (`FLAG_SECURE`).
 - The app requests no permission beyond `INTERNET`; backups are disabled.
+- Cleartext HTTP is refused for every host (`network_security_config.xml`),
+  debug builds included.
+- Logging goes only through `app.msgr.core.log.Logger`, which takes event
+  names, never message strings; detekt forbids `android.util.Log`, `println`
+  and `System.out` outside `app.msgr.android.log`. Release builds log nothing.
+
+## Fonts
+
+`app/src/main/res/font/` bundles static weights of Bricolage Grotesque,
+Hanken Grotesk and JetBrains Mono (SIL Open Font License 1.1; license texts in
+`app/src/main/assets/licenses/`).

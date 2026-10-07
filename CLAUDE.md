@@ -12,13 +12,16 @@ msgr-android/
 ├── gradle/wrapper/ — committed Gradle 8.11.1 wrapper
 ├── core/ — plain Kotlin/JVM module: protocol + domain logic, NO Android dependency
 │   ├── build.gradle.kts — JVM 17, allWarningsAsErrors, JUnit Platform
-│   ├── src/main/kotlin/app/msgr/core/ — BuildInfo.kt (version constant); future libsignal/protocol code
+│   ├── src/main/kotlin/app/msgr/core/ — BuildInfo.kt (version constant), log/Logger.kt (event names only); future libsignal/protocol code
 │   └── src/test/kotlin/app/msgr/core/ — JUnit 5 tests (BuildInfoTest.kt)
 ├── app/ — Android application module (applicationId app.msgr.android)
 │   ├── build.gradle.kts — AGP config, minify on release, lint warningsAsErrors, depends on :core
 │   ├── src/main/AndroidManifest.xml — INTERNET only, allowBackup=false, backup/extraction rules
-│   ├── src/main/kotlin/app/msgr/android/ — MainActivity.kt (Compose entry point)
-│   └── src/main/res/ — strings, colors, launcher icon, xml/ backup + data-extraction exclusion rules
+│   ├── src/main/kotlin/app/msgr/android/ — MainActivity.kt (Compose entry point), ui/theme/ (Tokens.kt: MsgrColors/MsgrDimens/MinTouchTarget/MsgrTheme — the ONE place for visual values; Type.kt: MsgrTypography), ui/nav/ (MsgrNavHost: four-tab shell + route stubs)
+│   ├── src/{debug,release}/kotlin/app/msgr/android/log/ — MsgrLogger (android.util.Log in debug, no-op in release; the only package detekt lets touch Log)
+│   ├── src/test/ — JVM JUnit 5 tests (MsgrColorsTest); src/androidTest/ — instrumented tests (NavShellTest, CleartextBlockedTest)
+│   └── src/main/res/ — strings, colors, launcher icon, font/ (bundled OFL fonts), xml/ backup + data-extraction exclusion rules + network_security_config (no cleartext)
+├── config/detekt/ — detekt.yml (ForbiddenMethodCall on Log/println/System.out) + fixtures/bad/ (CI-only signal fixture, -PdetektFixtures=true)
 ├── docs/signal-blueprint.md — Signal feature/algorithm/protocol build guide (X3DH/PQXDH, Double Ratchet, Sesame, build order, AGPL cautions)
 └── .audit/ — architecture-audit scan output (inventory + draft module model)
 ```
@@ -45,6 +48,8 @@ msgr-android/
 - JVM/bytecode target is 17 in both modules (toolchain must run on JDK 17-23).
 - BuildInfo.VERSION is semver (asserted by BuildInfoTest) and should track app versionName (0.1.0).
 - Branding must be msgr's own — 'Signal' name/logos are trademarks; the client cannot federate with Signal's servers.
+- No android.util.Log / println / System.out outside app.msgr.android.log (detekt ForbiddenMethodCall, type-resolved); log via app.msgr.core.log.Logger with event names only.
+- MSGR_BASE_URL must be https:// (build fails otherwise); cleartext traffic is refused for every host.
 - Divergence to watch: README says CI runs the gate, but no .github/workflows/ exists in the repo yet; local.properties exists on disk but is gitignored and must never be committed.
 
 <!-- BEGIN gantry (generated inventory — kept in sync by /scaffold-bootstrap & /scaffold-update; do not hand-edit between these markers) -->

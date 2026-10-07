@@ -34,8 +34,9 @@ android {
 
     lint {
         warningsAsErrors = true
-        // Version-freshness checks read the live network; they would turn the gate red on every upstream release.
-        disable += listOf("GradleDependency", "AndroidGradlePluginVersion")
+        // Version-freshness checks read the live network or the runner's installed SDK platforms; they would
+        // turn the gate red on every upstream release (OldTargetApi fired on CI's platform-36 image, not locally).
+        disable += listOf("GradleDependency", "AndroidGradlePluginVersion", "OldTargetApi")
     }
 }
 

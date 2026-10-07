@@ -14,12 +14,16 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class NavShellTest {
+    private val compose = createAndroidComposeRule<MainActivity>()
+
+    // The shell only opens for a registered device (MSGR-3.2), so store a credential before the activity launches.
     @get:Rule
-    val compose = createAndroidComposeRule<MainActivity>()
+    val rules: RuleChain = RuleChain.outerRule(SeededCredentialsRule()).around(compose)
 
     private val tabs = listOf("Chats", "Calls", "Stories", "Settings")
 

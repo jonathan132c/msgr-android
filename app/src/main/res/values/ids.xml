@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- View tag on the window's decor view counting composables that currently require FLAG_SECURE (SecureWindow.kt). -->
+    <item name="msgr_secure_window_holds" type="id" />
+</resources>

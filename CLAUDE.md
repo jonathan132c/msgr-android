@@ -12,16 +12,17 @@ msgr-android/
 ├── gradle/wrapper/ — committed Gradle 8.11.1 wrapper
 ├── core/ — plain Kotlin/JVM module: protocol + domain logic, NO Android dependency
 │   ├── build.gradle.kts — JVM 17, allWarningsAsErrors, JUnit Platform
-│   ├── src/main/kotlin/app/msgr/core/ — BuildInfo.kt (version constant), log/Logger.kt (event names only); future libsignal/protocol code
-│   └── src/test/kotlin/app/msgr/core/ — JUnit 5 tests (BuildInfoTest.kt)
+│   ├── src/main/kotlin/app/msgr/core/ — BuildInfo.kt (version constant), log/Logger.kt (event names only), registration/ (HttpTransport seam, kotlinx.serialization wire models, RegistrationClient + typed failures, DeviceCredentials value)
+│   └── src/test/kotlin/app/msgr/core/ — JUnit 5 tests (BuildInfoTest.kt, registration/RegistrationClientTest.kt wire snapshots)
 ├── app/ — Android application module (applicationId app.msgr.android)
 │   ├── build.gradle.kts — AGP config, minify on release, lint warningsAsErrors, depends on :core
 │   ├── src/main/AndroidManifest.xml — INTERNET only, allowBackup=false, backup/extraction rules
-│   ├── src/main/kotlin/app/msgr/android/ — MainActivity.kt (Compose entry point), ui/theme/ (Tokens.kt: MsgrColors/MsgrDimens/MinTouchTarget/MsgrTheme — the ONE place for visual values; Type.kt: MsgrTypography), ui/nav/ (MsgrNavHost: four-tab shell + route stubs)
+│   ├── src/main/kotlin/app/msgr/android/ — MainActivity.kt (Compose entry point), ui/theme/ (Tokens.kt: MsgrColors/MsgrDimens/MinTouchTarget/MsgrTheme — the ONE place for visual values; Type.kt: MsgrTypography), ui/nav/ (MsgrNavHost: registration graph or four-tab MsgrShell by stored credential), net/MsgrHttp (the ONE OkHttpClient, no interceptors), device/DeviceCredentialStore (sole reader of EncryptedSharedPreferences msgr.device), registration/ (RegistrationFlowState, libsignal DeviceKeys), ui/registration/ (phone/code/lock screens, SecureWindow FLAG_SECURE)
 │   ├── src/{debug,release}/kotlin/app/msgr/android/log/ — MsgrLogger (android.util.Log in debug, no-op in release; the only package detekt lets touch Log)
-│   ├── src/test/ — JVM JUnit 5 tests (MsgrColorsTest); src/androidTest/ — instrumented tests (NavShellTest, CleartextBlockedTest)
+│   ├── src/test/ — JVM JUnit 5 tests (MsgrColorsTest); src/androidTest/ — instrumented tests (NavShellTest, CleartextBlockedTest, RegistrationE2eTest over TLS MockWebServer, RegistrationUiTest, FlagSecureTest)
 │   └── src/main/res/ — strings, colors, launcher icon, font/ (bundled OFL fonts), xml/ backup + data-extraction exclusion rules + network_security_config (no cleartext)
 ├── config/detekt/ — detekt.yml (ForbiddenMethodCall on Log/println/System.out) + fixtures/bad/ (CI-only signal fixture, -PdetektFixtures=true)
+├── docs/manual-tests.md — manual checks that need a real device (MSGR-3.2 logcat leak check)
 ├── docs/signal-blueprint.md — Signal feature/algorithm/protocol build guide (X3DH/PQXDH, Double Ratchet, Sesame, build order, AGPL cautions)
 └── .audit/ — architecture-audit scan output (inventory + draft module model)
 ```

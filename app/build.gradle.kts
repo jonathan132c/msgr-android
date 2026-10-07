@@ -41,13 +41,24 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // Required by libsignal-android: its AAR metadata declares coreLibraryDesugaringEnabled=true and AGP's
+        // checkAarMetadata fails the build unless the consuming app desugars as well.
+        isCoreLibraryDesugaringEnabled = true
+    }
+
+    packaging {
+        jniLibs {
+            // libsignal-android ships a second, test-only native library (~75 MB per ABI) next to libsignal_jni.so;
+            // nothing loads it in the app, so keep it out of every APK.
+            excludes += "**/libsignal_jni_testing.so"
+        }
     }
 
     buildFeatures {
@@ -209,6 +220,13 @@ dependencies {
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.navigation.compose)
+    // MsgrHttp: the app's one HTTP client (registration now, every authenticated route later).
+    implementation(libs.okhttp)
+    // Identity key pair + registration id generation (AGPL-3.0, native code per ABI).
+    implementation(libs.libsignal.android)
+    // EncryptedSharedPreferences on a Keystore MasterKey: the only home of the device credential.
+    implementation(libs.androidx.security.crypto)
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
@@ -217,6 +235,7 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)
-    androidTestImplementation(libs.okhttp)
+    androidTestImplementation(libs.okhttp.mockwebserver)
+    androidTestImplementation(libs.okhttp.tls)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

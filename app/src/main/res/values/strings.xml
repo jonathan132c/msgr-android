@@ -1,4 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">msgr</string>
+
+    <!-- Registration (MSGR-3.2-ANDROID). None of these strings ever carries the number, code, PIN or password. -->
+    <string name="registration_phone_title">Your phone number</string>
+    <string name="registration_phone_body">We will text you a 6-digit code to confirm it is yours.</string>
+    <string name="registration_country_label">Country</string>
+    <string name="registration_phone_label">Phone number</string>
+    <string name="registration_phone_invalid">Enter a valid number</string>
+    <string name="registration_continue">Continue</string>
+    <string name="registration_too_many_attempts">Too many attempts. Start again.</string>
+    <string name="registration_start_again">That session expired. Start again.</string>
+    <string name="registration_network_error">Could not reach msgr. Check your connection and try again.</string>
+    <string name="registration_unexpected_error">Something went wrong. Try again.</string>
+
+    <string name="registration_code_title">Enter the code</string>
+    <string name="registration_code_body">We sent a 6-digit code by SMS.</string>
+    <string name="registration_code_label">Verification code</string>
+    <string name="registration_verify">Verify</string>
+    <string name="registration_resend_code">Resend code</string>
+    <string name="registration_resend_countdown">You can resend in %1$d s</string>
+    <string name="registration_try_again_in">Try again in %1$d s</string>
+    <string name="registration_code_incorrect">Incorrect code</string>
+
+    <string name="registration_lock_title">This number has a registration lock</string>
+    <string name="registration_lock_body">Enter the PIN you set for this number. Without it, the lock lifts in %1$s and %2$s.</string>
+    <plurals name="registration_lock_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <plurals name="registration_lock_hours">
+        <item quantity="one">%d hour</item>
+        <item quantity="other">%d hours</item>
+    </plurals>
+    <string name="registration_pin_label">PIN (4–8 digits)</string>
+    <string name="registration_pin_submit">Unlock</string>
+    <string name="registration_wrong_pin">Wrong PIN</string>
 </resources>

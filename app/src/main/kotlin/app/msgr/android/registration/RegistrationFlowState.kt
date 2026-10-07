@@ -203,7 +203,11 @@ class RegistrationFlowState(
                 name = deps.deviceName,
                 password = keys.password,
             )
-        return when (val result = deps.client.register(id, device, registrationLockPin = pin)) {
+        val result = deps.client.register(id, device, registrationLockPin = pin)
+        // A new answer supersedes the last one: a stale "Wrong PIN" must not outlive a later network error or 429.
+        wrongPin = false
+        codeMessage = null
+        return when (result) {
             is RegistrationResult.Success ->
                 if (deps.persist(result.value, keys.identityKeyPair, keys.registrationId)) {
                     reset()

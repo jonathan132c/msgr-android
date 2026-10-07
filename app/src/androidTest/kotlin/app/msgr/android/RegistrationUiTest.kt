@@ -103,4 +103,52 @@ class RegistrationUiTest {
         val retry = transport.requests.last { it.path == "/registration" }.jsonBody.orEmpty()
         assertEquals("retry body: $retry", true, retry.contains(""""registrationLock":{"pin":"1234"}"""))
     }
+
+    @Test
+    fun aFailedUnlockAfterAWrongPinShowsTheNewErrorInsteadOfWrongPin() {
+        val locked = HttpResponse(423, """{"error":{"code":"REGISTRATION_LOCKED","message":"m","requestId":"r"},"timeRemaining":7200000}""")
+        start(
+            ScriptedTransport(
+                HappyRoutes.create,
+                HappyRoutes.code,
+                HappyRoutes.verify,
+                HappyRoutes.REGISTER to locked,
+                HappyRoutes.REGISTER to locked,
+                HappyRoutes.REGISTER to HttpResponse(500, "{}"),
+            ),
+        )
+        enterCode()
+        compose.awaitNode(heading("This number has a registration lock"))
+        compose.onNode(field(RegistrationTags.PIN_FIELD)).performTextInput("1234")
+        compose.onNode(hasText("Unlock")).performClick()
+        compose.awaitNode(hasText("Wrong PIN"))
+
+        compose.onNode(hasText("Unlock")).performClick()
+
+        compose.awaitNode(hasText("Something went wrong. Try again."))
+        compose.onNode(hasText("Wrong PIN")).assertDoesNotExist()
+    }
+
+    @Test
+    fun aRateLimitedUnlockShowsTryAgainInAndDisablesUnlock() {
+        val locked = HttpResponse(423, """{"error":{"code":"REGISTRATION_LOCKED","message":"m","requestId":"r"},"timeRemaining":7200000}""")
+        start(
+            ScriptedTransport(
+                HappyRoutes.create,
+                HappyRoutes.code,
+                HappyRoutes.verify,
+                HappyRoutes.REGISTER to locked,
+                HappyRoutes.REGISTER to
+                    HttpResponse(429, """{"error":{"code":"RATE_LIMITED","message":"m","requestId":"r"},"retryAfter":60}"""),
+            ),
+        )
+        enterCode()
+        compose.awaitNode(heading("This number has a registration lock"))
+        compose.onNode(field(RegistrationTags.PIN_FIELD)).performTextInput("1234")
+
+        compose.onNode(hasText("Unlock")).performClick()
+
+        compose.awaitNode(hasTextMatching(Regex("""Try again in \d+ s""")))
+        compose.onNode(hasText("Unlock")).assertIsNotEnabled()
+    }
 }

@@ -63,7 +63,9 @@ fun PhoneScreen(
                 .fillMaxWidth()
                 .testTag(RegistrationTags.PHONE_FIELD),
         )
-        state.phoneMessage?.let { message ->
+        // "Try again in N s" lapses with the wait itself, like CodeScreen's: never "0 s" beside an enabled Continue.
+        val shown = state.phoneMessage?.takeUnless { it == PhoneMessage.RateLimited && now >= state.retryAtMs }
+        shown?.let { message ->
             val text =
                 when (message) {
                     PhoneMessage.InvalidNumber -> stringResource(R.string.registration_phone_invalid)

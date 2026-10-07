@@ -16,6 +16,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import app.msgr.android.R
+import app.msgr.android.registration.CodeMessage
 import app.msgr.android.registration.RegistrationFlowState
 import app.msgr.android.ui.theme.MsgrTypography
 
@@ -36,6 +37,7 @@ fun RegistrationLockScreen(
 ) {
     var pin by remember { mutableStateOf("") }
     val (days, hours) = daysAndHours(state.lockTimeRemainingMs)
+    val now = rememberNow(state.clock, state.retryAtMs)
 
     RegistrationScreenLayout(
         title = stringResource(R.string.registration_lock_title),
@@ -61,9 +63,22 @@ fun RegistrationLockScreen(
                 .testTag(RegistrationTags.PIN_FIELD),
         )
         if (state.wrongPin) RegistrationError(stringResource(R.string.registration_wrong_pin))
+        // Every other failed Unlock (offline, unexpected status, failed credential save) lands in codeMessage.
+        state.codeMessage?.let { message ->
+            val text =
+                when (message) {
+                    CodeMessage.Incorrect -> stringResource(R.string.registration_code_incorrect)
+                    CodeMessage.Network -> stringResource(R.string.registration_network_error)
+                    CodeMessage.Unexpected -> stringResource(R.string.registration_unexpected_error)
+                }
+            RegistrationError(text)
+        }
+        if (now < state.retryAtMs) {
+            RegistrationError(stringResource(R.string.registration_try_again_in, secondsUntil(state.retryAtMs, now)))
+        }
         RegistrationButton(
             text = stringResource(R.string.registration_pin_submit),
-            enabled = !state.busy && pin.length in PIN_MIN_DIGITS..PIN_MAX_DIGITS,
+            enabled = !state.busy && pin.length in PIN_MIN_DIGITS..PIN_MAX_DIGITS && now >= state.retryAtMs,
             onClick = { onSubmit(pin) },
         )
     }

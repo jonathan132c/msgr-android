@@ -6,8 +6,17 @@ activityCompose = "1.10.1"
 composeBom = "2025.06.01"
 junit = "5.12.2"
 navigationCompose = "2.9.0"
-# Instrumented-test-only network client (AC: cleartext is refused by the platform network security policy).
+# The app's single HTTP client (MsgrHttp, MSGR-3.2). Its mockwebserver + okhttp-tls siblings are androidTest-only:
+# they serve the registration flow over a locally-trusted TLS server (cleartext is refused for every host).
 okhttp = "4.12.0"
+# JSON wire models in :core. 1.8.x is the line built against Kotlin 2.1 (1.9 needs Kotlin 2.2).
+kotlinxSerialization = "1.8.1"
+# Signal protocol primitives (identity keys, registration ids). AGPL-3.0; ships native libsignal_jni.so per ABI.
+libsignal = "0.86.5"
+# EncryptedSharedPreferences + MasterKey for the device credential (named by MSGR-3.2-ANDROID).
+securityCrypto = "1.1.0"
+# libsignal-android's AAR declares coreLibraryDesugaringEnabled=true, so the app must desugar too.
+desugarJdkLibs = "2.1.5"
 androidxTestExtJunit = "1.2.1"
 androidxTestRunner = "1.6.2"
 # Static analysis in the gate. detekt 1.23.x embeds its own Kotlin compiler; ktlint is the engine version the
@@ -28,6 +37,12 @@ androidx-navigation-compose = { group = "androidx.navigation", name = "navigatio
 androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxTestExtJunit" }
 androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidxTestRunner" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
+okhttp-mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver", version.ref = "okhttp" }
+okhttp-tls = { group = "com.squareup.okhttp3", name = "okhttp-tls", version.ref = "okhttp" }
+kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
+libsignal-android = { group = "org.signal", name = "libsignal-android", version.ref = "libsignal" }
+androidx-security-crypto = { group = "androidx.security", name = "security-crypto", version.ref = "securityCrypto" }
+desugar-jdk-libs = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref = "desugarJdkLibs" }
 junit-jupiter = { group = "org.junit.jupiter", name = "junit-jupiter", version.ref = "junit" }
 junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform-launcher" }
 
@@ -36,5 +51,6 @@ android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 detekt = { id = "io.gitlab.arturbosch.detekt", version.ref = "detekt" }
 ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlintGradle" }

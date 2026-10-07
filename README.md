@@ -62,6 +62,24 @@ or `ANDROID_HOME`.
   names, never message strings; detekt forbids `android.util.Log`, `println`
   and `System.out` outside `app.msgr.android.log`. Release builds log nothing.
 
+## Runtime dependencies (license and supply chain)
+
+All from Maven Central / Google Maven, versions pinned in `gradle/libs.versions.toml`.
+
+| Dependency | Module | License | Notes |
+|---|---|---|---|
+| `org.signal:libsignal-android` | `:app` | **AGPL-3.0** | Identity keys and registration ids (never hand-rolled crypto). Ships native `libsignal_jni.so` per ABI; the test-only `libsignal_jni_testing.so` is excluded from every APK. Its AAR requires core library desugaring, so `:app` enables it (`com.android.tools:desugar_jdk_libs`, GPL-2.0 with Classpath Exception). |
+| `org.jetbrains.kotlinx:kotlinx-serialization-json` | `:core` | Apache-2.0 | Registration wire models (pure JVM). |
+| `com.squareup.okhttp3:okhttp` | `:app` | Apache-2.0 | `MsgrHttp`, the app's single HTTP client (no interceptors). `mockwebserver` + `okhttp-tls` are androidTest-only. |
+| `androidx.security:security-crypto` | `:app` | Apache-2.0 | EncryptedSharedPreferences `msgr.device` on a Keystore MasterKey — the device credential's only home. Deprecated upstream; kept because the registration spec names it. |
+
+## Registration (MSGR-3.2)
+
+Phone number → SMS code → (registration-lock PIN on a 423) → device 1. The wire contract lives in
+`:core` (`app.msgr.core.registration`, snapshot-tested on the JVM); the screens set `FLAG_SECURE`; the
+credential is written only by `DeviceCredentialStore`. Manual checks that need a real device are in
+`docs/manual-tests.md`.
+
 ## Fonts
 
 `app/src/main/res/font/` bundles static weights of Bricolage Grotesque,

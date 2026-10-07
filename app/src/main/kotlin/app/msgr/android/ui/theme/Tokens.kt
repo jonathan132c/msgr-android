@@ -40,6 +40,18 @@ object MsgrDimens {
 
     /** Tab icon size (24-unit viewport drawn at 22dp). */
     val tabIconSize = 22.dp
+
+    /** Vertical gap between the stacked elements of a form screen (registration). */
+    val formSpacing = 16.dp
+
+    /** One box of the six-box verification-code field. */
+    val codeBoxWidth = 44.dp
+    val codeBoxHeight = 52.dp
+
+    /** Gap between code boxes, and their corner radius / border. */
+    val codeBoxGap = 8.dp
+    val codeBoxCorner = 10.dp
+    val codeBoxBorder = 1.dp
 }
 
 /** Smallest touch target any interactive element may have (the canvas' 44pt floor). */

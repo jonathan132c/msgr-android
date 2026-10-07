@@ -1,0 +1,15 @@
+{
+  "allowed": {
+    "android": [],
+    "core": []
+  },
+  "modules": {
+    "android": [
+      "app/src/main/kotlin/app/msgr/android/"
+    ],
+    "core": [
+      "core/src/main/kotlin/app/msgr/core/"
+    ]
+  },
+  "note": "Draft seeded from OBSERVED static dependencies \u2014 they include today's illegal edges; prune what should NOT be allowed. Co-change was deliberately not used."
+}

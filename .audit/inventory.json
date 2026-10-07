@@ -1,0 +1,122 @@
+{
+  "counts": {
+    "build": 4,
+    "commits": 2,
+    "coupling_pairs": 0,
+    "coupling_skipped_commits": 0,
+    "files": 8,
+    "generated": 1,
+    "hidden_coupling": 0,
+    "hidden_coupling_unassessable": 0,
+    "hotspots": 2,
+    "source": 2,
+    "static_edges": 0,
+    "test": 1,
+    "vendor": 0
+  },
+  "coupling": [],
+  "files": [
+    {
+      "kind": "build",
+      "lang": "kotlin",
+      "loc": 0,
+      "path": "app/build.gradle.kts"
+    },
+    {
+      "kind": "source",
+      "lang": "kotlin",
+      "loc": 24,
+      "path": "app/src/main/kotlin/app/msgr/android/MainActivity.kt"
+    },
+    {
+      "kind": "build",
+      "lang": "kotlin",
+      "loc": 0,
+      "path": "build.gradle.kts"
+    },
+    {
+      "kind": "build",
+      "lang": "kotlin",
+      "loc": 0,
+      "path": "core/build.gradle.kts"
+    },
+    {
+      "kind": "generated",
+      "lang": "javascript",
+      "loc": 0,
+      "path": "core/build/reports/tests/test/js/report.js"
+    },
+    {
+      "kind": "source",
+      "lang": "kotlin",
+      "loc": 5,
+      "path": "core/src/main/kotlin/app/msgr/core/BuildInfo.kt"
+    },
+    {
+      "kind": "test",
+      "lang": "kotlin",
+      "loc": 0,
+      "path": "core/src/test/kotlin/app/msgr/core/BuildInfoTest.kt"
+    },
+    {
+      "kind": "build",
+      "lang": "kotlin",
+      "loc": 0,
+      "path": "settings.gradle.kts"
+    }
+  ],
+  "git_log_source": "git",
+  "hidden_coupling": [],
+  "hotspots": [
+    {
+      "authors": 1,
+      "commits": 1,
+      "lang": "kotlin",
+      "loc": 24,
+      "path": "app/src/main/kotlin/app/msgr/android/MainActivity.kt",
+      "primary_author": "Jonathan",
+      "score": 24
+    },
+    {
+      "authors": 1,
+      "commits": 1,
+      "lang": "kotlin",
+      "loc": 5,
+      "path": "core/src/main/kotlin/app/msgr/core/BuildInfo.kt",
+      "primary_author": "Jonathan",
+      "score": 5
+    }
+  ],
+  "params": {
+    "mega_commit_files": 50,
+    "min_support": 2
+  },
+  "static": {
+    "counts": {
+      "ambiguous": {},
+      "edges": 0,
+      "external": {
+        "kotlin": 10
+      },
+      "unresolved": {}
+    },
+    "edge_support": {
+      "kotlin": true
+    },
+    "edges": {},
+    "files": {
+      "app/src/main/kotlin/app/msgr/android/MainActivity.kt": {
+        "centrality": 500000000,
+        "fan_in": 0,
+        "fan_out": 0
+      },
+      "core/src/main/kotlin/app/msgr/core/BuildInfo.kt": {
+        "centrality": 500000000,
+        "fan_in": 0,
+        "fan_out": 0
+      }
+    },
+    "swift_modules": {}
+  },
+  "v": 2
+}

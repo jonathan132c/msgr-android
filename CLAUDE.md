@@ -1,0 +1,81 @@
+# msgr-android
+
+Native Android client (Kotlin, Jetpack Compose, libsignal-android from M1) for msgr, a Signal-style end-to-end-encrypted private messenger, split into a pure-JVM :core protocol/domain module and an :app Compose UI shell.
+
+## Project Layout
+```
+msgr-android/
+├── settings.gradle.kts — includes :core and :app; FAIL_ON_PROJECT_REPOS, google()+mavenCentral() only
+├── build.gradle.kts — root plugin aliases (apply false)
+├── gradle.properties — JVM args, build cache, AndroidX, official Kotlin style
+├── gradle/libs.versions.toml — the version catalog (single source of dependency versions)
+├── gradle/wrapper/ — committed Gradle 8.11.1 wrapper
+├── core/ — plain Kotlin/JVM module: protocol + domain logic, NO Android dependency
+│   ├── build.gradle.kts — JVM 17, allWarningsAsErrors, JUnit Platform
+│   ├── src/main/kotlin/app/msgr/core/ — BuildInfo.kt (version constant); future libsignal/protocol code
+│   └── src/test/kotlin/app/msgr/core/ — JUnit 5 tests (BuildInfoTest.kt)
+├── app/ — Android application module (applicationId app.msgr.android)
+│   ├── build.gradle.kts — AGP config, minify on release, lint warningsAsErrors, depends on :core
+│   ├── src/main/AndroidManifest.xml — INTERNET only, allowBackup=false, backup/extraction rules
+│   ├── src/main/kotlin/app/msgr/android/ — MainActivity.kt (Compose entry point)
+│   └── src/main/res/ — strings, colors, launcher icon, xml/ backup + data-extraction exclusion rules
+├── docs/signal-blueprint.md — Signal feature/algorithm/protocol build guide (X3DH/PQXDH, Double Ratchet, Sesame, build order, AGPL cautions)
+└── .audit/ — architecture-audit scan output (inventory + draft module model)
+```
+
+## Code Conventions
+- Kotlin official code style (kotlin.code.style=official); package roots app.msgr.core and app.msgr.android.
+- Gradle Kotlin DSL with version-catalog plugin aliases (alias(libs.plugins.*)) and library accessors (libs.*); no inline version strings in module build files.
+- JUnit 5 tests with backtick-quoted descriptive test names, assertion messages carrying the actual value.
+- KDoc one-line summaries on public objects explaining why (e.g. 'Pure JVM so it tests without an emulator').
+- Compose UI via setContent in a ComponentActivity; trailing commas in multi-line argument lists.
+- Explanatory comments on non-obvious config (lint disable reason, backup-rule XML headers).
+- Compose BOM via platform() for Compose artifact versions.
+
+## Key Invariants — Never Break These
+- The gate is exactly `./gradlew build check` (compile both modules, :core unit tests, Android lint warnings-as-errors, debug+release APKs); a non-zero exit is red — fix it, never bypass it.
+- :core is plain Kotlin/JVM with NO Android dependency (no android.*/androidx.* imports, no Android plugin) so it unit-tests on the JVM without an emulator; dependency direction is :app -> :core only, never the reverse.
+- All message content is end-to-end encrypted on device via libsignal; the server only ever relays ciphertext. Do not hand-roll protocol cryptography — the blueprint explicitly says reuse libsignal (accepting AGPL) rather than reimplement.
+- Nothing message-related is written to disk in plaintext; the local database will be SQLCipher.
+- Device credentials (identity keys, registration secrets) live only in Android-Keystore-backed storage.
+- The app requests no permission beyond INTERNET; android:allowBackup=false and data_extraction_rules.xml / full_backup_content.xml exclude every domain from cloud backup and device transfer.
+- Sensitive screens set FLAG_SECURE to block screenshots.
+- Kotlin allWarningsAsErrors is on in both modules and Android lint runs with warningsAsErrors; only GradleDependency and AndroidGradlePluginVersion are disabled (network-dependent freshness checks) — do not widen the disable list to silence real findings.
+- Dependency versions live only in gradle/libs.versions.toml; settings.gradle.kts uses RepositoriesMode.FAIL_ON_PROJECT_REPOS with google()+mavenCentral() only.
+- JVM/bytecode target is 17 in both modules (toolchain must run on JDK 17-23).
+- BuildInfo.VERSION is semver (asserted by BuildInfoTest) and should track app versionName (0.1.0).
+- Branding must be msgr's own — 'Signal' name/logos are trademarks; the client cannot federate with Signal's servers.
+- Divergence to watch: README says CI runs the gate, but no .github/workflows/ exists in the repo yet; local.properties exists on disk but is gitignored and must never be committed.
+
+<!-- BEGIN gantry (generated inventory — kept in sync by /scaffold-bootstrap & /scaffold-update; do not hand-edit between these markers) -->
+
+## Quality Gate
+```bash
+./gradlew build check
+./gradlew :core:test
+./gradlew :app:lintDebug
+./gradlew :app:assembleDebug :app:assembleRelease
+```
+Run `/quality-gate` to run the full gate automatically.
+
+## Custom Skills
+- `/quality-gate` — Use when checking that a change is ready: runs msgr-android's gate (./gradlew build check), which compiles both modules, runs the :core JUnit 5 tests, runs Android lint with warnings as errors, and assembles the debug and release APKs.
+- `/run-install-debug` — Use when installing and launching the debug build on a connected Android device or emulator.
+
+## Custom Agents
+- the `core-protocol-engineer` agent — Use when changing the pure-JVM :core module: protocol or domain logic, BuildInfo, libsignal-backed messaging code (X3DH/PQXDH, Double Ratchet, Sesame), or its JUnit 5 tests.
+- the `android-app-engineer` agent — Use when changing the :app Android shell: Compose UI, MainActivity, the manifest, resources, backup/data-extraction rules, Keystore or SQLCipher wiring, or FLAG_SECURE screens.
+- the `build-gate-engineer` agent — Use when changing the Gradle build or the gate itself: the version catalog, settings/root build scripts, the wrapper, gradle.properties, adding a dependency such as libsignal, or wiring CI.
+
+## Custom Workflows
+- `/domain-review` — review the current diff across this project's domains, adversarially verify each finding, then run the quality gate.
+
+## Flake Hunt
+```bash
+bash test/flake_hunt.sh '<gate command>' [N] [K]
+```
+Report-only: runs the gate N times (default 8) with K busy-loop CPU hogs alive (default: the core count), names every test row that was red in one run and green in another, and exits 0 either way.
+
+Never assert on an asynchronous effect after a fixed sleep or right after the call that triggers it; wait on the effect's own signal (a promise the fake resolves, a pid exiting, a file appearing), bounded and named.
+
+<!-- END gantry -->

@@ -1,0 +1,70 @@
+# Nightly signed release bundle (.aab) on a hosted Linux runner (Linux minutes bill at 1x; ~10 min a night fits
+# the free tier), kept as a workflow artifact and — once the Play Console app exists — pushed to the internal
+# testing track. Signing uses the UPLOAD key only (Play App Signing holds the app key).
+#
+# Secrets: ANDROID_UPLOAD_KEYSTORE_B64 (base64 of the .jks), ANDROID_UPLOAD_STORE_PASSWORD,
+# ANDROID_UPLOAD_KEY_PASSWORD; alias is `upload`. Optional: PLAY_SERVICE_ACCOUNT_JSON + variable
+# PLAY_PUBLISH=true to publish (the FIRST bundle must be uploaded by hand in the Play Console; the API refuses
+# to create the app's first release). Variables MSGR_BASE_URL / MSGR_HOST_PIN feed gradle.properties' keys —
+# until the real host exists the build carries the committed `.invalid` placeholder.
+# versionCode = this workflow's run number (monotonic, what Play requires); versionName stays the repo's.
+name: Android Release
+
+on:
+  schedule:
+    - cron: '0 9 * * *'   # 02:00 Pacific
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Upload keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_B64 }}
+        run: |
+          test -n "$KEYSTORE_B64" || { echo '::error::secrets.ANDROID_UPLOAD_KEYSTORE_B64 is empty'; exit 1; }
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+      - name: Build signed release bundle
+        env:
+          MSGR_UPLOAD_KEYSTORE: ${{ runner.temp }}/upload.jks
+          MSGR_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          MSGR_UPLOAD_KEY_ALIAS: upload
+          MSGR_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          MSGR_BASE_URL: ${{ vars.MSGR_BASE_URL || 'https://chat.msgr.invalid' }}
+          MSGR_HOST_PIN: ${{ vars.MSGR_HOST_PIN }}
+        run: |
+          ./gradlew :app:bundleRelease \
+            -PMSGR_VERSION_CODE="${{ github.run_number }}" -PMSGR_BASE_URL="$MSGR_BASE_URL" -PMSGR_HOST_PIN="$MSGR_HOST_PIN"
+          test -f app/build/outputs/bundle/release/app-release.aab
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-release-${{ github.run_number }}
+          path: app/build/outputs/bundle/release/app-release.aab
+          retention-days: 14
+      - name: Publish to the Play internal track
+        if: vars.PLAY_PUBLISH == 'true'
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: app.msgr.android
+          releaseFiles: app/build/outputs/bundle/release/app-release.aab
+          track: internal
+          status: completed
+      - name: Scrub
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.jks"

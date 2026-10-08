@@ -34,19 +34,28 @@ class TofuInMemorySignalProtocolStore(
         return decision.trusted
     }
 
-    /** Saving a key is the user's confirmation: the key becomes the address's trusted identity. */
+    /**
+     * libsignal's own call after a successful decrypt — NOT the user confirming the key ([TofuTrustPolicy.onSave]):
+     * a flagged key stays flagged, and a changed key is saved flagged.
+     */
     @Synchronized
     override fun saveIdentity(
         address: SignalProtocolAddress,
         identityKey: IdentityKey,
     ): IdentityChange {
         val offered = identityKey.serialize()
-        val previous = identities.put(address, StoredIdentity(offered, trusted = true))
-        return if (previous == null || previous.identityKey.contentEquals(offered)) {
-            IdentityChange.NEW_OR_UNCHANGED
-        } else {
-            IdentityChange.REPLACED_EXISTING
-        }
+        val save = TofuTrustPolicy.onSave(identities[address], offered)
+        identities[address] = StoredIdentity(offered, trusted = save.trusted)
+        return save.change
+    }
+
+    /** The user confirmed [identityKey] for [address]: it becomes the address's identity, trusted for sending. */
+    @Synchronized
+    fun confirmIdentity(
+        address: SignalProtocolAddress,
+        identityKey: IdentityKey,
+    ) {
+        identities[address] = StoredIdentity(identityKey.serialize(), trusted = true)
     }
 
     @Synchronized

@@ -50,16 +50,30 @@ class SqlCipherProtocolStore(
 
     override fun getLocalRegistrationId(): Int = seededRegistrationId
 
-    /** Saving a key is the user's confirmation: it becomes the address's identity, trusted for sending. */
+    /**
+     * libsignal's own call after a successful decrypt — NOT the user confirming the key ([TofuTrustPolicy.onSave]):
+     * a flagged key stays flagged, and a changed key is saved flagged.
+     */
     override fun saveIdentity(
         address: SignalProtocolAddress,
         identityKey: IdentityKey,
     ): IdentityChange = transaction {
         val offered = identityKey.serialize()
         val previous = storedIdentity(address)
+        val save = TofuTrustPolicy.onSave(previous, offered)
         val unchanged = previous != null && previous.identityKey.contentEquals(offered)
+        writeIdentity(address, offered, trusted = save.trusted, keepFirstSeen = unchanged)
+        save.change
+    }
+
+    /** The user confirmed [identityKey] for [address]: it becomes the address's identity, trusted for sending. */
+    fun confirmIdentity(
+        address: SignalProtocolAddress,
+        identityKey: IdentityKey,
+    ): Unit = transaction {
+        val offered = identityKey.serialize()
+        val unchanged = storedIdentity(address)?.identityKey?.contentEquals(offered) == true
         writeIdentity(address, offered, trusted = true, keepFirstSeen = unchanged)
-        if (previous == null || unchanged) IdentityChange.NEW_OR_UNCHANGED else IdentityChange.REPLACED_EXISTING
     }
 
     override fun isTrustedIdentity(

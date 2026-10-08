@@ -19,6 +19,10 @@ val msgrHostPins: List<String> = msgrHostPin.get().split(',').map { it.trim() }.
 // -PdetektFixtures=true, so it never ships and the normal gate stays green.
 val detektFixtures: Boolean = providers.gradleProperty("detektFixtures").map { it.toBoolean() }.getOrElse(false)
 
+// Release signing: the UPLOAD keystore comes only from the environment (CI secrets — .github/workflows/
+// android-release.yml). Absent, the release build stays unsigned exactly as before, so the gate needs no key.
+val uploadKeystore: String? = providers.environmentVariable("MSGR_UPLOAD_KEYSTORE").orNull
+
 android {
     namespace = "app.msgr.android"
     compileSdk = 35
@@ -27,7 +31,8 @@ android {
         applicationId = "app.msgr.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
+        // Play needs a monotonic versionCode: the nightly passes its run number as -PMSGR_VERSION_CODE.
+        versionCode = providers.gradleProperty("MSGR_VERSION_CODE").map(String::toInt).getOrElse(1)
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -38,10 +43,24 @@ android {
             if (msgrHostPins.isEmpty()) "@xml/network_security_config" else "@xml/network_security_config_pinned"
     }
 
+    signingConfigs {
+        if (uploadKeystore != null) {
+            create("upload") {
+                storeFile = file(uploadKeystore)
+                storePassword = providers.environmentVariable("MSGR_UPLOAD_STORE_PASSWORD").orNull
+                keyAlias = providers.environmentVariable("MSGR_UPLOAD_KEY_ALIAS").getOrElse("upload")
+                keyPassword = providers.environmentVariable("MSGR_UPLOAD_KEY_PASSWORD").orNull
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (uploadKeystore != null) {
+                signingConfig = signingConfigs.getByName("upload")
+            }
         }
     }
 

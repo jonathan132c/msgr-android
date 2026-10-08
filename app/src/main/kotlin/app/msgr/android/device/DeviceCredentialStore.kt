@@ -23,7 +23,8 @@ import java.util.Base64
  * The ONLY reader and writer of the device credential: {aci, deviceId, password, identityKeyPair, registrationId}
  * in EncryptedSharedPreferences "msgr.device", whose keys and values are encrypted under an Android-Keystore
  * MasterKey (AES256_GCM). Nothing else in the app opens that file, so the credential never touches disk in
- * plaintext and moving the identity key pair to the protocol store (MSGR-3.3-ANDROID) is a change to this class only.
+ * plaintext. Since MSGR-3.3-ANDROID it also holds msgr.db's Keystore-WRAPPED database key, and the identity key
+ * pair + registration id only until MsgrDb moves them into the protocol store's key_meta on first open.
  */
 class DeviceCredentialStore private constructor(
     private val prefs: SharedPreferences,
@@ -44,8 +45,9 @@ class DeviceCredentialStore private constructor(
     }
 
     /**
-     * The serialized libsignal IdentityKeyPair (private key included). Held here only until MSGR-3.3-ANDROID moves
-     * it into the protocol store; named plainly so that migration can find it.
+     * The serialized libsignal IdentityKeyPair (private key included), held only between registration and msgr.db's
+     * next open: MsgrDb then moves it (and [registrationId]) into the protocol store's key_meta and calls
+     * [removeIdentityMaterial].
      */
     fun identityKeyPair(): ByteArray? = prefs.getString(KEY_IDENTITY_KEY_PAIR, null)?.let {
         Base64.getDecoder().decode(it)
@@ -73,9 +75,57 @@ class DeviceCredentialStore private constructor(
         .putInt(KEY_REGISTRATION_ID, registrationId)
         .commit()
 
-    /** Removes the credential (tests, and a future "unregister"). */
+    /**
+     * Removes the identity key pair and registration id once MSGR-3.3-ANDROID's MsgrDb has copied them into msgr.db's
+     * key_meta. Leaves aci/password (and so [exists]) untouched: launch routing does not change.
+     */
     @SuppressLint("UseKtx") // same reason as save(): the commit() result is returned
-    fun clear(): Boolean = prefs.edit().clear().commit()
+    fun removeIdentityMaterial(): Boolean = prefs
+        .edit()
+        .remove(KEY_IDENTITY_KEY_PAIR)
+        .remove(KEY_REGISTRATION_ID)
+        .commit()
+
+    /** msgr.db's key as wrapped by the Keystore key "msgr.db" (AES-256-GCM), or null before the first open. */
+    fun wrappedDbKey(): WrappedDbKey? {
+        val blob = prefs.getString(KEY_DB_KEY_WRAPPED, null)
+        val iv = prefs.getString(KEY_DB_KEY_IV, null)
+        return if (blob == null || iv == null) {
+            null
+        } else {
+            WrappedDbKey(Base64.getDecoder().decode(blob), Base64.getDecoder().decode(iv))
+        }
+    }
+
+    /** Persists msgr.db's WRAPPED key (never the raw key); commit() so the database is never keyed before it lands. */
+    @SuppressLint("UseKtx") // same reason as save(): the commit() result is returned
+    fun saveWrappedDbKey(key: WrappedDbKey): Boolean = prefs
+        .edit()
+        .putString(KEY_DB_KEY_WRAPPED, Base64.getEncoder().encodeToString(key.blob))
+        .putString(KEY_DB_KEY_IV, Base64.getEncoder().encodeToString(key.iv))
+        .commit()
+
+    /**
+     * Removes the credential (tests, and a future "unregister"). msgr.db's wrapped key is kept: without it the
+     * database could never be opened again, and wiping the database is a separate, explicit decision.
+     */
+    @SuppressLint("UseKtx") // same reason as save(): the commit() result is returned
+    fun clear(): Boolean = prefs
+        .edit()
+        .remove(KEY_ACI)
+        .remove(KEY_DEVICE_ID)
+        .remove(KEY_PASSWORD)
+        .remove(KEY_IDENTITY_KEY_PAIR)
+        .remove(KEY_REGISTRATION_ID)
+        .commit()
+
+    /** Removes msgr.db's wrapped key; only for a database that is being deleted with it (MsgrDb). */
+    @SuppressLint("UseKtx") // same reason as save(): the commit() result is returned
+    fun removeWrappedDbKey(): Boolean = prefs
+        .edit()
+        .remove(KEY_DB_KEY_WRAPPED)
+        .remove(KEY_DB_KEY_IV)
+        .commit()
 
     /** The single process-wide instance; building it touches the Keystore, so it is created once. */
     companion object {
@@ -86,6 +136,8 @@ class DeviceCredentialStore private constructor(
         private const val KEY_PASSWORD = "device.password"
         private const val KEY_IDENTITY_KEY_PAIR = "device.identityKeyPair"
         private const val KEY_REGISTRATION_ID = "device.registrationId"
+        private const val KEY_DB_KEY_WRAPPED = "db.key.wrapped"
+        private const val KEY_DB_KEY_IV = "db.key.iv"
         private const val NO_DEVICE_ID = 0
         private const val NO_REGISTRATION_ID = 0
 
@@ -138,4 +190,13 @@ class DeviceCredentialStore private constructor(
             .setRequestStrongBoxBacked(strongBox)
             .build()
     }
+}
+
+/** msgr.db's 32-byte key encrypted under the Keystore key "msgr.db" (AES-256-GCM): ciphertext+tag and its IV. */
+class WrappedDbKey(
+    val blob: ByteArray,
+    val iv: ByteArray,
+) {
+    /** Sizes only: even wrapped key material stays out of logs. */
+    override fun toString(): String = "WrappedDbKey(blobBytes=${blob.size}, ivBytes=${iv.size})"
 }

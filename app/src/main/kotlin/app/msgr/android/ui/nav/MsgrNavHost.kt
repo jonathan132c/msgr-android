@@ -14,6 +14,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -33,6 +34,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import app.msgr.android.db.MsgrDb
+import app.msgr.android.log.MsgrLogger
 import app.msgr.android.registration.RegistrationDependencies
 import app.msgr.android.registration.RegistrationFlowState
 import app.msgr.android.registration.RegistrationStep
@@ -43,6 +46,8 @@ import app.msgr.android.ui.registration.RegistrationLockScreen
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /** Route strings for every destination; later tickets fill the stubs without touching [MsgrNavHost]. */
@@ -96,7 +101,7 @@ fun MsgrNavHost(
         rememberSaveable(saver = RegistrationFlowState.saver(registration)) { RegistrationFlowState(registration) }
     val scope = rememberCoroutineScope()
     val act: (suspend () -> RegistrationStep) -> Unit = { action ->
-        scope.launch { navController.goTo(action()) }
+        scope.launch(Dispatchers.Main.immediate) { navController.goTo(action()) }
     }
     NavHost(navController = navController, startDestination = start) {
         composable(MsgrRoutes.REGISTER_PHONE) {
@@ -112,9 +117,36 @@ fun MsgrNavHost(
         composable(MsgrRoutes.REGISTER_LOCK) {
             RegistrationLockScreen(state = flow, onSubmit = { pin -> act { flow.submitPin(pin) } })
         }
-        composable(MsgrRoutes.SHELL) { MsgrShell() }
+        composable(MsgrRoutes.SHELL) {
+            OpenProtocolDatabase()
+            MsgrShell()
+        }
     }
 }
+
+/**
+ * Opens msgr.db in the background once the device is registered (MSGR-3.3-ANDROID), which moves the identity key
+ * pair out of the preferences into the encrypted protocol store. A failure is logged as an event, not shown: the
+ * shell has nothing that reads the store yet, and the next open retries.
+ */
+@Composable
+private fun OpenProtocolDatabase() {
+    val context = LocalContext.current.applicationContext
+    LaunchedEffect(context) {
+        try {
+            MsgrDb.warm(context)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (
+            // detekt TooGenericExceptionCaught: any open failure (SQLCipher, Keystore, I/O) is reported the same way.
+            @Suppress("TooGenericExceptionCaught") e: Exception,
+        ) {
+            MsgrLogger.error(DB_LOG_TAG, "db_open_failed", e)
+        }
+    }
+}
+
+private const val DB_LOG_TAG = "msgr.db"
 
 @Composable
 private fun rememberDefaultRegistrationDependencies(): RegistrationDependencies {
@@ -126,8 +158,15 @@ private fun NavHostController.goTo(step: RegistrationStep) {
     when (step) {
         RegistrationStep.Stay -> Unit
         RegistrationStep.Phone -> popBackStack(MsgrRoutes.REGISTER_PHONE, inclusive = false)
-        RegistrationStep.Code -> navigate(MsgrRoutes.REGISTER_CODE) { launchSingleTop = true }
-        RegistrationStep.Lock -> navigate(MsgrRoutes.REGISTER_LOCK) { launchSingleTop = true }
+        // Already on the screen (e.g. a wrong PIN answers Lock on the lock screen): stay, so its typed state survives.
+        RegistrationStep.Code ->
+            if (currentDestination?.route != MsgrRoutes.REGISTER_CODE) {
+                navigate(MsgrRoutes.REGISTER_CODE) { launchSingleTop = true }
+            }
+        RegistrationStep.Lock ->
+            if (currentDestination?.route != MsgrRoutes.REGISTER_LOCK) {
+                navigate(MsgrRoutes.REGISTER_LOCK) { launchSingleTop = true }
+            }
         RegistrationStep.Done ->
             navigate(MsgrRoutes.SHELL) {
                 popUpTo(graph.id) { inclusive = true }

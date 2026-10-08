@@ -11,15 +11,16 @@ msgr-android/
 ├── gradle/libs.versions.toml — the version catalog (single source of dependency versions)
 ├── gradle/wrapper/ — committed Gradle 8.11.1 wrapper
 ├── core/ — plain Kotlin/JVM module: protocol + domain logic, NO Android dependency
-│   ├── build.gradle.kts — JVM 17, allWarningsAsErrors, JUnit Platform
-│   ├── src/main/kotlin/app/msgr/core/ — BuildInfo.kt (version constant), log/Logger.kt (event names only), registration/ (HttpTransport seam, kotlinx.serialization wire models, RegistrationClient + typed failures, DeviceCredentials value)
-│   └── src/test/kotlin/app/msgr/core/ — JUnit 5 tests (BuildInfoTest.kt, registration/RegistrationClientTest.kt wire snapshots)
+│   ├── build.gradle.kts — JVM 17, allWarningsAsErrors, JUnit Platform, libsignal-client (JVM artifact, host natives) as `api`, java-test-fixtures
+│   ├── src/main/kotlin/app/msgr/core/ — BuildInfo.kt (version constant), log/Logger.kt (event names only), registration/ (HttpTransport seam, kotlinx.serialization wire models, RegistrationClient + typed failures, DeviceCredentials value), db/ (SqlExecutor seam, numbered Migration + SchemaMigrator — forward-only, refuses gaps/duplicates; MsgrMigrations = msgr.db schema), store/ (TofuTrustPolicy — the ONE trust-on-first-use rule; TofuInMemorySignalProtocolStore)
+│   ├── src/testFixtures/kotlin/app/msgr/core/store/ — ProtocolStoreContractTest: the abstract protocol-store contract (camelCase `open` methods, plain `check`s) run by both stores
+│   └── src/test/kotlin/app/msgr/core/ — JUnit 5 tests (BuildInfoTest.kt, registration/RegistrationClientTest.kt wire snapshots, db/SchemaMigratorTest, store/InMemoryProtocolStoreContractTest + TofuIdentityTest)
 ├── app/ — Android application module (applicationId app.msgr.android)
 │   ├── build.gradle.kts — AGP config, minify on release, lint warningsAsErrors, depends on :core
 │   ├── src/main/AndroidManifest.xml — INTERNET only, allowBackup=false, backup/extraction rules
-│   ├── src/main/kotlin/app/msgr/android/ — MainActivity.kt (Compose entry point), ui/theme/ (Tokens.kt: MsgrColors/MsgrDimens/MinTouchTarget/MsgrTheme — the ONE place for visual values; Type.kt: MsgrTypography), ui/nav/ (MsgrNavHost: registration graph or four-tab MsgrShell by stored credential), net/MsgrHttp (the ONE OkHttpClient, no interceptors), device/DeviceCredentialStore (sole reader of EncryptedSharedPreferences msgr.device), registration/ (RegistrationFlowState, libsignal DeviceKeys), ui/registration/ (phone/code/lock screens, SecureWindow FLAG_SECURE)
+│   ├── src/main/kotlin/app/msgr/android/ — MainActivity.kt (Compose entry point), ui/theme/ (Tokens.kt: MsgrColors/MsgrDimens/MinTouchTarget/MsgrTheme — the ONE place for visual values; Type.kt: MsgrTypography), ui/nav/ (MsgrNavHost: registration graph or four-tab MsgrShell by stored credential), net/MsgrHttp (the ONE OkHttpClient, no interceptors), device/DeviceCredentialStore (sole reader of EncryptedSharedPreferences msgr.device; also holds msgr.db's Keystore-wrapped key), db/ (MsgrDb: the ONE SQLCipher database msgr.db + single-writer dispatcher; DbKey: AES-256-GCM Keystore alias msgr.db wraps the 32-byte db key; SqlCipherProtocolStore: every libsignal store over msgr.db), registration/ (RegistrationFlowState, libsignal DeviceKeys), ui/registration/ (phone/code/lock screens, SecureWindow FLAG_SECURE)
 │   ├── src/{debug,release}/kotlin/app/msgr/android/log/ — MsgrLogger (android.util.Log in debug, no-op in release; the only package detekt lets touch Log)
-│   ├── src/test/ — JVM JUnit 5 tests (MsgrColorsTest); src/androidTest/ — instrumented tests (NavShellTest, CleartextBlockedTest, RegistrationE2eTest over TLS MockWebServer, RegistrationUiTest, FlagSecureTest)
+│   ├── src/test/ — JVM JUnit 5 tests (MsgrColorsTest); src/androidTest/ — instrumented tests (NavShellTest, CleartextBlockedTest, RegistrationE2eTest over TLS MockWebServer, RegistrationUiTest, FlagSecureTest; msgr.db: SqlCipherProtocolStoreContractTest (JUnit 4 subclass of :core's contract via testFixtures), MsgrDbEncryptionTest, ProtocolStoreRestartTest, DbKeyKeystoreTest; MsgrDbTestSupport)
 │   └── src/main/res/ — strings, colors, launcher icon, font/ (bundled OFL fonts), xml/ backup + data-extraction exclusion rules + network_security_config (no cleartext)
 ├── config/detekt/ — detekt.yml (ForbiddenMethodCall on Log/println/System.out) + fixtures/bad/ (CI-only signal fixture, -PdetektFixtures=true)
 ├── docs/manual-tests.md — manual checks that need a real device (MSGR-3.2 logcat leak check)
@@ -40,7 +41,7 @@ msgr-android/
 - The gate is exactly `./gradlew build check` (compile both modules, :core unit tests, Android lint warnings-as-errors, debug+release APKs); a non-zero exit is red — fix it, never bypass it.
 - :core is plain Kotlin/JVM with NO Android dependency (no android.*/androidx.* imports, no Android plugin) so it unit-tests on the JVM without an emulator; dependency direction is :app -> :core only, never the reverse.
 - All message content is end-to-end encrypted on device via libsignal; the server only ever relays ciphertext. Do not hand-roll protocol cryptography — the blueprint explicitly says reuse libsignal (accepting AGPL) rather than reimplement.
-- Nothing message-related is written to disk in plaintext; the local database will be SQLCipher.
+- Nothing message-related is written to disk in plaintext; the local database is SQLCipher (msgr.db), keyed by a 32-byte key stored only Keystore-wrapped. Every protocol-store call goes through MsgrDb.withStore (single-writer dispatcher); schema changes are a NEW numbered Migration, never an edit to a shipped one.
 - Device credentials (identity keys, registration secrets) live only in Android-Keystore-backed storage.
 - The app requests no permission beyond INTERNET; android:allowBackup=false and data_extraction_rules.xml / full_backup_content.xml exclude every domain from cloud backup and device transfer.
 - Sensitive screens set FLAG_SECURE to block screenshots.

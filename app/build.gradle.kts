@@ -73,6 +73,12 @@ android {
     }
 
     packaging {
+        resources {
+            // The :core test fixtures bring the JUnit 5 jars onto the androidTest classpath (MSGR-3.3-ANDROID's
+            // ProtocolStoreContractTest is a Jupiter class); six of them ship the same META-INF licence files,
+            // which the instrumented APK merge refuses as duplicates. Licences carry no runtime behaviour.
+            excludes += setOf("META-INF/LICENSE.md", "META-INF/LICENSE-notice.md")
+        }
         jniLibs {
             // libsignal-android ships a second, test-only native library (~75 MB per ABI) next to libsignal_jni.so;
             // nothing loads it in the app, so keep it out of every APK.
@@ -245,6 +251,11 @@ dependencies {
     implementation(libs.libsignal.android)
     // EncryptedSharedPreferences on a Keystore MasterKey: the only home of the device credential.
     implementation(libs.androidx.security.crypto)
+    // msgr.db (MSGR-3.3-ANDROID): SQLCipher Community Edition (BSD-style, native libsqlcipher.so per ABI) behind
+    // androidx SupportSQLiteOpenHelper, and the single-writer dispatcher every protocol-store call runs on.
+    implementation(libs.sqlcipher.android)
+    implementation(libs.androidx.sqlite)
+    implementation(libs.kotlinx.coroutines.core)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     testImplementation(libs.junit.jupiter)
@@ -256,5 +267,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.okhttp.mockwebserver)
     androidTestImplementation(libs.okhttp.tls)
+    // ProtocolStoreContractTest (MSGR-3.3-ANDROID), run on a device against SqlCipherProtocolStore.
+    androidTestImplementation(testFixtures(project(":core")))
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

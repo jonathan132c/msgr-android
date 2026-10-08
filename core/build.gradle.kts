@@ -3,6 +3,9 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.detekt)
     alias(libs.plugins.ktlint)
+    // The protocol-store CONTRACT (ProtocolStoreContractTest, MSGR-3.3-ANDROID) lives in src/testFixtures so the
+    // same suite runs here against the in-memory store and in :app's androidTest against SqlCipherProtocolStore.
+    `java-test-fixtures`
 }
 
 java {
@@ -44,6 +47,13 @@ tasks.withType<io.gitlab.arturbosch.detekt.Detekt>().configureEach {
 dependencies {
     // Pure-JVM JSON for the registration wire models; no Android artifact enters :core.
     implementation(libs.kotlinx.serialization.json)
+    // libsignal's JVM artifact (AGPL-3.0, host natives): the protocol stores and their contract are JVM-testable.
+    // `api` because the store types (SignalProtocolStore, IdentityKey, ...) are part of :core's public surface.
+    api(libs.libsignal.client)
+
+    // The contract carries JUnit 5 @Test annotations; consumers bring their own runner (JUnit 4 on a device), so the
+    // dependency stays implementation-scoped and never leaks onto :app's androidTest classpath.
+    testFixturesImplementation(libs.junit.jupiter)
 
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)

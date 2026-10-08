@@ -229,6 +229,24 @@ abstract class ProtocolStoreContractTest {
         check(kept.serialize().contentEquals(lastResort.serialize())) { "last-resort record changed (id ${kept.id})" }
     }
 
+    @Test
+    open fun removeKyberPreKeyDeletesAOneTimeOrALastResortKeyAndLeavesTheOthers() {
+        val (_, bob) = parties()
+        bob.store.storeKyberPreKey(7, bob.kyberRecord(7))
+        bob.store.storeKyberPreKey(8, bob.kyberRecord(8))
+        bob.store.storeLastResortKyberPreKey(LAST_RESORT_KYBER_ID, bob.kyberRecord(LAST_RESORT_KYBER_ID))
+
+        bob.store.removeKyberPreKey(7)
+        bob.store.removeKyberPreKey(LAST_RESORT_KYBER_ID)
+        bob.store.removeKyberPreKey(NEVER_STORED_KYBER_ID)
+
+        val reopened = reopen(bob.store)
+        check(!reopened.containsKyberPreKey(7)) { "one-time Kyber pre-key 7 survived removeKyberPreKey" }
+        check(!reopened.containsKyberPreKey(LAST_RESORT_KYBER_ID)) { "last-resort Kyber key survived removeKyberPreKey" }
+        val left = reopened.loadKyberPreKeys().map { it.id }
+        check(left == listOf(8)) { "Kyber pre-keys left after removing 7 and the last resort: $left" }
+    }
+
     /** One participant: its address and its store. */
     protected data class Party(
         val address: SignalProtocolAddress,
@@ -310,6 +328,7 @@ abstract class ProtocolStoreContractTest {
         const val DEVICE_ID = 1
         const val REGISTRATION_ID = 4242
         const val LAST_RESORT_KYBER_ID = 99
+        const val NEVER_STORED_KYBER_ID = 4242
 
         /** PreKeyBundle's "no one-time pre-key" id, as libsignal's own bundles use. */
         const val NO_PRE_KEY = -1

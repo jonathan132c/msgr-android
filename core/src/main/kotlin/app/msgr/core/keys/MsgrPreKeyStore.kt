@@ -4,10 +4,11 @@ import org.signal.libsignal.protocol.state.KyberPreKeyRecord
 import org.signal.libsignal.protocol.state.SignalProtocolStore
 
 /**
- * A libsignal [SignalProtocolStore] plus the two things [PreKeyManager] needs that libsignal's interfaces do not
- * offer (MSGR-3.4-ANDROID): the key_meta name/value table (id counters, refresh/rotation bookkeeping) and a
- * last-resort Kyber pre-key that a pre-key message never deletes. Declared in :core so the manager stays pure JVM;
- * both the in-memory store and :app's SqlCipherProtocolStore implement it, held together by the shared contract.
+ * A libsignal [SignalProtocolStore] plus what [PreKeyManager] needs that libsignal's interfaces do not offer
+ * (MSGR-3.4-ANDROID): the key_meta name/value table (id counters, refresh/rotation bookkeeping), a last-resort
+ * Kyber pre-key that a pre-key message never deletes, and deleting a Kyber pre-key the server refused. Declared in
+ * :core so the manager stays pure JVM; both the in-memory store and :app's SqlCipherProtocolStore implement it,
+ * held together by the shared contract.
  *
  * Every implementation must also delete a ONE-TIME Kyber pre-key in markKyberPreKeyUsed (after a successful
  * decrypt) and keep a last-resort one — libsignal's own in-memory store only records the use.
@@ -33,4 +34,10 @@ interface MsgrPreKeyStore : SignalProtocolStore {
         kyberPreKeyId: Int,
         record: KyberPreKeyRecord,
     )
+
+    /**
+     * Deletes Kyber pre-key [kyberPreKeyId] whether one-time or last-resort; a no-op when it is absent. Only for a
+     * key the server definitively refused (PreKeyManager discards a rejected batch) — never for a published key.
+     */
+    fun removeKyberPreKey(kyberPreKeyId: Int)
 }

@@ -252,6 +252,11 @@ class SqlCipherProtocolStore(
         )
     }
 
+    /** Deletes a Kyber pre-key of either kind: only for a key the server refused, never a published one. */
+    override fun removeKyberPreKey(kyberPreKeyId: Int) {
+        db.execSQL("DELETE FROM kyber_prekeys WHERE key_id = ?", arrayOf<Any?>(kyberPreKeyId))
+    }
+
     /** A one-time Kyber pre-key is deleted on use, so it can never be used twice; a last-resort key is kept. */
     override fun markKyberPreKeyUsed(
         kyberPreKeyId: Int,

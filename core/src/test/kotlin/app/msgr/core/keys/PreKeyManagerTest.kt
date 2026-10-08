@@ -283,6 +283,71 @@ class PreKeyManagerTest {
     }
 
     @Test
+    fun `after a 409 the rejected batch is deleted and no later trigger sends anything`() {
+        uploaded()
+        now = T0 + 2 * HOUR
+        transport.script(
+            "GET /keys/count" to counts(oneTime = 9, pqOneTime = 5),
+            "PUT /keys" to HttpResponse(409, """{"error":{"code":"IDENTITY_MISMATCH"}}"""),
+        )
+
+        assertEquals(PreKeyUploadResult.IdentityMismatch, manager.refresh())
+
+        val body = puts().single().json()
+        val keptPreKeys = body.keyIds("oneTimePreKeys").filter(store::containsPreKey)
+        assertEquals(emptyList<Int>(), keptPreKeys, "rejected one-time keys still stored")
+        val keptKyber = body.keyIds("pqOneTimePreKeys").filter(store::containsKyberPreKey)
+        assertEquals(emptyList<Int>(), keptKyber, "rejected Kyber keys still stored")
+
+        transport.requests.clear()
+        now += 3 * DAY
+        val again = manager.refresh()
+        assertEquals(PreKeyUploadResult.IdentityMismatch, again, "refresh after a 409 returned $again")
+        assertEquals(emptyList<HttpRequest>(), transport.requests, "requests sent after a 409: ${transport.requests}")
+    }
+
+    @Test
+    fun `an initial upload the server rejects deletes its whole batch and backs off for an hour`() {
+        transport.script("PUT /keys" to HttpResponse(500, "{}"))
+
+        val result = manager.initialUpload()
+
+        assertEquals(PreKeyUploadResult.Unexpected(500), result, "initialUpload returned $result")
+        val body = puts().single().json()
+        val signedId = body.getValue("signedPreKey").jsonObject.getValue("keyId").jsonPrimitive.int
+        assertFalse(store.containsSignedPreKey(signedId), "rejected signed pre-key $signedId still stored")
+        assertEquals(emptyList<Int>(), body.keyIds("oneTimePreKeys").filter(store::containsPreKey))
+        val kyberLeft = store.loadKyberPreKeys().map { it.id }
+        assertEquals(emptyList<Int>(), kyberLeft, "Kyber keys (incl. last resort) left after a rejection")
+
+        transport.requests.clear()
+        now = T0 + 30 * MINUTE
+        val backedOff = manager.refresh()
+        assertEquals(PreKeyUploadResult.Throttled, backedOff, "refresh 30 min after a rejection returned $backedOff")
+        assertEquals(emptyList<HttpRequest>(), transport.requests, "requests sent while backing off")
+
+        now = T0 + HOUR
+        transport.script("GET /keys/count" to counts(oneTime = 0, pqOneTime = 0), "PUT /keys" to ok())
+        assertEquals(PreKeyUploadResult.Success, manager.refresh(), "retry an hour after the rejection")
+    }
+
+    @Test
+    fun `a key count outside 0 to 100 is Unexpected and generates nothing`() {
+        uploaded()
+        val before = store.loadKyberPreKeys().size
+        listOf(-5 to 100, 100 to -1, 101 to 100, 100 to Int.MIN_VALUE).forEachIndexed { i, (oneTime, pqOneTime) ->
+            now = T0 + (2 + 2 * i) * HOUR
+            transport.script("GET /keys/count" to counts(oneTime, pqOneTime))
+
+            val result = manager.refresh()
+
+            assertEquals(PreKeyUploadResult.Unexpected(200), result, "counts $oneTime/$pqOneTime returned $result")
+        }
+        assertEquals(emptyList<HttpRequest>(), puts(), "PUT /keys issued for an out-of-range count")
+        assertEquals(before, store.loadKyberPreKeys().size, "Kyber keys generated for an out-of-range count")
+    }
+
+    @Test
     fun `pre-key ids wrap from 0xFFFFFF back to 1`() {
         uploaded()
         now = T0 + 2 * HOUR

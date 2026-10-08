@@ -11,13 +11,13 @@ sealed interface PreKeyUploadResult {
     /** refresh() ran less than an hour ago (key_meta last_refresh_at); no request was sent. */
     data object Throttled : PreKeyUploadResult
 
-    /** 409: the server holds a different identity key for this device. Never retried. */
+    /** 409: the server holds a different identity key for this device. Remembered in key_meta; never retried. */
     data object IdentityMismatch : PreKeyUploadResult
 
     /** No HTTP response arrived (offline, DNS, TLS, no device credential); the next trigger retries. */
     data object NetworkUnavailable : PreKeyUploadResult
 
-    /** Any other status, or a body that did not match the wire contract. */
+    /** Any other status, or a body (or key count) outside the wire contract; refresh() backs off for an hour. */
     data class Unexpected(
         val status: Int,
     ) : PreKeyUploadResult

@@ -83,6 +83,9 @@ class SqlCipherProtocolStoreContractTest : ProtocolStoreContractTest() {
     @Test
     override fun aOneTimeKyberPreKeyIsDeletedOnUseButTheLastResortOneIsKept() = super.aOneTimeKyberPreKeyIsDeletedOnUseButTheLastResortOneIsKept()
 
+    @Test
+    override fun removeKyberPreKeyDeletesAOneTimeOrALastResortKeyAndLeavesTheOthers() = super.removeKyberPreKeyDeletesAOneTimeOrALastResortKeyAndLeavesTheOthers()
+
     private companion object {
         const val KEY_BYTES = 32
     }

@@ -39,34 +39,58 @@ class PreKeyManager(
      * already holds (a lost response may have delivered the previous attempt), so it never overfills a pool.
      */
     fun initialUpload(): PreKeyUploadResult {
+        if (store.readMeta(META_IDENTITY_MISMATCH) != null) return PreKeyUploadResult.IdentityMismatch
         val retry = store.readMeta(META_INITIAL_UPLOAD_ATTEMPTED) != null
-        return when (val fetched = if (retry) fetchCounts() else Fetched.Counts(EMPTY_POOLS)) {
-            is Fetched.Failed -> fetched.result
-            is Fetched.Counts -> uploadInitial(fetched.counts)
-        }
+        val result =
+            when (val fetched = if (retry) fetchCounts() else Fetched.Counts(EMPTY_POOLS)) {
+                is Fetched.Failed -> fetched.result
+                is Fetched.Counts -> uploadInitial(fetched.counts)
+            }
+        return remember(result)
     }
 
     /**
      * The periodic check, at most once an hour (key_meta last_refresh_at): finishes a pending [initialUpload] if
      * there is one, deletes signed pre-keys retired more than [SIGNED_RETENTION_MS] ago, rotates the signed pre-key
      * once it is older than [SIGNED_ROTATION_MS], then asks GET /keys/count and refills each one-time pool that is
-     * below [REFILL_THRESHOLD] back to [POOL_SIZE]. Stops at the first failure; a 409 is
-     * [PreKeyUploadResult.IdentityMismatch] and is not retried. Public for MSGR-3.7-ANDROID, which calls it on every
-     * WebSocket connect.
+     * below [REFILL_THRESHOLD] back to [POOL_SIZE]. Stops at the first failure. A 409 is
+     * [PreKeyUploadResult.IdentityMismatch] and is remembered (key_meta identity_mismatch_at): every later call
+     * returns it without sending anything. Any other answered failure backs off for [REFRESH_INTERVAL_MS]
+     * (key_meta last_failure_at); a NetworkUnavailable does not, so an offline device retries on the next trigger.
+     * Public for MSGR-3.7-ANDROID, which calls it on every WebSocket connect.
      */
     fun refresh(): PreKeyUploadResult {
         val now = clock()
         val last = store.readMeta(META_LAST_REFRESH_AT)?.toLongOrNull()
+        val failed = store.readMeta(META_LAST_FAILURE_AT)?.toLongOrNull()
         return when {
+            store.readMeta(META_IDENTITY_MISMATCH) != null -> PreKeyUploadResult.IdentityMismatch
+            failed != null && now - failed in 0 until REFRESH_INTERVAL_MS -> PreKeyUploadResult.Throttled
             store.readMeta(META_INITIAL_UPLOAD_DONE) == null -> initialUpload()
             last != null && now - last in 0 until REFRESH_INTERVAL_MS -> PreKeyUploadResult.Throttled
             else -> {
                 retired.deleteExpired(now)
                 val result = rotateIfDue(now).then { refillPools(now) }
                 if (result == PreKeyUploadResult.Success) store.writeMeta(META_LAST_REFRESH_AT, now.toString())
-                result
+                remember(result)
             }
         }
+    }
+
+    /**
+     * Records a failure the server ANSWERED so no trigger repeats it at once: a 409 for good (the server holds
+     * another identity — only re-registration, which starts a fresh msgr.db, clears it), anything else for an
+     * hour. A success clears the backoff. Returns [result].
+     */
+    private fun remember(result: PreKeyUploadResult): PreKeyUploadResult {
+        val now = clock().toString()
+        when (result) {
+            PreKeyUploadResult.Success -> store.removeMeta(META_LAST_FAILURE_AT)
+            PreKeyUploadResult.IdentityMismatch -> store.writeMeta(META_IDENTITY_MISMATCH, now)
+            is PreKeyUploadResult.Unexpected -> store.writeMeta(META_LAST_FAILURE_AT, now)
+            PreKeyUploadResult.NetworkUnavailable, PreKeyUploadResult.Throttled -> Unit
+        }
+        return result
     }
 
     private fun uploadInitial(counts: KeyCountResponse): PreKeyUploadResult {
@@ -77,14 +101,17 @@ class PreKeyManager(
         val oneTime = generator.preKeys((POOL_SIZE - counts.oneTime).coerceAtLeast(0))
         val pqOneTime = generator.kyberPreKeys((POOL_SIZE - counts.pqOneTime).coerceAtLeast(0), now)
 
-        val result = upload(signed = signed, lastResort = lastResort, oneTime = oneTime, pqOneTime = pqOneTime)
-        if (result == PreKeyUploadResult.Success) {
-            adoptSignedPreKey(signed.id, now)
-            store.writeMeta(META_INITIAL_UPLOAD_DONE, now.toString())
-            store.writeMeta(META_LAST_REFRESH_AT, now.toString())
-        } else {
+        val batch = Batch(signed = signed, lastResort = lastResort, oneTime = oneTime, pqOneTime = pqOneTime)
+        val result = upload(batch)
+        when {
+            result == PreKeyUploadResult.Success -> {
+                adoptSignedPreKey(signed.id, now)
+                store.writeMeta(META_INITIAL_UPLOAD_DONE, now.toString())
+                store.writeMeta(META_LAST_REFRESH_AT, now.toString())
+            }
+            result.refused -> batch.discardFrom(store)
             // Possibly delivered (a lost response), so kept for the retention window, then deleted.
-            retired.retire(signed.id, now)
+            else -> retired.retire(signed.id, now)
         }
         return result
     }
@@ -92,8 +119,13 @@ class PreKeyManager(
     private fun rotateIfDue(now: Long): PreKeyUploadResult {
         if (!signedPreKeyDue(now)) return PreKeyUploadResult.Success
         val signed = generator.signedPreKey(now)
-        val result = upload(signed = signed, oneTime = emptyList(), pqOneTime = emptyList())
-        if (result == PreKeyUploadResult.Success) adoptSignedPreKey(signed.id, now) else retired.retire(signed.id, now)
+        val batch = Batch(signed = signed)
+        val result = upload(batch)
+        when {
+            result == PreKeyUploadResult.Success -> adoptSignedPreKey(signed.id, now)
+            result.refused -> batch.discardFrom(store)
+            else -> retired.retire(signed.id, now)
+        }
         return result
     }
 
@@ -112,7 +144,8 @@ class PreKeyManager(
             if (oneTime.isEmpty() && pqOneTime.isEmpty()) {
                 PreKeyUploadResult.Success
             } else {
-                upload(oneTime = oneTime, pqOneTime = pqOneTime)
+                val batch = Batch(oneTime = oneTime, pqOneTime = pqOneTime)
+                upload(batch).also { if (it.refused) batch.discardFrom(store) }
             }
         }
     }
@@ -141,22 +174,17 @@ class PreKeyManager(
         store.writeMeta(META_SIGNED_PREKEY_ID, id.toString())
     }
 
-    private fun upload(
-        signed: SignedPreKeyRecord? = null,
-        lastResort: KyberPreKeyRecord? = null,
-        oneTime: List<PreKeyRecord>,
-        pqOneTime: List<KyberPreKeyRecord>,
-    ): PreKeyUploadResult {
+    private fun upload(batch: Batch): PreKeyUploadResult {
         val body =
             UploadKeysRequest(
                 identityKey = b64(store.identityKeyPair.publicKey.serialize()),
                 signedPreKey =
-                signed?.let {
+                batch.signed?.let {
                     SignedKeyBody(it.id, b64(it.keyPair.publicKey.serialize()), b64(it.signature))
                 },
-                pqLastResortPreKey = lastResort?.let(::kyberBody),
-                oneTimePreKeys = oneTime.map { OneTimeKeyBody(it.id, b64(it.keyPair.publicKey.serialize())) },
-                pqOneTimePreKeys = pqOneTime.map(::kyberBody),
+                pqLastResortPreKey = batch.lastResort?.let(::kyberBody),
+                oneTimePreKeys = batch.oneTime.map { OneTimeKeyBody(it.id, b64(it.keyPair.publicKey.serialize())) },
+                pqOneTimePreKeys = batch.pqOneTime.map(::kyberBody),
             )
         val request = HttpRequest(HttpMethod.PUT, KEYS_PATH, KeysJson.encodeToString(body), authenticated = true)
         val status =
@@ -183,7 +211,14 @@ class PreKeyManager(
             }
         return try {
             if (response.status in HTTP_OK until HTTP_MULTIPLE_CHOICES) {
-                Fetched.Counts(KeysJson.decodeFromString<KeyCountResponse>(response.body))
+                val counts = KeysJson.decodeFromString<KeyCountResponse>(response.body)
+                // A count outside 0..POOL_SIZE breaks the wire contract like a malformed body: trusted, a negative
+                // one would make refillPools generate (and store) an unbounded number of keys.
+                if (counts.oneTime in 0..POOL_SIZE && counts.pqOneTime in 0..POOL_SIZE) {
+                    Fetched.Counts(counts)
+                } else {
+                    Fetched.Failed(PreKeyUploadResult.Unexpected(response.status))
+                }
             } else {
                 Fetched.Failed(PreKeyUploadResult.Unexpected(response.status))
             }
@@ -193,10 +228,24 @@ class PreKeyManager(
         }
     }
 
-    /** Runs [next] only when this step succeeded; otherwise the first failure is the result. */
-    private inline fun PreKeyUploadResult.then(next: () -> PreKeyUploadResult): PreKeyUploadResult {
-        val succeeded = this == PreKeyUploadResult.Success
-        return if (succeeded) next() else this
+    /** One PUT /keys worth of records, all stored before the upload. */
+    private class Batch(
+        val signed: SignedPreKeyRecord? = null,
+        val lastResort: KyberPreKeyRecord? = null,
+        val oneTime: List<PreKeyRecord> = emptyList(),
+        val pqOneTime: List<KyberPreKeyRecord> = emptyList(),
+    ) {
+        /**
+         * Deletes every record of a batch the server REFUSED (it answered with a non-2xx status, so it published
+         * none of them): kept, they would be private keys no peer can ever use, and a failing trigger would pile
+         * up a new batch each time. A batch whose PUT got no answer is NOT discarded — the server may hold it.
+         */
+        fun discardFrom(store: MsgrPreKeyStore) {
+            signed?.let { store.removeSignedPreKey(it.id) }
+            lastResort?.let { store.removeKyberPreKey(it.id) }
+            oneTime.forEach { store.removePreKey(it.id) }
+            pqOneTime.forEach { store.removeKyberPreKey(it.id) }
+        }
     }
 
     private sealed interface Fetched {
@@ -234,6 +283,12 @@ class PreKeyManager(
 
         /** key_meta: set once an initial upload was attempted, so a retry checks the server's counts first. */
         const val META_INITIAL_UPLOAD_ATTEMPTED = "initial_upload_attempted"
+
+        /** key_meta: set (epoch ms) when PUT /keys answered 409; from then on nothing is sent (never retried). */
+        const val META_IDENTITY_MISMATCH = "identity_mismatch_at"
+
+        /** key_meta: epoch ms of the last failure the server answered; refresh() backs off for an hour after it. */
+        const val META_LAST_FAILURE_AT = "last_failure_at"
 
         /** Keys per one-time pool after an upload; MSGR-1.5-SERVER rejects a batch that would exceed it. */
         const val POOL_SIZE = 100
@@ -294,6 +349,16 @@ internal fun kyberPublicKeyFromWire(wire: ByteArray): ByteArray {
     require(wire.size == KYBER_1024_RAW_PUBLIC_KEY_BYTES) { "Kyber wire key is ${wire.size} bytes" }
     return byteArrayOf(KYBER_1024_TYPE_BYTE) + wire
 }
+
+/** Runs [next] only when this step succeeded; otherwise the first failure is the result. */
+private inline fun PreKeyUploadResult.then(next: () -> PreKeyUploadResult): PreKeyUploadResult {
+    val succeeded = this == PreKeyUploadResult.Success
+    return if (succeeded) next() else this
+}
+
+/** True when the server answered and refused the upload; a NetworkUnavailable may have been delivered. */
+private val PreKeyUploadResult.refused: Boolean
+    get() = this == PreKeyUploadResult.IdentityMismatch || this is PreKeyUploadResult.Unexpected
 
 private fun b64(bytes: ByteArray): String = Base64.getEncoder().encodeToString(bytes)
 

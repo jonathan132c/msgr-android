@@ -123,6 +123,12 @@ class TofuInMemorySignalProtocolStore(
     }
 
     @Synchronized
+    override fun removeKyberPreKey(kyberPreKeyId: Int) {
+        kyberPreKeys.remove(kyberPreKeyId)
+        lastResortKyberIds.remove(kyberPreKeyId)
+    }
+
+    @Synchronized
     override fun loadKyberPreKey(kyberPreKeyId: Int): KyberPreKeyRecord = KyberPreKeyRecord(
         kyberPreKeys[kyberPreKeyId] ?: throw InvalidKeyIdException("no Kyber pre-key with id $kyberPreKeyId"),
     )

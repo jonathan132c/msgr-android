@@ -11,7 +11,8 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 
 /**
- * The shell root's SecureWindowWhen (MSGR-3.5-ANDROID): with block_screenshots on, the chat shell holds FLAG_SECURE.
+ * The shell root's SecureWindowWhen (MSGR-3.5-ANDROID): with block_screenshots on, the chat shell holds FLAG_SECURE,
+ * and it sets or clears the flag as the setting changes while the shell is showing.
  * (Off — the default — is FlagSecureRegisteredTest, which must keep passing unchanged.)
  */
 @RunWith(AndroidJUnit4::class)
@@ -41,4 +42,22 @@ class BlockScreenshotsTest {
             }
         }
     }
+
+    @Test
+    fun theShellFollowsBlockScreenshotsWhileItIsShowing() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.awaitNode(heading("Chats"))
+            val store = MsgrSettingsStore.get(targetContext())
+            store.setBlockScreenshots(true)
+            compose.waitUntil(ASYNC_TIMEOUT_MS) { scenario.isSecure() }
+            store.setBlockScreenshots(false)
+            compose.waitUntil(ASYNC_TIMEOUT_MS) { !scenario.isSecure() }
+        }
+    }
+}
+
+private fun ActivityScenario<MainActivity>.isSecure(): Boolean {
+    var secure = false
+    onActivity { secure = (it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0 }
+    return secure
 }

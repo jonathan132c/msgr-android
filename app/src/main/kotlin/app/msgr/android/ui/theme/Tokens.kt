@@ -117,6 +117,9 @@ object MsgrDimens {
     val fabCorner = 20.dp
     val fabGlyphSize = 24.dp
 
+    /** Room below the chat list's last row so it scrolls clear of the FAB (56dp FAB + its 16dp Scaffold margin). */
+    val fabClearance = 72.dp
+
     /** Vertical gap between the empty state / sheet elements. */
     val emptyStateTopPadding = 48.dp
 }

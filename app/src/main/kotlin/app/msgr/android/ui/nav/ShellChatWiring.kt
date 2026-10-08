@@ -2,7 +2,8 @@ package app.msgr.android.ui.nav
 
 import android.net.Uri
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
@@ -39,11 +40,18 @@ internal fun NewConversation(
     )
 }
 
-/** block_screenshots from the encrypted settings (default off; MSGR-3.8-ANDROID adds the switch that sets it). */
+/**
+ * block_screenshots from the encrypted settings (default off; MSGR-3.8-ANDROID adds the switch that sets it), followed
+ * live so a change made inside the shell sets or clears FLAG_SECURE at once. The store opens off the main thread
+ * (MainActivity warms it at launch); until it has, the last known value — or off — applies.
+ */
 @Composable
 internal fun rememberBlockScreenshots(): Boolean {
     val context = LocalContext.current.applicationContext
-    return remember(context) { MsgrSettingsStore.get(context).blockScreenshots() }
+    val block by produceState(MsgrSettingsStore.peek()?.blockScreenshots() ?: false, context) {
+        MsgrSettingsStore.load(context).blockScreenshotsState.collect { value = it }
+    }
+    return block
 }
 
 internal fun NavHostController.openConversation(id: String) {

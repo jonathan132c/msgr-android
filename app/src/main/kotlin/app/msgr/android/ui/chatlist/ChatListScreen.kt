@@ -6,6 +6,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -116,7 +117,11 @@ fun ChatListScreen(
             val visible = ChatListFilter.visible(rows, ui.filter, ui.query)
             val hasChats = rows.any { !it.request }
             if (hasChats) {
-                LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f).testTag(ChatListTags.LIST)) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().weight(1f).testTag(ChatListTags.LIST),
+                    // The New-message FAB floats over the list's end; this lets the last row's time and badge clear it.
+                    contentPadding = PaddingValues(bottom = MsgrDimens.fabClearance),
+                ) {
                     items(visible, key = { it.id }) { row ->
                         ChatRow(row = row, folders = ui.folders, formatter = formatter, actions = actions.row)
                     }

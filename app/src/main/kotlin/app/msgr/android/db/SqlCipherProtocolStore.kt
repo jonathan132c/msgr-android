@@ -2,6 +2,7 @@ package app.msgr.android.db
 
 import android.database.Cursor
 import androidx.sqlite.db.SupportSQLiteDatabase
+import app.msgr.core.keys.MsgrPreKeyStore
 import app.msgr.core.store.StoredIdentity
 import app.msgr.core.store.TofuTrustPolicy
 import app.msgr.core.store.TofuWrite
@@ -17,7 +18,6 @@ import org.signal.libsignal.protocol.state.IdentityKeyStore.IdentityChange
 import org.signal.libsignal.protocol.state.KyberPreKeyRecord
 import org.signal.libsignal.protocol.state.PreKeyRecord
 import org.signal.libsignal.protocol.state.SessionRecord
-import org.signal.libsignal.protocol.state.SignalProtocolStore
 import org.signal.libsignal.protocol.state.SignedPreKeyRecord
 import java.util.Base64
 import java.util.UUID
@@ -26,7 +26,9 @@ import java.util.UUID
  * Every libsignal store — identities, sessions, one-time/signed/Kyber pre-keys and sender keys — over the seven
  * tables of msgr.db (MSGR-3.3-ANDROID), an SQLCipher database, so protocol state survives restarts and never
  * touches disk in plaintext. The identity key pair and registration id are read from key_meta, where MsgrDb moved
- * them from the device-credential preferences on first open.
+ * them from the device-credential preferences on first open. It is also :core's [MsgrPreKeyStore] (MSGR-3.4-ANDROID):
+ * PreKeyManager's counters and rotation bookkeeping live in key_meta, and the last-resort Kyber pre-key is the
+ * kyber_prekeys row with last_resort = 1 — columns Migration 0001 already created.
  *
  * Remote identities follow :core's [TofuTrustPolicy], the same policy the in-memory store uses. Production code
  * reaches this store only through [MsgrDb.withStore], i.e. on the single-writer dispatcher. No method logs: a
@@ -38,7 +40,7 @@ import java.util.UUID
 class SqlCipherProtocolStore(
     private val db: SupportSQLiteDatabase,
     private val clock: () -> Long = System::currentTimeMillis,
-) : SignalProtocolStore {
+) : MsgrPreKeyStore {
     private val seededIdentity: IdentityKeyPair by lazy {
         IdentityKeyPair(Base64.getDecoder().decode(requireMeta(META_IDENTITY_KEY_PAIR)))
     }
@@ -239,10 +241,18 @@ class SqlCipherProtocolStore(
         return exists(sql, kyberPreKeyId)
     }
 
-    /**
-     * A one-time Kyber pre-key is deleted on use, so it can never be used twice. A last-resort key (none is stored
-     * through this interface yet) is kept and stamped with used_at.
-     */
+    /** Stores the LAST-RESORT Kyber pre-key (last_resort = 1): markKyberPreKeyUsed only stamps its used_at. */
+    override fun storeLastResortKyberPreKey(
+        kyberPreKeyId: Int,
+        record: KyberPreKeyRecord,
+    ) {
+        db.execSQL(
+            "INSERT OR REPLACE INTO kyber_prekeys (key_id, record, last_resort, used_at) VALUES (?, ?, 1, NULL)",
+            arrayOf<Any?>(kyberPreKeyId, record.serialize()),
+        )
+    }
+
+    /** A one-time Kyber pre-key is deleted on use, so it can never be used twice; a last-resort key is kept. */
     override fun markKyberPreKeyUsed(
         kyberPreKeyId: Int,
         signedPreKeyId: Int,
@@ -255,6 +265,21 @@ class SqlCipherProtocolStore(
                 arrayOf<Any?>(clock(), kyberPreKeyId),
             )
         }
+    }
+
+    // --- key_meta (MsgrPreKeyStore) ---
+
+    override fun readMeta(name: String): String? = readMeta(db, name)
+
+    override fun writeMeta(
+        name: String,
+        value: String,
+    ) {
+        db.execSQL(INSERT_META, arrayOf<Any?>(name, value))
+    }
+
+    override fun removeMeta(name: String) {
+        db.execSQL("DELETE FROM key_meta WHERE name = ?", arrayOf<Any?>(name))
     }
 
     // --- SenderKeyStore ---
@@ -346,6 +371,7 @@ class SqlCipherProtocolStore(
         const val META_REGISTRATION_ID = "registration_id"
 
         private const val PRIMARY_DEVICE_ID = 1
+        private const val INSERT_META = "INSERT OR REPLACE INTO key_meta (name, value) VALUES (?, ?)"
 
         /** Writes this device's identity into key_meta (verbatim bytes, base64): what the store is seeded with. */
         fun seedIdentity(
@@ -353,10 +379,9 @@ class SqlCipherProtocolStore(
             identityKeyPair: ByteArray,
             registrationId: Int,
         ) {
-            val insert = "INSERT OR REPLACE INTO key_meta (name, value) VALUES (?, ?)"
             val encoded = Base64.getEncoder().encodeToString(identityKeyPair)
-            db.execSQL(insert, arrayOf<Any?>(META_IDENTITY_KEY_PAIR, encoded))
-            db.execSQL(insert, arrayOf<Any?>(META_REGISTRATION_ID, registrationId.toString()))
+            db.execSQL(INSERT_META, arrayOf<Any?>(META_IDENTITY_KEY_PAIR, encoded))
+            db.execSQL(INSERT_META, arrayOf<Any?>(META_REGISTRATION_ID, registrationId.toString()))
         }
 
         /** The key_meta value [name], or null. */

@@ -1,0 +1,227 @@
+package app.msgr.android.ui.chatlist
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import app.msgr.android.R
+import app.msgr.android.ui.theme.MsgrColors
+import app.msgr.android.ui.theme.MsgrDimens
+import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.core.chatlist.ChatListFormat
+import app.msgr.core.chatlist.ChatTimeFormatter
+import app.msgr.core.chatlist.ConversationKind
+import app.msgr.core.chatlist.ConversationRow
+
+/**
+ * One conversation: initials avatar (a note for Note to Self), title with the time — or "Pinned", where the canvas
+ * puts it for a pinned row — and the one-line preview with its unread or "@" badge. Long-press opens the row menu.
+ */
+// combinedClickable: the long-press menu is the ticket's interaction, and foundation still marks it experimental.
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun ChatRow(
+    row: ConversationRow,
+    folders: List<String>,
+    formatter: ChatTimeFormatter,
+    actions: ChatRowActions,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            modifier =
+            Modifier
+                .fillMaxWidth()
+                .height(MsgrDimens.chatRowHeight)
+                .testTag(ChatListTags.row(row.id))
+                .combinedClickable(onClick = { actions.open(row) }, onLongClick = { menuOpen = true })
+                .padding(horizontal = MsgrDimens.screenHorizontalPadding),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(MsgrDimens.chatRowGap),
+        ) {
+            Avatar(row)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(MsgrDimens.chatRowLineGap),
+            ) {
+                TitleLine(row, formatter)
+                PreviewLine(row)
+            }
+        }
+        RowMenu(row = row, folders = folders, expanded = menuOpen, onClose = { menuOpen = false }, actions = actions)
+    }
+}
+
+@Composable
+private fun Avatar(row: ConversationRow) {
+    Box(
+        modifier =
+        Modifier
+            .size(MsgrDimens.avatarSize)
+            .clip(RoundedCornerShape(MsgrDimens.avatarCorner))
+            .background(MsgrColors.surface2),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (row.kind == ConversationKind.Self) {
+            Icon(imageVector = ChatListIcons.note, contentDescription = null, tint = MsgrColors.text)
+        } else {
+            Text(
+                text = ChatListFormat.initials(ChatListFormat.displayTitle(row)),
+                style = MsgrTypography.bodyStrong,
+                color = MsgrColors.text,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TitleLine(
+    row: ConversationRow,
+    formatter: ChatTimeFormatter,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(MsgrDimens.chatRowColumnGap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = ChatListFormat.displayTitle(row),
+            style = MsgrTypography.rowTitle,
+            color = MsgrColors.text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        val trailing =
+            when {
+                row.pinned -> stringResource(R.string.chat_list_pinned)
+                else -> row.lastMessageAt?.let(formatter::format)
+            }
+        if (trailing != null) {
+            Text(
+                text = trailing,
+                style = MsgrTypography.caption,
+                color = if (row.unreadCount > 0 && !row.pinned) MsgrColors.accent else MsgrColors.muted,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PreviewLine(row: ConversationRow) {
+    val preview = ChatListFormat.preview(row)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(MsgrDimens.chatRowColumnGap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = preview.text,
+            style = MsgrTypography.body,
+            color = if (preview.isDraft) MsgrColors.warn else MsgrColors.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        when {
+            ChatListFormat.hasMention(row) -> Badge(stringResource(R.string.chat_list_mention_badge))
+            row.unreadCount > 0 -> Badge(row.unreadCount.toString())
+        }
+    }
+}
+
+/** The accent pill on the preview line: the unread count, or "@" for a mention. */
+@Composable
+private fun Badge(text: String) {
+    Box(
+        modifier =
+        Modifier
+            .heightIn(min = MsgrDimens.badgeSize)
+            .widthIn(min = MsgrDimens.badgeSize)
+            .clip(RoundedCornerShape(MsgrDimens.badgeCorner))
+            .background(MsgrColors.accent)
+            .padding(horizontal = MsgrDimens.badgeHorizontalPadding),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text = text, style = MsgrTypography.badge, color = MsgrColors.onAccent)
+    }
+}
+
+/** Pin / Unpin, Mute / Unmute, Mark as read, Move to folder (then the folder list), Delete (local only). */
+@Composable
+private fun RowMenu(
+    row: ConversationRow,
+    folders: List<String>,
+    expanded: Boolean,
+    onClose: () -> Unit,
+    actions: ChatRowActions,
+) {
+    var choosingFolder by remember { mutableStateOf(false) }
+    val close = {
+        choosingFolder = false
+        onClose()
+    }
+    DropdownMenu(expanded = expanded, onDismissRequest = close) {
+        if (choosingFolder) {
+            (listOf<String?>(null) + folders).forEach { folder ->
+                MenuItem(folder ?: stringResource(R.string.chat_list_no_folder)) {
+                    actions.moveToFolder(row, folder)
+                    close()
+                }
+            }
+        } else {
+            val pin = if (row.pinned) R.string.chat_list_unpin else R.string.chat_list_pin
+            MenuItem(stringResource(pin)) {
+                actions.setPinned(row, !row.pinned)
+                close()
+            }
+            val mute = if (row.muted) R.string.chat_list_unmute else R.string.chat_list_mute
+            MenuItem(stringResource(mute)) {
+                actions.setMuted(row, !row.muted)
+                close()
+            }
+            MenuItem(stringResource(R.string.chat_list_mark_read)) {
+                actions.markRead(row)
+                close()
+            }
+            MenuItem(stringResource(R.string.chat_list_move_to_folder)) { choosingFolder = true }
+            MenuItem(stringResource(R.string.chat_list_delete)) {
+                actions.delete(row)
+                close()
+            }
+        }
+    }
+}
+
+@Composable
+private fun MenuItem(
+    text: String,
+    onClick: () -> Unit,
+) {
+    DropdownMenuItem(text = { Text(text = text, style = MsgrTypography.body) }, onClick = onClick)
+}

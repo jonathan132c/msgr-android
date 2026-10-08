@@ -1,0 +1,62 @@
+package app.msgr.core.chatlist
+
+/** What a conversation is with; stored as the conversations.kind TEXT the migration's CHECK allows. */
+enum class ConversationKind(
+    val sql: String,
+) {
+    Direct("direct"),
+    Group("group"),
+    Self("self"),
+    ;
+
+    /** Lookup from the stored TEXT. */
+    companion object {
+        /** The kind stored as [sql]; an unknown value reads as [Direct] rather than hiding the row. */
+        fun fromSql(sql: String?): ConversationKind = entries.firstOrNull { it.sql == sql } ?: Direct
+    }
+}
+
+/** What the last message was, as stored in conversations.preview_kind; decides how the preview line reads. */
+enum class PreviewKind(
+    val sql: String,
+) {
+    Text("text"),
+    Voice("voice"),
+    Photos("photos"),
+    MissedCall("missed_call"),
+    File("file"),
+    ;
+
+    /** Lookup from the stored TEXT. */
+    companion object {
+        /** The kind stored as [sql], or null for a kind this build does not know (the preview text is shown). */
+        fun fromSql(sql: String?): PreviewKind? = entries.firstOrNull { it.sql == sql }
+    }
+}
+
+/**
+ * One row of msgr.db's conversations table (migration 0002, MSGR-3.5-ANDROID). Plain data so the chat-list rules
+ * (ordering, filters, preview strings, times) live in :core and unit-test on the JVM.
+ *
+ * [previewMeta] is a small JSON object whose keys depend on [previewKind]: `durationMs` (voice), `sender` and
+ * `count` (photos), `fileName` (file), and `mention: true` when the last message mentions this user.
+ */
+data class ConversationRow(
+    val id: String,
+    val kind: ConversationKind = ConversationKind.Direct,
+    val peerAci: String? = null,
+    val title: String? = null,
+    val pinned: Boolean = false,
+    val folder: String? = null,
+    val muted: Boolean = false,
+    val request: Boolean = false,
+    val unreadCount: Int = 0,
+    val previewKind: String? = null,
+    val previewText: String? = null,
+    val previewMeta: String? = null,
+    val lastMessageAt: Long? = null,
+    val draft: String? = null,
+) {
+    /** Id only: a row carries a title, preview and draft, none of which may reach a log line by accident. */
+    override fun toString(): String = "ConversationRow(id=$id)"
+}

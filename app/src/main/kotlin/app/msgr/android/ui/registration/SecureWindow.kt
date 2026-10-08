@@ -36,6 +36,16 @@ fun SecureWindow() {
     }
 }
 
+/**
+ * FLAG_SECURE driven by a setting (MSGR-3.5-ANDROID): holds the window secure through [SecureWindow] while [secure]
+ * is true, and releases that hold when it turns false. Shares SecureWindow's reference count, so a registration
+ * screen leaving can never clear a flag the setting still wants, nor this clear one a registration screen holds.
+ */
+@Composable
+fun SecureWindowWhen(secure: Boolean) {
+    if (secure) SecureWindow()
+}
+
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()

@@ -52,6 +52,73 @@ object MsgrDimens {
     val codeBoxGap = 8.dp
     val codeBoxCorner = 10.dp
     val codeBoxBorder = 1.dp
+
+    // Chat list (MSGR-3.5-ANDROID, Main artboard).
+
+    /** Header icon buttons (Camera, More options): 44dp squares with 14dp corners, 22dp glyphs, 4dp apart. */
+    val headerButtonSize = 44.dp
+    val headerButtonCorner = 14.dp
+    val headerButtonGap = 4.dp
+    val headerGlyphSize = 22.dp
+
+    /** Gap above the search field and above the chip row. */
+    val sectionTopPadding = 14.dp
+
+    /** The search field: 44dp tall, 14dp corners and inner inset, 20dp magnifier, 10dp icon-to-text gap. */
+    val searchHeight = 44.dp
+    val searchCorner = 14.dp
+    val searchInnerPadding = 14.dp
+    val searchIconSize = 20.dp
+    val searchIconGap = 10.dp
+
+    /** Folder chips: 36dp pills, 16dp side padding, 8dp apart, 1dp outline; 10dp below the row. */
+    val chipHeight = 36.dp
+    val chipCorner = 18.dp
+    val chipHorizontalPadding = 16.dp
+    val chipGap = 8.dp
+    val chipBorder = 1.dp
+    val chipRowBottomPadding = 10.dp
+
+    /** The dashed "New folder" chip's plus glyph and its dash pattern. */
+    val newFolderGlyphSize = 18.dp
+    val newFolderDash = 4.dp
+
+    /** The message-request banner: 56dp tall card, 16dp corners, 12dp outer / 8dp inner inset, 4dp below. */
+    val requestRowHeight = 56.dp
+    val requestRowCorner = 16.dp
+    val requestRowOuterPadding = 12.dp
+    val requestRowInnerPadding = 8.dp
+    val requestRowBottomGap = 4.dp
+
+    /** The banner's 40dp icon tile (13dp corners, 20dp person glyph) and its 18dp chevron. */
+    val requestIconTile = 40.dp
+    val requestIconCorner = 13.dp
+    val requestIconSize = 20.dp
+    val chevronSize = 18.dp
+
+    /** A conversation row: 68dp tall, 12dp avatar-to-text gap, 3dp between the two lines, 8dp between columns. */
+    val chatRowHeight = 68.dp
+    val chatRowGap = 12.dp
+    val chatRowLineGap = 3.dp
+    val chatRowColumnGap = 8.dp
+
+    /** Avatar tile: 48dp with 16dp corners; the self conversation's note glyph is 22dp. */
+    val avatarSize = 48.dp
+    val avatarCorner = 16.dp
+    val avatarGlyphSize = 22.dp
+
+    /** Unread / mention badge: 22dp tall pill (min 22dp wide), 6dp side padding. */
+    val badgeSize = 22.dp
+    val badgeCorner = 11.dp
+    val badgeHorizontalPadding = 6.dp
+
+    /** "New message" FAB: 56dp, 20dp corners, 24dp pen glyph. */
+    val fabSize = 56.dp
+    val fabCorner = 20.dp
+    val fabGlyphSize = 24.dp
+
+    /** Vertical gap between the empty state / sheet elements. */
+    val emptyStateTopPadding = 48.dp
 }
 
 /** Smallest touch target any interactive element may have (the canvas' 44pt floor). */

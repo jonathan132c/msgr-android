@@ -16,14 +16,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -40,9 +43,13 @@ import app.msgr.android.registration.RegistrationDependencies
 import app.msgr.android.registration.RegistrationFlowState
 import app.msgr.android.registration.RegistrationStep
 import app.msgr.android.registration.defaultRegistrationDependencies
+import app.msgr.android.ui.chatlist.ChatListRoute
+import app.msgr.android.ui.chatlist.ChatListTags
+import app.msgr.android.ui.chatlist.NewMessageFab
 import app.msgr.android.ui.registration.CodeScreen
 import app.msgr.android.ui.registration.PhoneScreen
 import app.msgr.android.ui.registration.RegistrationLockScreen
+import app.msgr.android.ui.registration.SecureWindowWhen
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
@@ -60,6 +67,9 @@ object MsgrRoutes {
     /** A single conversation (stub until the conversation screen lands). */
     const val CONVERSATION = "chats/{conversationId}"
     const val CONVERSATION_ARG = "conversationId"
+
+    /** The message-request list the chat list's request banner opens (stub until the request screen lands). */
+    const val MESSAGE_REQUESTS = "chats/requests"
 
     /** Settings → Privacy (stub until the privacy screen lands). */
     const val SETTINGS_PRIVACY = "settings/privacy"
@@ -175,10 +185,15 @@ private fun NavHostController.goTo(step: RegistrationStep) {
     }
 }
 
-/** The chat shell: the bottom tab bar from the Main artboard around a NavHost of the four tabs and their stubs. */
+/**
+ * The chat shell: the bottom tab bar from the Main artboard around a NavHost of the four tabs and their stubs, the
+ * "New message" FAB above the bar on the Chats tab, and FLAG_SECURE whenever the block_screenshots setting is on.
+ */
 @Composable
 fun MsgrShell(navController: NavHostController = rememberNavController()) {
     val backStackEntry by navController.currentBackStackEntryAsState()
+    SecureWindowWhen(secure = rememberBlockScreenshots())
+    var composing by rememberSaveable { mutableStateOf(false) }
     Scaffold(
         containerColor = MsgrColors.background,
         contentColor = MsgrColors.text,
@@ -188,20 +203,31 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
                 onSelect = { tab -> navController.navigateToTab(tab) },
             )
         },
+        floatingActionButton = {
+            if (backStackEntry?.destination?.route == MsgrRoutes.CHATS) NewMessageFab(onClick = { composing = true })
+        },
     ) { innerPadding ->
         NavHost(
             navController = navController,
             startDestination = MsgrRoutes.CHATS,
             modifier = Modifier.padding(innerPadding),
         ) {
-            TopLevelTab.entries.forEach { tab ->
+            composable(MsgrRoutes.CHATS) {
+                ChatListRoute(
+                    onOpenConversation = { id -> navController.openConversation(id) },
+                    onOpenRequests = { navController.navigate(MsgrRoutes.MESSAGE_REQUESTS) },
+                )
+            }
+            TopLevelTab.entries.filter { it != TopLevelTab.Chats }.forEach { tab ->
                 composable(tab.route) { TabTitleScreen(tab.label) }
             }
             // Stubs: registered now so deep links and later screens have a home; each renders nothing yet.
-            composable(MsgrRoutes.CONVERSATION) { StubScreen() }
+            composable(MsgrRoutes.CONVERSATION) { StubScreen(Modifier.testTag(ChatListTags.CONVERSATION)) }
+            composable(MsgrRoutes.MESSAGE_REQUESTS) { StubScreen() }
             composable(MsgrRoutes.SETTINGS_PRIVACY) { StubScreen() }
         }
     }
+    if (composing) NewConversation(navController, onClose = { composing = false })
 }
 
 @Composable
@@ -266,8 +292,8 @@ private fun TabTitleScreen(title: String) {
 }
 
 @Composable
-private fun StubScreen() {
-    Box(modifier = Modifier.fillMaxSize())
+private fun StubScreen(modifier: Modifier = Modifier) {
+    Box(modifier = modifier.fillMaxSize())
 }
 
 /** True when this destination is [tab] itself or one of its nested routes (e.g. chats/{conversationId}). */

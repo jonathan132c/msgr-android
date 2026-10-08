@@ -1,0 +1,144 @@
+package app.msgr.core.chatlist
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.util.Locale
+
+class ChatListFormatTest {
+    private val zone = ZoneId.of("Europe/London")
+
+    private fun at(text: String): Long = LocalDateTime.parse(text).atZone(zone).toInstant().toEpochMilli()
+
+    // Pinned "now": Wednesday 2026-10-07 15:00 in a fixed zone and locale, so no device setting can move a label.
+    private val formatter = ChatTimeFormatter(clock = { at("2026-10-07T15:00") }, zone = zone, locale = Locale.UK)
+
+    @Test
+    fun `a time earlier today reads as HH mm`() {
+        val label = formatter.format(at("2026-10-07T14:06"))
+
+        assertEquals("14:06", label, "today 14:06 formatted as $label")
+    }
+
+    @Test
+    fun `23 00 yesterday reads as Yesterday`() {
+        val label = formatter.format(at("2026-10-06T23:00"))
+
+        assertEquals("Yesterday", label, "yesterday 23:00 formatted as $label")
+    }
+
+    @Test
+    fun `three days ago reads as the short weekday name`() {
+        val label = formatter.format(at("2026-10-04T09:30"))
+
+        assertEquals("Sun", label, "three days ago formatted as $label")
+    }
+
+    @Test
+    fun `ten days ago reads as dd MM`() {
+        val label = formatter.format(at("2026-09-27T09:30"))
+
+        assertEquals("27/09", label, "ten days ago formatted as $label")
+    }
+
+    @Test
+    fun `exactly seven days ago is a date, not today's weekday name`() {
+        val label = formatter.format(at("2026-09-30T16:00"))
+
+        assertEquals("30/09", label, "seven days ago formatted as $label")
+    }
+
+    @Test
+    fun `a voice message previews its duration as m ss`() {
+        val preview = ChatListFormat.preview(row(kind = "voice", meta = """{"durationMs":42000}"""))
+
+        assertEquals("Voice message · 0:42", preview.text, "voice preview ${preview.text}")
+        assertFalse(preview.isDraft, "voice preview flagged as draft: $preview")
+    }
+
+    @Test
+    fun `photos preview names the sender and the count`() {
+        val preview = ChatListFormat.preview(row(kind = "photos", meta = """{"sender":"Sofia","count":6}"""))
+
+        assertEquals("Sofia sent 6 photos", preview.text, "photos preview ${preview.text}")
+    }
+
+    @Test
+    fun `a missed call previews as Missed voice call`() {
+        val preview = ChatListFormat.preview(row(kind = "missed_call"))
+
+        assertEquals("Missed voice call", preview.text, "missed-call preview ${preview.text}")
+    }
+
+    @Test
+    fun `a file previews as its file name`() {
+        val preview = ChatListFormat.preview(row(kind = "file", meta = """{"fileName":"Boarding pass.pdf"}"""))
+
+        assertEquals("Boarding pass.pdf", preview.text, "file preview ${preview.text}")
+    }
+
+    @Test
+    fun `a non-empty draft wins over the last message and is flagged for warn`() {
+        val preview =
+            ChatListFormat.preview(row(kind = "text", text = "See you then", draft = "I can cover Thursday if"))
+
+        assertEquals("Draft: I can cover Thursday if", preview.text, "draft preview ${preview.text}")
+        assertTrue(preview.isDraft, "draft preview not flagged: $preview")
+    }
+
+    @Test
+    fun `a blank draft does not override the text body`() {
+        val preview = ChatListFormat.preview(row(kind = "text", text = "Call me when you're free", draft = " "))
+
+        assertEquals("Call me when you're free", preview.text, "text preview ${preview.text}")
+    }
+
+    @Test
+    fun `malformed meta still renders a preview instead of throwing`() {
+        val preview = ChatListFormat.preview(row(kind = "voice", meta = "{not json"))
+
+        assertEquals("Voice message · 0:00", preview.text, "malformed-meta preview ${preview.text}")
+    }
+
+    @Test
+    fun `initials come from the first two words, or two letters of a single word`() {
+        val cases = mapOf("Mara Okafor" to "MO", "Tenants Union of Leeds" to "TU", "Family" to "FA", "  " to "")
+
+        cases.forEach { (title, expected) ->
+            val actual = ChatListFormat.initials(title)
+            assertEquals(expected, actual, "initials of '$title' were '$actual'")
+        }
+    }
+
+    @Test
+    fun `the self conversation is titled Note to Self whatever it stores`() {
+        val title = ChatListFormat.displayTitle(ConversationRow(id = "me", kind = ConversationKind.Self, title = "x"))
+
+        assertEquals("Note to Self", title, "self title $title")
+    }
+
+    @Test
+    fun `the mention badge follows preview meta`() {
+        assertTrue(ChatListFormat.hasMention(row(kind = "text", meta = """{"mention":true}""")), "mention missed")
+        assertFalse(ChatListFormat.hasMention(row(kind = "text")), "mention reported without meta")
+    }
+
+    @Test
+    fun `a row's toString carries no title, preview or draft`() {
+        val row = row(kind = "text", text = "secret body", draft = "secret draft").copy(title = "Secret Name")
+
+        val shown = row.toString()
+
+        assertFalse(shown.contains("secret", ignoreCase = true), "toString leaked content: $shown")
+    }
+
+    private fun row(
+        kind: String,
+        text: String? = null,
+        meta: String? = null,
+        draft: String? = null,
+    ) = ConversationRow(id = "c1", previewKind = kind, previewText = text, previewMeta = meta, draft = draft)
+}

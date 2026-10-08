@@ -1,0 +1,14 @@
+package app.msgr.android.ui.chatlist
+
+/** Test tags for chat-list nodes that have no unique visible text to match on (MSGR-3.5-ANDROID). */
+object ChatListTags {
+    const val SEARCH_FIELD = "chatlist.search"
+    const val LIST = "chatlist.list"
+    const val NEW_MESSAGE_FIELD = "chatlist.newMessage.field"
+
+    /** The conversation destination (a stub until the conversation screen lands): proof a navigation settled. */
+    const val CONVERSATION = "chatlist.conversation"
+
+    /** A conversation row's tag: its id, so a test can find the row it seeded. */
+    fun row(id: String): String = "chatlist.row.$id"
+}

@@ -47,6 +47,7 @@ import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /** Route strings for every destination; later tickets fill the stubs without touching [MsgrNavHost]. */
@@ -100,7 +101,7 @@ fun MsgrNavHost(
         rememberSaveable(saver = RegistrationFlowState.saver(registration)) { RegistrationFlowState(registration) }
     val scope = rememberCoroutineScope()
     val act: (suspend () -> RegistrationStep) -> Unit = { action ->
-        scope.launch { navController.goTo(action()) }
+        scope.launch(Dispatchers.Main.immediate) { navController.goTo(action()) }
     }
     NavHost(navController = navController, startDestination = start) {
         composable(MsgrRoutes.REGISTER_PHONE) {
@@ -157,8 +158,15 @@ private fun NavHostController.goTo(step: RegistrationStep) {
     when (step) {
         RegistrationStep.Stay -> Unit
         RegistrationStep.Phone -> popBackStack(MsgrRoutes.REGISTER_PHONE, inclusive = false)
-        RegistrationStep.Code -> navigate(MsgrRoutes.REGISTER_CODE) { launchSingleTop = true }
-        RegistrationStep.Lock -> navigate(MsgrRoutes.REGISTER_LOCK) { launchSingleTop = true }
+        // Already on the screen (e.g. a wrong PIN answers Lock on the lock screen): stay, so its typed state survives.
+        RegistrationStep.Code ->
+            if (currentDestination?.route != MsgrRoutes.REGISTER_CODE) {
+                navigate(MsgrRoutes.REGISTER_CODE) { launchSingleTop = true }
+            }
+        RegistrationStep.Lock ->
+            if (currentDestination?.route != MsgrRoutes.REGISTER_LOCK) {
+                navigate(MsgrRoutes.REGISTER_LOCK) { launchSingleTop = true }
+            }
         RegistrationStep.Done ->
             navigate(MsgrRoutes.SHELL) {
                 popUpTo(graph.id) { inclusive = true }

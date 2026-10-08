@@ -61,8 +61,10 @@ class SqlCipherProtocolStore(
         val offered = identityKey.serialize()
         val previous = storedIdentity(address)
         val save = TofuTrustPolicy.onSave(previous, offered)
-        val unchanged = previous != null && previous.identityKey.contentEquals(offered)
-        writeIdentity(address, offered, trusted = save.trusted, keepFirstSeen = unchanged)
+        // The normal case after every decrypt: the key is unchanged, so the trusted flag cannot differ and
+        // the row would be rewritten identically. Skip the write (and its secure_delete page churn).
+        if (previous != null && previous.identityKey.contentEquals(offered)) return@transaction save.change
+        writeIdentity(address, offered, trusted = save.trusted) // first sight or changed key: new first_seen_at
         save.change
     }
 
@@ -72,8 +74,18 @@ class SqlCipherProtocolStore(
         identityKey: IdentityKey,
     ): Unit = transaction {
         val offered = identityKey.serialize()
-        val unchanged = storedIdentity(address)?.identityKey?.contentEquals(offered) == true
-        writeIdentity(address, offered, trusted = true, keepFirstSeen = unchanged)
+        val previous = storedIdentity(address)
+        when {
+            previous == null || !previous.identityKey.contentEquals(offered) ->
+                writeIdentity(address, offered, trusted = true)
+            // Same key, flagged: clear the flag in place, keeping first_seen_at.
+            !previous.trusted ->
+                db.execSQL(
+                    "UPDATE identities SET trusted = 1 WHERE address = ? AND device_id = ?",
+                    arrayOf<Any?>(address.name, address.deviceId),
+                )
+            else -> Unit // already trusted: nothing to write
+        }
     }
 
     override fun isTrustedIdentity(
@@ -84,8 +96,8 @@ class SqlCipherProtocolStore(
         val offered = identityKey.serialize()
         val decision = TofuTrustPolicy.decide(storedIdentity(address), offered, direction)
         when (decision.write) {
-            TofuWrite.SaveTrusted -> writeIdentity(address, offered, trusted = true, keepFirstSeen = false)
-            TofuWrite.SaveFlagged -> writeIdentity(address, offered, trusted = false, keepFirstSeen = false)
+            TofuWrite.SaveTrusted -> writeIdentity(address, offered, trusted = true)
+            TofuWrite.SaveFlagged -> writeIdentity(address, offered, trusted = false)
             null -> Unit
         }
         decision.trusted
@@ -282,24 +294,12 @@ class SqlCipherProtocolStore(
         address: SignalProtocolAddress,
         identityKey: ByteArray,
         trusted: Boolean,
-        keepFirstSeen: Boolean,
     ) {
-        // first_seen_at is when THIS key was first seen for the address: kept while the key is unchanged.
-        val keptFirstSeen =
-            if (keepFirstSeen) {
-                db
-                    .query(
-                        "SELECT first_seen_at FROM identities WHERE address = ? AND device_id = ?",
-                        arrayOf<Any?>(address.name, address.deviceId),
-                    ).use { if (it.moveToFirst()) it.getLong(0) else null }
-            } else {
-                null
-            }
-        val firstSeen = keptFirstSeen ?: clock()
+        // Only called for a new or changed key: first_seen_at is when THIS key was first seen for the address.
         db.execSQL(
             "INSERT OR REPLACE INTO identities (address, device_id, identity_key, trusted, first_seen_at) " +
                 "VALUES (?, ?, ?, ?, ?)",
-            arrayOf<Any?>(address.name, address.deviceId, identityKey, if (trusted) 1 else 0, firstSeen),
+            arrayOf<Any?>(address.name, address.deviceId, identityKey, if (trusted) 1 else 0, clock()),
         )
     }
 

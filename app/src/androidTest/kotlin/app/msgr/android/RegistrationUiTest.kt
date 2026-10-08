@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -128,6 +129,8 @@ class RegistrationUiTest {
         compose.onNode(field(RegistrationTags.PIN_FIELD)).performTextInput("1234")
         compose.onNode(hasText("Unlock")).performClick()
         compose.awaitNode(hasText("Wrong PIN"))
+        // "Wrong PIN" is published inside the request; Unlock re-enables only once busy clears after it.
+        compose.awaitNode(hasText("Unlock") and isEnabled())
 
         compose.onNode(hasText("Unlock")).performClick()
 

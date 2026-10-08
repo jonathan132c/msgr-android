@@ -25,6 +25,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import org.junit.rules.ExternalResource
+import org.signal.libsignal.protocol.IdentityKeyPair
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** Generous bound for anything that crosses a thread (network on Dispatchers.IO, Keystore work). */
@@ -102,11 +103,21 @@ class NoCredentialsRule : ExternalResource() {
     }
 }
 
+/**
+ * A genuine libsignal identity for seeded tests: the shell opens msgr.db (MSGR-3.3-ANDROID), which moves the seeded
+ * identity into the protocol store, so it must be a real serialized IdentityKeyPair rather than placeholder bytes.
+ */
+val seededIdentity: IdentityKeyPair by lazy { IdentityKeyPair.generate() }
+
 /** Stores a credential BEFORE the activity launches, so the app opens on the chat shell. */
 class SeededCredentialsRule : ExternalResource() {
     override fun before() {
         credentialStore().clear()
-        credentialStore().save(DeviceCredentials(SERVED_ACI, 1, "seeded-device-password"), ByteArray(64) { 3 }, 4242)
+        credentialStore().save(
+            DeviceCredentials(SERVED_ACI, 1, "seeded-device-password"),
+            seededIdentity.serialize(),
+            4242,
+        )
     }
 
     override fun after() {

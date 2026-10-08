@@ -13,6 +13,15 @@ okhttp = "4.12.0"
 kotlinxSerialization = "1.8.1"
 # Signal protocol primitives (identity keys, registration ids). AGPL-3.0; ships native libsignal_jni.so per ABI.
 libsignal = "0.86.5"
+# SQLCipher Community Edition (BSD-style license; native libsqlcipher.so per ABI) for msgr.db (MSGR-3.3-ANDROID).
+# 4.17.x is the newest line whose POM stays on Kotlin stdlib 2.1 (4.18+ pulls stdlib 2.2, ahead of our compiler).
+sqlcipherAndroid = "4.17.0"
+# SupportSQLiteOpenHelper/SupportSQLiteDatabase, the API sqlcipher-android implements; 2.6.2 is the version
+# sqlcipher-android 4.17.0 itself is built against.
+androidxSqlite = "2.6.2"
+# The single-writer store dispatcher (Dispatchers.IO.limitedParallelism(1)). Same version libsignal already pulls in
+# transitively; declared explicitly so the dispatcher never rides on someone else's dependency edge.
+coroutines = "1.10.2"
 # EncryptedSharedPreferences + MasterKey for the device credential (named by MSGR-3.2-ANDROID).
 securityCrypto = "1.1.0"
 # libsignal-android's AAR declares coreLibraryDesugaringEnabled=true, so the app must desugar too.
@@ -41,6 +50,12 @@ okhttp-mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver",
 okhttp-tls = { group = "com.squareup.okhttp3", name = "okhttp-tls", version.ref = "okhttp" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
 libsignal-android = { group = "org.signal", name = "libsignal-android", version.ref = "libsignal" }
+# The JVM artifact of the same API (host natives for macOS/Linux/Windows), so :core's protocol code and the store
+# contract run as plain JUnit tests. Shares the libsignal pin: libsignal-android depends on exactly this artifact.
+libsignal-client = { group = "org.signal", name = "libsignal-client", version.ref = "libsignal" }
+sqlcipher-android = { group = "net.zetetic", name = "sqlcipher-android", version.ref = "sqlcipherAndroid" }
+androidx-sqlite = { group = "androidx.sqlite", name = "sqlite", version.ref = "androidxSqlite" }
+kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutines" }
 androidx-security-crypto = { group = "androidx.security", name = "security-crypto", version.ref = "securityCrypto" }
 desugar-jdk-libs = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref = "desugarJdkLibs" }
 junit-jupiter = { group = "org.junit.jupiter", name = "junit-jupiter", version.ref = "junit" }

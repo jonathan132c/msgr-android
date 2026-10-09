@@ -1,0 +1,154 @@
+package app.msgr.core.chatlist
+
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+
+/**
+ * The chat list's timestamp column (MSGR-3.5-ANDROID): "HH:mm" for today, "Yesterday", the short weekday name
+ * within the last seven days, else "dd/MM". Takes an injected [clock], [zone] and [locale] so the rule is pinned by
+ * a JVM test rather than by whatever day and device the test happens to run on.
+ */
+class ChatTimeFormatter(
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val zone: ZoneId = ZoneId.systemDefault(),
+    private val locale: Locale = Locale.UK,
+) {
+    private val time = DateTimeFormatter.ofPattern("HH:mm", locale)
+    private val dayMonth = DateTimeFormatter.ofPattern("dd/MM", locale)
+
+    /** The label for a message sent at [epochMillis]. */
+    fun format(epochMillis: Long): String {
+        val then = Instant.ofEpochMilli(epochMillis).atZone(zone)
+        val today = Instant.ofEpochMilli(clock()).atZone(zone).toLocalDate()
+        val daysAgo = ChronoUnit.DAYS.between(then.toLocalDate(), today)
+        return when {
+            daysAgo == 0L -> time.format(then)
+            daysAgo == 1L -> YESTERDAY
+            daysAgo in 2 until WEEK_DAYS -> then.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
+            // Older than a week, or in the future (a skewed sender clock): the unambiguous date.
+            else -> dayMonth.format(then)
+        }
+    }
+
+    private companion object {
+        const val YESTERDAY = "Yesterday"
+        const val WEEK_DAYS = 7L
+    }
+}
+
+/** A row's one-line preview; [isDraft] tells the UI to render it in the warn color. */
+data class ChatPreview(
+    val text: String,
+    val isDraft: Boolean = false,
+)
+
+/** The chat list's text rules: preview line, display title, avatar initials and the mention badge. */
+object ChatListFormat {
+    /** The title shown for the self conversation, whatever its stored title says. */
+    const val NOTE_TO_SELF = "Note to Self"
+
+    private const val SECONDS_PER_MINUTE = 60
+    private const val MILLIS_PER_SECOND = 1000
+
+    /**
+     * The preview line for [row]: a non-empty draft wins ("Draft: …"), otherwise it is built from preview_kind —
+     * text → the body, voice → "Voice message · m:ss", photos → "<Name> sent N photos", missed_call →
+     * "Missed voice call", file → the file name.
+     */
+    fun preview(row: ConversationRow): ChatPreview {
+        val draft = row.draft
+        if (!draft.isNullOrBlank()) return ChatPreview("Draft: $draft", isDraft = true)
+        val meta = PreviewMeta(row.previewMeta)
+        val text = row.previewText.orEmpty()
+        val line =
+            when (PreviewKind.fromSql(row.previewKind)) {
+                PreviewKind.Voice -> "Voice message · " + duration(meta.long("durationMs") ?: 0L)
+                PreviewKind.Photos -> photos(meta.string("sender"), meta.int("count") ?: 1)
+                PreviewKind.MissedCall -> "Missed voice call"
+                PreviewKind.File -> meta.string("fileName") ?: text
+                PreviewKind.Text, null -> text
+            }
+        return ChatPreview(line)
+    }
+
+    /** "Note to Self" for the self conversation; otherwise the stored title (blank when there is none yet). */
+    fun displayTitle(row: ConversationRow): String {
+        val self = row.kind == ConversationKind.Self
+        return if (self) NOTE_TO_SELF else row.title.orEmpty()
+    }
+
+    /**
+     * Avatar initials: the first letters of the title's first two words ("Mara Okafor" → "MO"); a one-word title
+     * gives its first two letters ("Family" → "FA"), so the avatar always reads as two letters when it can.
+     */
+    fun initials(title: String): String {
+        val words = title.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val letters =
+            when {
+                words.isEmpty() -> ""
+                words.size == 1 -> words[0].take(2)
+                else -> "${words[0].first()}${words[1].first()}"
+            }
+        return letters.uppercase(Locale.ROOT)
+    }
+
+    /** True when the last message mentions this user (preview_meta's `mention: true`). */
+    fun hasMention(row: ConversationRow): Boolean = PreviewMeta(row.previewMeta).boolean("mention") == true
+
+    /** "m:ss" for a duration in milliseconds (42 000 → "0:42"). */
+    fun duration(millis: Long): String {
+        val seconds = millis.coerceAtLeast(0L) / MILLIS_PER_SECOND
+        return "%d:%02d".format(Locale.ROOT, seconds / SECONDS_PER_MINUTE, seconds % SECONDS_PER_MINUTE)
+    }
+
+    private fun photos(
+        sender: String?,
+        count: Int,
+    ): String {
+        val what = if (count == 1) "a photo" else "$count photos"
+        return if (sender.isNullOrBlank()) "Sent $what" else "$sender sent $what"
+    }
+}
+
+/** Typed reads of preview_meta's JSON object. Malformed or absent meta reads as empty: a bad row still renders. */
+private class PreviewMeta(
+    json: String?,
+) {
+    private val fields: JsonObject = parse(json)
+
+    fun string(key: String): String? = primitive(key)?.contentOrNull
+
+    fun long(key: String): Long? = primitive(key)?.longOrNull
+
+    fun int(key: String): Int? = primitive(key)?.intOrNull
+
+    fun boolean(key: String): Boolean? = primitive(key)?.booleanOrNull
+
+    private fun primitive(key: String): JsonPrimitive? = fields[key] as? JsonPrimitive
+
+    private companion object {
+        val EMPTY = JsonObject(emptyMap())
+
+        fun parse(json: String?): JsonObject = if (json.isNullOrBlank()) {
+            EMPTY
+        } else {
+            try {
+                Json.parseToJsonElement(json) as? JsonObject ?: EMPTY
+            } catch (_: SerializationException) {
+                EMPTY
+            }
+        }
+    }
+}

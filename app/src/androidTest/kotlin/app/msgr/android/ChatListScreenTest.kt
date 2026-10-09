@@ -1,0 +1,228 @@
+package app.msgr.android
+
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onChildAt
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.msgr.android.ui.chatlist.ChatListTags
+import app.msgr.core.chatlist.ConversationKind
+import app.msgr.core.chatlist.ConversationRow
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+
+/**
+ * The chat list (MSGR-3.5-ANDROID) on a registered device over a real, freshly created msgr.db: rows are seeded
+ * through ConversationDao before launch, and every assertion waits on the node it needs, never on a sleep.
+ */
+@RunWith(AndroidJUnit4::class)
+class ChatListScreenTest {
+    private val compose = createEmptyComposeRule()
+
+    @get:Rule
+    val rules: RuleChain =
+        RuleChain
+            .outerRule(SeededCredentialsRule())
+            .around(FreshMsgrDbRule())
+            .around(FreshSettingsRule())
+            .around(compose)
+
+    private val now = System.currentTimeMillis()
+
+    private val mara =
+        ConversationRow(
+            id = "mara",
+            title = "Mara Okafor",
+            unreadCount = 2,
+            previewKind = "text",
+            previewText = "Call me when you're free",
+            lastMessageAt = now,
+        )
+    private val dad =
+        ConversationRow(
+            id = "dad",
+            title = "Dad",
+            folder = "Family",
+            previewKind = "text",
+            previewText = "Ask Tamara about Sunday",
+            lastMessageAt = now - HOUR_MS,
+        )
+    private val jonas =
+        ConversationRow(id = "jonas", title = "Jonas Reyes", previewKind = "missed_call", lastMessageAt = now - 2 * HOUR_MS)
+    private val tenants =
+        ConversationRow(
+            id = "tenants",
+            kind = ConversationKind.Group,
+            title = "Tenants Union",
+            unreadCount = 1,
+            previewKind = "text",
+            previewText = "Bring the sign-in sheet",
+            previewMeta = """{"mention":true}""",
+            lastMessageAt = now - 3 * HOUR_MS,
+        )
+
+    private fun tab(label: String): SemanticsMatcher = hasText(label) and hasClickAction()
+
+    private fun launch(block: () -> Unit) {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.awaitNode(heading("Chats"))
+            block()
+        }
+    }
+
+    @Test
+    fun titleSearchChipsTabsAndAFortyFourDpNewMessageFabExist() {
+        seedConversations(mara)
+        launch {
+            compose.awaitNode(chatRow("mara"))
+            compose.onNode(heading("Chats")).assertIsDisplayed()
+            compose.awaitNode(hasText("Search on this device"))
+            // Work and Family come from the folders table, so wait for that query too.
+            compose.awaitNode(tab("Work"))
+            listOf("All", "Work", "Family", "Unread").forEach { compose.onNode(tab(it)).assertIsDisplayed() }
+            listOf("Chats", "Calls", "Stories", "Settings").forEach { compose.onNode(tab(it)).assertIsDisplayed() }
+            compose
+                .onNode(hasContentDescription("New message"))
+                .assertIsDisplayed()
+                .assertWidthIsAtLeast(44.dp)
+                .assertHeightIsAtLeast(44.dp)
+            listOf("Camera", "New folder", "More options").forEach {
+                compose.onNode(hasContentDescription(it)).assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test
+    fun anUnreadBadgeShowsTheCountAndAnOlderPinnedRowComesFirst() {
+        val note =
+            ConversationRow(
+                id = "note",
+                kind = ConversationKind.Self,
+                pinned = true,
+                previewKind = "file",
+                previewMeta = """{"fileName":"Boarding pass.pdf"}""",
+                lastMessageAt = now - 48 * HOUR_MS,
+            )
+        seedConversations(mara, note)
+        launch {
+            compose.awaitNode(chatRow("mara"))
+            compose.onNode(hasText("2"), useUnmergedTree = true).assertIsDisplayed()
+            val first = compose.onNode(hasTestTag(ChatListTags.LIST)).onChildAt(0)
+            first.assert(chatRow("note"))
+            first.assert(hasText("Pinned"))
+            first.assert(hasText("Note to Self"))
+        }
+    }
+
+    @Test
+    fun theUnreadChipHidesReadRowsAndSearchKeepsOnlyMatches() {
+        seedConversations(mara, dad, jonas, tenants)
+        launch {
+            compose.awaitNode(chatRow("jonas"))
+            compose.onNode(tab("Unread")).performClick()
+            compose.awaitNoNode(chatRow("dad"))
+            compose.awaitNoNode(chatRow("jonas"))
+            compose.onNode(chatRow("mara")).assertIsDisplayed()
+            compose.onNode(chatRow("tenants")).assertIsDisplayed()
+
+            compose.onNode(tab("All")).performClick()
+            compose.awaitNode(chatRow("jonas"))
+            compose.onNode(hasTestTag(ChatListTags.SEARCH_FIELD)).performTextInput("mara")
+            // "mara" matches Mara Okafor's title and "Ask Tamara" in Dad's preview, case-insensitively.
+            compose.awaitNoNode(chatRow("jonas"))
+            compose.awaitNoNode(chatRow("tenants"))
+            compose.onNode(chatRow("mara")).assertIsDisplayed()
+            compose.onNode(chatRow("dad")).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun oneRequestShowsTheRequestBanner() {
+        val stranger = ConversationRow(id = "stranger", title = "Unknown", request = true, lastMessageAt = now)
+        seedConversations(mara, stranger)
+        launch {
+            compose.awaitNode(hasText("1 message request"))
+            compose.onNode(hasText("Accept, block or report before they see anything")).assertIsDisplayed()
+            // A request waits in the banner, never in the list itself.
+            compose.onNode(chatRow("mara")).assertIsDisplayed()
+            assertTrue(
+                "the request row was listed",
+                compose.onAllNodes(chatRow("stranger")).fetchSemanticsNodes().isEmpty(),
+            )
+        }
+    }
+
+    @Test
+    fun noRequestsShowNoRequestBanner() {
+        seedConversations(mara)
+        launch {
+            // Same query as the banner: once the row is shown, the banner has had its chance to render.
+            compose.awaitNode(chatRow("mara"))
+            compose.awaitNoNode(hasText("message request", substring = true))
+            compose.awaitNoNode(hasText("Accept, block or report before they see anything"))
+        }
+    }
+
+    @Test
+    fun anEmptyDatabaseShowsNoChatsYet() {
+        launch { compose.awaitNode(hasText("No chats yet")) }
+    }
+
+    @Test
+    fun pinningFromTheLongPressMenuMovesTheRowFirst() {
+        seedConversations(mara, dad)
+        launch {
+            compose.awaitNode(chatRow("dad"))
+            compose.onNode(chatRow("dad")).performTouchInput { longClick() }
+            compose.awaitNode(hasText("Pin") and hasClickAction())
+            compose.onNode(hasText("Pin") and hasClickAction()).performClick()
+            // The write goes to msgr.db; the row moves only when the DAO's Flow re-emits.
+            compose.waitUntil(ASYNC_TIMEOUT_MS) {
+                compose
+                    .onNode(hasTestTag(ChatListTags.LIST))
+                    .onChildAt(0)
+                    .fetchSemanticsNode()
+                    .config
+                    .getOrNull(SemanticsProperties.TestTag) == ChatListTags.row("dad")
+            }
+            compose.onNode(chatRow("dad")).assert(hasText("Pinned"))
+            assertTrue("dad not pinned in msgr.db", storedConversations().single { it.id == "dad" }.pinned)
+        }
+    }
+
+    @Test
+    fun aDebugBuildOpensADirectConversationFromAnAci() {
+        launch {
+            compose.onNode(hasContentDescription("New message")).performClick()
+            compose.awaitNode(hasTestTag(ChatListTags.NEW_MESSAGE_FIELD))
+            compose.onNode(hasTestTag(ChatListTags.NEW_MESSAGE_FIELD)).performTextInput(SERVED_ACI)
+            compose.onNode(hasText("Start chat") and hasClickAction()).performClick()
+            compose.waitUntil(ASYNC_TIMEOUT_MS) { storedConversations().any { it.peerAci == SERVED_ACI } }
+            // The conversation screen is a stub, so the proof is the stored direct row, the sheet closing and the
+            // conversation destination composing (a navigate() made off the main thread never gets there).
+            compose.awaitNoNode(hasTestTag(ChatListTags.NEW_MESSAGE_FIELD))
+            compose.awaitNode(hasTestTag(ChatListTags.CONVERSATION))
+            compose.waitForIdle()
+            val row = storedConversations().single { it.peerAci == SERVED_ACI }
+            assertTrue("created row is not direct: ${row.kind}", row.kind == ConversationKind.Direct)
+        }
+    }
+}

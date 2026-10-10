@@ -259,6 +259,12 @@ dependencies {
     implementation(libs.sqlcipher.android)
     implementation(libs.androidx.sqlite)
     implementation(libs.kotlinx.coroutines.core)
+    // App lock (MSGR-3.8-ANDROID): BiometricPrompt (merges the normal install-time USE_BIOMETRIC / USE_FINGERPRINT
+    // permissions; no runtime prompt, no data access), ProcessLifecycleOwner for the background grace, and the
+    // FragmentActivity BiometricPrompt hosts on, pinned so lint sees a fragment that matches activity 1.10.
+    implementation(libs.androidx.biometric)
+    implementation(libs.androidx.lifecycle.process)
+    implementation(libs.androidx.fragment.ktx)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     testImplementation(libs.junit.jupiter)

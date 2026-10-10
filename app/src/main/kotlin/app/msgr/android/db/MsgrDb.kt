@@ -9,6 +9,7 @@ import app.msgr.android.log.MsgrLogger
 import app.msgr.core.db.MsgrMigrations
 import app.msgr.core.db.SchemaMigrator
 import app.msgr.core.db.SqlExecutor
+import app.msgr.core.settings.Settings
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -19,7 +20,8 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 /**
  * msgr.db, the app's ONE local database (MSGR-3.3-ANDROID): SQLCipher-encrypted with a key that exists on disk only
  * wrapped by the Android Keystore ([DbKey]), migrated forward-only by :core's [SchemaMigrator], and home of the
- * libsignal protocol stores ([SqlCipherProtocolStore]).
+ * libsignal protocol stores ([SqlCipherProtocolStore]), the chat list ([ConversationDao]) and the user's settings
+ * ([SettingsDao], MSGR-3.8-ANDROID).
  *
  * One process-wide instance. Every store access goes through [withStore], which runs on [dispatcher] — a single
  * thread's worth of Dispatchers.IO — so there is exactly one writer and a store's read-modify-write sequences
@@ -44,6 +46,15 @@ class MsgrDb private constructor(
      * [withStore], and it is the only writer of conversations/folders so its change Flow never misses a write.
      */
     val conversations: ConversationDao = ConversationDao(sql)
+
+    /**
+     * The settings table (MSGR-3.8-ANDROID), the only writer of it; same single-writer [dispatcher] as the rest.
+     * Most callers want [privacy], the typed view over it.
+     */
+    val settings: SettingsDao = SettingsDao(sql)
+
+    /** The typed privacy settings (app lock, block screenshots, receipts, ...) over [settings]. */
+    val privacy: Settings = Settings(settings)
 
     /** The single instance, the single-writer dispatcher, and the encrypted-open recipe tests reuse. */
     companion object {

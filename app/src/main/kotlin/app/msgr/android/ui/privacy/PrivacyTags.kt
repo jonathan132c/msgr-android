@@ -1,0 +1,26 @@
+package app.msgr.android.ui.privacy
+
+/** Test tags of the Privacy screen, its PIN dialog and the app-lock view (MSGR-3.8-ANDROID). */
+object PrivacyTags {
+    const val ROOT = "privacy.root"
+    const val BACK = "privacy.back"
+    const val USERNAME = "privacy.row.username"
+    const val NUMBER_VISIBILITY = "privacy.row.number_visibility"
+    const val FIND_BY_NUMBER = "privacy.row.find_by_number"
+    const val READ_RECEIPTS = "privacy.row.read_receipts"
+    const val TYPING_INDICATORS = "privacy.row.typing_indicators"
+    const val DEFAULT_TIMER = "privacy.row.default_timer"
+    const val APP_LOCK = "privacy.row.app_lock"
+    const val BLOCK_SCREENSHOTS = "privacy.row.block_screenshots"
+    const val ALWAYS_RELAY_CALLS = "privacy.row.always_relay_calls"
+    const val REGISTRATION_LOCK = "privacy.row.registration_lock"
+    const val LINKED_DEVICES = "privacy.row.linked_devices"
+    const val SECURE_BACKUPS = "privacy.row.secure_backups"
+    const val NOTICE = "privacy.notice"
+    const val PIN_FIRST = "privacy.pin.first"
+    const val PIN_SECOND = "privacy.pin.second"
+    const val PIN_CONFIRM = "privacy.pin.confirm"
+    const val SETTINGS_PRIVACY_ROW = "settings.row.privacy"
+    const val LOCK_VIEW = "app_lock.view"
+    const val LOCK_UNLOCK = "app_lock.unlock"
+}

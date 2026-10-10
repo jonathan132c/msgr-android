@@ -26,6 +26,14 @@ coroutines = "1.10.2"
 securityCrypto = "1.1.0"
 # libsignal-android's AAR declares coreLibraryDesugaringEnabled=true, so the app must desugar too.
 desugarJdkLibs = "2.1.5"
+# App lock (MSGR-3.8-ANDROID), all Apache-2.0 from Google Maven. biometric: BiometricPrompt with BIOMETRIC_STRONG or
+# DEVICE_CREDENTIAL (1.1.0 is the newest stable line). lifecycle-process: ProcessLifecycleOwner for the 30 s grace,
+# aligned with the lifecycle 2.9.0 that navigation-compose already resolves. fragment: BiometricPrompt needs a
+# FragmentActivity; declared explicitly because biometric 1.1.0 only pulls fragment 1.2.5 transitively, which lint
+# reports as InvalidFragmentVersionForActivityResult against activity 1.10.
+biometric = "1.1.0"
+lifecycleProcess = "2.9.0"
+fragmentKtx = "1.8.9"
 androidxTestExtJunit = "1.2.1"
 androidxTestRunner = "1.6.2"
 # Static analysis in the gate. detekt 1.23.x embeds its own Kotlin compiler; ktlint is the engine version the
@@ -43,6 +51,9 @@ androidx-compose-material3 = { group = "androidx.compose.material3", name = "mat
 androidx-compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
 androidx-compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest" }
 androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigationCompose" }
+androidx-biometric = { group = "androidx.biometric", name = "biometric", version.ref = "biometric" }
+androidx-lifecycle-process = { group = "androidx.lifecycle", name = "lifecycle-process", version.ref = "lifecycleProcess" }
+androidx-fragment-ktx = { group = "androidx.fragment", name = "fragment-ktx", version.ref = "fragmentKtx" }
 androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxTestExtJunit" }
 androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidxTestRunner" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }

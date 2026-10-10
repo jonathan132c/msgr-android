@@ -1,0 +1,206 @@
+package app.msgr.core.settings
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import java.util.Locale
+
+/** The settings table's keys (MSGR-3.8-ANDROID); the stored names never change once shipped. */
+object SettingKeys {
+    /** Lock the app behind BiometricPrompt after more than 30 s in the background. */
+    const val APP_LOCK = "app_lock"
+
+    /** FLAG_SECURE on every shell screen (no screenshots, blank recents thumbnail). */
+    const val BLOCK_SCREENSHOTS = "block_screenshots"
+
+    /** Send read receipts for messages this device displays. */
+    const val READ_RECEIPTS = "read_receipts"
+
+    /** Send typing indicators while composing. */
+    const val TYPING_INDICATORS = "typing_indicators"
+
+    /** The disappearing-message timer new chats start with, in seconds; 0 is off. */
+    const val DEFAULT_TIMER_S = "default_timer_s"
+
+    /** Whether the phone number goes into anything the app shares ([NumberVisibility]). */
+    const val NUMBER_VISIBILITY = "number_visibility"
+
+    /** Who can find this account by its number ([FindByNumber]); local until the discoverability server flag. */
+    const val FIND_BY_NUMBER = "find_by_number"
+
+    /** Route every call through the relay so the peer never learns this device's IP address. */
+    const val ALWAYS_RELAY_CALLS = "always_relay_calls"
+
+    /**
+     * The local record of the server's registration lock: true after a 2xx from PUT /accounts/registration-lock,
+     * false after a 2xx from DELETE. The server has no read route, so this is what the Registration lock PIN row shows.
+     */
+    const val REGISTRATION_LOCK = "registration_lock"
+}
+
+/** Who sees this account's phone number in what the app shares; stored as the lowercase name. */
+enum class NumberVisibility {
+    Nobody,
+    Everyone,
+    ;
+
+    /** The stored form ("nobody", "everyone"). */
+    val stored: String get() = name.lowercase(Locale.ROOT)
+
+    /** Parsing of the stored form. */
+    companion object {
+        /** The value stored as [value], or null when it names none. */
+        fun fromStored(value: String?): NumberVisibility? = entries.firstOrNull { it.stored == value }
+    }
+}
+
+/** Who can find this account by its number; stored as the lowercase name. */
+enum class FindByNumber {
+    Everyone,
+    Nobody,
+    ;
+
+    /** The stored form ("everyone", "nobody"). */
+    val stored: String get() = name.lowercase(Locale.ROOT)
+
+    /** Parsing of the stored form. */
+    companion object {
+        /** The value stored as [value], or null when it names none. */
+        fun fromStored(value: String?): FindByNumber? = entries.firstOrNull { it.stored == value }
+    }
+}
+
+/**
+ * The single rule for whether the phone number may appear in anything the app shares (MSGR-3.8-ANDROID): the New
+ * message sheet and MSGR-3.9-ANDROID's username share text call this and show the username only when it is false.
+ */
+fun NumberVisibility.includeNumberInShares(): Boolean = this == NumberVisibility.Everyone
+
+/**
+ * Every privacy setting with its value; [DEFAULTS] is what a fresh install (an empty settings table) reads as. A
+ * plain value so the policy code ([app.msgr.core.privacy.ReceiptTypingPolicy]) takes it without touching storage.
+ */
+data class PrivacySettings(
+    val appLock: Boolean = false,
+    val blockScreenshots: Boolean = false,
+    val readReceipts: Boolean = true,
+    val typingIndicators: Boolean = true,
+    val defaultTimerSeconds: Long = 0L,
+    val numberVisibility: NumberVisibility = NumberVisibility.Nobody,
+    val findByNumber: FindByNumber = FindByNumber.Everyone,
+    val alwaysRelayCalls: Boolean = false,
+    val registrationLock: Boolean = false,
+) {
+    /** Defaults and parsing of the stored rows. */
+    companion object {
+        /**
+         * The MSGR-3.8-ANDROID defaults: app_lock off, block_screenshots off, read_receipts on, typing_indicators on,
+         * default_timer_s 0, number_visibility nobody, find_by_number everyone, always_relay_calls off, and
+         * registration_lock off.
+         */
+        val DEFAULTS = PrivacySettings()
+
+        /** Reads [rows]; a missing or unparseable value falls back to its default rather than failing the screen. */
+        fun fromStored(rows: Map<String, String?>): PrivacySettings = PrivacySettings(
+            appLock = rows.bool(SettingKeys.APP_LOCK, DEFAULTS.appLock),
+            blockScreenshots = rows.bool(SettingKeys.BLOCK_SCREENSHOTS, DEFAULTS.blockScreenshots),
+            readReceipts = rows.bool(SettingKeys.READ_RECEIPTS, DEFAULTS.readReceipts),
+            typingIndicators = rows.bool(SettingKeys.TYPING_INDICATORS, DEFAULTS.typingIndicators),
+            defaultTimerSeconds =
+            rows[SettingKeys.DEFAULT_TIMER_S]?.toLongOrNull()?.takeIf { it >= 0 } ?: DEFAULTS.defaultTimerSeconds,
+            numberVisibility =
+            NumberVisibility.fromStored(rows[SettingKeys.NUMBER_VISIBILITY]) ?: DEFAULTS.numberVisibility,
+            findByNumber = FindByNumber.fromStored(rows[SettingKeys.FIND_BY_NUMBER]) ?: DEFAULTS.findByNumber,
+            alwaysRelayCalls = rows.bool(SettingKeys.ALWAYS_RELAY_CALLS, DEFAULTS.alwaysRelayCalls),
+            registrationLock = rows.bool(SettingKeys.REGISTRATION_LOCK, DEFAULTS.registrationLock),
+        )
+
+        private fun Map<String, String?>.bool(
+            key: String,
+            default: Boolean,
+        ): Boolean = when (this[key]) {
+            TRUE -> true
+            FALSE -> false
+            else -> default
+        }
+
+        internal const val TRUE = "true"
+        internal const val FALSE = "false"
+    }
+}
+
+/**
+ * The typed view of the settings table (MSGR-3.8-ANDROID): one Flow per setting, each starting from its default
+ * when the row is absent, plus a suspend setter that writes through [storage]. :app builds one over msgr.db.
+ */
+class Settings(
+    private val storage: SettingsStorage,
+) {
+    /** Every privacy setting at once; emits only when a value actually changes. */
+    val privacy: Flow<PrivacySettings> = storage.values.map(PrivacySettings::fromStored).distinctUntilChanged()
+
+    /** app_lock (default off). */
+    val appLock: Flow<Boolean> = field { it.appLock }
+
+    /** block_screenshots (default off). */
+    val blockScreenshots: Flow<Boolean> = field { it.blockScreenshots }
+
+    /** read_receipts (default on). */
+    val readReceipts: Flow<Boolean> = field { it.readReceipts }
+
+    /** typing_indicators (default on). */
+    val typingIndicators: Flow<Boolean> = field { it.typingIndicators }
+
+    /** default_timer_s (default 0, off). */
+    val defaultTimerSeconds: Flow<Long> = field { it.defaultTimerSeconds }
+
+    /** number_visibility (default nobody). */
+    val numberVisibility: Flow<NumberVisibility> = field { it.numberVisibility }
+
+    /** find_by_number (default everyone). */
+    val findByNumber: Flow<FindByNumber> = field { it.findByNumber }
+
+    /** always_relay_calls (default off). */
+    val alwaysRelayCalls: Flow<Boolean> = field { it.alwaysRelayCalls }
+
+    /** registration_lock, the local record of the server state (default off). */
+    val registrationLock: Flow<Boolean> = field { it.registrationLock }
+
+    /** Sets app_lock; the caller has already required a successful device authentication. */
+    suspend fun setAppLock(on: Boolean) = storage.putBoolean(SettingKeys.APP_LOCK, on)
+
+    /** Sets block_screenshots. */
+    suspend fun setBlockScreenshots(on: Boolean) = storage.putBoolean(SettingKeys.BLOCK_SCREENSHOTS, on)
+
+    /** Sets read_receipts. */
+    suspend fun setReadReceipts(on: Boolean) = storage.putBoolean(SettingKeys.READ_RECEIPTS, on)
+
+    /** Sets typing_indicators. */
+    suspend fun setTypingIndicators(on: Boolean) = storage.putBoolean(SettingKeys.TYPING_INDICATORS, on)
+
+    /** Sets default_timer_s; negative values are refused. */
+    suspend fun setDefaultTimerSeconds(seconds: Long) {
+        require(seconds >= 0) { "default_timer_s must be >= 0, got $seconds" }
+        storage.put(SettingKeys.DEFAULT_TIMER_S, seconds.toString())
+    }
+
+    /** Sets number_visibility. */
+    suspend fun setNumberVisibility(value: NumberVisibility) = storage.put(SettingKeys.NUMBER_VISIBILITY, value.stored)
+
+    /** Sets find_by_number. */
+    suspend fun setFindByNumber(value: FindByNumber) = storage.put(SettingKeys.FIND_BY_NUMBER, value.stored)
+
+    /** Sets always_relay_calls. */
+    suspend fun setAlwaysRelayCalls(on: Boolean) = storage.putBoolean(SettingKeys.ALWAYS_RELAY_CALLS, on)
+
+    /** Records the server's registration lock state after a successful PUT (true) or DELETE (false). */
+    suspend fun setRegistrationLock(on: Boolean) = storage.putBoolean(SettingKeys.REGISTRATION_LOCK, on)
+
+    private fun <T> field(select: (PrivacySettings) -> T): Flow<T> = privacy.map(select).distinctUntilChanged()
+}
+
+/** Booleans are stored as "true"/"false", the only spellings [PrivacySettings.fromStored] accepts. */
+private suspend fun SettingsStorage.putBoolean(
+    key: String,
+    on: Boolean,
+) = put(key, if (on) PrivacySettings.TRUE else PrivacySettings.FALSE)

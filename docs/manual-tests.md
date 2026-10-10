@@ -42,3 +42,40 @@ Expected observation:
 - Lines from the app's own tags, if any, are constant event names only (no values).
 
 Record: date, device model + Android version, app commit, and the grep exit code in the PR or release notes.
+
+## MSGR-3.8-ANDROID — app lock and screenshot block
+
+Protects: with **App lock** on, no chat content is visible after the app has been in the background for more than
+30 s until the device owner authenticates (BiometricPrompt, biometric or device credential); with **Block
+screenshots** on, the system cannot capture the chat list. The automated tests pin the rule with a fake clock
+(`AppLockTest`), the flag on an emulator window (`PrivacyFlagSecureTest`) and the lock view replacing the shell, but
+not the real system prompt, the real background timing or the system screenshot service — this step does.
+
+Preconditions:
+
+- A **real device** (not an emulator) with a screen lock (PIN, pattern or password) set, and ideally a fingerprint or
+  face enrolled; a **debug** build installed (`./gradlew :app:installDebug`); a registered account, so the app opens
+  on the chat list.
+- A stopwatch.
+
+Actions:
+
+1. Open **Settings → Privacy**. Turn **App lock** on; the biometric/device-credential prompt appears — authenticate.
+   The switch reads on.
+2. Press **Home** to background the app. Start the stopwatch and wait **31 s** (no less).
+3. Tap the msgr icon to foreground it, watching the screen from the first frame.
+4. Authenticate. Go to **Settings → Privacy** and turn **Block screenshots** on, then tap the **Chats** tab.
+5. On the chat list, attempt a system screenshot (Power + Volume down).
+6. Repeat steps 2-3 after force-stopping the app while it is backgrounded (`adb shell am kill app.msgr.android`), to
+   check the cold-start lock.
+
+Expected observation:
+
+- At step 3 (and step 6) the biometric/device-credential prompt — over the "msgr is locked" view — appears **before
+  any chat content is visible**: no chat title, preview or tab bar is shown at any point before authenticating. A
+  cancelled prompt leaves the lock view with its **Unlock** button.
+- At step 5 the system **refuses the screenshot** (a "Can't take screenshot" toast/notice, or a black image depending
+  on the OEM) and **no image of the chat list is saved** to the gallery.
+
+Record: date, device model + Android version, app commit, and the outcome of each expected observation in the PR or
+release notes.

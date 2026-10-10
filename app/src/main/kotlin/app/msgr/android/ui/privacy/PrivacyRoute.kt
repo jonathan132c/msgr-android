@@ -1,0 +1,131 @@
+package app.msgr.android.ui.privacy
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import app.msgr.android.R
+import app.msgr.android.log.MsgrLogger
+import app.msgr.android.net.MsgrHttp
+import app.msgr.android.privacy.AppLockController
+import app.msgr.android.ui.nav.rememberPrivacySettings
+import app.msgr.core.registration.DefaultRegistrationLockClient
+import app.msgr.core.registration.RegistrationLockClient
+import app.msgr.core.registration.RegistrationLockResult
+import app.msgr.core.settings.FindByNumber
+import app.msgr.core.settings.NumberVisibility
+import app.msgr.core.settings.PrivacySettings
+import app.msgr.core.settings.Settings
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Settings → Privacy wired to msgr.db's [Settings] (MSGR-3.8-ANDROID). Each switch writes through Settings; App lock
+ * flips only after a successful device prompt (a failed or cancelled one writes nothing); the Registration lock PIN
+ * row calls PUT or DELETE /accounts/registration-lock on [io] and records On/Off only after a 2xx.
+ */
+@Composable
+fun PrivacyRoute(
+    onBack: () -> Unit,
+    lockClient: RegistrationLockClient = remember { DefaultRegistrationLockClient(MsgrHttp) },
+    io: CoroutineDispatcher = Dispatchers.IO,
+) {
+    val context = LocalContext.current
+    val settings = rememberPrivacySettings()
+    val state by remember(settings) { settings?.privacy ?: flowOf(PrivacySettings.DEFAULTS) }
+        .collectAsState(initial = PrivacySettings.DEFAULTS)
+    var notice by remember { mutableStateOf<Int?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var askingPin by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val promptTitle = stringResource(R.string.privacy_app_lock_prompt)
+
+    val registrationLock: (on: Boolean, pin: String?) -> Unit = { on, pin ->
+        val target = settings
+        if (target != null && !busy) {
+            busy = true
+            notice = null
+            scope.launch {
+                val result = withContext(io) { if (pin != null) lockClient.setPin(pin) else lockClient.clear() }
+                if (result == RegistrationLockResult.Success) {
+                    target.setRegistrationLock(on)
+                } else {
+                    MsgrLogger.warn(LOG_TAG, "registration_lock_change_failed")
+                    notice = R.string.privacy_registration_lock_failed
+                }
+                busy = false
+            }
+        }
+    }
+
+    val actions =
+        object : PrivacyActions {
+            override fun onBack() = onBack()
+
+            override fun onNumberVisibility(value: NumberVisibility) = write(settings, scope) {
+                setNumberVisibility(value)
+            }
+
+            override fun onFindByNumber(value: FindByNumber) = write(settings, scope) { setFindByNumber(value) }
+
+            override fun onReadReceipts(on: Boolean) = write(settings, scope) { setReadReceipts(on) }
+
+            override fun onTypingIndicators(on: Boolean) = write(settings, scope) { setTypingIndicators(on) }
+
+            override fun onBlockScreenshots(on: Boolean) = write(settings, scope) { setBlockScreenshots(on) }
+
+            override fun onAlwaysRelayCalls(on: Boolean) = write(settings, scope) { setAlwaysRelayCalls(on) }
+
+            override fun onAppLock(on: Boolean) {
+                val activity = context.findFragmentActivity()
+                if (activity == null || !AppLockController.authenticator.isAvailable(activity)) {
+                    notice = R.string.privacy_auth_unavailable
+                    return
+                }
+                notice = null
+                // Turning app lock on OR off needs the owner: the setting is written only after a successful prompt.
+                AppLockController.authenticate(activity, promptTitle) { ok ->
+                    if (ok) write(settings, scope) { setAppLock(on) }
+                }
+            }
+
+            override fun onRegistrationLock() {
+                if (state.registrationLock) registrationLock(false, null) else askingPin = true
+            }
+        }
+
+    PrivacyScreen(
+        state = state,
+        extras = PrivacyExtras(notice = notice?.let { stringResource(it) }, busy = busy),
+        actions = actions,
+    )
+    if (askingPin) {
+        RegistrationLockPinDialog(
+            onConfirm = { pin ->
+                askingPin = false
+                registrationLock(true, pin)
+            },
+            onDismiss = { askingPin = false },
+        )
+    }
+}
+
+private fun write(
+    settings: Settings?,
+    scope: CoroutineScope,
+    block: suspend Settings.() -> Unit,
+) {
+    val target = settings ?: return
+    scope.launch { target.block() }
+}
+
+private const val LOG_TAG = "msgr.privacy"

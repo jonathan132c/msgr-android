@@ -89,7 +89,7 @@ class SchemaMigratorTest {
     }
 
     @Test
-    fun `the shipped migration list is contiguous and creates the protocol and chat-list tables`() {
+    fun `the shipped migration list is contiguous and creates the protocol, chat-list and settings tables`() {
         val db = FakeSql()
         val tables = mutableListOf<String>()
         val recording =
@@ -107,7 +107,8 @@ class SchemaMigratorTest {
 
         val expected =
             listOf("identities", "sessions", "prekeys", "signed_prekeys", "kyber_prekeys", "sender_keys", "key_meta") +
-                listOf("conversations", "folders")
-        assertEquals(expected, tables, "migrations 0001..0002 created $tables")
+                listOf("conversations", "folders") +
+                listOf("settings")
+        assertEquals(expected, tables, "migrations 0001..0003 created $tables")
     }
 }

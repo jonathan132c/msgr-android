@@ -11,9 +11,10 @@ import app.msgr.core.keys.PreKeyManager
 import app.msgr.core.keys.PreKeyUploadResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
 
 /**
  * Runs :core's [PreKeyManager] for this device (MSGR-3.4-ANDROID): on every process foreground ([foregroundObserver])
@@ -21,14 +22,21 @@ import kotlinx.coroutines.withContext
  * pending initial upload until key_meta initial_upload_done is set, so retry-on-next-foreground needs nothing here.
  *
  * Does nothing until a device credential exists: the upload is authenticated, and before registration there is no
- * identity to publish. Runs inside [MsgrDb.withStore], so it is serialized with every other store access.
+ * identity to publish. Every store call hops onto [MsgrDb.dispatcher] (single-writer), but the blocking HTTP calls
+ * run on Dispatchers.IO so they never hold that dispatcher and stall the chat list ([refreshOffDb]); a [Mutex]
+ * serializes the refreshes themselves.
  */
 object PreKeySync {
     private const val TAG = "msgr.keys"
 
-    // Every run hops onto the single-writer store dispatcher anyway; SupervisorJob keeps one failure from
-    // cancelling later foreground runs.
-    private val scope = CoroutineScope(SupervisorJob() + MsgrDb.dispatcher)
+    // SupervisorJob keeps one failure from cancelling later foreground runs. IO, not MsgrDb.dispatcher: the refresh
+    // makes blocking HTTP calls, and only its store calls belong on the single-writer dispatcher.
+    // detekt InjectDispatcher: a process-lifetime background scope for a fire-and-forget trigger.
+    @Suppress("InjectDispatcher")
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    // One refresh at a time across every trigger (foreground, registration, later MSGR-3.7's WebSocket connect).
+    private val mutex = Mutex()
 
     /** Runs [sync] in the background each time the whole app comes to the foreground (ProcessLifecycleOwner). */
     fun foregroundObserver(context: Context): DefaultLifecycleObserver {
@@ -46,7 +54,7 @@ object PreKeySync {
      */
     suspend fun sync(context: Context) {
         try {
-            val result = withContext(MsgrDb.dispatcher) { refreshIfRegistered(context) }
+            val result = refreshIfRegistered(context)
             result?.let(::eventFor)?.let { MsgrLogger.warn(TAG, it) }
         } catch (e: CancellationException) {
             throw e
@@ -60,16 +68,21 @@ object PreKeySync {
     }
 
     /**
-     * Blocking; runs on [MsgrDb.dispatcher]. The upload's HTTP call holds the single-writer dispatcher while it runs,
-     * which is what keeps two triggers (foreground, registration, later MSGR-3.7's WebSocket connect) from uploading
-     * the same pool twice: the second one finds last_refresh_at fresh and sends nothing.
+     * [mutex] keeps two triggers from uploading the same pool twice: the second one finds last_refresh_at fresh and
+     * sends nothing. The HTTP calls run off [MsgrDb.dispatcher]; each store call hops onto it.
      */
     private suspend fun refreshIfRegistered(context: Context): PreKeyUploadResult? {
         val credentials = DeviceCredentialStore.get(context)
         if (credentials.load() == null) return null
         // The same supplier registration installs; set here too, since a foreground can precede the UI's.
         MsgrHttp.setAuthHeaderSupplier { credentials.load()?.basicAuthHeader() }
-        return MsgrDb.get(context).withStore { store -> PreKeyManager(store, MsgrHttp).refresh() }
+        return refreshOffDb(
+            mutex,
+            MsgrDb.dispatcher,
+            // withStore adopts the identity into key_meta first; the store it builds stays valid past the block
+            // (it wraps the process-wide database), and every later call on it hops back onto the dispatcher.
+            openStore = { MsgrDb.get(context).withStore { it } },
+        ) { store -> PreKeyManager(store, MsgrHttp).refresh() }
     }
 
     /** The log event for a result that needs attention; null for the quiet outcomes. */

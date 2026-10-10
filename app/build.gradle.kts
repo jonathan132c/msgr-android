@@ -78,6 +78,9 @@ android {
             // ProtocolStoreContractTest is a Jupiter class); six of them ship the same META-INF licence files,
             // which the instrumented APK merge refuses as duplicates. Licences carry no runtime behaviour.
             excludes += setOf("META-INF/LICENSE.md", "META-INF/LICENSE-notice.md")
+            // libsignal's jars also carry its macOS and Windows desktop libraries as Java resources (six files,
+            // ~127 MB); no Android device can load them, so keep them out of every APK and bundle.
+            excludes += setOf("**/*.dylib", "**/*.dll")
         }
         jniLibs {
             // libsignal-android ships a second, test-only native library (~75 MB per ABI) next to libsignal_jni.so;

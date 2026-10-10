@@ -144,6 +144,10 @@ class PreKeyManagerTest {
         // libsignal 0.86.5 has no Curve.verifySignature; ECPublicKey.verifySignature is the same check. A Kyber key
         // travels raw (1568 bytes); its signature covers libsignal's serialized form (0x08 + raw), which is what a
         // sender's SessionBuilder verifies, so the reader rebuilds that form first.
+        // DELIBERATE deviation from AC1's literal wording ("verifySignature(identityPublic, publicKey, signature)"):
+        // the ticket also requires a 1568-byte wire key (MSGR-1.5-SERVER) and libsignal signs 0x08 || raw, so no code
+        // can satisfy both clauses literally. Verifying over 0x08 || publicKey is the interoperable reading; the
+        // contradiction is routed to the ticket's reporter as a spec defect (contracts/msgr-3-4-android.yaml).
         val identityPublic: ECPublicKey = identity.publicKey.publicKey
         val signedPublicKey = signed.bytes("publicKey")
         assertTrue(

@@ -97,6 +97,8 @@ Expected observation:
 - At step 3 (and step 6) the biometric/device-credential prompt — over the "msgr is locked" view — appears **before
   any chat content is visible**: no chat title, preview or tab bar is shown at any point before authenticating. A
   cancelled prompt leaves the lock view with its **Unlock** button.
+- If msgr.db fails to open at a cold start (logged as `settings_db_open_failed`), the app holds a **blank surface**
+  and retries the open — it never shows the shell, chat list or tab bar until App lock's value has been read.
 - At step 7, on returning after setting the screen lock again, **Unlock** is enabled (and the prompt opens) without
   force-stopping the app.
 - At step 5 the system **refuses the screenshot** (a "Can't take screenshot" toast/notice, or a black image depending

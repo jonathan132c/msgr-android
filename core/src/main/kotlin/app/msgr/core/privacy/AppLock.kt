@@ -9,8 +9,8 @@ import kotlinx.coroutines.flow.asStateFlow
  * (the same idea as ChatTimeFormatter's): [onBackground] records the time, and [onForeground] locks when strictly
  * more than [graceMs] has passed since then and [isEnabled] says app lock is on. :app drives it from
  * ProcessLifecycleOwner and composes the lock view INSTEAD of the shell while [locked] is true. Until [settled] (the
- * first app_lock value, or its failure to load), :app composes neither: a cold start must not draw the shell for the
- * frames before it knows whether to lock.
+ * first app_lock value actually read), :app composes neither: a cold start must not draw the shell for the frames
+ * before it knows whether to lock, and a failed msgr.db open settles nothing — :app retries until it reads a value.
  */
 class AppLock(
     private val clock: () -> Long,
@@ -27,7 +27,7 @@ class AppLock(
     /** True while the app must show the lock view rather than any content. */
     val locked: StateFlow<Boolean> = lockedState.asStateFlow()
 
-    /** False until the first app_lock value (or its failure to load) arrives; nothing may be shown before. */
+    /** False until the first app_lock value has been read; nothing may be shown before (fail closed). */
     val settled: StateFlow<Boolean> = settledState.asStateFlow()
 
     /**
@@ -39,15 +39,6 @@ class AppLock(
     fun onFirstSetting(enabled: Boolean) {
         if (settledState.value) return
         if (enabled) lockedState.value = true
-        settledState.value = true
-    }
-
-    /**
-     * The app_lock setting could not be read (msgr.db failed to open): settle unlocked. Holding the neutral surface
-     * forever would brick the app, and with msgr.db unreadable there is no chat content to show behind it.
-     */
-    @Synchronized
-    fun onSettingUnavailable() {
         settledState.value = true
     }
 

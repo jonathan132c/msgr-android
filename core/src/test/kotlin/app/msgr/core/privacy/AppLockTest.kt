@@ -95,9 +95,20 @@ class AppLockTest {
     }
 
     @Test
-    fun `an unreadable setting settles unlocked`() {
-        lock.onSettingUnavailable()
-        assertEquals(true, lock.settled.value, "settled after the setting failed to load: ${lock.settled.value}")
-        assertEquals(false, lock.locked.value, "locked after the setting failed to load: ${lock.locked.value}")
+    fun `nothing but the first app_lock value settles - background and foreground leave it pending`() {
+        assertEquals(false, lock.settled.value, "settled before any value: ${lock.settled.value}")
+        cycle(31_000)
+        assertEquals(false, lock.settled.value, "settled by a background/foreground cycle: ${lock.settled.value}")
+        lock.onFirstSetting(enabled = false)
+        assertEquals(true, lock.settled.value, "settled after the first value: ${lock.settled.value}")
+    }
+
+    @Test
+    fun `a first value of on that arrives late - after a failed msgr db open - still locks`() {
+        // A failed open settles nothing (AppLockGate retries); the value read on the retry decides.
+        assertEquals(false, lock.settled.value, "settled while the setting was unreadable: ${lock.settled.value}")
+        lock.onFirstSetting(enabled = true)
+        assertEquals(true, lock.locked.value, "locked after a late first value of on: ${lock.locked.value}")
+        assertEquals(true, lock.settled.value, "settled after a late first value of on: ${lock.settled.value}")
     }
 }

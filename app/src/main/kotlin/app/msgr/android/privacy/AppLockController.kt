@@ -56,16 +56,12 @@ object AppLockController {
 
     /**
      * Follows the app_lock setting. The FIRST value of the process settles [lock] (locking at once when on — see
-     * AppLock.onFirstSetting); until then AppLockGate composes neither the shell nor the lock view.
+     * AppLock.onFirstSetting); until then — including while msgr.db fails to open, which AppLockGate retries —
+     * AppLockGate composes neither the shell nor the lock view.
      */
     fun onSettings(appLock: Boolean) {
         enabled = appLock
         lock.onFirstSetting(appLock)
-    }
-
-    /** msgr.db could not be opened, so app_lock cannot be read: release the gate (AppLock.onSettingUnavailable). */
-    fun onSettingsUnavailable() {
-        lock.onSettingUnavailable()
     }
 
     /** Runs [authenticator] over [activity], pausing the background clock while the prompt is showing. */

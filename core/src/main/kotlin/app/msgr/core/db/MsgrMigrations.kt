@@ -28,6 +28,25 @@ object MsgrMigrations {
             ).forEach { db.execSQL(it) }
         }
 
+    /**
+     * 0002 (MSGR-3.5-ANDROID): the chat list — one row per conversation with its denormalized preview, and the
+     * user's folders, seeded with Work and Family so the chip row has something to show on a fresh install.
+     */
+    val CONVERSATIONS =
+        Migration(2) { db ->
+            listOf(
+                """CREATE TABLE conversations (
+                    id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('direct','group','self')),
+                    peer_aci TEXT, title TEXT, pinned INT NOT NULL DEFAULT 0, folder TEXT,
+                    muted INT NOT NULL DEFAULT 0, request INT NOT NULL DEFAULT 0, unread_count INT NOT NULL DEFAULT 0,
+                    preview_kind TEXT, preview_text TEXT, preview_meta TEXT, last_message_at INT, draft TEXT)""",
+                "CREATE INDEX conversations_order ON conversations (pinned DESC, last_message_at DESC)",
+                "CREATE TABLE folders (name TEXT PRIMARY KEY, position INT NOT NULL)",
+                "INSERT INTO folders (name, position) VALUES ('Work', 0)",
+                "INSERT INTO folders (name, position) VALUES ('Family', 1)",
+            ).forEach { db.execSQL(it) }
+        }
+
     /** Every migration, in order; what the app's database opens with. */
-    val ALL: List<Migration> = listOf(PROTOCOL_STORES)
+    val ALL: List<Migration> = listOf(PROTOCOL_STORES, CONVERSATIONS)
 }

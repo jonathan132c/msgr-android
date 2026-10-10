@@ -63,6 +63,30 @@ object MsgrTypography {
             fontSize = 13.sp,
         )
 
+    /** Chat-row titles: Hanken 600, 16sp. */
+    val rowTitle =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 16.sp,
+        )
+
+    /** Emphasised running text (selected chip, request banner title): Hanken 600, 15sp. */
+    val bodyStrong =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 15.sp,
+        )
+
+    /** Unread / mention badges: Hanken 600, 13sp. */
+    val badge =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.sp,
+        )
+
     /** Tab bar labels: Hanken 12sp (600 when selected). */
     val tabLabel =
         TextStyle(

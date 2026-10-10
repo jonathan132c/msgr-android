@@ -158,7 +158,8 @@ class DeviceCredentialStore private constructor(
         )
 
         /**
-         * AES256_GCM master key in the Android Keystore, StrongBox-backed where the device has a StrongBox. The
+         * AES256_GCM master key in the Android Keystore, StrongBox-backed where the device has a StrongBox (also the
+         * key of MsgrSettingsStore's file). The
          * software fallback is deliberate and documented by the spec: devices (and every emulator) without a
          * StrongBox secure element throw StrongBoxUnavailableException at key generation, and the credential must
          * still be stored — so we fall back to the regular (TEE or software) Keystore, which still keeps the key
@@ -168,7 +169,7 @@ class DeviceCredentialStore private constructor(
         // dedicated catch clause would name a class that does not exist on those devices; the guarded `is` is the
         // only safe shape.
         @Suppress("InstanceOfCheckForException")
-        private fun masterKey(context: Context): MasterKey = try {
+        internal fun masterKey(context: Context): MasterKey = try {
             buildMasterKey(context, strongBox = true)
         } catch (e: ProviderException) {
             // StrongBoxUnavailableException (API 28+) is a ProviderException; anything else is a real failure.

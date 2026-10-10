@@ -39,6 +39,12 @@ class MsgrDb private constructor(
         block(SqlCipherProtocolStore(sql))
     }
 
+    /**
+     * The chat list's tables (MSGR-3.5-ANDROID). Its calls hop onto the same single-writer [dispatcher] as
+     * [withStore], and it is the only writer of conversations/folders so its change Flow never misses a write.
+     */
+    val conversations: ConversationDao = ConversationDao(sql)
+
     /** The single instance, the single-writer dispatcher, and the encrypted-open recipe tests reuse. */
     companion object {
         /** File name under the app's databases/ directory. */

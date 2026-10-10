@@ -3,7 +3,10 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- MsgrApp: process-wide triggers (the pre-key refresh on every app foreground, MSGR-3.4-ANDROID). Exposes
+         nothing: an Application subclass is not a component and adds no permission or exported entry point. -->
     <application
+        android:name=".MsgrApp"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/full_backup_content"

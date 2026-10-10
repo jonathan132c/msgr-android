@@ -1,12 +1,15 @@
 package app.msgr.core.store
 
+import app.msgr.core.keys.MsgrPreKeyStore
 import org.signal.libsignal.protocol.IdentityKeyPair
-import org.signal.libsignal.protocol.state.SignalProtocolStore
 
-/** The protocol-store contract against the in-memory TOFU store, on the JVM (MSGR-3.3-ANDROID AC3, unit half). */
+/**
+ * The protocol-store contract against the in-memory TOFU store, on the JVM (MSGR-3.3-ANDROID AC3 and the
+ * MSGR-3.4-ANDROID pre-key seam, unit half).
+ */
 class InMemoryProtocolStoreContractTest : ProtocolStoreContractTest() {
     override fun newStore(
         identity: IdentityKeyPair,
         registrationId: Int,
-    ): SignalProtocolStore = TofuInMemorySignalProtocolStore(identity, registrationId)
+    ): MsgrPreKeyStore = TofuInMemorySignalProtocolStore(identity, registrationId)
 }

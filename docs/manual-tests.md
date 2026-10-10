@@ -42,3 +42,24 @@ Expected observation:
 - Lines from the app's own tags, if any, are constant event names only (no values).
 
 Record: date, device model + Android version, app commit, and the grep exit code in the PR or release notes.
+
+## MSGR-3.4-ANDROID — pre-key upload on registration and refresh on foreground
+
+Protects: the :app triggers around `PreKeyManager`, which unit tests in `:core` cannot reach — the initial upload
+right after registration, its retry on the next foreground, and the hourly-throttled refresh on every foreground.
+
+Preconditions: a debug build on a device or emulator, a server at the build's `MSGR_BASE_URL` with MSGR-1.5-SERVER's
+`/keys` routes, and access to that server's request log.
+
+Actions:
+
+1. `adb shell pm clear app.msgr.android`, launch, register a number; the app lands on the chat shell.
+2. Within a few seconds the server logs one authenticated `PUT /keys` from the new device (100 + 100 one-time keys,
+   a signed pre-key and a last-resort Kyber key).
+3. Background the app (Home) and foreground it again within the hour: the server logs NO `/keys` request.
+4. Retry: `adb shell pm clear app.msgr.android`, then make the server (or a proxy in front of it) answer 503 to
+   `/keys` only, register, then lift the block and background/foreground the app: the server logs
+   `GET /keys/count` followed by `PUT /keys` (the pending initial upload, retried without overfilling).
+5. With the debug build, `adb logcat -s msgr.keys` shows only constant event names (e.g. `prekey_refresh_offline`).
+
+Expected observation: exactly the requests above; no key bytes or base64 strings in logcat.

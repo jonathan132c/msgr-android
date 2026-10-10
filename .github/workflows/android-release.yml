@@ -8,6 +8,11 @@
 # to create the app's first release). Variables MSGR_BASE_URL / MSGR_HOST_PIN feed gradle.properties' keys —
 # until the real host exists the build carries the committed `.invalid` placeholder.
 # versionCode = this workflow's run number (monotonic, what Play requires); versionName stays the repo's.
+#
+# The same build also keeps a signed release APK as its own artifact: a bundle cannot be installed on a device,
+# so until the Play internal track exists the APK is how a tester gets the nightly (`adb install`, or open it on
+# the phone). It is signed with the UPLOAD key, Play's copy with the app key, so uninstall it before installing
+# the Play build.
 name: Android Release
 
 on:
@@ -48,14 +53,21 @@ jobs:
           MSGR_BASE_URL: ${{ vars.MSGR_BASE_URL || 'https://chat.msgr.invalid' }}
           MSGR_HOST_PIN: ${{ vars.MSGR_HOST_PIN }}
         run: |
-          ./gradlew :app:bundleRelease \
+          ./gradlew :app:bundleRelease :app:assembleRelease \
             -PMSGR_VERSION_CODE="${{ github.run_number }}" -PMSGR_BASE_URL="$MSGR_BASE_URL" -PMSGR_HOST_PIN="$MSGR_HOST_PIN"
           test -f app/build/outputs/bundle/release/app-release.aab
+          test -f app/build/outputs/apk/release/app-release.apk
       - uses: actions/upload-artifact@v4
         with:
           name: app-release-${{ github.run_number }}
           path: app/build/outputs/bundle/release/app-release.aab
           retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-release-apk-${{ github.run_number }}
+          path: app/build/outputs/apk/release/app-release.apk
+          # ~340 MB (four ABIs of libsignal): two days keeps the latest nightly without filling artifact storage.
+          retention-days: 2
       - name: Publish to the Play internal track
         if: vars.PLAY_PUBLISH == 'true'
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5

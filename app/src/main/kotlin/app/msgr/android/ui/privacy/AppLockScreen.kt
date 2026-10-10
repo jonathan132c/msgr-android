@@ -12,6 +12,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +27,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import app.msgr.android.R
 import app.msgr.android.privacy.AppLockController
 import app.msgr.android.ui.registration.SecureWindow
@@ -45,7 +48,7 @@ fun AppLockScreen() {
     SecureWindow()
     val context = LocalContext.current
     val activity = remember(context) { context.findFragmentActivity() }
-    val available = activity != null && AppLockController.authenticator.isAvailable(activity)
+    val available = rememberDeviceAuthAvailable(activity)
     var prompting by remember { mutableStateOf(false) }
     val title = stringResource(R.string.privacy_app_lock_prompt)
     val unlock: () -> Unit = {
@@ -58,6 +61,37 @@ fun AppLockScreen() {
         }
     }
     LaunchedEffect(Unit) { unlock() }
+    // Availability flipping true (screen lock just set) opens the prompt at once; `prompting` prevents a double prompt.
+    LaunchedEffect(available) { if (available) unlock() }
+    LockContent(available = available, onUnlock = unlock)
+}
+
+/**
+ * Device-auth availability as state, re-read on every resume: a user told to set a screen lock comes back to an
+ * enabled Unlock button.
+ */
+@Composable
+private fun rememberDeviceAuthAvailable(activity: FragmentActivity?): Boolean {
+    var available by remember(activity) {
+        mutableStateOf(activity != null && AppLockController.authenticator.isAvailable(activity))
+    }
+    DisposableEffect(activity) {
+        if (activity == null) return@DisposableEffect onDispose {}
+        val observer =
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    available = AppLockController.authenticator.isAvailable(activity)
+                }
+            }
+        activity.lifecycle.addObserver(observer)
+        onDispose { activity.lifecycle.removeObserver(observer) }
+    }
+    return available
+}
+
+/** The lock view's title, body and Unlock button; the button is enabled only while the device can authenticate. */
+@Composable
+private fun LockContent(available: Boolean, onUnlock: () -> Unit) {
     Column(
         modifier =
         Modifier
@@ -80,7 +114,7 @@ fun AppLockScreen() {
             textAlign = TextAlign.Center,
         )
         Button(
-            onClick = unlock,
+            onClick = onUnlock,
             enabled = available,
             shape = RoundedCornerShape(MsgrDimens.lockButtonCorner),
             colors =

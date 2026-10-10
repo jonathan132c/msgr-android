@@ -89,12 +89,16 @@ Actions:
 5. On the chat list, attempt a system screenshot (Power + Volume down).
 6. Repeat steps 2-3 after force-stopping the app while it is backgrounded (`adb shell am kill app.msgr.android`), to
    check the cold-start lock.
+7. With the app locked, remove the device screen lock in system Settings, return to msgr (the lock view now says to
+   set a screen lock and **Unlock** is disabled), then set a screen lock again and switch back to msgr.
 
 Expected observation:
 
 - At step 3 (and step 6) the biometric/device-credential prompt — over the "msgr is locked" view — appears **before
   any chat content is visible**: no chat title, preview or tab bar is shown at any point before authenticating. A
   cancelled prompt leaves the lock view with its **Unlock** button.
+- At step 7, on returning after setting the screen lock again, **Unlock** is enabled (and the prompt opens) without
+  force-stopping the app.
 - At step 5 the system **refuses the screenshot** (a "Can't take screenshot" toast/notice, or a black image depending
   on the OEM) and **no image of the chat list is saved** to the gallery.
 

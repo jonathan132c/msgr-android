@@ -265,6 +265,11 @@ dependencies {
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.lifecycle.process)
     implementation(libs.androidx.fragment.ktx)
+    // MSGR-3.4-ANDROID: ProcessLifecycleOwner's ON_START runs the pre-key refresh each time the app comes to the
+    // foreground. Exposes nothing new: its merged manifest adds only androidx.startup's non-exported
+    // InitializationProvider, and no permission.
+    implementation(libs.androidx.lifecycle.process)
+    implementation(libs.androidx.lifecycle.common)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     testImplementation(libs.junit.jupiter)

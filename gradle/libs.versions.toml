@@ -22,6 +22,9 @@ androidxSqlite = "2.6.2"
 # The single-writer store dispatcher (Dispatchers.IO.limitedParallelism(1)). Same version libsignal already pulls in
 # transitively; declared explicitly so the dispatcher never rides on someone else's dependency edge.
 coroutines = "1.10.2"
+# ProcessLifecycleOwner: the process-foreground signal that triggers the pre-key refresh (MSGR-3.4-ANDROID). 2.9.0 is
+# the androidx.lifecycle line navigation-compose 2.9.0 already resolves, so adding it moves no other lifecycle artifact.
+lifecycle = "2.9.0"
 # EncryptedSharedPreferences + MasterKey for the device credential (named by MSGR-3.2-ANDROID).
 securityCrypto = "1.1.0"
 # libsignal-android's AAR declares coreLibraryDesugaringEnabled=true, so the app must desugar too.
@@ -67,6 +70,10 @@ libsignal-client = { group = "org.signal", name = "libsignal-client", version.re
 sqlcipher-android = { group = "net.zetetic", name = "sqlcipher-android", version.ref = "sqlcipherAndroid" }
 androidx-sqlite = { group = "androidx.sqlite", name = "sqlite", version.ref = "androidxSqlite" }
 kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutines" }
+androidx-lifecycle-process = { group = "androidx.lifecycle", name = "lifecycle-process", version.ref = "lifecycle" }
+# DefaultLifecycleObserver/LifecycleOwner, which lifecycle-process only brings transitively; declared so the observer
+# API never rides on someone else's dependency edge.
+androidx-lifecycle-common = { group = "androidx.lifecycle", name = "lifecycle-common", version.ref = "lifecycle" }
 androidx-security-crypto = { group = "androidx.security", name = "security-crypto", version.ref = "securityCrypto" }
 desugar-jdk-libs = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref = "desugarJdkLibs" }
 junit-jupiter = { group = "org.junit.jupiter", name = "junit-jupiter", version.ref = "junit" }

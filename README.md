@@ -74,6 +74,7 @@ All from Maven Central / Google Maven, versions pinned in `gradle/libs.versions.
 | `org.signal:libsignal-android` | `:app` | **AGPL-3.0** | Identity keys and registration ids (never hand-rolled crypto). Ships native `libsignal_jni.so` per ABI; the test-only `libsignal_jni_testing.so` is excluded from every APK. Its AAR requires core library desugaring, so `:app` enables it (`com.android.tools:desugar_jdk_libs`, GPL-2.0 with Classpath Exception). |
 | `org.jetbrains.kotlinx:kotlinx-serialization-json` | `:core` | Apache-2.0 | Registration wire models (pure JVM). |
 | `com.squareup.okhttp3:okhttp` | `:app` | Apache-2.0 | `MsgrHttp`, the app's single HTTP client (no interceptors). `mockwebserver` + `okhttp-tls` are androidTest-only. |
+| `androidx.lifecycle:lifecycle-process` (+ `lifecycle-common`) | `:app` | Apache-2.0 | `ProcessLifecycleOwner`: the app-foreground signal that runs the pre-key refresh (MSGR-3.4). |
 | `androidx.security:security-crypto` | `:app` | Apache-2.0 | EncryptedSharedPreferences `msgr.device` on a Keystore MasterKey — the device credential's only home. Deprecated upstream; kept because the registration spec names it. |
 
 ## Registration (MSGR-3.2)
@@ -82,6 +83,19 @@ Phone number → SMS code → (registration-lock PIN on a 423) → device 1. The
 `:core` (`app.msgr.core.registration`, snapshot-tested on the JVM); the screens set `FLAG_SECURE`; the
 credential is written only by `DeviceCredentialStore`. Manual checks that need a real device are in
 `docs/manual-tests.md`.
+
+## Pre-keys (MSGR-3.4)
+
+`:core`'s `PreKeyManager` (`app.msgr.core.keys`) publishes this device's pre-keys with `PUT /keys` right after
+registration (a signed Curve25519 pre-key, 100 one-time pre-keys, 100 one-time Kyber-1024 pre-keys and one
+last-resort Kyber pre-key), then `refresh()` — at most hourly, on every app foreground (`MsgrApp` /
+`ProcessLifecycleOwner`) and later on each WebSocket connect — rotates the signed pre-key after two days (keeping
+the old one seven more days) and refills either one-time pool to 100 once `GET /keys/count` reports fewer than 10.
+Every key is stored in msgr.db before it is uploaded, and keys travel as base64: Curve25519 keys as libsignal's
+`serialize()` (33 bytes with the type byte), Kyber-1024 keys RAW (1568 bytes, `serialize()` minus its 0x08 type
+byte, as MSGR-1.5-SERVER validates); a Kyber signature still covers the serialized form, so a reader prepends 0x08
+before verifying (`contracts/msgr-3-4-android.yaml`). Consumed one-time and Kyber one-time keys are
+deleted on decrypt; the last-resort Kyber key never is.
 
 ## Fonts
 

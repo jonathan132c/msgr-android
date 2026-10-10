@@ -41,6 +41,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import app.msgr.android.R
 import app.msgr.android.db.MsgrDb
+import app.msgr.android.keys.PreKeySync
 import app.msgr.android.log.MsgrLogger
 import app.msgr.android.registration.RegistrationDependencies
 import app.msgr.android.registration.RegistrationFlowState
@@ -149,8 +150,9 @@ fun MsgrNavHost(
 
 /**
  * Opens msgr.db in the background once the device is registered (MSGR-3.3-ANDROID), which moves the identity key
- * pair out of the preferences into the encrypted protocol store. A failure is logged as an event, not shown: the
- * shell has nothing that reads the store yet, and the next open retries.
+ * pair out of the preferences into the encrypted protocol store, then publishes this device's pre-keys
+ * (MSGR-3.4-ANDROID: the initial upload right after registration; a no-op refresh when it ran within the hour). A
+ * failure is logged as an event, not shown: the next open or foreground retries.
  */
 @Composable
 private fun OpenProtocolDatabase() {
@@ -158,6 +160,8 @@ private fun OpenProtocolDatabase() {
     LaunchedEffect(context) {
         try {
             MsgrDb.warm(context)
+            // After warm: the upload signs with the identity read from key_meta. Never throws; logs its failures.
+            PreKeySync.sync(context)
         } catch (e: CancellationException) {
             throw e
         } catch (

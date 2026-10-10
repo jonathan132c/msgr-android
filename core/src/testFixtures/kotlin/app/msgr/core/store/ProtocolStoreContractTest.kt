@@ -1,5 +1,6 @@
 package app.msgr.core.store
 
+import app.msgr.core.keys.MsgrPreKeyStore
 import org.junit.jupiter.api.Test
 import org.signal.libsignal.protocol.IdentityKeyPair
 import org.signal.libsignal.protocol.InvalidKeyIdException
@@ -18,7 +19,6 @@ import org.signal.libsignal.protocol.message.SignalMessage
 import org.signal.libsignal.protocol.state.KyberPreKeyRecord
 import org.signal.libsignal.protocol.state.PreKeyBundle
 import org.signal.libsignal.protocol.state.PreKeyRecord
-import org.signal.libsignal.protocol.state.SignalProtocolStore
 import org.signal.libsignal.protocol.state.SignedPreKeyRecord
 import org.signal.libsignal.protocol.util.KeyHelper
 import java.util.UUID
@@ -31,20 +31,23 @@ import java.util.UUID
  *
  * Shaped for both runners on purpose: every contract method is `open` so a JUnit 4 subclass can re-annotate it,
  * names are camelCase because D8 rejects spaces in method names below API 30 (minSdk is 26), and assertions are
- * plain `check`s carrying the actual values so no JUnit 5 class is needed at runtime on a device.
+ * plain `check`s carrying the actual values so no JUnit 5 class is needed at runtime on a device. A JUnit 4 subclass
+ * must re-annotate every NEW contract method too, or the device silently skips it.
+ *
+ * Since MSGR-3.4-ANDROID the contract is over [MsgrPreKeyStore]: key_meta, and one-time vs last-resort Kyber keys.
  */
 abstract class ProtocolStoreContractTest {
     /** A fresh, empty store for one party, seeded with [identity] and [registrationId]. */
     protected abstract fun newStore(
         identity: IdentityKeyPair,
         registrationId: Int,
-    ): SignalProtocolStore
+    ): MsgrPreKeyStore
 
     /**
      * A NEW store instance over the same persisted state as [store] — what a process restart yields. Stores with
      * no persistence return [store] itself.
      */
-    protected open fun reopen(store: SignalProtocolStore): SignalProtocolStore = store
+    protected open fun reopen(store: MsgrPreKeyStore): MsgrPreKeyStore = store
 
     @Test
     open fun storeReturnsTheIdentityAndRegistrationIdItWasSeededWith() {
@@ -165,12 +168,91 @@ abstract class ProtocolStoreContractTest {
         }
     }
 
+    @Test
+    open fun keyMetaRoundTripsOverwritesRemovesAndSurvivesAFreshStoreInstance() {
+        val store = newStore(IdentityKeyPair.generate(), REGISTRATION_ID)
+        check(store.readMeta("next_prekey_id") == null) { "unwritten meta read ${store.readMeta("next_prekey_id")}" }
+
+        store.writeMeta("next_prekey_id", "7")
+        store.writeMeta("next_prekey_id", "8")
+        store.writeMeta("last_refresh_at", "1700000000000")
+        store.removeMeta("last_refresh_at")
+        store.removeMeta("never_written")
+
+        val reopened = reopen(store)
+        check(reopened.readMeta("next_prekey_id") == "8") {
+            "next_prekey_id reads ${reopened.readMeta("next_prekey_id")}, expected the overwrite 8"
+        }
+        check(reopened.readMeta("last_refresh_at") == null) {
+            "removed last_refresh_at still reads ${reopened.readMeta("last_refresh_at")}"
+        }
+    }
+
+    @Test
+    open fun aOneTimeKyberPreKeyIsDeletedOnUseButTheLastResortOneIsKept() {
+        val (alice, bob) = parties()
+        val lastResort = bob.kyberRecord(LAST_RESORT_KYBER_ID)
+        bob.store.storeLastResortKyberPreKey(LAST_RESORT_KYBER_ID, lastResort)
+        val bundle = bob.publishBundle(preKeyId = 7, signedPreKeyId = 1, kyberPreKeyId = 7)
+
+        SessionBuilder(alice.store, bob.address).process(bundle)
+        roundTrip(alice, bob, count = 1)
+
+        check(!bob.store.containsPreKey(7)) { "one-time pre-key 7 is still present after its pre-key message" }
+        check(!bob.store.containsKyberPreKey(7)) { "one-time Kyber pre-key 7 is still present after use" }
+        val consumed = runCatching { bob.store.loadKyberPreKey(7) }.exceptionOrNull()
+        check(consumed is InvalidKeyIdException) { "loadKyberPreKey(7) after consumption threw $consumed" }
+
+        // A second sender gets the last-resort key (the one-time pool is empty) and uses it: it must survive.
+        val carol = party("carol")
+        val signed = bob.store.loadSignedPreKey(1)
+        val lastResortBundle =
+            PreKeyBundle(
+                bob.registrationId,
+                bob.address.deviceId,
+                NO_PRE_KEY,
+                null,
+                1,
+                signed.keyPair.publicKey,
+                signed.signature,
+                bob.identity.publicKey,
+                LAST_RESORT_KYBER_ID,
+                lastResort.keyPair.publicKey,
+                lastResort.signature,
+            )
+        SessionBuilder(carol.store, bob.address).process(lastResortBundle)
+        roundTrip(carol, bob, count = 1)
+
+        val reopened = reopen(bob.store)
+        check(reopened.containsKyberPreKey(LAST_RESORT_KYBER_ID)) { "last-resort Kyber key was deleted on use" }
+        val kept = reopened.loadKyberPreKey(LAST_RESORT_KYBER_ID)
+        check(kept.serialize().contentEquals(lastResort.serialize())) { "last-resort record changed (id ${kept.id})" }
+    }
+
+    @Test
+    open fun removeKyberPreKeyDeletesAOneTimeOrALastResortKeyAndLeavesTheOthers() {
+        val (_, bob) = parties()
+        bob.store.storeKyberPreKey(7, bob.kyberRecord(7))
+        bob.store.storeKyberPreKey(8, bob.kyberRecord(8))
+        bob.store.storeLastResortKyberPreKey(LAST_RESORT_KYBER_ID, bob.kyberRecord(LAST_RESORT_KYBER_ID))
+
+        bob.store.removeKyberPreKey(7)
+        bob.store.removeKyberPreKey(LAST_RESORT_KYBER_ID)
+        bob.store.removeKyberPreKey(NEVER_STORED_KYBER_ID)
+
+        val reopened = reopen(bob.store)
+        check(!reopened.containsKyberPreKey(7)) { "one-time Kyber pre-key 7 survived removeKyberPreKey" }
+        check(!reopened.containsKyberPreKey(LAST_RESORT_KYBER_ID)) { "last-resort Kyber key survived removeKyberPreKey" }
+        val left = reopened.loadKyberPreKeys().map { it.id }
+        check(left == listOf(8)) { "Kyber pre-keys left after removing 7 and the last resort: $left" }
+    }
+
     /** One participant: its address and its store. */
     protected data class Party(
         val address: SignalProtocolAddress,
         val identity: IdentityKeyPair,
         val registrationId: Int,
-        val store: SignalProtocolStore,
+        val store: MsgrPreKeyStore,
     )
 
     private fun party(name: String): Party {
@@ -181,6 +263,13 @@ abstract class ProtocolStoreContractTest {
     }
 
     private fun parties(): Pair<Party, Party> = party("alice") to party("bob")
+
+    /** A signed Kyber-1024 record for this party, not stored. */
+    private fun Party.kyberRecord(id: Int): KyberPreKeyRecord {
+        val pair = KEMKeyPair.generate(KEMKeyType.KYBER_1024)
+        val signature = identity.privateKey.calculateSignature(pair.publicKey.serialize())
+        return KyberPreKeyRecord(id, System.currentTimeMillis(), pair, signature)
+    }
 
     /** Stores a one-time, a signed and a Kyber pre-key in this party's store; returns the bundle advertising them. */
     private fun Party.publishBundle(
@@ -238,5 +327,10 @@ abstract class ProtocolStoreContractTest {
     private companion object {
         const val DEVICE_ID = 1
         const val REGISTRATION_ID = 4242
+        const val LAST_RESORT_KYBER_ID = 99
+        const val NEVER_STORED_KYBER_ID = 4242
+
+        /** PreKeyBundle's "no one-time pre-key" id, as libsignal's own bundles use. */
+        const val NO_PRE_KEY = -1
     }
 }

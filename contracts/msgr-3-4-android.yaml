@@ -1,0 +1,28 @@
+# MSGR-3.4-ANDROID — the pre-key upload this client sends (PUT /keys) and the count reply it reads (GET /keys/count),
+# both owned by MSGR-1.5-SERVER. Field names are the server's JSON keys (WireModels.kt; no @SerialName renames).
+#
+# Key encoding (base64 of):
+#   identityKey, signedPreKey.publicKey, oneTimePreKeys[].publicKey — libsignal serialize(): 33 bytes, type byte 0x05.
+#   pqLastResortPreKey.publicKey, pqOneTimePreKeys[].publicKey     — the RAW Kyber-1024 key: 1568 bytes, i.e.
+#       libsignal serialize() with its leading KEM type byte 0x08 STRIPPED (MSGR-1.5-SERVER validates 1568).
+#   every signature — libsignal's XEdDSA signature by the identity key over the SERIALIZED public key; for a Kyber key
+#       that is 0x08 || raw (1569 bytes). A consumer of a bundle (GET /keys/{aci}/{deviceId}) therefore prepends 0x08
+#       to the 1568-byte wire key before building KEMPublicKey / verifying the signature (PreKeyManager.kt
+#       kyberPublicKeyFromWire); libsignal's SessionBuilder verifies exactly that form.
+key: MSGR-3.4-ANDROID
+
+# PRODUCER truth: the PUT /keys body this client serializes (UploadKeysRequest, KeysJson encodeDefaults = false).
+exposes:
+  - name: keys-upload-body
+    type: mock
+    spec:
+      fields: [identityKey, signedPreKey, pqLastResortPreKey, oneTimePreKeys, pqOneTimePreKeys]
+      wire:
+        identityKey: {name: identityKey, nullable: false, optional: false}
+        signedPreKey: {name: signedPreKey, nullable: false, optional: true}
+        pqLastResortPreKey: {name: pqLastResortPreKey, nullable: false, optional: true}
+        oneTimePreKeys: {name: oneTimePreKeys, nullable: false, optional: false}
+        pqOneTimePreKeys: {name: pqOneTimePreKeys, nullable: false, optional: false}
+
+# MSGR-1.5-SERVER publishes no contract record yet, so nothing is declared as a dependency.
+dependsOn: []

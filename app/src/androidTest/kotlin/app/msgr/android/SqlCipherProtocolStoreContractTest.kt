@@ -4,12 +4,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.db.SqlCipherProtocolStore
+import app.msgr.core.keys.MsgrPreKeyStore
 import app.msgr.core.store.ProtocolStoreContractTest
 import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.signal.libsignal.protocol.IdentityKeyPair
-import org.signal.libsignal.protocol.state.SignalProtocolStore
 import java.security.SecureRandom
 import java.util.IdentityHashMap
 import java.util.UUID
@@ -30,12 +30,12 @@ class SqlCipherProtocolStoreContractTest : ProtocolStoreContractTest() {
 
     private val random = SecureRandom()
     private val databases = mutableListOf<Opened>()
-    private val byStore = IdentityHashMap<SignalProtocolStore, Opened>()
+    private val byStore = IdentityHashMap<MsgrPreKeyStore, Opened>()
 
     override fun newStore(
         identity: IdentityKeyPair,
         registrationId: Int,
-    ): SignalProtocolStore {
+    ): MsgrPreKeyStore {
         val name = "contract-${UUID.randomUUID()}.db"
         val key = ByteArray(KEY_BYTES).also(random::nextBytes)
         val opened = Opened(name, key, MsgrDb.openEncrypted(targetContext(), name, key))
@@ -44,7 +44,7 @@ class SqlCipherProtocolStoreContractTest : ProtocolStoreContractTest() {
         return SqlCipherProtocolStore(opened.db).also { byStore[it] = opened }
     }
 
-    override fun reopen(store: SignalProtocolStore): SignalProtocolStore {
+    override fun reopen(store: MsgrPreKeyStore): MsgrPreKeyStore {
         val opened = checkNotNull(byStore[store]) { "reopen of a store this test did not create: $store" }
         opened.db.close()
         opened.db = MsgrDb.openEncrypted(targetContext(), opened.name, opened.key)
@@ -76,6 +76,15 @@ class SqlCipherProtocolStoreContractTest : ProtocolStoreContractTest() {
 
     @Test
     override fun senderKeysRoundTripThreeGroupMessages() = super.senderKeysRoundTripThreeGroupMessages()
+
+    @Test
+    override fun keyMetaRoundTripsOverwritesRemovesAndSurvivesAFreshStoreInstance() = super.keyMetaRoundTripsOverwritesRemovesAndSurvivesAFreshStoreInstance()
+
+    @Test
+    override fun aOneTimeKyberPreKeyIsDeletedOnUseButTheLastResortOneIsKept() = super.aOneTimeKyberPreKeyIsDeletedOnUseButTheLastResortOneIsKept()
+
+    @Test
+    override fun removeKyberPreKeyDeletesAOneTimeOrALastResortKeyAndLeavesTheOthers() = super.removeKyberPreKeyDeletesAOneTimeOrALastResortKeyAndLeavesTheOthers()
 
     private companion object {
         const val KEY_BYTES = 32

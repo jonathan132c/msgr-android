@@ -73,7 +73,7 @@ internal fun rememberPrivacySettings(): Settings? {
     return settings
 }
 
-private suspend fun openSettings(context: Context): Settings? = try {
+internal suspend fun openSettings(context: Context): Settings? = try {
     withContext(MsgrDb.dispatcher) { MsgrDb.get(context).privacy }
 } catch (e: CancellationException) {
     throw e

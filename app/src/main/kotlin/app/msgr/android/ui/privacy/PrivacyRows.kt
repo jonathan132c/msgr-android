@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,9 +30,11 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
@@ -58,7 +59,7 @@ internal fun SectionHeader(label: String) {
         modifier =
         Modifier
             .fillMaxWidth()
-            .height(MsgrDimens.sectionHeaderHeight)
+            .heightIn(min = MsgrDimens.sectionHeaderHeight)
             .padding(horizontal = MsgrDimens.screenHorizontalPadding)
             .clearAndSetSemantics {
                 text = AnnotatedString(label)
@@ -147,7 +148,7 @@ internal fun NavRow(
         modifier =
         modifier
             .fillMaxWidth()
-            .height(MsgrDimens.settingsRowHeight)
+            .heightIn(min = MsgrDimens.settingsRowHeight)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = MsgrDimens.screenHorizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
@@ -220,7 +221,7 @@ internal fun SwitchRow(
         modifier =
         modifier
             .fillMaxWidth()
-            .height(MsgrDimens.settingsRowHeight)
+            .heightIn(min = MsgrDimens.settingsRowHeight)
             .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
             .padding(horizontal = MsgrDimens.screenHorizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
@@ -261,6 +262,8 @@ internal fun PrivacyNotice(text: String) {
         Modifier
             .fillMaxWidth()
             .padding(horizontal = MsgrDimens.screenHorizontalPadding, vertical = MsgrDimens.rowCaptionVerticalPadding)
+            // Polite live region: TalkBack announces the notice when it appears, wherever it sits in the scroll.
+            .semantics { liveRegion = LiveRegionMode.Polite }
             .testTag(PrivacyTags.NOTICE),
     )
 }

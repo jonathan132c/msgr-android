@@ -67,4 +67,37 @@ class AppLockTest {
         lock.onAuthSucceeded()
         assertEquals(false, lock.locked.value, "locked after onAuthSucceeded: ${lock.locked.value}")
     }
+
+    @Test
+    fun `before the first app_lock value the lock is not settled, so the gate shows no content`() {
+        assertEquals(false, lock.settled.value, "settled before any app_lock value: ${lock.settled.value}")
+        assertEquals(false, lock.locked.value, "locked before any app_lock value: ${lock.locked.value}")
+    }
+
+    @Test
+    fun `a first value of on locks before it settles, and a first value of off settles unlocked`() {
+        lock.onFirstSetting(enabled = true)
+        assertEquals(true, lock.locked.value, "locked after a first value of on: ${lock.locked.value}")
+        assertEquals(true, lock.settled.value, "settled after a first value of on: ${lock.settled.value}")
+
+        val off = AppLock(clock = { now })
+        off.onFirstSetting(enabled = false)
+        assertEquals(false, off.locked.value, "locked after a first value of off: ${off.locked.value}")
+        assertEquals(true, off.settled.value, "settled after a first value of off: ${off.settled.value}")
+    }
+
+    @Test
+    fun `only the first value counts - a later on does not relock an unlocked app`() {
+        lock.onFirstSetting(enabled = true)
+        lock.onAuthSucceeded()
+        lock.onFirstSetting(enabled = true)
+        assertEquals(false, lock.locked.value, "relocked by a second value: ${lock.locked.value}")
+    }
+
+    @Test
+    fun `an unreadable setting settles unlocked`() {
+        lock.onSettingUnavailable()
+        assertEquals(true, lock.settled.value, "settled after the setting failed to load: ${lock.settled.value}")
+        assertEquals(false, lock.locked.value, "locked after the setting failed to load: ${lock.locked.value}")
+    }
 }

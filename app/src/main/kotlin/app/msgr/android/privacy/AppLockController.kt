@@ -1,5 +1,6 @@
 package app.msgr.android.privacy
 
+import android.os.SystemClock
 import androidx.annotation.MainThread
 import androidx.annotation.VisibleForTesting
 import androidx.fragment.app.FragmentActivity
@@ -30,9 +31,6 @@ object AppLockController {
         @VisibleForTesting set
 
     @Volatile
-    private var settingsSeen = false
-
-    @Volatile
     private var authenticating = false
 
     private var installed = false
@@ -57,16 +55,17 @@ object AppLockController {
     }
 
     /**
-     * Follows the app_lock setting. On the FIRST value of the process, app lock on means lock now: a process killed
-     * while backgrounded comes back with no background timestamp to measure the 30 s grace from, so a cold start
-     * is treated as "away too long".
+     * Follows the app_lock setting. The FIRST value of the process settles [lock] (locking at once when on — see
+     * AppLock.onFirstSetting); until then AppLockGate composes neither the shell nor the lock view.
      */
     fun onSettings(appLock: Boolean) {
         enabled = appLock
-        if (!settingsSeen) {
-            settingsSeen = true
-            if (appLock) lock.lockNow()
-        }
+        lock.onFirstSetting(appLock)
+    }
+
+    /** msgr.db could not be opened, so app_lock cannot be read: release the gate (AppLock.onSettingUnavailable). */
+    fun onSettingsUnavailable() {
+        lock.onSettingUnavailable()
     }
 
     /** Runs [authenticator] over [activity], pausing the background clock while the prompt is showing. */
@@ -87,10 +86,10 @@ object AppLockController {
     fun resetForTest() {
         lock = newLock()
         enabled = false
-        settingsSeen = false
         authenticating = false
         authenticator = BiometricDeviceAuthenticator
     }
 
-    private fun newLock(): AppLock = AppLock(clock = System::currentTimeMillis, isEnabled = { enabled })
+    // elapsedRealtime, not the wall clock: a clock set backwards while backgrounded must not shrink the time away.
+    private fun newLock(): AppLock = AppLock(clock = SystemClock::elapsedRealtime, isEnabled = { enabled })
 }

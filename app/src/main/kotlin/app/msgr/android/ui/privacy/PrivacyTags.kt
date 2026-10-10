@@ -23,4 +23,5 @@ object PrivacyTags {
     const val SETTINGS_PRIVACY_ROW = "settings.row.privacy"
     const val LOCK_VIEW = "app_lock.view"
     const val LOCK_UNLOCK = "app_lock.unlock"
+    const val LOCK_PENDING = "app_lock.pending"
 }

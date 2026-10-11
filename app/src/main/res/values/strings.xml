@@ -66,4 +66,50 @@
     <string name="chat_list_new_message_label_debug">Username, phone number or ACI (debug)</string>
     <string name="chat_list_new_message_start">Start chat</string>
     <string name="chat_list_new_message_unavailable">Finding people by username or number is not available yet</string>
+
+    <!-- Settings tab and Privacy (MSGR-3.8-ANDROID), copy as drawn on the Privacy artboard. None carries a PIN. -->
+    <string name="settings_privacy_row">Privacy</string>
+    <string name="privacy_title">Privacy</string>
+    <string name="privacy_back">Back to chats</string>
+    <string name="privacy_section_reach">How people reach you</string>
+    <string name="privacy_section_messages">Messages</string>
+    <string name="privacy_section_device">This device</string>
+    <string name="privacy_section_account">Account</string>
+    <string name="privacy_username">Username</string>
+    <string name="privacy_username_none">None</string>
+    <string name="privacy_number_visibility">Who can see my number</string>
+    <string name="privacy_find_by_number">Who can find me by number</string>
+    <string name="privacy_find_by_number_caption">Saved on this device; the server setting arrives with discoverability</string>
+    <string name="privacy_nobody">Nobody</string>
+    <string name="privacy_everyone">Everyone</string>
+    <string name="privacy_read_receipts">Read receipts</string>
+    <string name="privacy_typing_indicators">Typing indicators</string>
+    <string name="privacy_default_timer">Default timer for new chats</string>
+    <string name="privacy_app_lock">App lock</string>
+    <string name="privacy_block_screenshots">Block screenshots</string>
+    <string name="privacy_always_relay_calls">Always relay calls</string>
+    <string name="privacy_registration_lock">Registration lock PIN</string>
+    <string name="privacy_on">On</string>
+    <string name="privacy_off">Off</string>
+    <string name="privacy_linked_devices">Linked devices</string>
+    <string name="privacy_linked_devices_value">%1$d of %2$d</string>
+    <string name="privacy_secure_backups">Secure backups</string>
+    <string name="privacy_app_lock_prompt">Confirm it is you</string>
+    <string name="privacy_auth_unavailable">Set a screen lock in your device settings to use app lock</string>
+    <string name="privacy_registration_lock_failed">Could not change the registration lock. Check your connection and try again.</string>
+    <string name="privacy_pin_title">Set a registration lock PIN</string>
+    <string name="privacy_pin_body">Anyone registering your number on a new phone will need this PIN.</string>
+    <string name="privacy_pin_first">PIN (4–8 digits)</string>
+    <string name="privacy_pin_second">Enter the PIN again</string>
+    <string name="privacy_pin_confirm">Turn on</string>
+    <string name="privacy_pin_cancel">Cancel</string>
+    <string name="privacy_pin_too_short">Use at least 4 digits</string>
+    <string name="privacy_pin_too_long">Use at most 8 digits</string>
+    <string name="privacy_pin_not_digits">Use digits only</string>
+    <string name="privacy_pin_mismatch">The PINs do not match</string>
+
+    <!-- App lock view (MSGR-3.8-ANDROID). -->
+    <string name="app_lock_title">msgr is locked</string>
+    <string name="app_lock_body">Unlock with your fingerprint, face or screen lock.</string>
+    <string name="app_lock_unlock">Unlock</string>
 </resources>

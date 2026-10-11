@@ -95,6 +95,24 @@ object MsgrTypography {
             fontSize = 12.sp,
         )
 
+    /** A settings screen's title ("Privacy", MSGR-3.8-ANDROID): Bricolage 700, 26sp, -0.3sp tracking. */
+    val screenTitle =
+        TextStyle(
+            fontFamily = BricolageGrotesque,
+            fontWeight = FontWeight.Bold,
+            fontSize = 26.sp,
+            letterSpacing = (-0.3).sp,
+        )
+
+    /** A settings section header (drawn uppercase): Hanken 600, 13sp, 0.6sp tracking. */
+    val sectionHeader =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.sp,
+            letterSpacing = 0.6.sp,
+        )
+
     /** Codes, safety numbers, usernames: JetBrains Mono 500, 14sp. */
     val mono =
         TextStyle(

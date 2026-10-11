@@ -2,6 +2,7 @@ package app.msgr.android.ui.nav
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -37,6 +39,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import app.msgr.android.R
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.keys.PreKeySync
 import app.msgr.android.log.MsgrLogger
@@ -47,6 +50,10 @@ import app.msgr.android.registration.defaultRegistrationDependencies
 import app.msgr.android.ui.chatlist.ChatListRoute
 import app.msgr.android.ui.chatlist.ChatListTags
 import app.msgr.android.ui.chatlist.NewMessageFab
+import app.msgr.android.ui.privacy.AppLockGate
+import app.msgr.android.ui.privacy.NavRow
+import app.msgr.android.ui.privacy.PrivacyRoute
+import app.msgr.android.ui.privacy.PrivacyTags
 import app.msgr.android.ui.registration.CodeScreen
 import app.msgr.android.ui.registration.PhoneScreen
 import app.msgr.android.ui.registration.RegistrationLockScreen
@@ -72,7 +79,10 @@ object MsgrRoutes {
     /** The message-request list the chat list's request banner opens (stub until the request screen lands). */
     const val MESSAGE_REQUESTS = "chats/requests"
 
-    /** Settings → Privacy (stub until the privacy screen lands). */
+    /**
+     * Settings → Privacy (MSGR-3.8-ANDROID), opened from the Settings tab's "Privacy" row. Nested under "settings/" so
+     * the Settings tab stays selected while it shows.
+     */
     const val SETTINGS_PRIVACY = "settings/privacy"
 
     /** Registration (MSGR-3.2): phone number → SMS code → registration-lock PIN (only on a 423). */
@@ -129,8 +139,11 @@ fun MsgrNavHost(
             RegistrationLockScreen(state = flow, onSubmit = { pin -> act { flow.submitPin(pin) } })
         }
         composable(MsgrRoutes.SHELL) {
+            // Hoisted above the app-lock gate so the shell's back stack survives a lock: while locked the gate
+            // composes the lock view INSTEAD of the shell, and the shell comes back exactly where it was.
+            val shellNav = rememberNavController()
             OpenProtocolDatabase()
-            MsgrShell()
+            AppLockGate { MsgrShell(shellNav) }
         }
     }
 }
@@ -191,7 +204,8 @@ private fun NavHostController.goTo(step: RegistrationStep) {
 
 /**
  * The chat shell: the bottom tab bar from the Main artboard around a NavHost of the four tabs and their stubs, the
- * "New message" FAB above the bar on the Chats tab, and FLAG_SECURE whenever the block_screenshots setting is on.
+ * "New message" FAB above the bar on the Chats tab, Settings → Privacy, and FLAG_SECURE on every shell screen
+ * whenever the block_screenshots setting is on (read live from msgr.db, MSGR-3.8-ANDROID).
  */
 @Composable
 fun MsgrShell(navController: NavHostController = rememberNavController()) {
@@ -222,13 +236,25 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
                     onOpenRequests = { navController.navigate(MsgrRoutes.MESSAGE_REQUESTS) },
                 )
             }
-            TopLevelTab.entries.filter { it != TopLevelTab.Chats }.forEach { tab ->
+            TopLevelTab.entries.filter { it != TopLevelTab.Chats && it != TopLevelTab.Settings }.forEach { tab ->
                 composable(tab.route) { TabTitleScreen(tab.label) }
+            }
+            composable(MsgrRoutes.SETTINGS) {
+                TabTitleScreen(TopLevelTab.Settings.label) {
+                    NavRow(
+                        label = stringResource(R.string.settings_privacy_row),
+                        onClick = { navController.navigate(MsgrRoutes.SETTINGS_PRIVACY) },
+                        modifier = Modifier.testTag(PrivacyTags.SETTINGS_PRIVACY_ROW),
+                    )
+                }
+            }
+            // "Back to chats" does what it says; the system Back still pops to the Settings tab.
+            composable(MsgrRoutes.SETTINGS_PRIVACY) {
+                PrivacyRoute(onBack = { navController.navigateToTab(TopLevelTab.Chats) })
             }
             // Stubs: registered now so deep links and later screens have a home; each renders nothing yet.
             composable(MsgrRoutes.CONVERSATION) { StubScreen(Modifier.testTag(ChatListTags.CONVERSATION)) }
             composable(MsgrRoutes.MESSAGE_REQUESTS) { StubScreen() }
-            composable(MsgrRoutes.SETTINGS_PRIVACY) { StubScreen() }
         }
     }
     if (composing) NewConversation(navController, onClose = { composing = false })
@@ -273,9 +299,12 @@ private fun MsgrTabBar(
     }
 }
 
-/** A top-level tab's placeholder screen: only its title, in the canvas header position and style. */
+/** A top-level tab's screen: its title, in the canvas header position and style, then any [content] rows. */
 @Composable
-private fun TabTitleScreen(title: String) {
+private fun TabTitleScreen(
+    title: String,
+    content: @Composable ColumnScope.() -> Unit = {},
+) {
     Column(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier =
@@ -292,6 +321,7 @@ private fun TabTitleScreen(title: String) {
                 modifier = Modifier.semantics { heading() },
             )
         }
+        content()
     }
 }
 

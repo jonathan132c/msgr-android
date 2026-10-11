@@ -47,6 +47,16 @@ object MsgrMigrations {
             ).forEach { db.execSQL(it) }
         }
 
+    /**
+     * 0003 (MSGR-3.8-ANDROID): the user's settings as key/value rows (app_lock, block_screenshots, read_receipts, ...).
+     * Seeds no rows: every default lives in code (app.msgr.core.settings.PrivacySettings), so an absent key means
+     * its default and a later default change needs no migration.
+     */
+    val SETTINGS =
+        Migration(3) { db ->
+            db.execSQL("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)")
+        }
+
     /** Every migration, in order; what the app's database opens with. */
-    val ALL: List<Migration> = listOf(PROTOCOL_STORES, CONVERSATIONS)
+    val ALL: List<Migration> = listOf(PROTOCOL_STORES, CONVERSATIONS, SETTINGS)
 }

@@ -4,32 +4,28 @@ import android.content.SharedPreferences
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
-/** block_screenshots as observable state: the shell root follows it, so a write must reach observers at once. */
+/**
+ * The chip preference, the only thing MsgrSettingsStore still holds: block_screenshots moved to msgr.db's settings
+ * table in MSGR-3.8-ANDROID (pinned by :core's SettingsTest and the instrumented SettingsDaoTest).
+ */
 class MsgrSettingsStoreTest {
     @Test
-    fun `blockScreenshotsState starts from the stored value`() {
-        val store = MsgrSettingsStore(MapPreferences(mutableMapOf("privacy.blockScreenshots" to true)))
-        assertEquals(true, store.blockScreenshotsState.value, "initial state: ${store.blockScreenshotsState.value}")
-    }
-
-    @Test
-    fun `setBlockScreenshots updates the observable state both ways`() {
+    fun `the selected chip is absent until chosen, then round-trips`() {
         val prefs = MapPreferences()
         val store = MsgrSettingsStore(prefs)
-        assertEquals(false, store.blockScreenshotsState.value, "default: ${store.blockScreenshotsState.value}")
-        store.setBlockScreenshots(true)
-        assertEquals(true, store.blockScreenshotsState.value, "after on: ${store.blockScreenshotsState.value}")
-        assertEquals(true, prefs.getBoolean("privacy.blockScreenshots", false), "persisted: ${prefs.values}")
-        store.setBlockScreenshots(false)
-        assertEquals(false, store.blockScreenshotsState.value, "after off: ${store.blockScreenshotsState.value}")
+        assertEquals(null, store.selectedFolderChip(), "before any choice: ${store.selectedFolderChip()}")
+
+        store.setSelectedFolderChip("folder:Work")
+
+        assertEquals("folder:Work", store.selectedFolderChip(), "after choosing: ${store.selectedFolderChip()}")
+        assertEquals(mapOf("chatlist.selectedFolderChip" to "folder:Work"), prefs.values, "persisted ${prefs.values}")
     }
 
     @Test
-    fun `clearForTest resets the observable state to the default`() {
-        val store = MsgrSettingsStore(MapPreferences())
-        store.setBlockScreenshots(true)
+    fun `clearForTest removes the chip`() {
+        val store = MsgrSettingsStore(MapPreferences(mutableMapOf("chatlist.selectedFolderChip" to "unread")))
         store.clearForTest()
-        assertEquals(false, store.blockScreenshotsState.value, "after clear: ${store.blockScreenshotsState.value}")
+        assertEquals(null, store.selectedFolderChip(), "after clear: ${store.selectedFolderChip()}")
     }
 }
 

@@ -63,3 +63,46 @@ Actions:
 5. With the debug build, `adb logcat -s msgr.keys` shows only constant event names (e.g. `prekey_refresh_offline`).
 
 Expected observation: exactly the requests above; no key bytes or base64 strings in logcat.
+
+## MSGR-3.8-ANDROID — app lock and screenshot block
+
+Protects: with **App lock** on, no chat content is visible after the app has been in the background for more than
+30 s until the device owner authenticates (BiometricPrompt, biometric or device credential); with **Block
+screenshots** on, the system cannot capture the chat list. The automated tests pin the rule with a fake clock
+(`AppLockTest`), the flag on an emulator window (`PrivacyFlagSecureTest`) and the lock view replacing the shell, but
+not the real system prompt, the real background timing or the system screenshot service — this step does.
+
+Preconditions:
+
+- A **real device** (not an emulator) with a screen lock (PIN, pattern or password) set, and ideally a fingerprint or
+  face enrolled; a **debug** build installed (`./gradlew :app:installDebug`); a registered account, so the app opens
+  on the chat list.
+- A stopwatch.
+
+Actions:
+
+1. Open **Settings → Privacy**. Turn **App lock** on; the biometric/device-credential prompt appears — authenticate.
+   The switch reads on.
+2. Press **Home** to background the app. Start the stopwatch and wait **31 s** (no less).
+3. Tap the msgr icon to foreground it, watching the screen from the first frame.
+4. Authenticate. Go to **Settings → Privacy** and turn **Block screenshots** on, then tap the **Chats** tab.
+5. On the chat list, attempt a system screenshot (Power + Volume down).
+6. Repeat steps 2-3 after force-stopping the app while it is backgrounded (`adb shell am kill app.msgr.android`), to
+   check the cold-start lock.
+7. With the app locked, remove the device screen lock in system Settings, return to msgr (the lock view now says to
+   set a screen lock and **Unlock** is disabled), then set a screen lock again and switch back to msgr.
+
+Expected observation:
+
+- At step 3 (and step 6) the biometric/device-credential prompt — over the "msgr is locked" view — appears **before
+  any chat content is visible**: no chat title, preview or tab bar is shown at any point before authenticating. A
+  cancelled prompt leaves the lock view with its **Unlock** button.
+- If msgr.db fails to open at a cold start (logged as `settings_db_open_failed`), the app holds a **blank surface**
+  and retries the open — it never shows the shell, chat list or tab bar until App lock's value has been read.
+- At step 7, on returning after setting the screen lock again, **Unlock** is enabled (and the prompt opens) without
+  force-stopping the app.
+- At step 5 the system **refuses the screenshot** (a "Can't take screenshot" toast/notice, or a black image depending
+  on the OEM) and **no image of the chat list is saved** to the gallery.
+
+Record: date, device model + Android version, app commit, and the outcome of each expected observation in the PR or
+release notes.

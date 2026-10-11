@@ -259,9 +259,15 @@ dependencies {
     implementation(libs.sqlcipher.android)
     implementation(libs.androidx.sqlite)
     implementation(libs.kotlinx.coroutines.core)
+    // App lock (MSGR-3.8-ANDROID): BiometricPrompt (merges the normal install-time USE_BIOMETRIC / USE_FINGERPRINT
+    // permissions; no runtime prompt, no data access), ProcessLifecycleOwner for the background grace
+    // (lifecycle-process, declared once in the MSGR-3.4 block below), and the
+    // FragmentActivity BiometricPrompt hosts on, pinned so lint sees a fragment that matches activity 1.10.
+    implementation(libs.androidx.biometric)
+    implementation(libs.androidx.fragment.ktx)
     // MSGR-3.4-ANDROID: ProcessLifecycleOwner's ON_START runs the pre-key refresh each time the app comes to the
     // foreground. Exposes nothing new: its merged manifest adds only androidx.startup's non-exported
-    // InitializationProvider, and no permission.
+    // InitializationProvider, and no permission. The MSGR-3.8 app lock's background grace uses it too.
     implementation(libs.androidx.lifecycle.process)
     implementation(libs.androidx.lifecycle.common)
     coreLibraryDesugaring(libs.desugar.jdk.libs)

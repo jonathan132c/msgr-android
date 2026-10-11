@@ -1,0 +1,171 @@
+package app.msgr.core.settings
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+
+/** The settings table's typed view: defaults, round-trips and fallbacks (MSGR-3.8-ANDROID). */
+class SettingsTest {
+    /** The settings table as an in-memory map, re-emitted on every write like the SQLCipher DAO. */
+    private class MapStorage(
+        initial: Map<String, String?> = emptyMap(),
+    ) : SettingsStorage {
+        val rows = MutableStateFlow(initial)
+        override val values: Flow<Map<String, String?>> = rows
+
+        override suspend fun put(
+            key: String,
+            value: String,
+        ) = rows.update { it + (key to value) }
+    }
+
+    private fun <T> Flow<T>.now(): T = runBlocking { first() }
+
+    @Test
+    fun `an empty table reads as the ticket's defaults`() {
+        val settings = Settings(MapStorage())
+
+        val privacy = settings.privacy.now()
+        val expected =
+            PrivacySettings(
+                appLock = false,
+                blockScreenshots = false,
+                readReceipts = true,
+                typingIndicators = true,
+                defaultTimerSeconds = 0L,
+                numberVisibility = NumberVisibility.Nobody,
+                findByNumber = FindByNumber.Everyone,
+                alwaysRelayCalls = false,
+                registrationLock = false,
+            )
+        assertEquals(expected, privacy, "defaults $privacy")
+        assertEquals(expected, PrivacySettings.DEFAULTS, "DEFAULTS ${PrivacySettings.DEFAULTS}")
+        assertEquals(false, settings.appLock.now(), "app_lock default")
+        assertEquals(false, settings.blockScreenshots.now(), "block_screenshots default")
+        assertEquals(true, settings.readReceipts.now(), "read_receipts default")
+        assertEquals(true, settings.typingIndicators.now(), "typing_indicators default")
+        assertEquals(0L, settings.defaultTimerSeconds.now(), "default_timer_s default")
+        assertEquals(NumberVisibility.Nobody, settings.numberVisibility.now(), "number_visibility default")
+        assertEquals(FindByNumber.Everyone, settings.findByNumber.now(), "find_by_number default")
+        assertEquals(false, settings.alwaysRelayCalls.now(), "always_relay_calls default")
+        assertEquals(false, settings.registrationLock.now(), "registration_lock default")
+    }
+
+    @Test
+    fun `every setter writes its key and the typed flow reads it back`() {
+        val storage = MapStorage()
+        val settings = Settings(storage)
+
+        runBlocking {
+            settings.setAppLock(true)
+            settings.setBlockScreenshots(true)
+            settings.setReadReceipts(false)
+            settings.setTypingIndicators(false)
+            settings.setDefaultTimerSeconds(604_800)
+            settings.setNumberVisibility(NumberVisibility.Everyone)
+            settings.setFindByNumber(FindByNumber.Nobody)
+            settings.setAlwaysRelayCalls(true)
+            settings.setRegistrationLock(true)
+        }
+
+        val expectedRows =
+            mapOf(
+                "app_lock" to "true",
+                "block_screenshots" to "true",
+                "read_receipts" to "false",
+                "typing_indicators" to "false",
+                "default_timer_s" to "604800",
+                "number_visibility" to "everyone",
+                "find_by_number" to "nobody",
+                "always_relay_calls" to "true",
+                "registration_lock" to "true",
+            )
+        assertEquals(expectedRows, storage.rows.value, "stored rows ${storage.rows.value}")
+        val privacy = settings.privacy.now()
+        assertEquals(
+            PrivacySettings(
+                appLock = true,
+                blockScreenshots = true,
+                readReceipts = false,
+                typingIndicators = false,
+                defaultTimerSeconds = 604_800,
+                numberVisibility = NumberVisibility.Everyone,
+                findByNumber = FindByNumber.Nobody,
+                alwaysRelayCalls = true,
+                registrationLock = true,
+            ),
+            privacy,
+            "read back $privacy",
+        )
+        assertEquals(true, settings.blockScreenshots.now(), "blockScreenshots flow")
+        assertEquals(NumberVisibility.Everyone, settings.numberVisibility.now(), "numberVisibility flow")
+
+        runBlocking { settings.setBlockScreenshots(false) }
+        assertEquals("false", storage.rows.value["block_screenshots"], "after off: ${storage.rows.value}")
+        assertEquals(false, settings.blockScreenshots.now(), "blockScreenshots flow after off")
+    }
+
+    @Test
+    fun `missing, null or unparseable values fall back to their defaults`() {
+        val storage =
+            MapStorage(
+                mapOf(
+                    "app_lock" to "yes",
+                    "read_receipts" to null,
+                    "typing_indicators" to "TRUE",
+                    "default_timer_s" to "-5",
+                    "number_visibility" to "Everyone",
+                    "find_by_number" to "",
+                    "unknown_key" to "true",
+                ),
+            )
+
+        val privacy = Settings(storage).privacy.now()
+
+        assertEquals(PrivacySettings.DEFAULTS, privacy, "fallbacks $privacy")
+    }
+
+    @Test
+    fun `a negative default timer is refused`() {
+        val settings = Settings(MapStorage())
+        assertThrows<IllegalArgumentException> { runBlocking { settings.setDefaultTimerSeconds(-1) } }
+    }
+
+    @Test
+    fun `only Everyone puts the number into shares`() {
+        val nobody = NumberVisibility.Nobody.includeNumberInShares()
+        val everyone = NumberVisibility.Everyone.includeNumberInShares()
+        assertEquals(false, nobody, "Nobody includes the number: $nobody")
+        assertEquals(true, everyone, "Everyone includes the number: $everyone")
+    }
+
+    @Test
+    fun `the default timer row reads Off, then the largest exact unit`() {
+        val labels =
+            listOf(0L, 30L, 60L, 300L, 3_600L, 28_800L, 86_400L, 172_800L, 604_800L, 1_209_600L, 90L)
+                .map(::defaultTimerLabel)
+
+        assertEquals(
+            listOf(
+                "Off",
+                "30 seconds",
+                "1 minute",
+                "5 minutes",
+                "1 hour",
+                "8 hours",
+                "1 day",
+                "2 days",
+                "1 week",
+                "2 weeks",
+                "90 seconds",
+            ),
+            labels,
+            "labels $labels",
+        )
+    }
+}

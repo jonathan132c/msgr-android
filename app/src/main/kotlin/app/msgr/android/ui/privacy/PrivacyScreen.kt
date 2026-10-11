@@ -1,0 +1,257 @@
+package app.msgr.android.ui.privacy
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import app.msgr.android.R
+import app.msgr.android.ui.theme.MsgrColors
+import app.msgr.android.ui.theme.MsgrDimens
+import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.core.settings.FindByNumber
+import app.msgr.core.settings.NumberVisibility
+import app.msgr.core.settings.PrivacySettings
+import app.msgr.core.settings.defaultTimerLabel
+
+/** The Privacy screen's user actions; [PrivacyRoute] turns each into a settings write, a prompt or a network call. */
+interface PrivacyActions {
+    /** The header's "Back to chats". */
+    fun onBack()
+
+    /** "Who can see my number" chosen. */
+    fun onNumberVisibility(value: NumberVisibility)
+
+    /** "Who can find me by number" chosen. */
+    fun onFindByNumber(value: FindByNumber)
+
+    /** Read receipts switched to [on]. */
+    fun onReadReceipts(on: Boolean)
+
+    /** Typing indicators switched to [on]. */
+    fun onTypingIndicators(on: Boolean)
+
+    /** App lock switched to [on]; it only takes effect after a successful device authentication. */
+    fun onAppLock(on: Boolean)
+
+    /** Block screenshots switched to [on]. */
+    fun onBlockScreenshots(on: Boolean)
+
+    /** Always relay calls switched to [on]. */
+    fun onAlwaysRelayCalls(on: Boolean)
+
+    /** The Registration lock PIN row tapped (turns it on through the PIN dialog, or off). */
+    fun onRegistrationLock()
+}
+
+/** The live data the Privacy screen shows besides the settings themselves. */
+data class PrivacyExtras(
+    val username: String? = null,
+    val linkedDevices: Int = 1,
+    val backupsOn: Boolean = false,
+    val notice: String? = null,
+    val busy: Boolean = false,
+)
+
+/** The Linked devices row's denominator: the account's device limit. */
+private const val MAX_LINKED_DEVICES = 5
+
+/**
+ * Settings → Privacy, per the Privacy artboard (MSGR-3.8-ANDROID). Pure: renders [state] and [extras] and reports taps
+ * through [actions], so an instrumented test drives it with no database or network. Rows whose destination is a later
+ * ticket are value-only: Username (MSGR-3.9-ANDROID), Default timer (MSGR-5.2-ANDROID), Linked devices
+ * (MSGR-7.2-ANDROID) and Secure backups (MSGR-9.2-ANDROID).
+ */
+@Composable
+fun PrivacyScreen(
+    state: PrivacySettings,
+    extras: PrivacyExtras,
+    actions: PrivacyActions,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier =
+        modifier
+            .fillMaxSize()
+            .background(MsgrColors.background)
+            .verticalScroll(rememberScrollState())
+            .testTag(PrivacyTags.ROOT),
+    ) {
+        PrivacyHeader(onBack = actions::onBack)
+        ReachSection(state, extras, actions)
+        MessagesSection(state, actions)
+        DeviceSection(state, extras, actions)
+        AccountSection(state, extras, actions)
+        extras.notice?.let { PrivacyNotice(it) }
+    }
+}
+
+@Composable
+private fun PrivacyHeader(onBack: () -> Unit) {
+    Row(
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .height(MsgrDimens.settingsHeaderHeight)
+            .padding(horizontal = MsgrDimens.settingsHeaderHorizontalPadding),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(MsgrDimens.settingsHeaderGap),
+    ) {
+        Box(
+            modifier =
+            Modifier
+                .size(MsgrDimens.backButtonSize)
+                .clickable(role = Role.Button, onClick = onBack)
+                .testTag(PrivacyTags.BACK),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = PrivacyIcons.back,
+                contentDescription = stringResource(R.string.privacy_back),
+                tint = MsgrColors.text,
+                modifier = Modifier.size(MsgrDimens.backGlyphSize),
+            )
+        }
+        Text(
+            text = stringResource(R.string.privacy_title),
+            style = MsgrTypography.screenTitle,
+            color = MsgrColors.text,
+            modifier = Modifier.semantics { heading() },
+        )
+    }
+}
+
+@Composable
+private fun ReachSection(
+    state: PrivacySettings,
+    extras: PrivacyExtras,
+    actions: PrivacyActions,
+) {
+    SectionHeader(stringResource(R.string.privacy_section_reach))
+    val username = extras.username
+    ValueRow(
+        label = stringResource(R.string.privacy_username),
+        value = username ?: stringResource(R.string.privacy_username_none),
+        valueStyle = if (username != null) MsgrTypography.mono else MsgrTypography.body,
+        valueColor = if (username != null) MsgrColors.accent else MsgrColors.muted,
+        chevron = true,
+        modifier = Modifier.testTag(PrivacyTags.USERNAME),
+    )
+    val nobody = stringResource(R.string.privacy_nobody)
+    val everyone = stringResource(R.string.privacy_everyone)
+    ChooserRow(
+        label = stringResource(R.string.privacy_number_visibility),
+        selected = state.numberVisibility,
+        options = listOf(NumberVisibility.Nobody to nobody, NumberVisibility.Everyone to everyone),
+        onSelect = actions::onNumberVisibility,
+        modifier = Modifier.testTag(PrivacyTags.NUMBER_VISIBILITY),
+    )
+    ChooserRow(
+        label = stringResource(R.string.privacy_find_by_number),
+        selected = state.findByNumber,
+        options = listOf(FindByNumber.Everyone to everyone, FindByNumber.Nobody to nobody),
+        onSelect = actions::onFindByNumber,
+        caption = stringResource(R.string.privacy_find_by_number_caption),
+        modifier = Modifier.testTag(PrivacyTags.FIND_BY_NUMBER),
+    )
+}
+
+@Composable
+private fun MessagesSection(
+    state: PrivacySettings,
+    actions: PrivacyActions,
+) {
+    SectionHeader(stringResource(R.string.privacy_section_messages))
+    SwitchRow(
+        label = stringResource(R.string.privacy_read_receipts),
+        checked = state.readReceipts,
+        onCheckedChange = actions::onReadReceipts,
+        modifier = Modifier.testTag(PrivacyTags.READ_RECEIPTS),
+    )
+    SwitchRow(
+        label = stringResource(R.string.privacy_typing_indicators),
+        checked = state.typingIndicators,
+        onCheckedChange = actions::onTypingIndicators,
+        modifier = Modifier.testTag(PrivacyTags.TYPING_INDICATORS),
+    )
+    ValueRow(
+        label = stringResource(R.string.privacy_default_timer),
+        value = defaultTimerLabel(state.defaultTimerSeconds),
+        chevron = true,
+        modifier = Modifier.testTag(PrivacyTags.DEFAULT_TIMER),
+    )
+}
+
+@Composable
+private fun DeviceSection(
+    state: PrivacySettings,
+    extras: PrivacyExtras,
+    actions: PrivacyActions,
+) {
+    SectionHeader(stringResource(R.string.privacy_section_device))
+    SwitchRow(
+        label = stringResource(R.string.privacy_app_lock),
+        checked = state.appLock,
+        onCheckedChange = actions::onAppLock,
+        enabled = !extras.busy,
+        modifier = Modifier.testTag(PrivacyTags.APP_LOCK),
+    )
+    SwitchRow(
+        label = stringResource(R.string.privacy_block_screenshots),
+        checked = state.blockScreenshots,
+        onCheckedChange = actions::onBlockScreenshots,
+        modifier = Modifier.testTag(PrivacyTags.BLOCK_SCREENSHOTS),
+    )
+    SwitchRow(
+        label = stringResource(R.string.privacy_always_relay_calls),
+        checked = state.alwaysRelayCalls,
+        onCheckedChange = actions::onAlwaysRelayCalls,
+        modifier = Modifier.testTag(PrivacyTags.ALWAYS_RELAY_CALLS),
+    )
+}
+
+@Composable
+private fun AccountSection(
+    state: PrivacySettings,
+    extras: PrivacyExtras,
+    actions: PrivacyActions,
+) {
+    SectionHeader(stringResource(R.string.privacy_section_account))
+    val on = stringResource(R.string.privacy_on)
+    val off = stringResource(R.string.privacy_off)
+    ValueRow(
+        label = stringResource(R.string.privacy_registration_lock),
+        value = if (state.registrationLock) on else off,
+        onClick = if (extras.busy) null else actions::onRegistrationLock,
+        modifier = Modifier.testTag(PrivacyTags.REGISTRATION_LOCK),
+    )
+    ValueRow(
+        label = stringResource(R.string.privacy_linked_devices),
+        value = stringResource(R.string.privacy_linked_devices_value, extras.linkedDevices, MAX_LINKED_DEVICES),
+        modifier = Modifier.testTag(PrivacyTags.LINKED_DEVICES),
+    )
+    ValueRow(
+        label = stringResource(R.string.privacy_secure_backups),
+        value = if (extras.backupsOn) on else off,
+        chevron = true,
+        modifier = Modifier.testTag(PrivacyTags.SECURE_BACKUPS),
+    )
+}

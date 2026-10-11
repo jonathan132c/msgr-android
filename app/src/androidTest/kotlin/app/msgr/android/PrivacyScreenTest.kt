@@ -2,6 +2,8 @@ package app.msgr.android
 
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasClickAction
@@ -92,8 +94,11 @@ class PrivacyScreenTest {
             "Secure backups",
         )
 
-    private fun show(state: PrivacySettings = PrivacySettings.DEFAULTS) {
-        compose.setContent { MsgrTheme { PrivacyScreen(state = state, extras = PrivacyExtras(), actions = actions) } }
+    private fun show(
+        state: PrivacySettings = PrivacySettings.DEFAULTS,
+        extras: PrivacyExtras = PrivacyExtras(),
+    ) {
+        compose.setContent { MsgrTheme { PrivacyScreen(state = state, extras = extras, actions = actions) } }
     }
 
     @Test
@@ -143,5 +148,34 @@ class PrivacyScreenTest {
 
         val expected = listOf("receipts:false", "applock:true", "number:Everyone", "back")
         assertEquals("actions reported: $calls", expected, calls.toList())
+    }
+
+    /**
+     * MSGR-11.15-ANDROID: the notice is pinned below the scrolling rows, so it is on screen without scrolling. Before
+     * the fix it was the last child of the scroll, below every row — off screen on a typical phone-height emulator.
+     */
+    @Test
+    fun theNoticeIsVisibleWithoutScrolling() {
+        show(extras = PrivacyExtras(notice = "Set a screen lock in your device settings to use app lock"))
+
+        compose.onNode(hasTestTag(PrivacyTags.NOTICE)).assertIsDisplayed()
+    }
+
+    /**
+     * MSGR-11.15-ANDROID: while a registration-lock call is in flight, App lock and Registration lock are disabled in
+     * semantics (and drawn dimmed), and tapping them reports nothing. Before the fix the Registration lock row simply
+     * lost its click action, so it carried no Disabled state.
+     */
+    @Test
+    fun whileBusyAppLockAndRegistrationLockAreDisabled() {
+        show(extras = PrivacyExtras(busy = true))
+
+        compose.onNode(hasTestTag(PrivacyTags.APP_LOCK)).performScrollTo().assertIsNotEnabled()
+        compose.onNode(hasTestTag(PrivacyTags.REGISTRATION_LOCK)).performScrollTo().assertIsNotEnabled()
+        compose.onNode(hasTestTag(PrivacyTags.REGISTRATION_LOCK)).performClick()
+        compose.onNode(hasTestTag(PrivacyTags.APP_LOCK)).performScrollTo().performClick()
+        compose.waitForIdle()
+
+        assertEquals("actions reported while busy: $calls", emptyList<String>(), calls.toList())
     }
 }

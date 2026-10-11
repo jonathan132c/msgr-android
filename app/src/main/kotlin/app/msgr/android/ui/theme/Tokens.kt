@@ -174,6 +174,9 @@ object MsgrSwitchColors {
 /** Smallest touch target any interactive element may have (the canvas' 44pt floor). */
 val MinTouchTarget = 44.dp
 
+/** Opacity of a disabled control's content (Material's 38%), so it reads as disabled (MSGR-11.15-ANDROID). */
+const val DISABLED_CONTENT_ALPHA = 0.38f
+
 private val MsgrColorScheme =
     darkColorScheme(
         background = MsgrColors.background,

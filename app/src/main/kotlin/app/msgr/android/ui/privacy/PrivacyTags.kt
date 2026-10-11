@@ -24,4 +24,7 @@ object PrivacyTags {
     const val LOCK_VIEW = "app_lock.view"
     const val LOCK_UNLOCK = "app_lock.unlock"
     const val LOCK_PENDING = "app_lock.pending"
+    const val LOCK_OPEN_FAILED = "app_lock.open_failed"
+    const val LOCK_RETRY = "app_lock.retry"
+    const val LOCK_SETTINGS = "app_lock.settings"
 }

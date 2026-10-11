@@ -56,8 +56,9 @@ object AppLockController {
 
     /**
      * Follows the app_lock setting. The FIRST value of the process settles [lock] (locking at once when on — see
-     * AppLock.onFirstSetting); until then — including while msgr.db fails to open, which AppLockGate retries —
-     * AppLockGate composes neither the shell nor the lock view.
+     * AppLock.onFirstSetting); until then — including while msgr.db fails to open, which AppLockGate retries on a
+     * bounded backoff and then offers a manual retry (MSGR-11.15-ANDROID) — AppLockGate composes neither the shell nor
+     * the lock view.
      */
     fun onSettings(appLock: Boolean) {
         enabled = appLock

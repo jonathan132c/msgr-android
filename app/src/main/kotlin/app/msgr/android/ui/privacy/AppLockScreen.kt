@@ -1,7 +1,9 @@
 package app.msgr.android.ui.privacy
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -30,18 +33,22 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import app.msgr.android.R
+import app.msgr.android.log.MsgrLogger
 import app.msgr.android.privacy.AppLockController
 import app.msgr.android.ui.registration.SecureWindow
 import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import android.provider.Settings as DeviceSettings
 
 /**
  * The app-lock view (MSGR-3.8-ANDROID): composed by AppLockGate INSTEAD of the shell while the app is locked, so no
  * chat content exists underneath it. It is on the always-secure list — it calls SecureWindow() itself, whatever
  * block_screenshots says. It opens the device prompt at once; a failed or cancelled prompt leaves this view with its
- * "Unlock" button, and a host that cannot authenticate (no screen lock, or not a FragmentActivity) says so.
+ * "Unlock" button, and a host that cannot authenticate (no screen lock, or not a FragmentActivity) says so in
+ * lock-view copy and offers an "Open device settings" button (MSGR-11.15-ANDROID); coming back resumes the activity,
+ * which re-reads availability, enables Unlock and opens the prompt.
  */
 @Composable
 fun AppLockScreen() {
@@ -63,8 +70,26 @@ fun AppLockScreen() {
     LaunchedEffect(Unit) { unlock() }
     // Availability flipping true (screen lock just set) opens the prompt at once; `prompting` prevents a double prompt.
     LaunchedEffect(available) { if (available) unlock() }
-    LockContent(available = available, onUnlock = unlock)
+    LockContent(available = available, onUnlock = unlock, onOpenSettings = { context.openSecuritySettings() })
 }
+
+/**
+ * Opens the device's security settings, where a screen lock is set; some OEM builds have no such screen, so it falls
+ * back to the top-level settings. startActivity needs no permission or <queries> entry.
+ */
+private fun Context.openSecuritySettings() {
+    try {
+        startActivity(Intent(DeviceSettings.ACTION_SECURITY_SETTINGS))
+    } catch (
+        // detekt SwallowedException: the fallback IS the handling; the event is logged without the exception detail.
+        @Suppress("SwallowedException") e: ActivityNotFoundException,
+    ) {
+        MsgrLogger.warn(LOG_TAG, "security_settings_unavailable")
+        startActivity(Intent(DeviceSettings.ACTION_SETTINGS))
+    }
+}
+
+private const val LOG_TAG = "msgr.app_lock"
 
 /**
  * Device-auth availability as state, re-read on every resume: a user told to set a screen lock comes back to an
@@ -89,9 +114,16 @@ private fun rememberDeviceAuthAvailable(activity: FragmentActivity?): Boolean {
     return available
 }
 
-/** The lock view's title, body and Unlock button; the button is enabled only while the device can authenticate. */
+/**
+ * The lock view's title, body and Unlock button; the button is enabled only while the device can authenticate. While
+ * it cannot, the body says how to unlock msgr and an "Open device settings" button calls [onOpenSettings].
+ */
 @Composable
-private fun LockContent(available: Boolean, onUnlock: () -> Unit) {
+private fun LockContent(
+    available: Boolean,
+    onUnlock: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
     Column(
         modifier =
         Modifier
@@ -108,7 +140,7 @@ private fun LockContent(available: Boolean, onUnlock: () -> Unit) {
             modifier = Modifier.semantics { heading() },
         )
         Text(
-            text = stringResource(if (available) R.string.app_lock_body else R.string.privacy_auth_unavailable),
+            text = stringResource(if (available) R.string.app_lock_body else R.string.app_lock_unavailable),
             style = MsgrTypography.body,
             color = MsgrColors.muted,
             textAlign = TextAlign.Center,
@@ -127,6 +159,17 @@ private fun LockContent(available: Boolean, onUnlock: () -> Unit) {
                 .heightIn(min = MinTouchTarget)
                 .testTag(PrivacyTags.LOCK_UNLOCK),
         ) { Text(stringResource(R.string.app_lock_unlock), style = MsgrTypography.bodyStrong) }
+        if (!available) {
+            OutlinedButton(
+                onClick = onOpenSettings,
+                shape = RoundedCornerShape(MsgrDimens.lockButtonCorner),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MsgrColors.accent),
+                modifier =
+                Modifier
+                    .heightIn(min = MinTouchTarget)
+                    .testTag(PrivacyTags.LOCK_SETTINGS),
+            ) { Text(stringResource(R.string.app_lock_open_settings), style = MsgrTypography.bodyStrong) }
+        }
     }
 }
 

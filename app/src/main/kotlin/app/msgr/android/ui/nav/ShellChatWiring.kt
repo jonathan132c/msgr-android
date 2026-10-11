@@ -51,13 +51,15 @@ internal fun NewConversation(
 
 /**
  * block_screenshots from msgr.db's settings table (MSGR-3.8-ANDROID), followed live so flipping the Privacy switch
- * sets or clears FLAG_SECURE at once on every shell screen. msgr.db opens off the main thread; until it has, the
- * value is off — MSGR-3.5-ANDROID's documented behaviour before its store was open.
+ * sets or clears FLAG_SECURE at once on every shell screen. msgr.db opens off the main thread; until the value has
+ * actually been read it is ON (secure until read, MSGR-11.15-ANDROID), so a shell with Block screenshots on is never
+ * drawn unprotected, and one with it off clears FLAG_SECURE as soon as the stored false arrives. A failed open keeps
+ * the window secure — the fail-closed direction.
  */
 @Composable
 internal fun rememberBlockScreenshots(): Boolean {
     val settings = rememberPrivacySettings()
-    val block by remember(settings) { settings?.blockScreenshots ?: flowOf(false) }.collectAsState(initial = false)
+    val block by remember(settings) { settings?.blockScreenshots ?: flowOf(true) }.collectAsState(initial = true)
     return block
 }
 

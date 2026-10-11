@@ -402,6 +402,178 @@ class PreKeyManagerTest {
         assertEquals(lastResortId, store.loadKyberPreKey(lastResortId).id, "last-resort Kyber key not loadable")
     }
 
+    /** A refill at server counts 0/0 whose PUT gets no answer; returns its body. Starts from [uploaded]. */
+    private fun unansweredRefill(): JsonObject {
+        uploaded()
+        now = T0 + 2 * HOUR
+        transport.script("GET /keys/count" to counts(oneTime = 0, pqOneTime = 0)) // no PUT reply: IOException
+        val result = manager.refresh()
+        assertEquals(PreKeyUploadResult.NetworkUnavailable, result, "unanswered refill returned $result")
+        return puts().single().json().also { transport.requests.clear() }
+    }
+
+    private fun pendingMarkers() = listOf(
+        PreKeyManager.META_PENDING_PREKEYS,
+        PreKeyManager.META_PENDING_KYBER_PREKEYS,
+        PreKeyManager.META_PENDING_LAST_RESORT_ID,
+    ).associateWith(store::readMeta).filterValues { it != null }
+
+    @Test
+    fun `a refill whose PUT got no answer re-sends the same keys on the next trigger instead of storing a new batch`() {
+        val first = unansweredRefill()
+        val kyberStored = store.loadKyberPreKeys().size
+
+        transport.script("GET /keys/count" to counts(oneTime = 0, pqOneTime = 0))
+        assertEquals(PreKeyUploadResult.NetworkUnavailable, manager.refresh())
+
+        val second = puts().single().json()
+        assertEquals(first.keyIds("oneTimePreKeys"), second.keyIds("oneTimePreKeys"), "one-time ids changed")
+        assertEquals(first.keyIds("pqOneTimePreKeys"), second.keyIds("pqOneTimePreKeys"), "Kyber ids changed")
+        val kyberAfter = store.loadKyberPreKeys().size
+        assertEquals(kyberStored, kyberAfter, "Kyber records grew from $kyberStored to $kyberAfter on a retry")
+
+        transport.requests.clear()
+        transport.script("GET /keys/count" to counts(oneTime = 0, pqOneTime = 0), "PUT /keys" to ok())
+        assertEquals(PreKeyUploadResult.Success, manager.refresh())
+
+        val third = puts().single().json()
+        assertEquals(first.keyIds("oneTimePreKeys"), third.keyIds("oneTimePreKeys"), "one-time ids changed")
+        assertEquals(first.keyIds("pqOneTimePreKeys"), third.keyIds("pqOneTimePreKeys"), "Kyber ids changed")
+        assertEquals(emptyMap<String, String>(), pendingMarkers(), "pending markers left after a success")
+    }
+
+    @Test
+    fun `records of an unanswered refill are kept, not re-sent, once the count shows the server holds them`() {
+        val first = unansweredRefill()
+        transport.script("GET /keys/count" to counts(oneTime = 100, pqOneTime = 100))
+
+        assertEquals(PreKeyUploadResult.Success, manager.refresh())
+
+        assertEquals(emptyList<HttpRequest>(), puts(), "PUT /keys issued although the server holds the batch")
+        assertEquals(emptyList<Int>(), first.keyIds("oneTimePreKeys").filterNot(store::containsPreKey))
+        assertEquals(emptyList<Int>(), first.keyIds("pqOneTimePreKeys").filterNot(store::containsKyberPreKey))
+        assertEquals(emptyMap<String, String>(), pendingMarkers(), "pending markers left after delivery showed")
+    }
+
+    @Test
+    fun `a count above the one an unanswered refill saw tops up with fresh keys and keeps the delivered ones`() {
+        val first = unansweredRefill()
+        transport.script("GET /keys/count" to counts(oneTime = 5, pqOneTime = 5), "PUT /keys" to ok())
+
+        assertEquals(PreKeyUploadResult.Success, manager.refresh())
+
+        val body = puts().single().json()
+        val oneTime = body.keyIds("oneTimePreKeys")
+        val pq = body.keyIds("pqOneTimePreKeys")
+        assertEquals(95, oneTime.size, "one-time keys sent: ${oneTime.size}")
+        assertEquals(95, pq.size, "Kyber keys sent: ${pq.size}")
+        assertEquals(emptySet<Int>(), oneTime.intersect(first.keyIds("oneTimePreKeys").toSet()), "re-sent one-time")
+        assertEquals(emptySet<Int>(), pq.intersect(first.keyIds("pqOneTimePreKeys").toSet()), "re-sent Kyber")
+        assertEquals(emptyList<Int>(), first.keyIds("oneTimePreKeys").filterNot(store::containsPreKey))
+        assertEquals(emptyList<Int>(), first.keyIds("pqOneTimePreKeys").filterNot(store::containsKyberPreKey))
+    }
+
+    @Test
+    fun `a pending key consumed by a pre-key message is not re-sent and the shortfall is topped up`() {
+        val first = unansweredRefill()
+        val firstOneTime = first.keyIds("oneTimePreKeys")
+        val firstPq = first.keyIds("pqOneTimePreKeys")
+        store.removePreKey(firstOneTime.first()) // as a decrypted pre-key message would
+        store.removeKyberPreKey(firstPq.first())
+        transport.script("GET /keys/count" to counts(oneTime = 0, pqOneTime = 0), "PUT /keys" to ok())
+
+        assertEquals(PreKeyUploadResult.Success, manager.refresh())
+
+        val body = puts().single().json()
+        val oneTime = body.keyIds("oneTimePreKeys")
+        val pq = body.keyIds("pqOneTimePreKeys")
+        assertEquals(100, oneTime.size, "one-time keys sent: ${oneTime.size}")
+        assertEquals(100, pq.size, "Kyber keys sent: ${pq.size}")
+        assertEquals(firstOneTime.drop(1), oneTime.filter { it in firstOneTime }, "re-sent one-time ids")
+        assertEquals(firstPq.drop(1), pq.filter { it in firstPq }, "re-sent Kyber ids")
+        assertEquals(1, oneTime.count { it !in firstOneTime }, "new one-time ids: ${oneTime - firstOneTime.toSet()}")
+        assertEquals(1, pq.count { it !in firstPq }, "new Kyber ids: ${pq - firstPq.toSet()}")
+    }
+
+    @Test
+    fun `a refused re-send deletes only its fresh keys and keeps the re-sent ones pending`() {
+        val first = unansweredRefill()
+        val firstOneTime = first.keyIds("oneTimePreKeys")
+        val firstPq = first.keyIds("pqOneTimePreKeys")
+        store.removePreKey(firstOneTime.first())
+        store.removeKyberPreKey(firstPq.first())
+        transport.script(
+            "GET /keys/count" to counts(oneTime = 0, pqOneTime = 0),
+            "PUT /keys" to HttpResponse(500, "{}"),
+        )
+
+        assertEquals(PreKeyUploadResult.Unexpected(500), manager.refresh())
+
+        val body = puts().single().json()
+        val freshOneTime = body.keyIds("oneTimePreKeys") - firstOneTime.toSet()
+        val freshPq = body.keyIds("pqOneTimePreKeys") - firstPq.toSet()
+        assertEquals(1, freshOneTime.size, "fresh one-time ids: $freshOneTime")
+        assertEquals(emptyList<Int>(), freshOneTime.filter(store::containsPreKey), "refused fresh one-time key kept")
+        assertEquals(emptyList<Int>(), freshPq.filter(store::containsKyberPreKey), "refused fresh Kyber key kept")
+        assertEquals(emptyList<Int>(), firstOneTime.drop(1).filterNot(store::containsPreKey), "re-sent key deleted")
+        assertEquals(emptyList<Int>(), firstPq.drop(1).filterNot(store::containsKyberPreKey), "re-sent Kyber deleted")
+        assertEquals(
+            "0:" + firstOneTime.drop(1).joinToString(","),
+            store.readMeta(PreKeyManager.META_PENDING_PREKEYS),
+            "one-time marker after a refused re-send",
+        )
+        assertEquals(
+            "0:" + firstPq.drop(1).joinToString(","),
+            store.readMeta(PreKeyManager.META_PENDING_KYBER_PREKEYS),
+            "Kyber marker after a refused re-send",
+        )
+    }
+
+    @Test
+    fun `an initial upload retried after a lost response re-sends its last-resort, one-time and Kyber keys`() {
+        assertEquals(PreKeyUploadResult.NetworkUnavailable, manager.initialUpload()) // offline: no scripted reply
+        val first = puts().single().json()
+        transport.requests.clear()
+        transport.script("GET /keys/count" to counts(oneTime = 0, pqOneTime = 0)) // no PUT reply again
+
+        assertEquals(PreKeyUploadResult.NetworkUnavailable, manager.refresh())
+
+        val second = puts().single().json()
+        val kyberStored = store.loadKyberPreKeys().size
+        assertEquals(101, kyberStored, "Kyber records after a retried initial upload (100 + last resort): $kyberStored")
+        fun lastResortId(body: JsonObject): Int {
+            val lastResort = body.getValue("pqLastResortPreKey").jsonObject
+            return lastResort.getValue("keyId").jsonPrimitive.int
+        }
+        assertEquals(lastResortId(first), lastResortId(second), "last-resort id changed on the retry")
+        assertEquals(first.keyIds("oneTimePreKeys"), second.keyIds("oneTimePreKeys"), "one-time ids changed")
+        assertEquals(first.keyIds("pqOneTimePreKeys"), second.keyIds("pqOneTimePreKeys"), "Kyber ids changed")
+
+        transport.requests.clear()
+        transport.script("GET /keys/count" to counts(oneTime = 0, pqOneTime = 0), "PUT /keys" to ok())
+        assertEquals(PreKeyUploadResult.Success, manager.refresh())
+        assertEquals(lastResortId(first), lastResortId(puts().single().json()), "last-resort id changed")
+        assertNotNull(store.readMeta(PreKeyManager.META_INITIAL_UPLOAD_DONE), "initial_upload_done not set")
+        assertEquals(emptyMap<String, String>(), pendingMarkers(), "pending markers left after a success")
+    }
+
+    @Test
+    fun `a malformed pending marker is ignored and the pools are refilled with fresh keys`() {
+        uploaded()
+        now = T0 + 2 * HOUR
+        store.writeMeta(PreKeyManager.META_PENDING_PREKEYS, "junk")
+        store.writeMeta(PreKeyManager.META_PENDING_KYBER_PREKEYS, "0:1,x") // Kyber 1 is the last-resort key
+        transport.script("GET /keys/count" to counts(oneTime = 0, pqOneTime = 0), "PUT /keys" to ok())
+
+        assertEquals(PreKeyUploadResult.Success, manager.refresh())
+
+        val body = puts().single().json()
+        assertEquals(100, body.keyIds("oneTimePreKeys").size, "one-time keys: ${body.keyIds("oneTimePreKeys").size}")
+        assertFalse(1 in body.keyIds("pqOneTimePreKeys"), "a malformed marker re-sent Kyber 1 as a one-time key")
+        assertEquals(100, body.keyIds("pqOneTimePreKeys").size, "Kyber keys: ${body.keyIds("pqOneTimePreKeys").size}")
+        assertEquals(emptyMap<String, String>(), pendingMarkers(), "pending markers left after a success")
+    }
+
     private companion object {
         const val T0 = 1_700_000_000_000L
         const val MINUTE = 60_000L

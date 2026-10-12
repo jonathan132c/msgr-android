@@ -53,6 +53,12 @@
     <string name="chat_list_empty">No chats yet</string>
     <string name="chat_list_pinned">Pinned</string>
     <string name="chat_list_mention_badge">@</string>
+    <!-- What TalkBack reads for the "@" badge and the unread-count badge, instead of the bare glyph or number. -->
+    <string name="chat_list_mention_badge_description">You were mentioned</string>
+    <plurals name="chat_list_unread_badge_description">
+        <item quantity="one">%d unread message</item>
+        <item quantity="other">%d unread messages</item>
+    </plurals>
     <string name="chat_list_pin">Pin</string>
     <string name="chat_list_unpin">Unpin</string>
     <string name="chat_list_mute">Mute</string>

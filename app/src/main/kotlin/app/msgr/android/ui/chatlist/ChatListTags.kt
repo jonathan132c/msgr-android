@@ -6,6 +6,9 @@ object ChatListTags {
     const val LIST = "chatlist.list"
     const val NEW_MESSAGE_FIELD = "chatlist.newMessage.field"
 
+    /** The message-request banner card, so a test can measure it against its own text. */
+    const val REQUEST_BANNER = "chatlist.requestBanner"
+
     /** The conversation destination (a stub until the conversation screen lands): proof a navigation settled. */
     const val CONVERSATION = "chatlist.conversation"
 

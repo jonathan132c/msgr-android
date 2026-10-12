@@ -117,3 +117,29 @@ Expected observation:
 
 Record: date, device model + Android version, app commit, and the outcome of each expected observation in the PR or
 release notes.
+
+## MSGR-11.7-ANDROID — chat-list badges and request banner with TalkBack and large text
+
+Protects: TalkBack announces a chat row's unread and mention badges by meaning ("2 unread messages", "You were
+mentioned") rather than a bare number or "@", without losing the row's title and preview; and the message-request
+banner grows with the system font size instead of clipping its subtitle. The instrumented tests pin the labels and
+the banner bounds (`ChatListScreenTest`, `ChatListBannerTest`), but not what a real TalkBack build speaks — this
+step does.
+
+Preconditions: a device or emulator with TalkBack installed; a debug build with at least one conversation that has
+unread messages, one with a mention, and one pending message request.
+
+Actions:
+
+1. Turn TalkBack on and open the **Chats** tab. Swipe to the row with unread messages, then to the mention row.
+2. Turn TalkBack off. In system Settings → Display → Font size, choose the largest size, and return to the chat list.
+
+Expected observation:
+
+- At step 1 TalkBack reads the row's title and preview, then "N unread messages" (or "You were mentioned"); it never
+  reads a lone number or "at".
+- At step 2 the request banner is taller than at the default size and both its lines are inside the card; the
+  subtitle may end in an ellipsis but is not cut off at the top or bottom.
+
+Record: date, device model + Android version, TalkBack version, app commit, and the outcome of each expected
+observation in the PR.

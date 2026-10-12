@@ -124,11 +124,24 @@ class ChatListScreenTest {
         seedConversations(mara, note)
         launch {
             compose.awaitNode(chatRow("mara"))
-            compose.onNode(hasText("2"), useUnmergedTree = true).assertIsDisplayed()
+            // TalkBack reads the badge's label, not the bare number (MSGR-11.7-ANDROID).
+            compose.onNode(hasContentDescription("2 unread messages"), useUnmergedTree = true).assertIsDisplayed()
+            // The label joins the merged row; the row still carries its title.
+            compose.onNode(chatRow("mara")).assert(hasText("Mara Okafor"))
             val first = compose.onNode(hasTestTag(ChatListTags.LIST)).onChildAt(0)
             first.assert(chatRow("note"))
             first.assert(hasText("Pinned"))
             first.assert(hasText("Note to Self"))
+        }
+    }
+
+    @Test
+    fun aMentionBadgeIsAnnouncedAsAMention() {
+        seedConversations(tenants)
+        launch {
+            compose.awaitNode(chatRow("tenants"))
+            compose.onNode(hasContentDescription("You were mentioned"), useUnmergedTree = true).assertIsDisplayed()
+            compose.onNode(chatRow("tenants")).assert(hasText("Tenants Union"))
         }
     }
 

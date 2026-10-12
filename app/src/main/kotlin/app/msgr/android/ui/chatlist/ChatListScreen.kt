@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -257,7 +258,10 @@ private fun FolderChips(
     }
 }
 
-/** The message-request banner: shown only while at least one request waits; opens the request list. */
+/**
+ * The message-request banner: shown only while at least one request waits; opens the request list. At least 56dp
+ * tall, it grows with the system font scale instead of clipping its subtitle.
+ */
 @Composable
 private fun RequestBanner(
     count: Int,
@@ -271,11 +275,14 @@ private fun RequestBanner(
                 start = MsgrDimens.requestRowOuterPadding,
                 end = MsgrDimens.requestRowOuterPadding,
                 bottom = MsgrDimens.requestRowBottomGap,
-            ).height(MsgrDimens.requestRowHeight)
+            ).heightIn(min = MsgrDimens.requestRowHeight)
+            .testTag(ChatListTags.REQUEST_BANNER)
             .clip(RoundedCornerShape(MsgrDimens.requestRowCorner))
             .background(MsgrColors.surface)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = MsgrDimens.requestRowInnerPadding),
+            // The vertical inset keeps grown text off the card's edges; at default scale the 40dp tile + 2 x 8dp
+            // is exactly the 56dp minimum, so the default banner is unchanged.
+            .padding(horizontal = MsgrDimens.requestRowInnerPadding, vertical = MsgrDimens.requestRowInnerPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MsgrDimens.chatRowGap),
     ) {

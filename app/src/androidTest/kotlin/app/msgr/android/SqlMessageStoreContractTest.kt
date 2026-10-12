@@ -16,7 +16,7 @@ import java.util.UUID
 /**
  * :core's message-store contract against MessageDao over SQLCipher on a device (MSGR-3.6-ANDROID, instrumented
  * half): each store gets its own throwaway database opened with MsgrDb's exact recipe (pragmas + every migration,
- * so 0003's CHECK and columns are what is exercised). The calls run on the test thread: the database is private to
+ * so 0004's CHECK and columns are what is exercised). The calls run on the test thread: the database is private to
  * the test, so there is no single-writer dispatcher to respect. Each override re-annotates the inherited contract
  * method for JUnit 4, which is what devices run.
  */

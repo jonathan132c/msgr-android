@@ -4,7 +4,7 @@ import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.content.Quote
 
 /**
- * A message's delivery state, stored as messages.status (migration 0003). Outgoing rows run
+ * A message's delivery state, stored as messages.status (migration 0004). Outgoing rows run
  * Sending → Sent → Delivered → Read, or end Failed; an incoming row is Delivered (unread) until it is Read.
  */
 enum class MessageStatus(
@@ -67,7 +67,7 @@ enum class MessageKind(
 }
 
 /**
- * One row of msgr.db's messages table (migration 0003, MSGR-3.6-ANDROID). [sentAt] is the sender's content
+ * One row of msgr.db's messages table (migration 0004, MSGR-3.6-ANDROID). [sentAt] is the sender's content
  * timestamp — the id receipts and quotes name the message by, together with [senderAci].
  */
 data class MessageRow(

@@ -5,7 +5,6 @@ import app.msgr.android.db.ConversationDao
 import app.msgr.android.db.MessageDao
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.device.DeviceCredentialStore
-import app.msgr.android.device.MsgrSettingsStore
 import app.msgr.android.keys.PreKeySync
 import app.msgr.android.keys.dbHopping
 import app.msgr.android.keys.dbHoppingStore
@@ -20,15 +19,19 @@ import app.msgr.core.messaging.MessageReceiver
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.MessageSender
 import app.msgr.core.messaging.MessageStore
+import app.msgr.core.messaging.MessagingPrefs
 import app.msgr.core.messaging.Outbox
 import app.msgr.core.messaging.ReceiveResult
 import app.msgr.core.messaging.SendResult
+import app.msgr.core.messaging.SettingsMessagingPrefs
 import app.msgr.core.messaging.TypingSender
 import app.msgr.core.messaging.TypingState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -85,10 +88,16 @@ object Messaging {
         val db = withContext(MsgrDb.dispatcher) { MsgrDb.get(app) }
         return building.withLock {
             runtime?.takeIf { it.db === db && it.selfAci == self.aci }
-                ?: build(app, db, self.aci).also { runtime = it }
+                ?: build(app, db, self.aci).also {
+                    runtime?.close()
+                    runtime = it
+                }
         }
     }
 
+    // detekt InjectDispatcher: the settings follower is a runtime-lifetime scope, like [scope]; its reads hop onto
+    // MsgrDb.dispatcher inside SettingsDao.
+    @Suppress("InjectDispatcher")
     private suspend fun build(
         app: Context,
         db: MsgrDb,
@@ -100,7 +109,16 @@ object Messaging {
         // process-wide database), and the hopping proxy runs each later call back on the dispatcher.
         val protocol = dbHoppingStore(db.withStore { it }, MsgrDb.dispatcher)
         val messages = dbHopping(MessageStore::class.java, db.messages, MsgrDb.dispatcher)
-        val settings = MsgrSettingsStore.load(app)
+        // read_receipts / typing_indicators live in msgr.db's settings table (MSGR-3.8-ANDROID), written by the
+        // Privacy screen; followed in a scope this runtime owns, so a replaced runtime stops following its database.
+        // A failed re-query (msgr.db closed under the follower) is logged, never thrown at the process: the follower
+        // stops and the last read values stay. A failed FIRST read still throws out of follow(), to the guarded caller.
+        val settingsScope =
+            CoroutineScope(
+                SupervisorJob() + Dispatchers.IO +
+                    CoroutineExceptionHandler { _, e -> MsgrLogger.error(TAG, "settings_follow_failed", e) },
+            )
+        val settings = SettingsMessagingPrefs.follow(db.privacy, settingsScope)
         val clock: () -> Long = System::currentTimeMillis
         val sender = MessageSender(protocol, MsgrHttp, MsgrLogger)
         val typing = TypingState(clock).also { it.onChange = { typingChanges.update { v -> v + 1 } } }
@@ -108,6 +126,7 @@ object Messaging {
             db = db,
             selfAci = selfAci,
             settings = settings,
+            settingsScope = settingsScope,
             messages = messages,
             sender = sender,
             receiver =
@@ -170,7 +189,8 @@ class MessagingRuntime internal constructor(
     internal val db: MsgrDb,
     /** This device's account. */
     val selfAci: String,
-    private val settings: MsgrSettingsStore,
+    private val settings: MessagingPrefs,
+    private val settingsScope: CoroutineScope,
     private val messages: MessageStore,
     private val sender: MessageSender,
     private val receiver: MessageReceiver,
@@ -235,6 +255,9 @@ class MessagingRuntime internal constructor(
 
     /** Sends every due outbox row; returns when the next one is due (epoch ms), or null when the outbox is empty. */
     suspend fun runDue(): Long? = Messaging.protocolWork { outbox.runDue() }
+
+    /** Stops following the settings table; called when [Messaging.get] replaces this runtime. */
+    internal fun close() = settingsScope.cancel()
 
     /** True while [peerAci]'s last typing "started" is under 10 s old. */
     fun isTyping(peerAci: String): Boolean = typing.isTyping(peerAci)

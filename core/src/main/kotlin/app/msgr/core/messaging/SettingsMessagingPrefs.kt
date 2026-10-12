@@ -1,0 +1,29 @@
+package app.msgr.core.messaging
+
+import app.msgr.core.settings.PrivacySettings
+import app.msgr.core.settings.Settings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+
+/**
+ * [MessagingPrefs] over msgr.db's settings table (MSGR-3.8-ANDROID's [Settings]): the read_receipts and
+ * typing_indicators the Privacy screen writes are the ones the messaging rules read. The privacy flow is followed in
+ * the caller's scope, so each call reads the latest stored value without touching storage on the caller's thread.
+ */
+class SettingsMessagingPrefs private constructor(
+    private val current: StateFlow<PrivacySettings>,
+) : MessagingPrefs {
+    override fun readReceipts(): Boolean = current.value.readReceipts
+
+    override fun typingIndicators(): Boolean = current.value.typingIndicators
+
+    /** Construction: waits for the stored values first, so a fresh read never falls back to a default. */
+    companion object {
+        /** Follows [settings] in [scope] until it is cancelled; returns once the first stored values are read. */
+        suspend fun follow(
+            settings: Settings,
+            scope: CoroutineScope,
+        ): SettingsMessagingPrefs = SettingsMessagingPrefs(settings.privacy.stateIn(scope))
+    }
+}

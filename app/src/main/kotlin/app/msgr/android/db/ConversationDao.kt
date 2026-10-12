@@ -14,7 +14,7 @@ import java.util.UUID
 
 /**
  * The chat list's view of msgr.db (MSGR-3.5-ANDROID): the conversations and folders tables of migration 0002 (plus
- * 0003's disappearing-message timer).
+ * 0004's disappearing-message timer).
  *
  * There is no Room here, so change notification is explicit: every write goes through this class, runs on
  * [MsgrDb.dispatcher] (the one writer) and then bumps [version]; [conversations] and [folders] re-query on each bump.

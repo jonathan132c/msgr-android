@@ -56,7 +56,7 @@ data class ConversationRow(
     val previewMeta: String? = null,
     val lastMessageAt: Long? = null,
     val draft: String? = null,
-    /** The disappearing-message timer in seconds, 0 = off (migration 0003, MSGR-3.6-ANDROID). */
+    /** The disappearing-message timer in seconds, 0 = off (migration 0004, MSGR-3.6-ANDROID). */
     val expireTimerSeconds: Int = 0,
 ) {
     /** Id only: a row carries a title, preview and draft, none of which may reach a log line by accident. */

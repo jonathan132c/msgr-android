@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 /**
- * msgr.db's messages and outbox tables (migration 0003, MSGR-3.6-ANDROID) as :core's [MessageStore], so the
+ * msgr.db's messages and outbox tables (migration 0004, MSGR-3.6-ANDROID) as :core's [MessageStore], so the
  * sender, receiver and outbox rules run unchanged over SQLCipher; held equal to the in-memory store by
  * MessageStoreContractTest (androidTest SqlMessageStoreContractTest).
  *

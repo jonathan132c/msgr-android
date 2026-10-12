@@ -2,7 +2,7 @@ package app.msgr.core.messaging
 
 /**
  * The two privacy settings the messaging rules read (MSGR-3.6-ANDROID; the screen that changes them is
- * MSGR-3.8-ANDROID). Both default ON; :app's MsgrSettingsStore implements this over its encrypted preferences.
+ * MSGR-3.8-ANDROID). Both default ON; [SettingsMessagingPrefs] implements this over msgr.db's settings table.
  * Read on every use, never cached, so a change applies to the very next receipt or keystroke.
  */
 interface MessagingPrefs {

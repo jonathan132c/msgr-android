@@ -27,7 +27,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import app.msgr.android.R
 import app.msgr.android.ui.theme.MsgrColors
@@ -149,18 +152,35 @@ private fun PreviewLine(row: ConversationRow) {
             modifier = Modifier.weight(1f),
         )
         when {
-            ChatListFormat.hasMention(row) -> Badge(stringResource(R.string.chat_list_mention_badge))
-            row.unreadCount > 0 -> Badge(row.unreadCount.toString())
+            ChatListFormat.hasMention(row) ->
+                Badge(
+                    text = stringResource(R.string.chat_list_mention_badge),
+                    description = stringResource(R.string.chat_list_mention_badge_description),
+                )
+            row.unreadCount > 0 -> {
+                val count = row.unreadCount
+                Badge(
+                    text = count.toString(),
+                    description = pluralStringResource(R.plurals.chat_list_unread_badge_description, count, count),
+                )
+            }
         }
     }
 }
 
-/** The accent pill on the preview line: the unread count, or "@" for a mention. */
+/**
+ * The accent pill on the preview line: the unread count, or "@" for a mention. TalkBack reads [description] (e.g.
+ * "2 unread messages") instead of the bare number or "@".
+ */
 @Composable
-private fun Badge(text: String) {
+private fun Badge(
+    text: String,
+    description: String,
+) {
     Box(
         modifier =
         Modifier
+            .clearAndSetSemantics { contentDescription = description }
             .heightIn(min = MsgrDimens.badgeSize)
             .widthIn(min = MsgrDimens.badgeSize)
             .clip(RoundedCornerShape(MsgrDimens.badgeCorner))

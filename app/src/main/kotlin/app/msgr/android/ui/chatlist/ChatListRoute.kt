@@ -26,7 +26,9 @@ import kotlinx.coroutines.withContext
 
 /**
  * The Chats tab: [ChatListScreen] over msgr.db's [ConversationDao], with the selected chip restored from and saved
- * to [MsgrSettingsStore]. [clock] feeds the time column, so a test can pin "now".
+ * to [MsgrSettingsStore]. Both stores are opened off the main thread (Keystore IPC never runs in a composition), so
+ * a stored chip that is still loading shows All until the store arrives. [clock] feeds the time column, so a test
+ * can pin "now".
  */
 @Composable
 fun ChatListRoute(
@@ -38,8 +40,9 @@ fun ChatListRoute(
     val dao = rememberConversationDao()
     val rows by remember(dao) { dao?.conversations ?: emptyFlow() }.collectAsState(initial = null)
     val folders by remember(dao) { dao?.folders ?: emptyFlow() }.collectAsState(initial = null)
-    val settings = remember(context) { MsgrSettingsStore.get(context) }
-    var filterKey by rememberSaveable { mutableStateOf(settings.selectedFolderChip() ?: ChatFilter.All.key) }
+    val settings = rememberSettingsStore()
+    // Only the user's in-session choice is saved; until they pick one, the stored chip (once loaded) applies.
+    var filterKey by rememberSaveable { mutableStateOf<String?>(null) }
     // The search text is never saved to the instance-state bundle: it can name a person.
     var query by remember { mutableStateOf("") }
     val formatter = remember(clock) { ChatTimeFormatter(clock = clock) }
@@ -48,13 +51,14 @@ fun ChatListRoute(
     val folderNames = folders.orEmpty()
     // A remembered folder that has since gone shows All, but only once the folders have actually loaded.
     val selected =
-        ChatFilter.fromKey(filterKey).let {
+        ChatFilter.fromKey(effectiveChipKey(filterKey, settings?.selectedFolderChip())).let {
             if (it is ChatFilter.Folder && folders != null && it.name !in folderNames) ChatFilter.All else it
         }
     val setQuery: (String) -> Unit = { query = it }
     val select: (ChatFilter) -> Unit = {
         filterKey = it.key
-        settings.setSelectedFolderChip(it.key)
+        // load() hands back the open store at once; if it is still opening, this waits rather than drop the write.
+        scope.launch { openSettings(context)?.setSelectedFolderChip(it.key) }
     }
     val openRequests = onOpenRequests
     val actions =
@@ -135,6 +139,36 @@ private suspend fun openDao(context: Context): ConversationDao? = try {
     @Suppress("TooGenericExceptionCaught") e: Exception,
 ) {
     MsgrLogger.error(LOG_TAG, "chat_list_db_open_failed", e)
+    null
+}
+
+/** The chip to show: the user's in-session [chosen] key, else the [stored] one, else All. */
+internal fun effectiveChipKey(
+    chosen: String?,
+    stored: String?,
+): String = chosen ?: stored ?: ChatFilter.All.key
+
+/**
+ * The app's [MsgrSettingsStore], opened off the main thread; it starts as the already-open store when MainActivity's
+ * warm-up has finished (so the stored chip shows on the first frame), and is null while it opens or when it cannot
+ * be opened (logged as an event, never shown).
+ */
+@Composable
+private fun rememberSettingsStore(): MsgrSettingsStore? {
+    val context = LocalContext.current.applicationContext
+    val settings by produceState(initialValue = MsgrSettingsStore.peek(), context) { value = openSettings(context) }
+    return settings
+}
+
+private suspend fun openSettings(context: Context): MsgrSettingsStore? = try {
+    MsgrSettingsStore.load(context)
+} catch (e: CancellationException) {
+    throw e
+} catch (
+    // detekt TooGenericExceptionCaught: any open failure (Keystore, I/O) is reported the same way.
+    @Suppress("TooGenericExceptionCaught") e: Exception,
+) {
+    MsgrLogger.error(LOG_TAG, "chat_list_settings_open_failed", e)
     null
 }
 

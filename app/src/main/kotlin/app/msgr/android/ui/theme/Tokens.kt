@@ -83,7 +83,10 @@ object MsgrDimens {
     val newFolderGlyphSize = 18.dp
     val newFolderDash = 4.dp
 
-    /** The message-request banner: 56dp tall card, 16dp corners, 12dp outer / 8dp inner inset, 4dp below. */
+    /**
+     * The message-request banner: at least 56dp tall card (grows with font scale), 16dp corners, 12dp outer / 8dp
+     * inner inset, 4dp below.
+     */
     val requestRowHeight = 56.dp
     val requestRowCorner = 16.dp
     val requestRowOuterPadding = 12.dp

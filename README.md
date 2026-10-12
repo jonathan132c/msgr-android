@@ -55,7 +55,10 @@ or `ANDROID_HOME`.
 - The local database will be SQLCipher; nothing message-related is written to
   disk in plaintext.
 - Screenshots are blocked on sensitive screens (`FLAG_SECURE`).
-- The app requests no permission beyond `INTERNET`; backups are disabled.
+- The app requests `INTERNET` plus the biometric permissions BiometricPrompt
+  needs (`USE_BIOMETRIC`, and `USE_FINGERPRINT` merged by androidx.biometric
+  for API 26-27; normal install-time permissions, MSGR-3.8) and nothing else;
+  backups are disabled.
 - Cleartext HTTP is refused for every host (`network_security_config.xml`),
   debug builds included.
 - Logging goes only through `app.msgr.core.log.Logger`, which takes event

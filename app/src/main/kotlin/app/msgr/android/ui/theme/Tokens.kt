@@ -236,10 +236,60 @@ object MsgrDimens {
 
     /** How far a bubble must be dragged right before letting go sets it as the reply target. */
     val swipeToReplyThreshold = 64.dp
+
+    // Privacy settings (MSGR-3.8-ANDROID, Privacy artboard).
+
+    /** The settings header: 52dp tall, 8dp side inset, 4dp between the back button and the title. */
+    val settingsHeaderHeight = 52.dp
+    val settingsHeaderHorizontalPadding = 8.dp
+    val settingsHeaderGap = 4.dp
+
+    /** The header's back button: a 44dp target around a 22dp chevron. */
+    val backButtonSize = 44.dp
+    val backGlyphSize = 22.dp
+
+    /** A section header ("HOW PEOPLE REACH YOU"): 32dp tall. */
+    val sectionHeaderHeight = 32.dp
+
+    /** A settings row: 52dp tall, 12dp between label and value, 6dp between value and its 16dp chevron. */
+    val settingsRowHeight = 52.dp
+    val settingsRowGap = 12.dp
+    val rowValueGap = 6.dp
+    val rowChevronSize = 16.dp
+
+    /** A settings row's second line (the find-by-number caption): 2dp below the label, 8dp of vertical inset. */
+    val rowCaptionGap = 2.dp
+    val rowCaptionVerticalPadding = 8.dp
+
+    /** The switch: a 48x44 target around a 48x28 track (3dp inset, fully rounded) and a 22dp knob. */
+    val switchTouchWidth = 48.dp
+    val switchTouchHeight = 44.dp
+    val switchTrackWidth = 48.dp
+    val switchTrackHeight = 28.dp
+    val switchTrackPadding = 3.dp
+    val switchKnobSize = 22.dp
+
+    /** The app-lock view's stacked elements and its Unlock button's corners. */
+    val lockViewSpacing = 16.dp
+    val lockButtonCorner = 14.dp
+}
+
+/**
+ * The privacy switch's colors (MSGR-3.8-ANDROID, Privacy artboard), all from [MsgrColors]: an accent track with an
+ * onAccent knob when on, a border track with a muted knob when off.
+ */
+object MsgrSwitchColors {
+    val trackOn = MsgrColors.accent
+    val trackOff = MsgrColors.border
+    val knobOn = MsgrColors.onAccent
+    val knobOff = MsgrColors.muted
 }
 
 /** Smallest touch target any interactive element may have (the canvas' 44pt floor). */
 val MinTouchTarget = 44.dp
+
+/** Opacity of a disabled control's content (Material's 38%), so it reads as disabled (MSGR-11.15-ANDROID). */
+const val DISABLED_CONTENT_ALPHA = 0.38f
 
 private val MsgrColorScheme =
     darkColorScheme(

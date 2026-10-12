@@ -72,7 +72,11 @@ class FlagSecureTest {
     }
 }
 
-/** With a stored credential the app opens straight on the chat shell, and the shell never sets FLAG_SECURE. */
+/**
+ * With a stored credential the app opens straight on the chat shell, and with block_screenshots off the shell settles
+ * on no FLAG_SECURE. The shell is secure until block_screenshots has been read (MSGR-11.15-ANDROID), so the flag may be
+ * set for the first frames: the assertion waits for it to clear, bounded.
+ */
 @RunWith(AndroidJUnit4::class)
 class FlagSecureRegisteredTest {
     private val compose = createEmptyComposeRule()
@@ -84,9 +88,13 @@ class FlagSecureRegisteredTest {
     fun theShellOfARegisteredDeviceIsNotSecure() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             compose.awaitNode(heading("Chats"))
-            var secure = true
-            scenario.onActivity { secure = it.secureFlagSet() }
-            assertEquals("registered launch: FLAG_SECURE set on the shell", false, secure)
+            val notSecure = {
+                var secure = true
+                scenario.onActivity { secure = it.secureFlagSet() }
+                !secure
+            }
+            compose.waitUntil(ASYNC_TIMEOUT_MS) { notSecure() }
+            assertEquals("registered launch: FLAG_SECURE set on the shell", true, notSecure())
         }
     }
 }

@@ -1,20 +1,29 @@
 package app.msgr.android.ui.nav
 
+import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
 import app.msgr.android.BuildConfig
-import app.msgr.android.device.MsgrSettingsStore
+import app.msgr.android.db.MsgrDb
+import app.msgr.android.log.MsgrLogger
 import app.msgr.android.ui.chatlist.NewMessageSheet
 import app.msgr.android.ui.chatlist.rememberConversationDao
+import app.msgr.core.settings.Settings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-// Shell pieces added by MSGR-3.5-ANDROID: the New-message flow, the block_screenshots read, conversation routing.
+// Shell pieces added by MSGR-3.5-ANDROID (the New-message flow, conversation routing) and MSGR-3.8-ANDROID (the
+// privacy settings and the block_screenshots read they feed).
 
 /** The New-message sheet wired to msgr.db: a debug-build aci opens (or creates) its direct conversation. */
 @Composable
@@ -41,18 +50,44 @@ internal fun NewConversation(
 }
 
 /**
- * block_screenshots from the encrypted settings (default off; MSGR-3.8-ANDROID adds the switch that sets it), followed
- * live so a change made inside the shell sets or clears FLAG_SECURE at once. The store opens off the main thread
- * (MainActivity warms it at launch); until it has, the last known value — or off — applies.
+ * block_screenshots from msgr.db's settings table (MSGR-3.8-ANDROID), followed live so flipping the Privacy switch
+ * sets or clears FLAG_SECURE at once on every shell screen. msgr.db opens off the main thread; until the value has
+ * actually been read it is ON (secure until read, MSGR-11.15-ANDROID), so a shell with Block screenshots on is never
+ * drawn unprotected, and one with it off clears FLAG_SECURE as soon as the stored false arrives. A failed open keeps
+ * the window secure — the fail-closed direction.
  */
 @Composable
 internal fun rememberBlockScreenshots(): Boolean {
-    val context = LocalContext.current.applicationContext
-    val block by produceState(MsgrSettingsStore.peek()?.blockScreenshots() ?: false, context) {
-        MsgrSettingsStore.load(context).blockScreenshotsState.collect { value = it }
-    }
+    val settings = rememberPrivacySettings()
+    val block by remember(settings) { settings?.blockScreenshots ?: flowOf(true) }.collectAsState(initial = true)
     return block
 }
+
+/**
+ * msgr.db's typed [Settings], opened off the main thread on the single-writer dispatcher; null while it opens or when
+ * it cannot be opened (logged as an event, never shown — the next composition retries). Same shape as
+ * rememberConversationDao.
+ */
+@Composable
+internal fun rememberPrivacySettings(): Settings? {
+    val context = LocalContext.current.applicationContext
+    val settings by produceState<Settings?>(initialValue = null, context) { value = openSettings(context) }
+    return settings
+}
+
+internal suspend fun openSettings(context: Context): Settings? = try {
+    withContext(MsgrDb.dispatcher) { MsgrDb.get(context).privacy }
+} catch (e: CancellationException) {
+    throw e
+} catch (
+    // detekt TooGenericExceptionCaught: any open failure (SQLCipher, Keystore, I/O) is reported the same way.
+    @Suppress("TooGenericExceptionCaught") e: Exception,
+) {
+    MsgrLogger.error(SETTINGS_LOG_TAG, "settings_db_open_failed", e)
+    null
+}
+
+private const val SETTINGS_LOG_TAG = "msgr.settings"
 
 internal fun NavHostController.openConversation(id: String) {
     navigate(MsgrRoutes.CONVERSATION.replace("{${MsgrRoutes.CONVERSATION_ARG}}", Uri.encode(id)))

@@ -20,7 +20,9 @@ import java.util.Base64
  * Kyber-1024 pre-keys refilled to 100 when it drops below 10, and one last-resort Kyber pre-key.
  *
  * Every generated record is stored in [store] BEFORE it is uploaded, so a key the server hands out can always be
- * decrypted against. Key generation and signatures are libsignal's; nothing here is hand-rolled cryptography.
+ * decrypted against. The one-time, Kyber and last-resort records of an upload that got no answer are re-sent on the
+ * next attempt rather than replaced (MSGR-11.10-ANDROID), so a flaky link cannot grow msgr.db trigger by trigger.
+ * Key generation and signatures are libsignal's; nothing here is hand-rolled cryptography.
  * Blocking and NOT thread-safe — callers serialize calls (:app runs it on MsgrDb's single-writer dispatcher).
  * [clock] is epoch milliseconds, injected so rotation and throttling are tested on a pinned clock.
  */
@@ -31,12 +33,14 @@ class PreKeyManager(
 ) {
     private val generator = PreKeyGenerator(store)
     private val retired = RetiredSignedPreKeys(store)
+    private val pending = PendingPreKeys(store)
 
     /**
      * Generates and uploads the full key set once after registration: a signed pre-key, [POOL_SIZE] one-time
      * pre-keys, [POOL_SIZE] one-time Kyber pre-keys and the last-resort Kyber pre-key. Marks key_meta
      * initial_upload_done on success; until then [refresh] retries it. A retry first asks the server what it
-     * already holds (a lost response may have delivered the previous attempt), so it never overfills a pool.
+     * already holds (a lost response may have delivered the previous attempt), so it never overfills a pool, and
+     * re-sends the previous attempt's last-resort, one-time and Kyber records instead of generating new ones.
      */
     fun initialUpload(): PreKeyUploadResult {
         if (store.readMeta(META_IDENTITY_MISMATCH) != null) return PreKeyUploadResult.IdentityMismatch
@@ -53,7 +57,8 @@ class PreKeyManager(
      * The periodic check, at most once an hour (key_meta last_refresh_at): finishes a pending [initialUpload] if
      * there is one, deletes signed pre-keys retired more than [SIGNED_RETENTION_MS] ago, rotates the signed pre-key
      * once it is older than [SIGNED_ROTATION_MS], then asks GET /keys/count and refills each one-time pool that is
-     * below [REFILL_THRESHOLD] back to [POOL_SIZE]. Stops at the first failure. A 409 is
+     * below [REFILL_THRESHOLD] back to [POOL_SIZE] — re-sending the records of a refill whose PUT got no answer before
+     * generating any new ones (see [PendingPreKeys]). Stops at the first failure. A 409 is
      * [PreKeyUploadResult.IdentityMismatch] and is remembered (key_meta identity_mismatch_at): every later call
      * returns it without sending anything. Any other answered failure backs off for [REFRESH_INTERVAL_MS]
      * (key_meta last_failure_at); a NetworkUnavailable does not, so an offline device retries on the next trigger.
@@ -96,22 +101,35 @@ class PreKeyManager(
     private fun uploadInitial(counts: KeyCountResponse): PreKeyUploadResult {
         val now = clock()
         store.writeMeta(META_INITIAL_UPLOAD_ATTEMPTED, now.toString())
+        val oneTimeNeed = (POOL_SIZE - counts.oneTime).coerceAtLeast(0)
+        val pqNeed = (POOL_SIZE - counts.pqOneTime).coerceAtLeast(0)
         val signed = generator.signedPreKey(now)
-        val lastResort = generator.kyberPreKey(now).also { store.storeLastResortKyberPreKey(it.id, it) }
-        val oneTime = generator.preKeys((POOL_SIZE - counts.oneTime).coerceAtLeast(0))
-        val pqOneTime = generator.kyberPreKeys((POOL_SIZE - counts.pqOneTime).coerceAtLeast(0), now)
-
-        val batch = Batch(signed = signed, lastResort = lastResort, oneTime = oneTime, pqOneTime = pqOneTime)
-        val result = upload(batch)
-        when {
-            result == PreKeyUploadResult.Success -> {
-                adoptSignedPreKey(signed.id, now)
-                store.writeMeta(META_INITIAL_UPLOAD_DONE, now.toString())
-                store.writeMeta(META_LAST_REFRESH_AT, now.toString())
+        val reusedLastResort = pending.lastResort()
+        val freshLastResort =
+            if (reusedLastResort == null) {
+                generator.kyberPreKey(now).also { store.storeLastResortKyberPreKey(it.id, it) }
+            } else {
+                null
             }
-            result.refused -> batch.discardFrom(store)
-            // Possibly delivered (a lost response), so kept for the retention window, then deleted.
-            else -> retired.retire(signed.id, now)
+        val pools = pending.reuse(counts, oneTimeNeed, pqNeed)
+        val reused = Batch(lastResort = reusedLastResort, oneTime = pools.oneTime, pqOneTime = pools.pqOneTime)
+        val fresh =
+            Batch(
+                signed = signed,
+                lastResort = freshLastResort,
+                oneTime = generator.preKeys(oneTimeNeed - pools.oneTime.size),
+                pqOneTime = generator.kyberPreKeys(pqNeed - pools.pqOneTime.size, now),
+            )
+
+        val result = pending.upload(counts, reused, fresh) { upload(it) }
+        if (result == PreKeyUploadResult.Success) {
+            adoptSignedPreKey(signed.id, now)
+            store.writeMeta(META_INITIAL_UPLOAD_DONE, now.toString())
+            store.writeMeta(META_LAST_REFRESH_AT, now.toString())
+        } else if (!result.refused) {
+            // Possibly delivered (a lost response), so kept for the retention window, then deleted. A signed key is
+            // not re-sent: the retire list already bounds it.
+            retired.retire(signed.id, now)
         }
         return result
     }
@@ -133,19 +151,18 @@ class PreKeyManager(
         is Fetched.Failed -> fetched.result
         is Fetched.Counts -> {
             val counts = fetched.counts
-            val oneTime =
-                if (counts.oneTime < REFILL_THRESHOLD) generator.preKeys(POOL_SIZE - counts.oneTime) else emptyList()
-            val pqOneTime =
-                if (counts.pqOneTime < REFILL_THRESHOLD) {
-                    generator.kyberPreKeys(POOL_SIZE - counts.pqOneTime, now)
-                } else {
-                    emptyList()
-                }
-            if (oneTime.isEmpty() && pqOneTime.isEmpty()) {
+            val oneTimeNeed = refillNeed(counts.oneTime)
+            val pqNeed = refillNeed(counts.pqOneTime)
+            val reused = pending.reuse(counts, oneTimeNeed, pqNeed)
+            val fresh =
+                Batch(
+                    oneTime = generator.preKeys(oneTimeNeed - reused.oneTime.size),
+                    pqOneTime = generator.kyberPreKeys(pqNeed - reused.pqOneTime.size, now),
+                )
+            if (oneTimeNeed == 0 && pqNeed == 0) {
                 PreKeyUploadResult.Success
             } else {
-                val batch = Batch(oneTime = oneTime, pqOneTime = pqOneTime)
-                upload(batch).also { if (it.refused) batch.discardFrom(store) }
+                pending.upload(counts, reused, fresh) { upload(it) }
             }
         }
     }
@@ -238,13 +255,128 @@ class PreKeyManager(
         /**
          * Deletes every record of a batch the server REFUSED (it answered with a non-2xx status, so it published
          * none of them): kept, they would be private keys no peer can ever use, and a failing trigger would pile
-         * up a new batch each time. A batch whose PUT got no answer is NOT discarded — the server may hold it.
+         * up a new batch each time. A batch whose PUT got no answer is NOT discarded — the server may hold it — but
+         * re-sent by the next attempt ([PendingPreKeys]); a refused re-send discards only its fresh part and keeps the
+         * re-sent records, since an earlier attempt may have published them.
          */
         fun discardFrom(store: MsgrPreKeyStore) {
             signed?.let { store.removeSignedPreKey(it.id) }
             lastResort?.let { store.removeKyberPreKey(it.id) }
             oneTime.forEach { store.removePreKey(it.id) }
             pqOneTime.forEach { store.removeKyberPreKey(it.id) }
+        }
+
+        /** This batch's records followed by [other]'s, as one PUT /keys. */
+        operator fun plus(other: Batch): Batch = Batch(
+            signed = signed ?: other.signed,
+            lastResort = lastResort ?: other.lastResort,
+            oneTime = oneTime + other.oneTime,
+            pqOneTime = pqOneTime + other.pqOneTime,
+        )
+    }
+
+    /**
+     * The one-time, Kyber and last-resort records of a PUT /keys that got no answer, kept in key_meta
+     * ([META_PENDING_PREKEYS], [META_PENDING_KYBER_PREKEYS] as "serverCountAtUpload:id,...",
+     * [META_PENDING_LAST_RESORT_ID]) so the next attempt RE-SENDS them instead of storing a new batch: without this, a
+     * link whose PUT keeps timing out would generate (Kyber-1024) and store up to 200 more records per trigger. The
+     * server upserts a re-sent key id and counts it once (MSGR-1.5-SERVER), so re-sending is safe.
+     *
+     * This device is the only writer of its pools and the server count only drops between uploads, so a count ABOVE
+     * the one recorded at the unanswered PUT proves it was delivered: the marker is released and the records kept
+     * (they are live). At or below it the batch most likely did not land and is re-sent. Residual edge: a delivered
+     * batch that peers then drained back to the recorded count reads as undelivered and is re-sent — far rarer than,
+     * and preferable to, deleting private keys of published pre-keys. A malformed marker is treated as absent.
+     */
+    private class PendingPreKeys(
+        private val store: MsgrPreKeyStore,
+    ) {
+        /**
+         * The still-stored pending records to re-send, at most [oneTimeNeed] / [kyberNeed] per pool, given the server's
+         * [counts]; a key a pre-key message already consumed is skipped (the fresh part tops the pool up instead).
+         */
+        fun reuse(
+            counts: KeyCountResponse,
+            oneTimeNeed: Int,
+            kyberNeed: Int,
+        ): Batch = Batch(
+            oneTime = ids(META_PENDING_PREKEYS, counts.oneTime)
+                .filter(store::containsPreKey)
+                .take(oneTimeNeed)
+                .map(store::loadPreKey),
+            pqOneTime = ids(META_PENDING_KYBER_PREKEYS, counts.pqOneTime)
+                .filter(store::containsKyberPreKey)
+                .take(kyberNeed)
+                .map(store::loadKyberPreKey),
+        )
+
+        /** The pending last-resort Kyber record if the store still holds it (loaded as is: it stays last-resort). */
+        fun lastResort(): KyberPreKeyRecord? = store
+            .readMeta(META_PENDING_LAST_RESORT_ID)
+            ?.toIntOrNull()
+            ?.takeIf(store::containsKyberPreKey)
+            ?.let(store::loadKyberPreKey)
+
+        /**
+         * Sends [reused] + [fresh] through [put], recording them as pending BEFORE the PUT (a crash mid-upload is
+         * covered too). A success clears every marker; a refusal stored nothing, so only [fresh] is deleted and the
+         * markers name just [reused]; no answer leaves the markers for the next attempt.
+         */
+        fun upload(
+            counts: KeyCountResponse,
+            reused: Batch,
+            fresh: Batch,
+            put: (Batch) -> PreKeyUploadResult,
+        ): PreKeyUploadResult {
+            val batch = reused + fresh
+            remember(counts, batch)
+            val result = put(batch)
+            if (result == PreKeyUploadResult.Success) {
+                remember(EMPTY_POOLS, Batch())
+            } else if (result.refused) {
+                fresh.discardFrom(store)
+                remember(counts, reused)
+            }
+            return result
+        }
+
+        private fun remember(
+            counts: KeyCountResponse,
+            batch: Batch,
+        ) {
+            write(META_PENDING_PREKEYS, counts.oneTime, batch.oneTime.map { it.id })
+            write(META_PENDING_KYBER_PREKEYS, counts.pqOneTime, batch.pqOneTime.map { it.id })
+            val lastResort = batch.lastResort
+            if (lastResort == null) {
+                store.removeMeta(META_PENDING_LAST_RESORT_ID)
+            } else {
+                store.writeMeta(META_PENDING_LAST_RESORT_ID, lastResort.id.toString())
+            }
+        }
+
+        /** The ids of marker [name], or none (and the marker released) when [serverCount] proves delivery. */
+        private fun ids(
+            name: String,
+            serverCount: Int,
+        ): List<Int> {
+            val value = store.readMeta(name).orEmpty()
+            val recorded = value.substringBefore(':', "").toIntOrNull()
+            val ids = value.substringAfter(':', "").split(',').map(String::toIntOrNull)
+            val live = recorded != null && serverCount <= recorded && ids.none { it == null }
+            if (!live) store.removeMeta(name)
+            return if (live) ids.filterNotNull() else emptyList()
+        }
+
+        private fun write(
+            name: String,
+            serverCount: Int,
+            ids: List<Int>,
+        ) {
+            if (ids.isEmpty()) {
+                store.removeMeta(name)
+            } else {
+                store.writeMeta(name, "$serverCount:${ids.joinToString(",")}")
+            }
         }
     }
 
@@ -289,6 +421,18 @@ class PreKeyManager(
 
         /** key_meta: epoch ms of the last failure the server answered; refresh() backs off for an hour after it. */
         const val META_LAST_FAILURE_AT = "last_failure_at"
+
+        /**
+         * key_meta: the one-time Curve25519 records of a PUT that got no answer, re-sent rather than replaced on the
+         * next attempt ("serverCountAtUpload:id,id,...").
+         */
+        const val META_PENDING_PREKEYS = "pending_prekeys"
+
+        /** key_meta: the same as [META_PENDING_PREKEYS] for the one-time Kyber pool. */
+        const val META_PENDING_KYBER_PREKEYS = "pending_kyber_prekeys"
+
+        /** key_meta: id of the last-resort Kyber pre-key of an initial upload that got no answer, re-sent on retry. */
+        const val META_PENDING_LAST_RESORT_ID = "pending_last_resort_id"
 
         /** Keys per one-time pool after an upload; MSGR-1.5-SERVER rejects a batch that would exceed it. */
         const val POOL_SIZE = 100
@@ -354,6 +498,12 @@ internal fun kyberPublicKeyFromWire(wire: ByteArray): ByteArray {
 private inline fun PreKeyUploadResult.then(next: () -> PreKeyUploadResult): PreKeyUploadResult {
     val succeeded = this == PreKeyUploadResult.Success
     return if (succeeded) next() else this
+}
+
+/** Keys to add to a one-time pool holding [count]: up to [PreKeyManager.POOL_SIZE] once below the threshold. */
+private fun refillNeed(count: Int): Int {
+    val below = count < PreKeyManager.REFILL_THRESHOLD
+    return if (below) PreKeyManager.POOL_SIZE - count else 0
 }
 
 /** True when the server answered and refused the upload; a NetworkUnavailable may have been delivered. */

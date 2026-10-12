@@ -63,3 +63,57 @@ Actions:
 5. With the debug build, `adb logcat -s msgr.keys` shows only constant event names (e.g. `prekey_refresh_offline`).
 
 Expected observation: exactly the requests above; no key bytes or base64 strings in logcat.
+
+## MSGR-3.8-ANDROID — app lock and screenshot block
+
+Protects: with **App lock** on, no chat content is visible after the app has been in the background for more than
+30 s until the device owner authenticates (BiometricPrompt, biometric or device credential); with **Block
+screenshots** on, the system cannot capture the chat list. The automated tests pin the rule with a fake clock
+(`AppLockTest`), the flag on an emulator window (`PrivacyFlagSecureTest`) and the lock view replacing the shell, but
+not the real system prompt, the real background timing or the system screenshot service — this step does.
+
+Preconditions:
+
+- A **real device** (not an emulator) with a screen lock (PIN, pattern or password) set, and ideally a fingerprint or
+  face enrolled; a **debug** build installed (`./gradlew :app:installDebug`); a registered account, so the app opens
+  on the chat list.
+- A stopwatch.
+
+Actions:
+
+1. Open **Settings → Privacy**. Turn **App lock** on; the biometric/device-credential prompt appears — authenticate.
+   The switch reads on.
+2. Press **Home** to background the app. Start the stopwatch and wait **31 s** (no less).
+3. Tap the msgr icon to foreground it, watching the screen from the first frame.
+4. Authenticate. Go to **Settings → Privacy** and turn **Block screenshots** on, then tap the **Chats** tab.
+5. On the chat list, attempt a system screenshot (Power + Volume down).
+6. Repeat steps 2-3 after force-stopping the app while it is backgrounded (`adb shell am kill app.msgr.android`), to
+   check the cold-start lock.
+7. With the app locked, remove the device screen lock in system Settings, return to msgr (the lock view now says
+   "This device has no screen lock. Set one in your device settings to unlock msgr.", **Unlock** is disabled, and an
+   **Open device settings** button is shown), then set a screen lock again and switch back to msgr.
+   1. Repeat step 7, but this time tap **Open device settings**: the device's security (or, on OEM builds without
+      one, the top-level) settings open. Set a screen lock there and press **Back** to return to msgr.
+
+Expected observation:
+
+- At step 3 (and step 6) the biometric/device-credential prompt — over the "msgr is locked" view — appears **before
+  any chat content is visible**: no chat title, preview or tab bar is shown at any point before authenticating. A
+  cancelled prompt leaves the lock view with its **Unlock** button.
+- If msgr.db fails to open at a cold start (logged as `settings_db_open_failed`), the app holds a **blank surface**
+  while it retries the open (about 8 s in total), then shows a **could-not-open message with Try again** (logged as
+  `settings_open_gave_up`); Try again restarts the retries. It never shows the shell, chat list or tab bar until App
+  lock's value has been read (MSGR-11.15-ANDROID).
+- At step 7 (and its sub-step), on returning after setting the screen lock again, **Unlock** is enabled, the **Open
+  device settings** button is gone, and the prompt opens — without force-stopping the app.
+- On an **API 28-29** device (MSGR-11.15-ANDROID), a Class 2 (weak) biometric — e.g. API 29 face unlock — never
+  unlocks: with a fingerprint enrolled the prompt accepts only the fingerprint and offers **Use PIN, pattern or
+  password**, which opens the device's confirm-credential screen; with only face unlock (or no biometric) the
+  confirm-credential screen opens directly. A correct PIN/pattern/password unlocks; Back leaves the lock view.
+- At step 5 the system **refuses the screenshot** (a "Can't take screenshot" toast/notice, or a black image depending
+  on the OEM) and **no image of the chat list is saved** to the gallery.
+- With **Block screenshots** off, the shell may hold FLAG_SECURE for its first frames, until the setting has been read
+  (secure until read, MSGR-11.15-ANDROID); a screenshot a moment after the chat list appears succeeds.
+
+Record: date, device model + Android version, app commit, and the outcome of each expected observation in the PR or
+release notes.

@@ -2,6 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- App lock (MSGR-3.8-ANDROID): BiometricPrompt needs USE_BIOMETRIC. Declared here so the exposure is visible
+         in our own manifest rather than only in the merged one: a normal install-time permission with no runtime
+         prompt and no data access - it only lets the app ask the system to show its biometric/credential prompt.
+         androidx.biometric also merges USE_FINGERPRINT (same kind, for API 26-27). Nothing else is added. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
     <!-- MsgrApp: process-wide triggers (the pre-key refresh on every app foreground, MSGR-3.4-ANDROID). Exposes
          nothing: an Application subclass is not a component and adds no permission or exported entry point. -->

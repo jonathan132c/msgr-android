@@ -50,6 +50,9 @@ dependencies {
     // libsignal's JVM artifact (AGPL-3.0, host natives): the protocol stores and their contract are JVM-testable.
     // `api` because the store types (SignalProtocolStore, IdentityKey, ...) are part of :core's public surface.
     api(libs.libsignal.client)
+    // Settings and AppLock (MSGR-3.8-ANDROID) expose Flow/StateFlow, so coroutines are part of :core's public surface.
+    // Pure JVM (Apache-2.0); no Android artifact enters :core.
+    api(libs.kotlinx.coroutines.core)
 
     // The contract carries JUnit 5 @Test annotations; consumers bring their own runner (JUnit 4 on a device), so the
     // dependency stays implementation-scoped and never leaks onto :app's androidTest classpath.

@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class MsgrMigrationsTest {
-    /** Records statements only; migrations 0002 and 0003 need no reads. */
+    /** Records statements only; migrations 0002..0004 need no reads. */
     private class RecordingSql : SqlExecutor {
         val statements = mutableListOf<String>()
 
@@ -23,19 +23,41 @@ class MsgrMigrationsTest {
 
     private fun run0002(): List<String> = RecordingSql().also { MsgrMigrations.CONVERSATIONS.apply(it) }.statements
 
-    private fun run0003(): List<String> = RecordingSql().also { MsgrMigrations.MESSAGES.apply(it) }.statements
+    private fun run0004(): List<String> = RecordingSql().also { MsgrMigrations.MESSAGES.apply(it) }.statements
 
     @Test
-    fun `0003 is the third migration and the list stays contiguous`() {
-        val versions = MsgrMigrations.ALL.map { it.version }
+    fun `0002 is the second migration`() {
+        val second = MsgrMigrations.ALL[1]
 
-        assertEquals(listOf(1, 2, 3), versions, "shipped versions $versions")
-        assertEquals(3, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        assertEquals(MsgrMigrations.CONVERSATIONS, second, "second migration $second")
+        assertEquals(2, second.version, "0002's version")
     }
 
     @Test
-    fun `0003 creates messages with every column, the status check and both indexes`() {
-        val statements = run0003()
+    fun `0003 is settings and 0004 is messages, and ALL stays contiguous`() {
+        val versions = MsgrMigrations.ALL.map { it.version }
+
+        assertEquals(listOf(1, 2, 3, 4), versions, "shipped versions $versions")
+        assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
+        val last = MsgrMigrations.ALL.last()
+        assertEquals(MsgrMigrations.MESSAGES, last, "last migration $last")
+        assertEquals(4, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+    }
+
+    @Test
+    fun `0003 creates settings(key TEXT PRIMARY KEY, value TEXT) and seeds no rows`() {
+        val statements = RecordingSql().also { MsgrMigrations.SETTINGS.apply(it) }.statements
+
+        assertEquals(
+            listOf("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)"),
+            statements,
+            "0003 ran $statements",
+        )
+    }
+
+    @Test
+    fun `0004 creates messages with every column, the status check and both indexes`() {
+        val statements = run0004()
         val create = statements.single { it.startsWith("CREATE TABLE messages") }
         val columns =
             listOf(
@@ -61,8 +83,8 @@ class MsgrMigrationsTest {
     }
 
     @Test
-    fun `0003 creates the outbox and adds the conversation timer without touching 0002`() {
-        val statements = run0003()
+    fun `0004 creates the outbox and adds the conversation timer without touching 0002`() {
+        val statements = run0004()
         val outbox = statements.single { it.startsWith("CREATE TABLE outbox") }
 
         listOf("message_id TEXT PRIMARY KEY", "attempts INT NOT NULL DEFAULT 0", "next_attempt_at INT NOT NULL")

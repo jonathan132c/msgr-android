@@ -1,0 +1,181 @@
+package app.msgr.android
+
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.msgr.android.ui.privacy.PrivacyActions
+import app.msgr.android.ui.privacy.PrivacyExtras
+import app.msgr.android.ui.privacy.PrivacyScreen
+import app.msgr.android.ui.privacy.PrivacyTags
+import app.msgr.android.ui.theme.MsgrTheme
+import app.msgr.core.settings.FindByNumber
+import app.msgr.core.settings.NumberVisibility
+import app.msgr.core.settings.PrivacySettings
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.concurrent.CopyOnWriteArrayList
+
+/** The pure Privacy screen (MSGR-3.8-ANDROID): every node the artboard names, each row 44dp+. No DB, no network. */
+@RunWith(AndroidJUnit4::class)
+class PrivacyScreenTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val calls = CopyOnWriteArrayList<String>()
+
+    private val actions =
+        object : PrivacyActions {
+            override fun onBack() {
+                calls += "back"
+            }
+
+            override fun onNumberVisibility(value: NumberVisibility) {
+                calls += "number:$value"
+            }
+
+            override fun onFindByNumber(value: FindByNumber) {
+                calls += "find:$value"
+            }
+
+            override fun onReadReceipts(on: Boolean) {
+                calls += "receipts:$on"
+            }
+
+            override fun onTypingIndicators(on: Boolean) {
+                calls += "typing:$on"
+            }
+
+            override fun onAppLock(on: Boolean) {
+                calls += "applock:$on"
+            }
+
+            override fun onBlockScreenshots(on: Boolean) {
+                calls += "screenshots:$on"
+            }
+
+            override fun onAlwaysRelayCalls(on: Boolean) {
+                calls += "relay:$on"
+            }
+
+            override fun onRegistrationLock() {
+                calls += "registration_lock"
+            }
+        }
+
+    private val sections = listOf("How people reach you", "Messages", "This device", "Account")
+
+    private val rows =
+        listOf(
+            "Username",
+            "Who can see my number",
+            "Who can find me by number",
+            "Read receipts",
+            "Typing indicators",
+            "Default timer for new chats",
+            "App lock",
+            "Block screenshots",
+            "Always relay calls",
+            "Registration lock PIN",
+            "Linked devices",
+            "Secure backups",
+        )
+
+    private fun show(
+        state: PrivacySettings = PrivacySettings.DEFAULTS,
+        extras: PrivacyExtras = PrivacyExtras(),
+    ) {
+        compose.setContent { MsgrTheme { PrivacyScreen(state = state, extras = extras, actions = actions) } }
+    }
+
+    @Test
+    fun theTitleSectionsAndEveryRowExistAndEachRowIsAtLeast44dp() {
+        show()
+
+        compose.onNode(heading("Privacy")).assertExists()
+        compose.onNode(hasContentDescription("Back to chats")).assertHeightIsAtLeast(44.dp)
+        sections.forEach { compose.onNode(heading(it)).performScrollTo().assertExists() }
+        rows.forEach { label ->
+            compose
+                .onNode(hasText(label))
+                .performScrollTo()
+                .assertHeightIsAtLeast(44.dp)
+        }
+    }
+
+    @Test
+    fun theDefaultsRenderAsTheTicketSpecifies() {
+        show()
+
+        compose.onNode(hasTestTag(PrivacyTags.USERNAME) and hasText("None")).assertExists()
+        compose.onNode(hasTestTag(PrivacyTags.READ_RECEIPTS)).assertIsOn()
+        compose.onNode(hasTestTag(PrivacyTags.TYPING_INDICATORS)).assertIsOn()
+        compose.onNode(hasTestTag(PrivacyTags.DEFAULT_TIMER) and hasText("Off")).performScrollTo()
+        compose.onNode(hasTestTag(PrivacyTags.APP_LOCK)).performScrollTo().assertIsOff()
+        compose.onNode(hasTestTag(PrivacyTags.BLOCK_SCREENSHOTS)).performScrollTo().assertIsOff()
+        compose.onNode(hasTestTag(PrivacyTags.ALWAYS_RELAY_CALLS)).performScrollTo().assertIsOff()
+        compose.onNode(hasTestTag(PrivacyTags.REGISTRATION_LOCK) and hasText("Off")).performScrollTo()
+        compose.onNode(hasTestTag(PrivacyTags.LINKED_DEVICES) and hasText("1 of 5")).performScrollTo()
+        // The section headers are drawn uppercase but read in sentence case: no node carries the capitals.
+        compose.onAllNodes(hasText("HOW PEOPLE REACH YOU")).assertCountEquals(0)
+    }
+
+    @Test
+    fun switchesReportTheFlippedValueAndChoosersTheChosenOption() {
+        show()
+
+        compose.onNode(hasTestTag(PrivacyTags.READ_RECEIPTS)).performClick()
+        compose.onNode(hasTestTag(PrivacyTags.APP_LOCK)).performScrollTo().performClick()
+        compose.onNode(hasText("Who can see my number")).performClick()
+        // The menu item, not the find-by-number row whose value also reads "Everyone".
+        val menuItem = hasText("Everyone") and hasClickAction() and !hasText("Who can find me by number")
+        compose.onNode(menuItem).performClick()
+        compose.onNode(hasContentDescription("Back to chats")).performClick()
+        compose.waitForIdle()
+
+        val expected = listOf("receipts:false", "applock:true", "number:Everyone", "back")
+        assertEquals("actions reported: $calls", expected, calls.toList())
+    }
+
+    /**
+     * MSGR-11.15-ANDROID: the notice is pinned below the scrolling rows, so it is on screen without scrolling. Before
+     * the fix it was the last child of the scroll, below every row — off screen on a typical phone-height emulator.
+     */
+    @Test
+    fun theNoticeIsVisibleWithoutScrolling() {
+        show(extras = PrivacyExtras(notice = "Set a screen lock in your device settings to use app lock"))
+
+        compose.onNode(hasTestTag(PrivacyTags.NOTICE)).assertIsDisplayed()
+    }
+
+    /**
+     * MSGR-11.15-ANDROID: while a registration-lock call is in flight, App lock and Registration lock are disabled in
+     * semantics (and drawn dimmed), and tapping them reports nothing. Before the fix the Registration lock row simply
+     * lost its click action, so it carried no Disabled state.
+     */
+    @Test
+    fun whileBusyAppLockAndRegistrationLockAreDisabled() {
+        show(extras = PrivacyExtras(busy = true))
+
+        compose.onNode(hasTestTag(PrivacyTags.APP_LOCK)).performScrollTo().assertIsNotEnabled()
+        compose.onNode(hasTestTag(PrivacyTags.REGISTRATION_LOCK)).performScrollTo().assertIsNotEnabled()
+        compose.onNode(hasTestTag(PrivacyTags.REGISTRATION_LOCK)).performClick()
+        compose.onNode(hasTestTag(PrivacyTags.APP_LOCK)).performScrollTo().performClick()
+        compose.waitForIdle()
+
+        assertEquals("actions reported while busy: $calls", emptyList<String>(), calls.toList())
+    }
+}

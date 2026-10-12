@@ -48,12 +48,23 @@ object MsgrMigrations {
         }
 
     /**
-     * 0003 (MSGR-3.6-ANDROID): messages and the outbox of messages still being sent. `kind` says how a row renders
+     * 0003 (MSGR-3.8-ANDROID): the user's settings as key/value rows (app_lock, block_screenshots, read_receipts, ...).
+     * Seeds no rows: every default lives in code (app.msgr.core.settings.PrivacySettings), so an absent key means
+     * its default and a later default change needs no migration.
+     */
+    val SETTINGS =
+        Migration(3) { db ->
+            db.execSQL("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)")
+        }
+
+    /**
+     * 0004 (MSGR-3.6-ANDROID): messages and the outbox of messages still being sent. `kind` says how a row renders
      * (text, a timer change, an unsupported document, a placeholder); incoming rows are 'delivered' until read. The
-     * conversation gains its disappearing-message timer (0 = off) as a NEW column, so 0002 stays as shipped.
+     * conversation gains its disappearing-message timer (0 = off) as a NEW column, so 0002 stays as shipped. Numbered
+     * after 0003 (settings), which shipped first.
      */
     val MESSAGES =
-        Migration(3) { db ->
+        Migration(4) { db ->
             listOf(
                 """CREATE TABLE messages (
                     id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, sender_aci TEXT NOT NULL,
@@ -70,5 +81,5 @@ object MsgrMigrations {
         }
 
     /** Every migration, in order; what the app's database opens with. */
-    val ALL: List<Migration> = listOf(PROTOCOL_STORES, CONVERSATIONS, MESSAGES)
+    val ALL: List<Migration> = listOf(PROTOCOL_STORES, CONVERSATIONS, SETTINGS, MESSAGES)
 }

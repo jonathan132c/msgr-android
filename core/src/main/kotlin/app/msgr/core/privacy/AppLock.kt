@@ -10,7 +10,8 @@ import kotlinx.coroutines.flow.asStateFlow
  * more than [graceMs] has passed since then and [isEnabled] says app lock is on. :app drives it from
  * ProcessLifecycleOwner and composes the lock view INSTEAD of the shell while [locked] is true. Until [settled] (the
  * first app_lock value actually read), :app composes neither: a cold start must not draw the shell for the frames
- * before it knows whether to lock, and a failed msgr.db open settles nothing — :app retries until it reads a value.
+ * before it knows whether to lock, and a failed msgr.db open settles nothing — :app retries on [OpenRetry]'s bounded
+ * schedule, then asks the user to retry, and never shows content until it reads a value.
  */
 class AppLock(
     private val clock: () -> Long,

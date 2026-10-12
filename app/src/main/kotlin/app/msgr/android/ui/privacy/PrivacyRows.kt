@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -40,6 +41,7 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
+import app.msgr.android.ui.theme.DISABLED_CONTENT_ALPHA
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrSwitchColors
@@ -77,7 +79,9 @@ internal fun SectionHeader(label: String) {
 
 /**
  * A label with a muted value on the right and an optional chevron; tappable when [onClick] is set, otherwise a
- * value-only row (its destination is a later ticket). [caption] adds a muted second line under the label.
+ * value-only row (its destination is a later ticket). [caption] adds a muted second line under the label. A tappable
+ * row with [enabled] false keeps its click action but is semantically disabled and drawn at [DISABLED_CONTENT_ALPHA]
+ * (MSGR-11.15-ANDROID), so a row that cannot be used right now looks it.
  */
 // detekt LongParameterList: a Compose row API — each parameter is one independent visual input with a default.
 @Suppress("LongParameterList")
@@ -91,10 +95,11 @@ internal fun ValueRow(
     chevron: Boolean = false,
     caption: String? = null,
     onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
 ) {
     val interaction =
         if (onClick != null) {
-            Modifier.clickable(role = Role.Button, onClick = onClick)
+            Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         } else {
             Modifier.semantics(mergeDescendants = true) {}
         }
@@ -105,7 +110,8 @@ internal fun ValueRow(
             .heightIn(min = MsgrDimens.settingsRowHeight)
             .then(interaction)
             .padding(horizontal = MsgrDimens.screenHorizontalPadding)
-            .then(if (caption != null) Modifier.padding(vertical = MsgrDimens.rowCaptionVerticalPadding) else Modifier),
+            .then(if (caption != null) Modifier.padding(vertical = MsgrDimens.rowCaptionVerticalPadding) else Modifier)
+            .alpha(if (enabled) 1f else DISABLED_CONTENT_ALPHA),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MsgrDimens.settingsRowGap),
     ) {
@@ -207,7 +213,8 @@ internal fun <T> ChooserRow(
 
 /**
  * A label and the artboard's 48x28 switch. The whole 52dp row is the toggle (Role.Switch), so the touch target and
- * the node TalkBack announces are the row, not the small track.
+ * the node TalkBack announces are the row, not the small track. While [enabled] is false the label and switch are
+ * drawn at [DISABLED_CONTENT_ALPHA] (MSGR-11.15-ANDROID); the touch target and semantics are unchanged.
  */
 @Composable
 internal fun SwitchRow(
@@ -223,7 +230,8 @@ internal fun SwitchRow(
             .fillMaxWidth()
             .heightIn(min = MsgrDimens.settingsRowHeight)
             .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
-            .padding(horizontal = MsgrDimens.screenHorizontalPadding),
+            .padding(horizontal = MsgrDimens.screenHorizontalPadding)
+            .alpha(if (enabled) 1f else DISABLED_CONTENT_ALPHA),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MsgrDimens.settingsRowGap),
     ) {
@@ -251,7 +259,10 @@ internal fun SwitchRow(
     }
 }
 
-/** A muted one-line notice under the rows (an unavailable screen lock, a failed registration-lock call). */
+/**
+ * A muted one-line notice (an unavailable screen lock, a failed registration-lock call), pinned below the scrolling
+ * rows so it is always on screen right under the Device and Account rows that raise it (MSGR-11.15-ANDROID).
+ */
 @Composable
 internal fun PrivacyNotice(text: String) {
     Text(
@@ -262,7 +273,8 @@ internal fun PrivacyNotice(text: String) {
         Modifier
             .fillMaxWidth()
             .padding(horizontal = MsgrDimens.screenHorizontalPadding, vertical = MsgrDimens.rowCaptionVerticalPadding)
-            // Polite live region: TalkBack announces the notice when it appears, wherever it sits in the scroll.
+            // Polite live region: TalkBack announces the notice when it appears; it is pinned below the scrolling rows,
+            // so it is always visible too.
             .semantics { liveRegion = LiveRegionMode.Polite }
             .testTag(PrivacyTags.NOTICE),
     )

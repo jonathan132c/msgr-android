@@ -78,7 +78,8 @@ private const val MAX_LINKED_DEVICES = 5
  * Settings → Privacy, per the Privacy artboard (MSGR-3.8-ANDROID). Pure: renders [state] and [extras] and reports taps
  * through [actions], so an instrumented test drives it with no database or network. Rows whose destination is a later
  * ticket are value-only: Username (MSGR-3.9-ANDROID), Default timer (MSGR-5.2-ANDROID), Linked devices
- * (MSGR-7.2-ANDROID) and Secure backups (MSGR-9.2-ANDROID).
+ * (MSGR-7.2-ANDROID) and Secure backups (MSGR-9.2-ANDROID). The rows scroll; a notice is pinned below them, outside
+ * the scroll, so it is always visible however far the rows are scrolled (MSGR-11.15-ANDROID).
  */
 @Composable
 fun PrivacyScreen(
@@ -91,15 +92,21 @@ fun PrivacyScreen(
         modifier =
         modifier
             .fillMaxSize()
-            .background(MsgrColors.background)
-            .verticalScroll(rememberScrollState())
-            .testTag(PrivacyTags.ROOT),
+            .background(MsgrColors.background),
     ) {
-        PrivacyHeader(onBack = actions::onBack)
-        ReachSection(state, extras, actions)
-        MessagesSection(state, actions)
-        DeviceSection(state, extras, actions)
-        AccountSection(state, extras, actions)
+        Column(
+            modifier =
+            Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .testTag(PrivacyTags.ROOT),
+        ) {
+            PrivacyHeader(onBack = actions::onBack)
+            ReachSection(state, extras, actions)
+            MessagesSection(state, actions)
+            DeviceSection(state, extras, actions)
+            AccountSection(state, extras, actions)
+        }
         extras.notice?.let { PrivacyNotice(it) }
     }
 }
@@ -240,7 +247,8 @@ private fun AccountSection(
     ValueRow(
         label = stringResource(R.string.privacy_registration_lock),
         value = if (state.registrationLock) on else off,
-        onClick = if (extras.busy) null else actions::onRegistrationLock,
+        onClick = actions::onRegistrationLock,
+        enabled = !extras.busy,
         modifier = Modifier.testTag(PrivacyTags.REGISTRATION_LOCK),
     )
     ValueRow(

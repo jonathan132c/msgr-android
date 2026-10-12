@@ -2,6 +2,7 @@ package app.msgr.android
 
 import android.content.Context
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -19,6 +20,8 @@ import org.junit.runner.RunWith
 /**
  * MSGR-3.8-ANDROID: the app-lock view re-checks whether the device can authenticate each time the activity resumes.
  * A user told to "set a screen lock" who does so and comes back must find "Unlock" enabled, without a cold start.
+ * MSGR-11.15-ANDROID: while it cannot, the view says how to unlock msgr and offers "Open device settings" (not tapped
+ * here — it leaves the app), which goes away once the device can authenticate.
  */
 @RunWith(AndroidJUnit4::class)
 class AppLockAvailabilityTest {
@@ -54,12 +57,21 @@ class AppLockAvailabilityTest {
             scenario.onActivity { AppLockController.lock.lockNow() }
             compose.awaitNode(heading("msgr is locked"))
             compose.awaitNode(hasTestTag(PrivacyTags.LOCK_UNLOCK) and isNotEnabled())
+            compose.awaitNode(hasText(UNAVAILABLE_COPY))
+            compose.awaitNode(hasTestTag(PrivacyTags.LOCK_SETTINGS) and hasText("Open device settings"))
 
             // The user sets a screen lock in device settings and returns: pause, then resume.
             auth.available = true
             scenario.moveToState(Lifecycle.State.STARTED)
             scenario.moveToState(Lifecycle.State.RESUMED)
             compose.awaitNode(hasTestTag(PrivacyTags.LOCK_UNLOCK) and isEnabled())
+            compose.waitUntil(ASYNC_TIMEOUT_MS) {
+                compose.onAllNodes(hasTestTag(PrivacyTags.LOCK_SETTINGS)).fetchSemanticsNodes().isEmpty()
+            }
         }
+    }
+
+    private companion object {
+        const val UNAVAILABLE_COPY = "This device has no screen lock. Set one in your device settings to unlock msgr."
     }
 }

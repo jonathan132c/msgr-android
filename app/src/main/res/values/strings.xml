@@ -112,4 +112,12 @@
     <string name="app_lock_title">msgr is locked</string>
     <string name="app_lock_body">Unlock with your fingerprint, face or screen lock.</string>
     <string name="app_lock_unlock">Unlock</string>
+    <string name="app_lock_use_device_credential">Use PIN, pattern or password</string>
+
+    <!-- App lock view fast-follow (MSGR-11.15-ANDROID): the locked-out copy and its action, and the gate's
+         could-not-open surface. -->
+    <string name="app_lock_unavailable">This device has no screen lock. Set one in your device settings to unlock msgr.</string>
+    <string name="app_lock_open_settings">Open device settings</string>
+    <string name="app_lock_open_failed">msgr could not open its data on this device.</string>
+    <string name="app_lock_retry">Try again</string>
 </resources>

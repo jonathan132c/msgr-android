@@ -46,6 +46,8 @@ class PrivacyFlagSecureTest {
     fun blockScreenshotsFollowsTheSwitchAndTheLockViewIsAlwaysSecure() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             compose.awaitNode(heading("Chats"))
+            // Secure until block_screenshots is read (MSGR-11.15-ANDROID): wait, bounded, for the stored off to clear it.
+            compose.waitUntil(ASYNC_TIMEOUT_MS) { !scenario.secure() }
             assertEquals("chat list before the switch: FLAG_SECURE set", false, scenario.secure())
 
             // On: the flag is set, and it is still set on the chat list.

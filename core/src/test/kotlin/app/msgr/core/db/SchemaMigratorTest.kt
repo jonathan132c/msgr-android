@@ -107,7 +107,8 @@ class SchemaMigratorTest {
 
         val expected =
             listOf("identities", "sessions", "prekeys", "signed_prekeys", "kyber_prekeys", "sender_keys", "key_meta") +
-                listOf("conversations", "folders")
-        assertEquals(expected, tables, "migrations 0001..0002 created $tables")
+                listOf("conversations", "folders") +
+                listOf("messages", "outbox")
+        assertEquals(expected, tables, "migrations 0001..0003 created $tables")
     }
 }

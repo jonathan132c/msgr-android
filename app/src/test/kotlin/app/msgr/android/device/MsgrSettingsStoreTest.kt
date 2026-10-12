@@ -25,11 +25,34 @@ class MsgrSettingsStoreTest {
     }
 
     @Test
+    fun `read receipts and typing indicators default on and persist when turned off`() {
+        val prefs = MapPreferences()
+        val store = MsgrSettingsStore(prefs)
+        assertEquals(true, store.readReceipts(), "read receipts default")
+        assertEquals(true, store.typingIndicators(), "typing indicators default")
+
+        store.setReadReceipts(false)
+        store.setTypingIndicators(false)
+
+        assertEquals(false, store.readReceipts(), "read receipts after off")
+        assertEquals(false, store.typingIndicatorsState.value, "typing state after off")
+        assertEquals(false, prefs.values["privacy.readReceipts"], "persisted read receipts: ${prefs.values}")
+        assertEquals(false, prefs.values["privacy.typingIndicators"], "persisted typing: ${prefs.values}")
+        val reopened = MsgrSettingsStore(prefs)
+        assertEquals(false, reopened.readReceiptsState.value, "read receipts after reopen")
+        assertEquals(false, reopened.typingIndicators(), "typing indicators after reopen")
+    }
+
+    @Test
     fun `clearForTest resets the observable state to the default`() {
         val store = MsgrSettingsStore(MapPreferences())
         store.setBlockScreenshots(true)
+        store.setReadReceipts(false)
+        store.setTypingIndicators(false)
         store.clearForTest()
         assertEquals(false, store.blockScreenshotsState.value, "after clear: ${store.blockScreenshotsState.value}")
+        assertEquals(true, store.readReceipts(), "read receipts after clear")
+        assertEquals(true, store.typingIndicators(), "typing indicators after clear")
     }
 }
 

@@ -1,0 +1,238 @@
+package app.msgr.android.ui.conversation
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import app.msgr.android.R
+import app.msgr.android.ui.theme.MsgrColors
+import app.msgr.android.ui.theme.MsgrDimens
+import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.core.chatlist.ChatListFormat
+import app.msgr.core.conversation.ConversationFormat
+
+/**
+ * One conversation, as drawn on the Conversation artboard (MSGR-3.6-ANDROID): the header (back, initials, name with
+ * the verified tick, the disappearing-message subtitle, and the call buttons — disabled until MSGR-8.2-ANDROID), the
+ * pinned banner when there is one, the message list newest at the bottom, and the composer. Stateless: everything
+ * it shows is [state] and [composer], every event goes to [actions]; [format] pins the times in tests.
+ */
+@Composable
+fun ConversationScreen(
+    state: ConversationUiState,
+    composer: ComposerState,
+    actions: ConversationActions,
+    format: ConversationFormat,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier =
+        modifier
+            .fillMaxSize()
+            .background(MsgrColors.background)
+            .imePadding()
+            .testTag(ConversationTags.ROOT),
+    ) {
+        ConversationHeader(state, actions)
+        state.pinned?.let { PinnedBannerRow(it) }
+        MessageList(state, format, actions, Modifier.weight(1f))
+        Composer(composer, state, actions)
+    }
+}
+
+@Composable
+private fun ConversationHeader(
+    state: ConversationUiState,
+    actions: ConversationActions,
+) {
+    Row(
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .height(MsgrDimens.conversationHeaderHeight)
+            .padding(horizontal = MsgrDimens.conversationHeaderPadding),
+        horizontalArrangement = Arrangement.spacedBy(MsgrDimens.conversationHeaderGap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        HeaderButton(ConversationIcons.back, stringResource(R.string.conversation_back), true, actions::onBack)
+        InitialsTile(state.title)
+        TitleColumn(state, Modifier.weight(1f))
+        // Calls arrive with MSGR-8.2-ANDROID; the buttons exist now so the header matches the artboard.
+        HeaderButton(ConversationIcons.video, stringResource(R.string.conversation_video_call), false) {}
+        HeaderButton(ConversationIcons.phone, stringResource(R.string.conversation_voice_call), false) {}
+    }
+}
+
+/** The 40dp initials tile, accent on the artboard's dark olive. */
+@Composable
+private fun InitialsTile(title: String) {
+    Box(
+        modifier =
+        Modifier
+            .size(MsgrDimens.conversationAvatarSize)
+            .clip(RoundedCornerShape(MsgrDimens.conversationAvatarCorner))
+            .background(MsgrColors.avatarTile),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = ChatListFormat.initials(title),
+            style = MsgrTypography.initials,
+            color = MsgrColors.accent,
+        )
+    }
+}
+
+/** The name (a heading) with the verified tick when verified, over "Disappears after …" when a timer is set. */
+@Composable
+private fun TitleColumn(
+    state: ConversationUiState,
+    modifier: Modifier,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(MsgrDimens.conversationSubtitleGap),
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(MsgrDimens.conversationTitleGap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = state.title,
+                style = MsgrTypography.conversationName,
+                color = MsgrColors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false).semantics { heading() },
+            )
+            if (state.verified) {
+                Icon(
+                    imageVector = ConversationIcons.verified,
+                    contentDescription = stringResource(R.string.conversation_verified),
+                    tint = MsgrColors.accent,
+                )
+            }
+        }
+        if (state.timerSeconds > 0) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(MsgrDimens.timerGlyphGap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(imageVector = ConversationIcons.timer, contentDescription = null, tint = MsgrColors.muted)
+                Text(
+                    text =
+                    stringResource(
+                        R.string.conversation_disappears_after,
+                        ConversationFormat.timerLabel(state.timerSeconds),
+                    ),
+                    style = MsgrTypography.caption,
+                    color = MsgrColors.muted,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeaderButton(
+    icon: ImageVector,
+    description: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier =
+        Modifier
+            .size(MsgrDimens.headerButtonSize)
+            .clip(RoundedCornerShape(MsgrDimens.headerButtonCorner))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(imageVector = icon, contentDescription = description, tint = MsgrColors.text)
+    }
+}
+
+/** "Pinned: <text>" ellipsized, then "N of M" — rendering only until pinning lands (MSGR-5.6-ANDROID). */
+@Composable
+private fun PinnedBannerRow(pinned: PinnedBanner) {
+    Row(
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = MsgrDimens.pinnedBannerMargin)
+            .height(MsgrDimens.pinnedBannerHeight)
+            .clip(RoundedCornerShape(MsgrDimens.pinnedBannerCorner))
+            .background(MsgrColors.surface)
+            .padding(horizontal = MsgrDimens.pinnedBannerPadding),
+        horizontalArrangement = Arrangement.spacedBy(MsgrDimens.pinnedBannerGap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(imageVector = ConversationIcons.pin, contentDescription = null, tint = MsgrColors.accent)
+        Text(
+            text = stringResource(R.string.conversation_pinned, pinned.text),
+            style = MsgrTypography.body,
+            color = MsgrColors.text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = stringResource(R.string.conversation_pinned_position, pinned.position, pinned.count),
+            style = MsgrTypography.caption,
+            color = MsgrColors.muted,
+        )
+    }
+}
+
+/** Newest at the bottom (a reversed list), the typing row below the newest message. */
+@Composable
+private fun MessageList(
+    state: ConversationUiState,
+    format: ConversationFormat,
+    actions: ConversationActions,
+    modifier: Modifier,
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxWidth().testTag(ConversationTags.LIST),
+        reverseLayout = true,
+        verticalArrangement = Arrangement.spacedBy(MsgrDimens.messageGap),
+        contentPadding =
+        PaddingValues(
+            start = MsgrDimens.messageListPadding,
+            top = MsgrDimens.messageListPadding,
+            end = MsgrDimens.messageListPadding,
+            bottom = MsgrDimens.messageListBottomPadding,
+        ),
+    ) {
+        if (state.peerTyping) item(key = TYPING_KEY) { TypingRow(state.title) }
+        items(state.messages.asReversed(), key = { it.id }) { message ->
+            MessageItem(message, state, format, actions)
+        }
+    }
+}
+
+private const val TYPING_KEY = "typing"

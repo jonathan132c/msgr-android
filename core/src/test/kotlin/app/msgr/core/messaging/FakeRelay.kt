@@ -1,0 +1,287 @@
+package app.msgr.core.messaging
+
+import app.msgr.core.keys.KeyCountResponse
+import app.msgr.core.keys.KeysJson
+import app.msgr.core.keys.OneTimeKeyBody
+import app.msgr.core.keys.PreKeyManager
+import app.msgr.core.keys.PreKeyUploadResult
+import app.msgr.core.keys.SignedKeyBody
+import app.msgr.core.keys.UploadKeysRequest
+import app.msgr.core.log.Logger
+import app.msgr.core.registration.HttpMethod
+import app.msgr.core.registration.HttpRequest
+import app.msgr.core.registration.HttpResponse
+import app.msgr.core.registration.HttpTransport
+import app.msgr.core.store.TofuInMemorySignalProtocolStore
+import org.signal.libsignal.protocol.IdentityKeyPair
+import java.io.IOException
+import java.util.UUID
+
+/**
+ * An in-memory msgr relay for the messaging tests: PUT /keys, GET /keys/count, GET /keys/{aci}/{deviceId or *} (a
+ * one-time key is removed when served, like MSGR-1.5-SERVER) and PUT /messages/{aci} with MSGR-1.6-SERVER's device
+ * checks — 409 when the batch misses or adds a device, 410 when a registration id is stale — delivering accepted
+ * envelopes into per-device mailboxes. Every request is recorded with its caller, and PUT /messages answers can be
+ * scripted for one-off failures. Synchronous: a test pumps mailboxes itself, so nothing ever waits.
+ */
+// detekt ReturnCount: each route handler refuses with an early HTTP answer, as the server's handlers do.
+@Suppress("ReturnCount")
+class FakeRelay {
+    /** One recorded request and the device that made it. */
+    class Call(
+        val callerAci: String,
+        val callerDevice: Int,
+        val request: HttpRequest,
+    ) {
+        val method: HttpMethod get() = request.method
+        val path: String get() = request.path
+
+        override fun toString(): String = "${request.method} ${request.path} from $callerAci.$callerDevice"
+    }
+
+    private class Device(
+        var registrationId: Int,
+    ) {
+        var signedPreKey: SignedKeyBody? = null
+        var lastResort: SignedKeyBody? = null
+        val oneTime = ArrayDeque<OneTimeKeyBody>()
+        val pqOneTime = ArrayDeque<SignedKeyBody>()
+    }
+
+    private val devices = LinkedHashMap<Pair<String, Int>, Device>()
+    private val identityKeys = HashMap<String, String>()
+    private val mailboxes = HashMap<Pair<String, Int>, ArrayDeque<IncomingEnvelope>>()
+    private val scriptedPuts = ArrayDeque<() -> HttpResponse>()
+
+    /** Every request, in order. */
+    val calls = mutableListOf<Call>()
+
+    /** Adds (or re-registers) device [deviceId] of [aci] with [registrationId]. */
+    fun register(
+        aci: String,
+        deviceId: Int,
+        registrationId: Int,
+    ) {
+        devices.getOrPut(aci to deviceId) { Device(registrationId) }.registrationId = registrationId
+    }
+
+    /** Removes device [deviceId] of [aci] (unlinked): a batch still addressing it gets a 409 extraDevices. */
+    fun unregister(
+        aci: String,
+        deviceId: Int,
+    ) {
+        devices.remove(aci to deviceId)
+    }
+
+    /** The next PUT /messages calls answer [replies] in order (an IOException reply throws), skipping the checks. */
+    fun scriptPutMessages(vararg replies: () -> HttpResponse) {
+        scriptedPuts += replies
+    }
+
+    /** What device [deviceId] of [aci] talks through: every request it sends is authenticated as that device. */
+    fun transport(
+        aci: String,
+        deviceId: Int,
+    ): HttpTransport = object : HttpTransport {
+        override fun execute(request: HttpRequest): HttpResponse {
+            calls += Call(aci, deviceId, request)
+            return handle(aci, deviceId, request)
+        }
+    }
+
+    /** Takes every envelope waiting for device [deviceId] of [aci], oldest first. */
+    fun drain(
+        aci: String,
+        deviceId: Int,
+    ): List<IncomingEnvelope> {
+        val box = mailboxes[aci to deviceId] ?: return emptyList()
+        return box.toList().also { box.clear() }
+    }
+
+    /** Every accepted-or-not PUT /messages body [callerAci] sent to [destinationAci], in order. */
+    internal fun putsFrom(
+        callerAci: String,
+        destinationAci: String,
+    ): List<SubmitMessagesRequest> = calls
+        .filter { it.callerAci == callerAci && it.method == HttpMethod.PUT && it.path == "/messages/$destinationAci" }
+        .map { MessagingJson.decodeFromString<SubmitMessagesRequest>(checkNotNull(it.request.jsonBody)) }
+
+    private fun handle(
+        callerAci: String,
+        callerDevice: Int,
+        request: HttpRequest,
+    ): HttpResponse {
+        val parts = request.path.trim('/').split('/')
+        return when {
+            request.method == HttpMethod.PUT && request.path == "/keys" -> uploadKeys(callerAci, callerDevice, request)
+            request.method == HttpMethod.GET && request.path == "/keys/count" -> counts(callerAci, callerDevice)
+            request.method == HttpMethod.GET && parts.size == 3 && parts[0] == "keys" -> bundles(parts[1], parts[2])
+            request.method == HttpMethod.PUT && parts.size == 2 && parts[0] == "messages" ->
+                scriptedPuts.removeFirstOrNull()?.invoke() ?: submit(callerAci, callerDevice, parts[1], request)
+            else -> HttpResponse(404, """{"error":{"code":"NOT_FOUND"}}""")
+        }
+    }
+
+    private fun uploadKeys(
+        aci: String,
+        deviceId: Int,
+        request: HttpRequest,
+    ): HttpResponse {
+        val device = devices[aci to deviceId] ?: return HttpResponse(401, "{}")
+        val body = KeysJson.decodeFromString<UploadKeysRequest>(checkNotNull(request.jsonBody))
+        identityKeys[aci] = body.identityKey
+        body.signedPreKey?.let { device.signedPreKey = it }
+        body.pqLastResortPreKey?.let { device.lastResort = it }
+        device.oneTime += body.oneTimePreKeys
+        device.pqOneTime += body.pqOneTimePreKeys
+        return HttpResponse(200, "{}")
+    }
+
+    private fun counts(
+        aci: String,
+        deviceId: Int,
+    ): HttpResponse {
+        val device = devices[aci to deviceId] ?: return HttpResponse(401, "{}")
+        return HttpResponse(200, KeysJson.encodeToString(KeyCountResponse(device.oneTime.size, device.pqOneTime.size)))
+    }
+
+    private fun bundles(
+        aci: String,
+        spec: String,
+    ): HttpResponse {
+        val identity = identityKeys[aci] ?: return HttpResponse(404, "{}")
+        val served =
+            devices
+                .filterKeys { (owner, id) -> owner == aci && (spec == "*" || id.toString() == spec) }
+                .mapNotNull { (key, device) ->
+                    val signed = device.signedPreKey ?: return@mapNotNull null
+                    val pq = device.pqOneTime.removeFirstOrNull() ?: device.lastResort ?: return@mapNotNull null
+                    DeviceBundle(key.second, device.registrationId, signed, device.oneTime.removeFirstOrNull(), pq)
+                }
+        if (served.isEmpty()) return HttpResponse(404, "{}")
+        return HttpResponse(200, MessagingJson.encodeToString(KeyBundleResponse(identity, served)))
+    }
+
+    private fun submit(
+        callerAci: String,
+        callerDevice: Int,
+        destinationAci: String,
+        request: HttpRequest,
+    ): HttpResponse {
+        val body = MessagingJson.decodeFromString<SubmitMessagesRequest>(checkNotNull(request.jsonBody))
+        val registered =
+            devices.filterKeys { (owner, id) -> owner == destinationAci && !(owner == callerAci && id == callerDevice) }
+        val addressed = body.messages.map { it.destinationDeviceId }.toSet()
+        val missing = registered.keys.map { it.second }.filter { it !in addressed }.sorted()
+        val extra = addressed.filter { (destinationAci to it) !in registered }.sorted()
+        if (missing.isNotEmpty() || extra.isNotEmpty()) return mismatch(missing, extra)
+        val stale =
+            body.messages
+                .filter {
+                    registered[destinationAci to it.destinationDeviceId]?.registrationId != it.destinationRegistrationId
+                }
+                .map { it.destinationDeviceId }
+        if (stale.isNotEmpty()) return staleDevices(stale)
+        body.messages.forEach { envelope ->
+            mailboxes.getOrPut(destinationAci to envelope.destinationDeviceId) { ArrayDeque() } +=
+                IncomingEnvelope(
+                    guid = UUID.randomUUID().toString(),
+                    type = envelope.type,
+                    sourceAci = callerAci,
+                    sourceDeviceId = callerDevice,
+                    timestamp = body.timestamp,
+                    content = envelope.content,
+                )
+        }
+        return HttpResponse(200, "{}")
+    }
+
+    /** Reply builders shared with tests that script answers. */
+    companion object {
+        /** The 409 MSGR-1.6-SERVER sends, error envelope included. */
+        fun mismatch(
+            missing: List<Int>,
+            extra: List<Int>,
+        ): HttpResponse = HttpResponse(
+            409,
+            """{"error":{"code":"MISMATCHED_DEVICES","message":"m","requestId":"r"},""" +
+                """"missingDevices":${missing.joinToString(",", "[", "]")},""" +
+                """"extraDevices":${extra.joinToString(",", "[", "]")}}""",
+        )
+
+        /** The 410 MSGR-1.6-SERVER sends. */
+        fun staleDevices(stale: List<Int>): HttpResponse = HttpResponse(
+            410,
+            """{"error":{"code":"STALE_DEVICES","message":"m","requestId":"r"},""" +
+                """"staleDevices":${stale.joinToString(",", "[", "]")}}""",
+        )
+
+        /** A reply that never arrives. */
+        fun offline(): HttpResponse = throw IOException("offline")
+    }
+}
+
+/** Records every log line, so a test can prove no body ever reached the Logger. */
+class RecordingLogger : Logger {
+    val lines = mutableListOf<String>()
+
+    override fun info(
+        tag: String,
+        event: String,
+    ) {
+        lines += "$tag $event"
+    }
+
+    override fun warn(
+        tag: String,
+        event: String,
+    ) {
+        lines += "$tag $event"
+    }
+
+    override fun error(
+        tag: String,
+        event: String,
+        throwable: Throwable,
+    ) {
+        lines += "$tag $event ${throwable.javaClass.name} ${throwable.message}"
+    }
+}
+
+/**
+ * One msgr device wired the way :app wires it, over in-memory stores and [relay]: registered, with its pre-keys
+ * uploaded through the real [PreKeyManager]. [identity] is shared by every device of one account.
+ */
+// detekt LongParameterList: every parameter is defaulted; tests name the one or two they vary.
+@Suppress("LongParameterList")
+class Party(
+    val aci: String,
+    private val relay: FakeRelay,
+    clock: () -> Long,
+    val deviceId: Int = 1,
+    registrationId: Int = (1..16_380).random(),
+    identity: IdentityKeyPair = IdentityKeyPair.generate(),
+    prefs: MessagingPrefs = object : MessagingPrefs {},
+    val logger: RecordingLogger = RecordingLogger(),
+) {
+    val protocol = TofuInMemorySignalProtocolStore(identity, registrationId)
+    val messages = InMemoryMessageStore()
+    val http: HttpTransport = relay.transport(aci, deviceId)
+    val sender = MessageSender(protocol, http, logger)
+    val typing = TypingState(clock)
+
+    /** Which conversation is on screen; none unless a test says so. */
+    var onScreen: String? = null
+    val receiver =
+        MessageReceiver(protocol, messages, sender, typing, prefs, aci, clock, { it == onScreen }, logger)
+    val outbox = Outbox(messages, sender, aci, clock)
+
+    init {
+        relay.register(aci, deviceId, registrationId)
+        val upload = PreKeyManager(protocol, http, clock).initialUpload()
+        check(upload == PreKeyUploadResult.Success) { "pre-key upload for $aci.$deviceId: $upload" }
+    }
+
+    /** Processes everything waiting in this device's mailbox, oldest first. */
+    fun pump(): List<ReceiveResult> = relay.drain(aci, deviceId).map { receiver.process(it) }
+}

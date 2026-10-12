@@ -1,0 +1,93 @@
+package app.msgr.core.messaging
+
+import app.msgr.core.keys.OneTimeKeyBody
+import app.msgr.core.keys.SignedKeyBody
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+// The messaging wire contract (MSGR-1.5-SERVER bundle fetch, MSGR-1.6-SERVER mailbox; checked against msgr-server
+// src/keys/routes.ts and src/messages/routes.ts). Field names are the server's JSON keys and must never be renamed.
+// Every binary value is base64; a Kyber key travels RAW (see kyberPublicKeyFromWire in PreKeyManager.kt).
+
+/** GET /keys/{aci}/{deviceId or *} reply: the account's identity key and one bundle per served device. */
+@Serializable
+internal data class KeyBundleResponse(
+    val identityKey: String,
+    val devices: List<DeviceBundle>,
+)
+
+/** One device's bundle. [preKey] is absent once that device's one-time pool is empty. */
+@Serializable
+internal data class DeviceBundle(
+    val deviceId: Int,
+    val registrationId: Int,
+    val signedPreKey: SignedKeyBody,
+    val preKey: OneTimeKeyBody? = null,
+    val pqPreKey: SignedKeyBody,
+)
+
+/** PUT /messages/{aci} body: one envelope per destination device, all for the same [timestamp]. */
+@Serializable
+internal data class SubmitMessagesRequest(
+    val timestamp: Long,
+    val messages: List<OutgoingEnvelope>,
+)
+
+/** One device's ciphertext: [type] is an [EnvelopeType] name, [content] base64 of libsignal's serialize(). */
+@Serializable
+internal data class OutgoingEnvelope(
+    val destinationDeviceId: Int,
+    val destinationRegistrationId: Int,
+    val type: String,
+    val content: String,
+)
+
+/** 409 reply to PUT /messages: devices the batch left out and devices the account no longer has. */
+@Serializable
+internal data class MismatchedDevicesResponse(
+    val missingDevices: List<Int>,
+    val extraDevices: List<Int>,
+)
+
+/** 410 reply to PUT /messages: devices whose destinationRegistrationId is out of date (re-registered). */
+@Serializable
+internal data class StaleDevicesResponse(
+    val staleDevices: List<Int>,
+)
+
+/** The messaging JSON configuration: absent optionals are omitted, and error envelopes' extra keys are ignored. */
+internal val MessagingJson: Json =
+    Json {
+        encodeDefaults = false
+        ignoreUnknownKeys = true
+    }
+
+/**
+ * The envelope `type` vocabulary of the wire contract. The server never looks inside an envelope; the tag only feeds
+ * its push decisions. This client tags every envelope [PREKEY] or [CIPHERTEXT] by libsignal's message type.
+ */
+object EnvelopeType {
+    const val PREKEY = "prekey"
+    const val CIPHERTEXT = "ciphertext"
+    const val RECEIPT = "receipt"
+    const val TYPING = "typing"
+    const val SYNC = "sync"
+    const val CALL = "call"
+}
+
+/**
+ * One envelope as the server delivers it (GET /messages, and the WebSocket frames of MSGR-3.7-ANDROID, which feeds
+ * [MessageReceiver.process]): [content] is base64 of the libsignal ciphertext, [timestamp] the sender's PUT
+ * timestamp. [sourceAci] / [sourceDeviceId] are null only for sealed-sender envelopes, which this build refuses.
+ */
+data class IncomingEnvelope(
+    val guid: String,
+    val type: String,
+    val sourceAci: String?,
+    val sourceDeviceId: Int?,
+    val timestamp: Long,
+    val content: String,
+) {
+    /** Never prints the sender or the ciphertext. */
+    override fun toString(): String = "IncomingEnvelope(guid=$guid, type=$type)"
+}

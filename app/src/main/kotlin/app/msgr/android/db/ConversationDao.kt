@@ -4,6 +4,7 @@ import android.database.Cursor
 import androidx.sqlite.db.SupportSQLiteDatabase
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
+import app.msgr.core.chatlist.PreviewKind
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -12,12 +13,16 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 
 /**
- * The chat list's view of msgr.db (MSGR-3.5-ANDROID): the conversations and folders tables of migration 0002.
+ * The chat list's view of msgr.db (MSGR-3.5-ANDROID): the conversations and folders tables of migration 0002 (plus
+ * 0003's disappearing-message timer).
  *
  * There is no Room here, so change notification is explicit: every write goes through this class, runs on
  * [MsgrDb.dispatcher] (the one writer) and then bumps [version]; [conversations] and [folders] re-query on each bump.
- * A write that bypassed this class would never reach the screen — so nothing else touches these tables.
+ * A write that bypassed this class would never reach the screen — so nothing else touches these tables. MessageDao
+ * changes previews, unread counts and timers through this class's blocking `…Now` functions for the same reason.
  */
+// detekt TooManyFunctions: the chat list's writes plus the blocking half MessageDao needs; one class keeps one writer.
+@Suppress("TooManyFunctions")
 class ConversationDao internal constructor(
     private val sql: SupportSQLiteDatabase,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -30,12 +35,15 @@ class ConversationDao internal constructor(
     /** Folder names in their chip order (Work, Family, then any the user adds). */
     val folders: Flow<List<String>> = version.map { onDb { sql.queryFolders() } }
 
+    /** Conversation [id], or null when there is none; re-emitted after every write (the conversation header). */
+    fun conversation(id: String): Flow<ConversationRow?> = version.map { onDb { conversationNow(id) } }
+
     /** Inserts [row], or replaces the row with the same id. */
     suspend fun upsert(row: ConversationRow) = write {
         sql.execSQL(
             """INSERT OR REPLACE INTO conversations (id, kind, peer_aci, title, pinned, folder, muted, request,
-                unread_count, preview_kind, preview_text, preview_meta, last_message_at, draft)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                unread_count, preview_kind, preview_text, preview_meta, last_message_at, draft, expire_timer_seconds)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             arrayOf<Any?>(
                 row.id,
                 row.kind.sql,
@@ -51,6 +59,7 @@ class ConversationDao internal constructor(
                 row.previewMeta,
                 row.lastMessageAt,
                 row.draft,
+                row.expireTimerSeconds,
             ),
         )
     }
@@ -67,10 +76,8 @@ class ConversationDao internal constructor(
         muted: Boolean,
     ) = write { sql.execSQL("UPDATE conversations SET muted = ? WHERE id = ?", arrayOf<Any?>(muted.asInt(), id)) }
 
-    /** Clears [id]'s unread count (locally; read receipts are a later ticket). */
-    suspend fun markRead(id: String) = write {
-        sql.execSQL("UPDATE conversations SET unread_count = 0 WHERE id = ?", arrayOf<Any?>(id))
-    }
+    /** Clears [id]'s unread count (locally; the conversation screen's read receipts go through Messaging). */
+    suspend fun markRead(id: String) = write { clearUnreadNow(id) }
 
     /** Files [id] under [folder], or takes it out of every folder when null. */
     suspend fun moveToFolder(
@@ -85,35 +92,90 @@ class ConversationDao internal constructor(
      * The id of the direct conversation with [peerAci], creating it (titled with the aci until a profile name
      * exists) when there is none. One direct conversation per peer: a second call opens the first.
      */
-    suspend fun createOrOpenDirect(peerAci: String): String = write {
+    suspend fun createOrOpenDirect(peerAci: String): String = write { directConversationNow(peerAci, clock()).id }
+
+    // The blocking half (MSGR-3.6-ANDROID): what MessageDao — the messaging rules' store — changes in conversations.
+    // Each runs on the caller's thread, which must be MsgrDb.dispatcher (MessageDao is only ever called there), and
+    // bumps [version] so the chat list and the conversation header re-read.
+
+    /** Conversation [id] now, or null. Call on [MsgrDb.dispatcher]. */
+    internal fun conversationNow(id: String): ConversationRow? = sql
+        .query("$SELECT_CONVERSATIONS WHERE id = ?", arrayOf<Any?>(id))
+        .use { if (it.moveToFirst()) it.toRow() else null }
+
+    /** The direct conversation with [peerAci], created at [now] when there is none. Call on [MsgrDb.dispatcher]. */
+    internal fun directConversationNow(
+        peerAci: String,
+        now: Long,
+    ): ConversationRow {
         val existing =
             sql
                 .query(
-                    "SELECT id FROM conversations WHERE kind = ? AND peer_aci = ? LIMIT 1",
+                    "$SELECT_CONVERSATIONS WHERE kind = ? AND peer_aci = ? LIMIT 1",
                     arrayOf<Any?>(ConversationKind.Direct.sql, peerAci),
-                ).use { if (it.moveToFirst()) it.getString(0) else null }
-        existing ?: UUID.randomUUID().toString().also { id ->
-            sql.execSQL(
-                """INSERT INTO conversations (id, kind, peer_aci, title, last_message_at)
-                    VALUES (?, ?, ?, ?, ?)""",
-                arrayOf<Any?>(id, ConversationKind.Direct.sql, peerAci, peerAci, clock()),
-            )
-        }
+                ).use { if (it.moveToFirst()) it.toRow() else null }
+        if (existing != null) return existing
+        val id = UUID.randomUUID().toString()
+        sql.execSQL(
+            """INSERT INTO conversations (id, kind, peer_aci, title, last_message_at)
+                VALUES (?, ?, ?, ?, ?)""",
+            arrayOf<Any?>(id, ConversationKind.Direct.sql, peerAci, peerAci, now),
+        )
+        changed()
+        return checkNotNull(conversationNow(id)) { "conversation vanished after insert" }
     }
+
+    /**
+     * A message landed in [id]: [previewText] becomes its preview, last_message_at moves forward to [sentAt], and an
+     * [incoming] one counts as unread. Call on [MsgrDb.dispatcher].
+     */
+    internal fun recordMessageNow(
+        id: String,
+        previewText: String,
+        sentAt: Long,
+        incoming: Boolean,
+    ) {
+        sql.execSQL(
+            """UPDATE conversations SET preview_kind = ?, preview_text = ?, preview_meta = NULL,
+                last_message_at = MAX(COALESCE(last_message_at, ?), ?), unread_count = unread_count + ?
+                WHERE id = ?""",
+            arrayOf<Any?>(PreviewKind.Text.sql, previewText, sentAt, sentAt, if (incoming) 1 else 0, id),
+        )
+        changed()
+    }
+
+    /** Clears [id]'s unread count. Call on [MsgrDb.dispatcher]. */
+    internal fun clearUnreadNow(id: String) {
+        sql.execSQL("UPDATE conversations SET unread_count = 0 WHERE id = ?", arrayOf<Any?>(id))
+        changed()
+    }
+
+    /** Sets [id]'s disappearing-message timer (0 = off). Call on [MsgrDb.dispatcher]. */
+    internal fun setExpireTimerNow(
+        id: String,
+        seconds: Int,
+    ) {
+        sql.execSQL("UPDATE conversations SET expire_timer_seconds = ? WHERE id = ?", arrayOf<Any?>(seconds, id))
+        changed()
+    }
+
+    private fun changed() = version.update { it + 1 }
 
     private suspend fun <T> write(block: () -> T): T {
         val result = onDb(block)
-        version.update { it + 1 }
+        changed()
         return result
     }
 
     private suspend fun <T> onDb(block: () -> T): T = withContext(MsgrDb.dispatcher) { block() }
 
     private companion object {
-        fun SupportSQLiteDatabase.queryConversations(): List<ConversationRow> = query(
+        const val SELECT_CONVERSATIONS =
             """SELECT id, kind, peer_aci, title, pinned, folder, muted, request, unread_count, preview_kind,
-                preview_text, preview_meta, last_message_at, draft
-                FROM conversations ORDER BY pinned DESC, last_message_at DESC""",
+                preview_text, preview_meta, last_message_at, draft, expire_timer_seconds FROM conversations"""
+
+        fun SupportSQLiteDatabase.queryConversations(): List<ConversationRow> = query(
+            "$SELECT_CONVERSATIONS ORDER BY pinned DESC, last_message_at DESC",
         ).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) add(cursor.toRow())
@@ -145,6 +207,7 @@ class ConversationDao internal constructor(
             previewMeta = stringOrNull(Col.PREVIEW_META),
             lastMessageAt = if (isNull(Col.LAST_MESSAGE_AT)) null else getLong(Col.LAST_MESSAGE_AT),
             draft = stringOrNull(Col.DRAFT),
+            expireTimerSeconds = getInt(Col.EXPIRE_TIMER),
         )
     }
 
@@ -164,5 +227,6 @@ class ConversationDao internal constructor(
         const val PREVIEW_META = 11
         const val LAST_MESSAGE_AT = 12
         const val DRAFT = 13
+        const val EXPIRE_TIMER = 14
     }
 }

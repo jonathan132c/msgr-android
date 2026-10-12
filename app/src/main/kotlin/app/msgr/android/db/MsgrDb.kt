@@ -45,6 +45,12 @@ class MsgrDb private constructor(
      */
     val conversations: ConversationDao = ConversationDao(sql)
 
+    /**
+     * The messages and outbox tables (MSGR-3.6-ANDROID) as :core's MessageStore: blocking, so every call runs on
+     * [dispatcher] (Messaging wraps it with dbHopping); its conversation changes go through [conversations].
+     */
+    val messages: MessageDao = MessageDao(sql, conversations)
+
     /** The single instance, the single-writer dispatcher, and the encrypted-open recipe tests reuse. */
     companion object {
         /** File name under the app's databases/ directory. */

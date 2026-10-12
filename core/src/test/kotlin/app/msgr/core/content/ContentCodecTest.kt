@@ -1,0 +1,124 @@
+package app.msgr.core.content
+
+import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+
+class ContentCodecTest {
+    private fun json(content: Content): String = ContentCodec.encodeJson(content)
+
+    @Test
+    fun `every kind round-trips through the padded form`() {
+        val documents =
+            listOf(
+                Content.Text(T0, "hi"),
+                Content.Text(T0, "with quote", Quote(T0 - 1, ACI, "quoted"), expireTimerSeconds = 604_800),
+                Content.Receipt(ReceiptType.Delivery, listOf(T0, T0 + 1)),
+                Content.Receipt(ReceiptType.Read, listOf(T0)),
+                Content.Typing(TypingAction.Started, T0),
+                Content.Typing(TypingAction.Stopped, T0),
+                Content.TimerUpdate(T0, 0),
+                Content.SentSync(ACI, T0, json(Content.Text(T0, "there"))),
+            )
+
+        documents.forEach { content ->
+            val padded = ContentCodec.encode(content)
+            assertEquals(0, padded.size % 160, "${content::class.simpleName} padded to ${padded.size} bytes")
+            val decoded = ContentCodec.decode(padded)
+            assertEquals(content, decoded, "${content::class.simpleName} decoded as ${decoded::class.simpleName}")
+        }
+    }
+
+    @Test
+    fun `fields are written in table order, absent optionals omitted, without whitespace`() {
+        assertEquals(
+            """{"v":1,"kind":"text","timestamp":$T0,"body":"hi"}""",
+            json(Content.Text(T0, "hi")),
+            "plain text document",
+        )
+        assertEquals(
+            """{"v":1,"kind":"text","timestamp":$T0,"body":"b",""" +
+                """"quote":{"timestamp":5,"authorAci":"$ACI","text":"q"},""" +
+                """"expireTimerSeconds":30}""",
+            json(Content.Text(T0, "b", Quote(5, ACI, "q"), 30)),
+            "text with every optional field",
+        )
+    }
+
+    @Test
+    fun `slash is unescaped, non-ASCII is raw UTF-8, control characters use lowercase escapes`() {
+        val encoded = json(Content.Text(T0, "a/b é \u0001\u001f\n\"\\"))
+
+        assertTrue(encoded.contains(""""body":"a/b é \u0001\u001f\n\"\\""""), "body encoded as $encoded")
+        val bytes = encoded.toByteArray(Charsets.UTF_8)
+        assertTrue(bytes.size > encoded.length, "é was not written as raw UTF-8: $encoded")
+    }
+
+    @Test
+    fun `padding reaches the next multiple of 160 and an exact multiple gets none`() {
+        assertEquals(160, ContentCodec.pad(ByteArray(1) { 1 }).size, "1 byte")
+        assertEquals(160, ContentCodec.pad(ByteArray(160) { 1 }).size, "160 bytes")
+        assertEquals(320, ContentCodec.pad(ByteArray(161) { 1 }).size, "161 bytes")
+        val padded = ContentCodec.pad("{}".toByteArray())
+        assertTrue(padded.drop(2).all { it == 0.toByte() }, "padding is not all zero bytes")
+        assertArrayEquals("{}".toByteArray(), ContentCodec.unpad(padded), "unpad did not strip the zeros")
+    }
+
+    @Test
+    fun `unreadable documents become Unsupported, never an exception`() {
+        val cases =
+            mapOf(
+                """{"v":1,"kind":"hologram","timestamp":1}""" to Content.Unsupported("hologram"),
+                """{"v":2,"kind":"text","timestamp":1,"body":"x"}""" to Content.Unsupported("text"),
+                """{"kind":"text","timestamp":1,"body":"x"}""" to Content.Unsupported("text"),
+                """{"v":1,"kind":"text","timestamp":1}""" to Content.Unsupported("text"),
+                """{"v":1,"kind":"text","timestamp":"1","body":"x"}""" to Content.Unsupported("text"),
+                """{"v":1,"kind":"text","timestamp":1,"body":"x","quote":{"timestamp":1}}""" to
+                    Content.Unsupported("text"),
+                """{"v":1,"kind":"receipt","type":"seen","timestamps":[1]}""" to Content.Unsupported("receipt"),
+                """{"v":1,"kind":"typing","action":"paused","timestamp":1}""" to Content.Unsupported("typing"),
+                """{"v":1}""" to Content.Unsupported(null),
+                """not json""" to Content.Unsupported(null),
+                """[1,2]""" to Content.Unsupported(null),
+            )
+
+        cases.forEach { (document, expected) ->
+            val decoded = ContentCodec.decode(ContentCodec.pad(document.toByteArray()))
+            assertEquals(expected, decoded, "'$document' decoded as $decoded")
+        }
+        assertEquals(Content.Unsupported(null), ContentCodec.decode(ByteArray(0)), "empty plaintext")
+    }
+
+    @Test
+    fun `unknown keys are ignored`() {
+        val decoded = ContentCodec.decodeJson("""{"v":1,"kind":"text","timestamp":1,"body":"x","future":true}""")
+
+        assertEquals(Content.Text(1, "x"), decoded, "decoded as $decoded")
+    }
+
+    @Test
+    fun `an Unsupported document cannot be encoded`() {
+        assertThrows<IllegalArgumentException>("encoded an Unsupported document") {
+            ContentCodec.encode(Content.Unsupported("hologram"))
+        }
+    }
+
+    @Test
+    fun `toString never carries a body, quote or nested document`() {
+        val texts =
+            listOf(
+                Content.Text(T0, "secret body", Quote(T0, ACI, "secret quote")).toString(),
+                Content.SentSync(ACI, T0, json(Content.Text(T0, "secret body"))).toString(),
+                Quote(T0, ACI, "secret quote").toString(),
+            )
+
+        texts.forEach { assertTrue("secret" !in it, "toString leaked content: $it") }
+    }
+
+    private companion object {
+        const val T0 = 1_700_000_000_000L
+        const val ACI = "2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f"
+    }
+}

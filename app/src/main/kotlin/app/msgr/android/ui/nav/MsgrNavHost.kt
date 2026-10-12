@@ -26,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -45,8 +44,8 @@ import app.msgr.android.registration.RegistrationFlowState
 import app.msgr.android.registration.RegistrationStep
 import app.msgr.android.registration.defaultRegistrationDependencies
 import app.msgr.android.ui.chatlist.ChatListRoute
-import app.msgr.android.ui.chatlist.ChatListTags
 import app.msgr.android.ui.chatlist.NewMessageFab
+import app.msgr.android.ui.conversation.ConversationRoute
 import app.msgr.android.ui.registration.CodeScreen
 import app.msgr.android.ui.registration.PhoneScreen
 import app.msgr.android.ui.registration.RegistrationLockScreen
@@ -65,7 +64,7 @@ object MsgrRoutes {
     const val STORIES = "stories"
     const val SETTINGS = "settings"
 
-    /** A single conversation (stub until the conversation screen lands). */
+    /** A single conversation (MSGR-3.6-ANDROID's ConversationRoute). */
     const val CONVERSATION = "chats/{conversationId}"
     const val CONVERSATION_ARG = "conversationId"
 
@@ -202,10 +201,13 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
         containerColor = MsgrColors.background,
         contentColor = MsgrColors.text,
         bottomBar = {
-            MsgrTabBar(
-                currentDestination = backStackEntry?.destination,
-                onSelect = { tab -> navController.navigateToTab(tab) },
-            )
+            // A conversation is full screen on the artboard: its composer sits where the tab bar would.
+            if (backStackEntry?.destination?.route != MsgrRoutes.CONVERSATION) {
+                MsgrTabBar(
+                    currentDestination = backStackEntry?.destination,
+                    onSelect = { tab -> navController.navigateToTab(tab) },
+                )
+            }
         },
         floatingActionButton = {
             if (backStackEntry?.destination?.route == MsgrRoutes.CHATS) NewMessageFab(onClick = { composing = true })
@@ -226,7 +228,13 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
                 composable(tab.route) { TabTitleScreen(tab.label) }
             }
             // Stubs: registered now so deep links and later screens have a home; each renders nothing yet.
-            composable(MsgrRoutes.CONVERSATION) { StubScreen(Modifier.testTag(ChatListTags.CONVERSATION)) }
+            composable(MsgrRoutes.CONVERSATION) { entry ->
+                ConversationRoute(
+                    conversationId = entry.arguments?.getString(MsgrRoutes.CONVERSATION_ARG).orEmpty(),
+                    lifecycle = entry.lifecycle,
+                    onBack = { navController.popBackStack() },
+                )
+            }
             composable(MsgrRoutes.MESSAGE_REQUESTS) { StubScreen() }
             composable(MsgrRoutes.SETTINGS_PRIVACY) { StubScreen() }
         }

@@ -1,0 +1,134 @@
+package app.msgr.core.messaging
+
+import app.msgr.core.chatlist.ConversationRow
+import app.msgr.core.content.Content
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+/**
+ * The outbox schedule on a pinned clock (MSGR-3.6-ANDROID AC6): five attempts in total, at +1, +2, +4, +8 and +16 s
+ * after enqueue; when the fifth fails the row is failed. The test drives time itself — each runDue at exactly the
+ * due time it was told, and once 1 ms before it — so nothing sleeps.
+ */
+class OutboxBackoffTest {
+    private var now = T0
+    private val store = InMemoryMessageStore()
+    private val attempts = mutableListOf<Pair<Long, Content.Text>>()
+    private var answer: SendResult = SendFailure.NetworkUnavailable
+    private val outbox =
+        Outbox(
+            store,
+            { _, content, _ ->
+                attempts += now to content as Content.Text
+                answer
+            },
+            SELF,
+            { now },
+        )
+    private val conversation = ConversationRow(id = "c1", peerAci = PEER, title = "Mara Okafor")
+
+    init {
+        store.putConversation(conversation)
+    }
+
+    /** Runs the outbox at each due time it reports until it is empty; returns how many runs that took. */
+    private fun runUntilEmpty(): Int {
+        var runs = 0
+        var next: Long? = outbox.runDue()
+        while (next != null) {
+            check(runs < 20) { "outbox never emptied" }
+            // Nothing is sent before it is due.
+            now = next - 1
+            val before = attempts.size
+            outbox.runDue()
+            assertEquals(before, attempts.size, "an attempt ran 1 ms before it was due")
+            now = next
+            next = outbox.runDue()
+            runs++
+        }
+        return runs
+    }
+
+    @Test
+    fun `five failed attempts come at +1, +2, +4, +8 and +16 s and leave the row failed`() {
+        val row = outbox.enqueue(conversation.id, "hello")
+
+        assertEquals(T0 + 1_000L, outbox.runDue(), "first attempt due")
+        assertEquals(0, attempts.size, "an attempt ran at enqueue time")
+        runUntilEmpty()
+
+        val times = attempts.map { it.first - T0 }
+        assertEquals(listOf(1_000L, 2_000L, 4_000L, 8_000L, 16_000L), times, "attempt offsets from enqueue")
+        assertEquals(5, attempts.size, "attempts made")
+        assertEquals(MessageStatus.Failed, store.message(row.id)?.status, "status after five failed attempts")
+        assertNull(store.outbox(row.id), "a failed row stayed in the outbox")
+
+        now += 60_000
+        assertNull(outbox.runDue(), "the outbox still has work")
+        assertEquals(5, attempts.size, "a failed row was attempted again")
+    }
+
+    @Test
+    fun `the fourth attempt failing leaves the row sending, due at +16 s`() {
+        val row = outbox.enqueue(conversation.id, "hello")
+        listOf(1_000L, 2_000L, 4_000L, 8_000L).forEach {
+            now = T0 + it
+            outbox.runDue()
+        }
+
+        assertEquals(4, attempts.size, "attempts made")
+        assertEquals(MessageStatus.Sending, store.message(row.id)?.status, "status after four failed attempts")
+        assertEquals(OutboxEntry(row.id, 4, T0 + 16_000L), store.outbox(row.id), "outbox entry before the fifth")
+    }
+
+    @Test
+    fun `retry re-enqueues the same row with its original sent_at, and success marks it sent`() {
+        val row = outbox.enqueue(conversation.id, "hello")
+        runUntilEmpty()
+        now = T0 + 120_000
+        answer = SendResult.Sent
+
+        assertTrue(outbox.retry(row.id), "retry refused a failed row")
+        val queued = store.outbox(row.id)
+        assertEquals(OutboxEntry(row.id, 0, now + 1_000L), queued, "outbox entry after retry")
+        assertEquals(MessageStatus.Sending, store.message(row.id)?.status, "status after retry")
+        now += 1_000L
+        outbox.runDue()
+
+        val last = attempts.last().second
+        assertEquals(T0, last.timestamp, "the retried content timestamp")
+        assertEquals("hello", last.body, "the retried body")
+        val stored = checkNotNull(store.message(row.id))
+        assertEquals(T0, stored.sentAt, "sent_at after retry")
+        assertEquals(MessageStatus.Sent, stored.status, "status after a successful retry")
+        assertEquals(1, store.messages(conversation.id).size, "retry made a second row")
+        assertNull(store.outbox(row.id), "a sent row stayed in the outbox")
+    }
+
+    @Test
+    fun `retry refuses a row that has not failed`() {
+        val row = outbox.enqueue(conversation.id, "hello")
+
+        assertEquals(false, outbox.retry(row.id), "retry accepted a sending row")
+    }
+
+    @Test
+    fun `the chat's timer travels with the message`() {
+        store.putConversation(conversation.copy(expireTimerSeconds = 604_800))
+        answer = SendResult.Sent
+
+        outbox.enqueue(conversation.id, "hello")
+        now += 1_000L
+        outbox.runDue()
+
+        assertEquals(604_800, attempts.single().second.expireTimerSeconds, "expireTimerSeconds sent")
+    }
+
+    private companion object {
+        const val T0 = 1_700_000_000_000L
+        const val SELF = "00000000-0000-4000-8000-0000000000a1"
+        const val PEER = "00000000-0000-4000-8000-0000000000b0"
+    }
+}

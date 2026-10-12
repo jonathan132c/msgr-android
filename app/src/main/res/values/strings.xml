@@ -66,4 +66,31 @@
     <string name="chat_list_new_message_label_debug">Username, phone number or ACI (debug)</string>
     <string name="chat_list_new_message_start">Start chat</string>
     <string name="chat_list_new_message_unavailable">Finding people by username or number is not available yet</string>
+
+    <!-- Conversation (MSGR-3.6-ANDROID), copy as drawn on the Conversation artboard. The %s arguments are a timer
+         label ("1 week"), a first name, or pinned text; no string here carries a message body on its own. -->
+    <string name="conversation_back">Back to chats</string>
+    <string name="conversation_video_call">Video call</string>
+    <string name="conversation_voice_call">Voice call</string>
+    <string name="conversation_verified">Verified</string>
+    <string name="conversation_disappears_after">Disappears after %1$s</string>
+    <string name="conversation_pinned">Pinned: %1$s</string>
+    <string name="conversation_pinned_position">%1$d of %2$d</string>
+    <string name="conversation_timer_set_by_you">You set disappearing messages to %1$s</string>
+    <string name="conversation_timer_set_by_peer">%1$s set disappearing messages to %2$s</string>
+    <string name="conversation_timer_off_by_you">You turned off disappearing messages</string>
+    <string name="conversation_timer_off_by_peer">%1$s turned off disappearing messages</string>
+    <string name="conversation_typing">%1$s is typing</string>
+    <string name="conversation_play_voice">Play voice message</string>
+    <string name="conversation_voice_meta">%1$s · 1x</string>
+    <string name="conversation_view_once_sent">View-once photo · sent</string>
+    <string name="conversation_view_once">View-once photo</string>
+    <string name="conversation_add_attachment">Add attachment</string>
+    <string name="conversation_message_placeholder">Message</string>
+    <string name="conversation_record_voice">Record voice message</string>
+    <string name="conversation_send">Send</string>
+    <string name="conversation_replying_to">Replying to %1$s</string>
+    <string name="conversation_cancel_reply">Cancel reply</string>
+    <string name="conversation_you">You</string>
+    <string name="conversation_reply">Reply</string>
 </resources>

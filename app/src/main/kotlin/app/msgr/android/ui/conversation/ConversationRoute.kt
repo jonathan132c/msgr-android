@@ -29,8 +29,12 @@ import app.msgr.core.conversation.ConversationFormat
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.TYPING_WINDOW_MS
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -40,6 +44,8 @@ import kotlinx.coroutines.withContext
  * [SecureWindow] — no screenshots of a conversation. While [lifecycle] is RESUMED the conversation counts as on
  * screen: what arrives is read at once, and what was unread is marked read (with a read receipt when allowed).
  */
+// flatMapLatest is the window's switch to a wider query; it is stable in practice but still marked experimental.
+@OptIn(ExperimentalCoroutinesApi::class)
 @Composable
 fun ConversationRoute(
     conversationId: String,
@@ -58,8 +64,10 @@ fun ConversationRoute(
     val conversation by remember(conversationDao, conversationId) {
         conversationDao?.conversation(conversationId) ?: emptyFlow()
     }.collectAsState(initial = null)
+    // A bounded window of the newest messages (MSGR-11.18-ANDROID), widened a page at a time as the user scrolls back.
+    val window = remember(conversationId) { MutableStateFlow(MESSAGE_PAGE) }
     val messages by remember(messageDao, conversationId) {
-        messageDao?.observeMessages(conversationId) ?: emptyFlow()
+        messageDao?.let { dao -> window.flatMapLatest { dao.observeMessages(conversationId, it) } } ?: emptyFlow()
     }.collectAsState(initial = emptyList())
     val resumed = rememberResumed(lifecycle, conversationId)
     val peerTyping = rememberPeerTyping(runtime, conversation?.peerAci, clock)
@@ -135,6 +143,11 @@ fun ConversationRoute(
             override fun onOpenViewOnce(message: MessageRow) = attachments.openViewOnce(message)
 
             override fun onCloseViewOnce() = attachments.closeViewOnce()
+
+            override fun onReachedOldest() {
+                // A full window may have older rows behind it; a short one is the whole history.
+                if (messages.size >= window.value) window.update { it + MESSAGE_PAGE }
+            }
         }
     ConversationScreen(
         state =
@@ -242,3 +255,6 @@ private suspend fun openMessageDao(context: Context): MessageDao? = try {
 }
 
 private const val LOG_TAG = "msgr.conversation"
+
+/** Messages per page of the conversation window: what one re-read after a write costs at most, per page loaded. */
+internal const val MESSAGE_PAGE = 100

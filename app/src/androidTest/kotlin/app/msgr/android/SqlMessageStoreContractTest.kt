@@ -45,6 +45,12 @@ class SqlMessageStoreContractTest : MessageStoreContractTest() {
     override fun directConversationIsCreatedOnceAndFoundAgain() = super.directConversationIsCreatedOnceAndFoundAgain()
 
     @Test
+    override fun findDirectConversationIsALookupOnly() = super.findDirectConversationIsALookupOnly()
+
+    @Test
+    override fun aConversationCreatedAsARequestIsOneAndAnExistingOneIsUnchanged() = super.aConversationCreatedAsARequestIsOneAndAnExistingOneIsUnchanged()
+
+    @Test
     override fun aMessageRoundTripsEveryColumn() = super.aMessageRoundTripsEveryColumn()
 
     @Test
@@ -57,10 +63,16 @@ class SqlMessageStoreContractTest : MessageStoreContractTest() {
     override fun messagesComeBackOldestFirst() = super.messagesComeBackOldestFirst()
 
     @Test
+    override fun latestMessagesIsTheNewestWindowOldestFirst() = super.latestMessagesIsTheNewestWindowOldestFirst()
+
+    @Test
     override fun aStatusNeverMovesBackwards() = super.aStatusNeverMovesBackwards()
 
     @Test
     override fun aReceiptOnlyMovesTheNamedMessagesOfThatSender() = super.aReceiptOnlyMovesTheNamedMessagesOfThatSender()
+
+    @Test
+    override fun aReceiptNamingNoTimestampsChangesNothing() = super.aReceiptNamingNoTimestampsChangesNothing()
 
     @Test
     override fun failedIsStickyUntilRetryAndRetryKeepsSentAt() = super.failedIsStickyUntilRetryAndRetryKeepsSentAt()

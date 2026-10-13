@@ -144,4 +144,10 @@ interface ConversationActions {
 
     /** The viewer was closed (Back or X): the photo is deleted and the row reads "Photo viewed". */
     fun onCloseViewOnce() = Unit
+
+    /**
+     * The oldest loaded message scrolled into view: load an older page if there is one (MSGR-11.18-ANDROID — the
+     * screen holds a bounded window of the history, not all of it). A no-op by default.
+     */
+    fun onReachedOldest() = Unit
 }

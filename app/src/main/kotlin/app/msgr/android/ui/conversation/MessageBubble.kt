@@ -66,6 +66,10 @@ internal val outgoingShape =
 /**
  * One row of the message list, by kind: timer change, text bubble, unsupported, or — MSGR-5.4-ANDROID — a voice note
  * ([VoiceBubble]), a view-once photo ([ViewOnceRow]) or photos and files ([AttachmentBubble]). Only dispatches.
+ *
+ * Only a Text row can be replied to (swipe or the accessibility "Reply" action, MSGR-11.18-ANDROID): a quote carries
+ * the quoted message's body, and an Unsupported row has none, a voice note's is its duration in ms and a view-once or
+ * attachment row has no text of its own — so replying to them would send the peer an empty or meaningless quote.
  */
 @Composable
 internal fun MessageItem(
@@ -83,14 +87,28 @@ internal fun MessageItem(
         modifier = Modifier.fillMaxWidth().testTag(ConversationTags.message(message.id)),
         contentAlignment = if (outgoing) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
-        SwipeToReply(message, actions) {
-            when (message.kind) {
-                MessageKind.Voice -> VoiceBubble(message, outgoing, state.voice, actions)
-                MessageKind.ViewOnce -> ViewOnceRow(message, outgoing, actions)
-                MessageKind.Attachment -> AttachmentBubble(message, outgoing, state.images, format)
-                else -> TextBubble(message, outgoing, state, format, actions)
-            }
+        if (message.kind == MessageKind.Text) {
+            SwipeToReply(message, actions) { MessageContent(message, outgoing, state, format, actions) }
+        } else {
+            MessageContent(message, outgoing, state, format, actions)
         }
+    }
+}
+
+/** The bubble a non-timer row renders as, with or without the swipe-to-reply wrapper. */
+@Composable
+private fun MessageContent(
+    message: MessageRow,
+    outgoing: Boolean,
+    state: ConversationUiState,
+    format: ConversationFormat,
+    actions: ConversationActions,
+) {
+    when (message.kind) {
+        MessageKind.Voice -> VoiceBubble(message, outgoing, state.voice, actions)
+        MessageKind.ViewOnce -> ViewOnceRow(message, outgoing, actions)
+        MessageKind.Attachment -> AttachmentBubble(message, outgoing, state.images, format)
+        else -> TextBubble(message, outgoing, state, format, actions)
     }
 }
 

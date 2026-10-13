@@ -9,6 +9,7 @@ import app.msgr.core.registration.HttpMethod
 import app.msgr.core.registration.HttpRequest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.signal.libsignal.protocol.SessionCipher
@@ -174,6 +175,21 @@ class TwoPartyMessagingTest {
         assertEquals(MessageStatus.Read, alice.messages.message(sent.id)?.status, "after a late delivery receipt")
     }
 
+    /**
+     * MSGR-11.18-ANDROID: a receipt names this device's own messages, so from an account with no conversation it can
+     * name none — it must not add an empty conversation to the chat list.
+     */
+    @Test
+    fun `a receipt from someone with no conversation creates none and advances nothing`() {
+        alice.sender.send(BOB, Content.Receipt(ReceiptType.Delivery, listOf(now)), now)
+
+        val results = bob.pump()
+
+        assertEquals(listOf(ReceiveResult.StatusAdvanced(0)), results, "bob processed the receipt as $results")
+        val created = bob.messages.findDirectConversation(ALICE)
+        assertNull(created, "a receipt created conversation ${created?.id}")
+    }
+
     @Test
     fun `a message to an on-screen conversation is read at once and the sender hears so`() {
         val bobConversation = bob.messages.directConversation(ALICE, now)
@@ -315,6 +331,60 @@ class TwoPartyMessagingTest {
 
         alice.sender.send(BOB, documents[0], documents[0].timestamp)
         assertEquals(listOf(ReceiveResult.Duplicate), bob.pump(), "a repeated voice note")
+    }
+
+    /** MSGR-11.18-ANDROID: a timer is a setting of an existing conversation, so from a stranger it creates none. */
+    @Test
+    fun `a timer update from someone with no conversation creates none and is ignored`() {
+        alice.sender.send(BOB, Content.TimerUpdate(now, 604_800), now)
+
+        val results = bob.pump()
+
+        assertEquals(listOf(ReceiveResult.Ignored), results, "bob processed the timer update as $results")
+        val created = bob.messages.findDirectConversation(ALICE)
+        assertNull(created, "a timer update created conversation ${created?.id}")
+    }
+
+    /**
+     * MSGR-11.18-ANDROID: an unreadable document from a stranger is still never dropped, but the conversation it
+     * opens is a message request, not a chat at the top of the main list.
+     */
+    @Test
+    fun `an unreadable document from someone with no conversation is kept in a message request`() {
+        // Settle the session both ways without giving bob a conversation: a receipt there, a typing flag back.
+        alice.sender.send(BOB, Content.Receipt(ReceiptType.Delivery, listOf(now)), now)
+        bob.pump()
+        bob.sender.send(ALICE, Content.Typing(TypingAction.Started, now), now)
+        alice.pump()
+        assertNull(bob.messages.findDirectConversation(ALICE), "the session set-up created a conversation")
+
+        now += 5
+        postRaw("""{"v":1,"kind":"hologram","timestamp":$now}""")
+        val results = bob.pump()
+
+        assertTrue(results.single() is ReceiveResult.Unsupported, "unknown kind processed as $results")
+        val conversation = checkNotNull(bob.messages.findDirectConversation(ALICE)) { "the row has no conversation" }
+        assertTrue(conversation.request, "the stranger's conversation is not a message request")
+        val row = bob.messages.messages(conversation.id).single()
+        assertEquals(MessageKind.Unsupported, row.kind, "stored row kind")
+    }
+
+    @Test
+    fun `an unreadable document from a known peer stays in that conversation, which is not a request`() {
+        val known = bob.messages.directConversation(ALICE, now)
+        alice.sender.send(BOB, Content.Receipt(ReceiptType.Delivery, listOf(now)), now)
+        bob.pump()
+        bob.sender.send(ALICE, Content.Typing(TypingAction.Started, now), now)
+        alice.pump()
+
+        now += 5
+        postRaw("""{"v":1,"kind":"hologram","timestamp":$now}""")
+        val results = bob.pump()
+
+        assertTrue(results.single() is ReceiveResult.Unsupported, "unknown kind processed as $results")
+        val after = checkNotNull(bob.messages.conversation(known.id))
+        assertFalse(after.request, "an existing conversation became a request")
+        assertEquals(1, bob.messages.messages(known.id).size, "rows in the known conversation")
     }
 
     private companion object {

@@ -42,8 +42,9 @@ import kotlinx.coroutines.withContext
  * - an FCM wake calls [drain] under its 9 s deadline.
  *
  * Every envelope goes through MessagingRuntime.processEnvelope (guid check + decrypt + record under the protocol
- * lock), bridged with runBlocking on OkHttp's reader thread or an IO thread — never on MsgrDb.dispatcher. Does
- * nothing while the device has no valid credential. Logs event names only.
+ * lock), bridged with runBlocking on the socket's event thread or an IO thread — never on OkHttp's reader thread
+ * (OkHttpLiveSocketFactory hands frames off it, so a slow receipt cannot cost the socket its pong) and never on
+ * MsgrDb.dispatcher. Does nothing while the device has no valid credential. Logs event names only.
  */
 object LiveDelivery {
     private const val TAG = "msgr.live"
@@ -141,8 +142,8 @@ object LiveDelivery {
     }
 
     /**
-     * The blocking processor :core calls, from OkHttp's reader thread or an IO thread: decrypt-once under the protocol
-     * lock, then (best effort, never blocking the ack) the notification.
+     * The blocking processor :core calls, from the socket's event thread or an IO thread (never OkHttp's reader
+     * thread): decrypt-once under the protocol lock, then (best effort, never blocking the ack) the notification.
      */
     private fun bridge(
         app: Context,

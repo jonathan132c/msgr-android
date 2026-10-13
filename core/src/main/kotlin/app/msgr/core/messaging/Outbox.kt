@@ -21,7 +21,15 @@ import java.util.UUID
  * not before, so a failed message can still be retried.
  *
  * Runs on the injected [clock]; nothing here sleeps — [runDue] returns when the next attempt is due and :app's
- * runner waits for that. Blocking and NOT thread-safe; :app serializes it with the rest of the protocol work.
+ * runner waits for that. A failed attempt's next try is a full gap after the failure, not after [runDue] started,
+ * so a slow relay cannot collapse the schedule (MSGR-11.18-ANDROID).
+ *
+ * Blocking and NOT thread-safe as a whole. [enqueue] writes only a messages row and an outbox row, each one store
+ * call, so :app may run it outside the protocol lock (MSGR-11.18-ANDROID): a concurrent [runDue] never attempts it
+ * before its message row exists, and it is not due for [ATTEMPT_AT_MS][0]. [runDue] and [retry] stay serialized
+ * with the rest of the protocol work — [retry]'s re-queue must not interleave with an attempt that is marking the
+ * same row failed and removing its outbox row. If [enqueue] ever touches the protocol store it must move back
+ * under the lock.
  */
 class Outbox(
     private val messages: MessageStore,
@@ -136,9 +144,12 @@ class Outbox(
             messages.advanceStatus(row.id, MessageStatus.Failed)
             messages.removeOutbox(row.id)
         } else {
-            // Spaced by the gap between the two scheduled offsets, so an on-time run lands exactly on ATTEMPT_AT_MS.
+            // Spaced by the gap between the two scheduled offsets, measured from when this attempt FAILED
+            // (MSGR-11.18-ANDROID): a send that hangs longer than the gap would otherwise be due again at once. An
+            // on-time instant send (clock() == now) still lands exactly on ATTEMPT_AT_MS; maxOf keeps an explicit
+            // [runDue] time that is ahead of the clock.
             val gap = ATTEMPT_AT_MS[failures] - ATTEMPT_AT_MS[failures - 1]
-            messages.putOutbox(entry.copy(attempts = failures, nextAttemptAt = now + gap))
+            messages.putOutbox(entry.copy(attempts = failures, nextAttemptAt = maxOf(now, clock()) + gap))
         }
     }
 

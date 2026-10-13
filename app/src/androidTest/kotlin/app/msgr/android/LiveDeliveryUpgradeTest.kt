@@ -89,14 +89,14 @@ class LiveDeliveryUpgradeTest {
                         opened += Unit
                     }
 
-                    // Answer the app's close (LiveDelivery.resetForTest) at once: an unanswered close leaves the
-                    // server-side socket open, and MockWebServer.shutdown then gives up waiting for its queue.
+                    // Answer the client's close frame (LiveDelivery.resetForTest closes gracefully with 1000) so the
+                    // close handshake completes and MockWebServer.shutdown() can drain its queue instead of giving up.
                     override fun onClosing(
                         webSocket: WebSocket,
                         code: Int,
                         reason: String,
                     ) {
-                        webSocket.close(code, null)
+                        webSocket.close(code, reason)
                     }
                 },
             )

@@ -1,5 +1,6 @@
 package app.msgr.core.messaging
 
+import app.msgr.core.attachments.BlobTransport
 import app.msgr.core.keys.KeyCountResponse
 import app.msgr.core.keys.KeysJson
 import app.msgr.core.keys.OneTimeKeyBody
@@ -15,6 +16,8 @@ import app.msgr.core.registration.HttpTransport
 import app.msgr.core.store.TofuInMemorySignalProtocolStore
 import org.signal.libsignal.protocol.IdentityKeyPair
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.UUID
 
 /**
@@ -28,6 +31,11 @@ import java.util.UUID
  * [MAILBOX_PAGE] with `more`, without removing anything; DELETE /messages/{guid} removes one envelope (404 when it is
  * not there); and [recordSocketAck] notes a socket ack frame WITHOUT removing the envelope, so a test can serve the
  * same envelope over both paths.
+ *
+ * MSGR-5.4-ANDROID's attachments too: POST /attachments/upload-url mints an id and a presigned-style
+ * `https://blobs.test/<id>` URL, GET /attachments/{id}/download-url answers for a stored object, and [blobTransport]
+ * is the object store — its PUTs and GETs land in the SAME ordered [calls] list (path = the absolute URL,
+ * [Call.bodyLength] = the bytes streamed), so a test sees the API and object-store legs interleaved.
  */
 // detekt ReturnCount: each route handler refuses with an early HTTP answer, as the server's handlers do.
 @Suppress("ReturnCount")
@@ -37,6 +45,10 @@ class FakeRelay {
         val callerAci: String,
         val callerDevice: Int,
         val request: HttpRequest,
+        /** For an object-store PUT: how many bytes the body streamed. */
+        val bodyLength: Long? = null,
+        /** For an object-store PUT: the headers it carried. */
+        val headers: Map<String, String> = emptyMap(),
     ) {
         val method: HttpMethod get() = request.method
         val path: String get() = request.path
@@ -57,6 +69,14 @@ class FakeRelay {
     private val identityKeys = HashMap<String, String>()
     private val mailboxes = HashMap<Pair<String, Int>, ArrayDeque<IncomingEnvelope>>()
     private val scriptedPuts = ArrayDeque<() -> HttpResponse>()
+    private val blobs = HashMap<String, ByteArray>()
+    private val declaredLengths = HashMap<String, Long>()
+
+    /** The object store's contents, by attachment id (tests tamper with them). */
+    val storedBlobs: MutableMap<String, ByteArray> get() = blobs
+
+    /** The status the next object-store PUT answers instead of storing (null: store normally). */
+    var blobPutStatus: Int? = null
 
     /** Every request, in order. */
     val calls = mutableListOf<Call>()
@@ -115,6 +135,41 @@ class FakeRelay {
         }
     }
 
+    /**
+     * The object store as device [deviceId] of [aci] reaches it: absolute URLs, no msgr credential. A PUT must stream
+     * exactly the length the upload URL was minted for, as S3 enforces for a presigned content-length.
+     */
+    fun blobTransport(
+        aci: String,
+        deviceId: Int,
+    ): BlobTransport = object : BlobTransport {
+        override fun put(
+            url: String,
+            headers: Map<String, String>,
+            contentLength: Long,
+            open: () -> InputStream,
+        ): Int {
+            val body = open().use { it.readBytes() }
+            calls += Call(aci, deviceId, HttpRequest(HttpMethod.PUT, url, null, false), body.size.toLong(), headers)
+            val id = url.removePrefix(BLOB_BASE)
+            val declared = declaredLengths[id] ?: return 403
+            blobPutStatus?.let { return it }
+            if (body.size.toLong() != declared || contentLength != declared) return 403
+            blobs[id] = body
+            return 200
+        }
+
+        override fun get(
+            url: String,
+            sink: OutputStream,
+        ): Int {
+            calls += Call(aci, deviceId, HttpRequest(HttpMethod.GET, url, null, false))
+            val body = blobs[url.removePrefix(BLOB_BASE)] ?: return 404
+            sink.write(body)
+            return 200
+        }
+    }
+
     /** Takes every envelope waiting for device [deviceId] of [aci], oldest first. */
     fun drain(
         aci: String,
@@ -150,6 +205,9 @@ class FakeRelay {
             request.method == HttpMethod.GET && request.path == "/messages" -> page(callerAci, callerDevice)
             request.method == HttpMethod.DELETE && parts.size == 2 && parts[0] == "messages" ->
                 deleteEnvelope(callerAci, callerDevice, parts[1])
+            request.method == HttpMethod.POST && request.path == "/attachments/upload-url" -> uploadUrl(request)
+            request.method == HttpMethod.GET && parts.size == 3 && parts[0] == "attachments" ->
+                downloadUrl(parts[1])
             else -> HttpResponse(404, """{"error":{"code":"NOT_FOUND"}}""")
         }
     }
@@ -250,10 +308,35 @@ class FakeRelay {
         }
     }
 
+    private fun uploadUrl(request: HttpRequest): HttpResponse {
+        val length =
+            Regex("""^\{"contentLength":(\d+)}$""").find(request.jsonBody.orEmpty())?.groupValues?.get(1)?.toLong()
+                ?: return HttpResponse(400, """{"error":{"code":"BAD_REQUEST"}}""")
+        if (length !in 1..MAX_ATTACHMENT_BYTES) return HttpResponse(400, """{"error":{"code":"BAD_REQUEST"}}""")
+        val id = UUID.randomUUID().toString()
+        declaredLengths[id] = length
+        return HttpResponse(
+            200,
+            """{"attachmentId":"$id","uploadUrl":"$BLOB_BASE$id","uploadHeaders":{"content-length":"$length"}}""",
+        )
+    }
+
+    private fun downloadUrl(id: String): HttpResponse = if (id in blobs) {
+        HttpResponse(200, """{"downloadUrl":"$BLOB_BASE$id"}""")
+    } else {
+        HttpResponse(404, """{"error":{"code":"NOT_FOUND"}}""")
+    }
+
     private fun IncomingEnvelope.toWire() = WireEnvelope(guid, type, sourceAci, sourceDeviceId, timestamp, content)
 
     /** Reply builders shared with tests that script answers. */
     companion object {
+        /** Where the fake object store's presigned URLs point. */
+        const val BLOB_BASE = "https://blobs.test/"
+
+        /** msgr-server's ATTACHMENT_MAX_BYTES: the largest content-length an upload URL is minted for. */
+        const val MAX_ATTACHMENT_BYTES = 104_857_600L
+
         /** Envelopes per GET /messages page, as MSGR-1.7-SERVER serves them. */
         const val MAILBOX_PAGE = 100
 
@@ -326,6 +409,7 @@ class Party(
     val protocol = TofuInMemorySignalProtocolStore(identity, registrationId)
     val messages = InMemoryMessageStore()
     val http: HttpTransport = relay.transport(aci, deviceId)
+    val blobs: BlobTransport = relay.blobTransport(aci, deviceId)
     val sender = MessageSender(protocol, http, logger)
     val typing = TypingState(clock)
 

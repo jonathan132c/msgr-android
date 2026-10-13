@@ -24,7 +24,7 @@ import java.util.UUID
 
 /** What [MessageReceiver.process] did with one envelope; a value, never an exception, carrying no content. */
 sealed interface ReceiveResult {
-    /** A text message was stored as message [messageId]. */
+    /** A text or attachment message was stored as message [messageId]. */
     data class Stored(
         val messageId: String,
     ) : ReceiveResult
@@ -98,6 +98,8 @@ enum class DecryptFailure {
  * - timerUpdate → the conversation's timer, plus a timer row; like a receipt it never creates a conversation — from
  *   an account with no conversation there is no timer to set, so it is [ReceiveResult.Ignored] (MSGR-11.18-ANDROID);
  * - sentSync (only from this account's own devices) → the text as an outgoing row, status sent;
+ * - attachment (MSGR-5.4-ANDROID) → a Voice, ViewOnce or Attachment row with its pointers Pending, stored like a text
+ *   (same guid transaction, delivery receipt, read when on screen); the download runs later, outside the protocol lock;
  * - anything unreadable → an "Unsupported message" row; the envelope is never dropped. From an account with no
  *   conversation the row lands in a new conversation that is a message request, so content no one can read never
  *   adds a chat to the top of the main list (MSGR-11.18-ANDROID).
@@ -112,7 +114,8 @@ enum class DecryptFailure {
  * Blocking and NOT thread-safe, like [MessageSender]. Logs event names only, never content.
  */
 // detekt LongParameterList: each collaborator is a distinct seam the tests replace; none is optional.
-@Suppress("LongParameterList")
+// TooManyFunctions: one private handler per content kind, which is the dispatch this class exists for.
+@Suppress("LongParameterList", "TooManyFunctions")
 class MessageReceiver(
     private val protocol: SignalProtocolStore,
     private val identities: IdentityVerificationStore,
@@ -160,6 +163,7 @@ class MessageReceiver(
             }
             is Content.TimerUpdate -> onTimer(source, content, now, guid)
             is Content.SentSync -> onSentSync(source, content, now, guid)
+            is Content.Attachment -> onAttachment(source, content, now, guid)
             is Content.Unsupported -> onUnsupported(source, envelope.timestamp, now, guid)
         }
     }
@@ -191,6 +195,37 @@ class MessageReceiver(
                 kind = MessageKind.SafetyNumberChange,
             )
         messages.insertMessage(notice, incoming = false)
+    }
+
+    private fun onAttachment(
+        source: String,
+        document: Content.Attachment,
+        now: Long,
+        guid: String,
+    ): ReceiveResult {
+        val conversation = messages.directConversation(source, now)
+        val kind = attachmentKind(document)
+        val row =
+            MessageRow(
+                id = UUID.randomUUID().toString(),
+                conversationId = conversation.id,
+                senderAci = source,
+                sentAt = document.timestamp,
+                receivedAt = now,
+                body = if (kind == MessageKind.Voice) document.attachments.single().durationMs.toString() else null,
+                status = MessageStatus.Delivered,
+                expireAt = document.expireTimerSeconds?.takeIf { it > 0 }?.let { now + it * MILLIS_PER_SECOND },
+                kind = kind,
+                attachments =
+                document.attachments.mapIndexed { index, pointer ->
+                    StoredAttachment(index, pointer, AttachmentState.Pending)
+                },
+            )
+        if (!messages.insertMessage(row, incoming = true, envelopeGuid = guid)) return ReceiveResult.Duplicate
+        typing.clear(source)
+        sendReceipt(source, ReceiptType.Delivery, listOf(document.timestamp), now)
+        if (isOnScreen(conversation.id)) markRead(conversation, now)
+        return ReceiveResult.Stored(row.id)
     }
 
     private fun onText(
@@ -361,6 +396,16 @@ class MessageReceiver(
         Decrypted.Failed(DecryptFailure.Invalid)
     }
 
+    /** One view-once image is a ViewOnce row, one voice note a Voice row; anything else is an Attachment row. */
+    private fun attachmentKind(document: Content.Attachment): MessageKind {
+        val single = document.attachments.singleOrNull()
+        return when {
+            single != null && single.viewOnce && single.isImage -> MessageKind.ViewOnce
+            single != null && single.isVoice -> MessageKind.Voice
+            else -> MessageKind.Attachment
+        }
+    }
+
     private sealed interface Decrypted {
         class Bytes(
             val bytes: ByteArray,
@@ -386,6 +431,7 @@ private fun Content.sentAt(
     is Content.Text -> timestamp
     is Content.TimerUpdate -> timestamp
     is Content.SentSync -> timestamp
+    is Content.Attachment -> timestamp
     is Content.Typing -> now
     is Content.Receipt -> now
     is Content.Unsupported -> envelopeTimestamp

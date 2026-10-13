@@ -1,0 +1,105 @@
+package app.msgr.core.chatlist
+
+import app.msgr.core.content.AttachmentPointer
+import app.msgr.core.messaging.AttachmentState
+import app.msgr.core.messaging.MessageKind
+import app.msgr.core.messaging.MessageRow
+import app.msgr.core.messaging.StoredAttachment
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Test
+
+/** MSGR-5.4-ANDROID's chat-list previews, end to end through [ChatListFormat.preview] as the chat list renders them. */
+class MessagePreviewTest {
+    private fun pointer(
+        contentType: String,
+        fileName: String? = null,
+        durationMs: Long? = null,
+        viewOnce: Boolean = false,
+    ) = AttachmentPointer(
+        attachmentId = "id",
+        key = ByteArray(32),
+        nonce = ByteArray(12),
+        digest = ByteArray(32),
+        size = 10,
+        contentType = contentType,
+        fileName = fileName,
+        durationMs = durationMs,
+        viewOnce = viewOnce,
+    )
+
+    private fun row(
+        kind: MessageKind,
+        vararg pointers: AttachmentPointer,
+        body: String? = null,
+    ) = MessageRow(
+        id = "m",
+        conversationId = "c",
+        senderAci = "s",
+        sentAt = 1,
+        body = body,
+        kind = kind,
+        attachments = pointers.mapIndexed { i, p -> StoredAttachment(i, p, AttachmentState.Pending) },
+    )
+
+    /** What the chat list shows for [row] arriving from [sender] (null = sent by this device). */
+    private fun line(
+        row: MessageRow,
+        sender: String? = null,
+    ): String {
+        val preview = checkNotNull(MessagePreview.of(row, sender)) { "no preview for ${row.kind}" }
+        val conversation =
+            ConversationRow(
+                id = "c",
+                previewKind = preview.kind.sql,
+                previewText = preview.text,
+                previewMeta = preview.metaJson,
+            )
+        return ChatListFormat.preview(conversation).text
+    }
+
+    @Test
+    fun `a 3-second voice note previews as Voice message 0 03`() {
+        val voice = row(MessageKind.Voice, pointer("audio/mp4", durationMs = 3_000), body = "3000")
+
+        assertEquals("Voice message · 0:03", line(voice, "Mara"), "voice preview")
+    }
+
+    @Test
+    fun `an incoming batch of images previews as Name sent N photos`() {
+        val photos = row(MessageKind.Attachment, pointer("image/jpeg"), pointer("image/png"), pointer("image/jpeg"))
+
+        assertEquals("Mara sent 3 photos", line(photos, "Mara"), "incoming photos")
+        assertEquals("Sent 3 photos", line(photos), "own photos")
+        assertEquals("Mara sent a photo", line(row(MessageKind.Attachment, pointer("image/jpeg")), "Mara"), "one photo")
+    }
+
+    @Test
+    fun `a view-once photo never previews as more than Photo`() {
+        val viewOnce = row(MessageKind.ViewOnce, pointer("image/jpeg", fileName = "beach.jpg", viewOnce = true))
+
+        val preview = checkNotNull(MessagePreview.of(viewOnce, "Mara"))
+
+        assertEquals("Photo", line(viewOnce, "Mara"), "view-once preview")
+        assertEquals(PreviewKind.Text, preview.kind, "view-once preview kind")
+        assertNull(preview.metaJson, "view-once preview meta")
+    }
+
+    @Test
+    fun `a file previews as its name, and a mixed batch as its first file name`() {
+        assertEquals("Lease.pdf", line(row(MessageKind.Attachment, pointer("application/pdf", "Lease.pdf"))), "file")
+        assertEquals(
+            "notes.txt",
+            line(row(MessageKind.Attachment, pointer("image/jpeg"), pointer("text/plain", "notes.txt"))),
+            "mixed batch",
+        )
+        assertEquals("File", line(row(MessageKind.Attachment, pointer("application/pdf"))), "unnamed file")
+    }
+
+    @Test
+    fun `text and unsupported keep their previews and a timer change has none`() {
+        assertEquals("hi", line(row(MessageKind.Text, body = "hi")), "text")
+        assertEquals("Unsupported message", line(row(MessageKind.Unsupported)), "unsupported")
+        assertNull(MessagePreview.of(row(MessageKind.TimerUpdate, body = "60"), null), "timer change")
+    }
+}

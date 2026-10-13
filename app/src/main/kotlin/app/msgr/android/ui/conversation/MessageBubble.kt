@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,10 +26,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -46,7 +41,6 @@ import app.msgr.android.R
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
-import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.conversation.ConversationFormat
 import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageRow
@@ -54,14 +48,14 @@ import app.msgr.core.messaging.MessageStatus
 import kotlin.math.roundToInt
 
 /** Bubble corners: the small "tail" corner sits top-start for incoming and top-end for outgoing (the artboard). */
-private val incomingShape =
+internal val incomingShape =
     RoundedCornerShape(
         topStart = MsgrDimens.bubbleTailCorner,
         topEnd = MsgrDimens.bubbleCorner,
         bottomEnd = MsgrDimens.bubbleCorner,
         bottomStart = MsgrDimens.bubbleCorner,
     )
-private val outgoingShape =
+internal val outgoingShape =
     RoundedCornerShape(
         topStart = MsgrDimens.bubbleCorner,
         topEnd = MsgrDimens.bubbleTailCorner,
@@ -70,12 +64,12 @@ private val outgoingShape =
     )
 
 /**
- * One row of the message list, by kind: timer change, text bubble, unsupported, or an attachment placeholder.
+ * One row of the message list, by kind: timer change, text bubble, unsupported, or — MSGR-5.4-ANDROID — a voice note
+ * ([VoiceBubble]), a view-once photo ([ViewOnceRow]) or photos and files ([AttachmentBubble]). Only dispatches.
  *
  * Only a Text row can be replied to (swipe or the accessibility "Reply" action, MSGR-11.18-ANDROID): a quote carries
- * the quoted message's body, and an Unsupported row has none while a voice placeholder's is its duration in ms — so
- * replying to them would send the peer an empty or meaningless quote. Placeholders get reply back, with a proper
- * quote, when attachments land (MSGR-5.4-ANDROID).
+ * the quoted message's body, and an Unsupported row has none, a voice note's is its duration in ms and a view-once or
+ * attachment row has no text of its own — so replying to them would send the peer an empty or meaningless quote.
  */
 @Composable
 internal fun MessageItem(
@@ -105,7 +99,7 @@ internal fun MessageItem(
     }
 }
 
-/** The bubble or placeholder a non-timer row renders as, with or without the swipe-to-reply wrapper. */
+/** The bubble a non-timer row renders as, with or without the swipe-to-reply wrapper. */
 @Composable
 private fun MessageContent(
     message: MessageRow,
@@ -115,8 +109,9 @@ private fun MessageContent(
     actions: ConversationActions,
 ) {
     when (message.kind) {
-        MessageKind.VoicePlaceholder -> VoicePlaceholder(message, outgoing)
-        MessageKind.ViewOncePlaceholder -> ViewOncePlaceholder(outgoing)
+        MessageKind.Voice -> VoiceBubble(message, outgoing, state.voice, actions)
+        MessageKind.ViewOnce -> ViewOnceRow(message, outgoing, actions)
+        MessageKind.Attachment -> AttachmentBubble(message, outgoing, state.images, format)
         else -> TextBubble(message, outgoing, state, format, actions)
     }
 }
@@ -301,97 +296,6 @@ private fun QuoteBlock(
             Text(text = author, style = MsgrTypography.quote, fontWeight = FontWeight.SemiBold, color = ink)
             Text(text = text, style = MsgrTypography.quote, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-    }
-}
-
-/** A voice note until attachments land (MSGR-5.4-ANDROID): play button, waveform, "0:42 · 1x". */
-@Composable
-private fun VoicePlaceholder(
-    message: MessageRow,
-    outgoing: Boolean,
-) {
-    val duration = ChatListFormat.duration(message.body?.toLongOrNull() ?: 0L)
-    Row(
-        modifier =
-        Modifier
-            .width(MsgrDimens.voiceBubbleWidth)
-            .clip(if (outgoing) outgoingShape else incomingShape)
-            .background(MsgrColors.surface2)
-            .padding(
-                start = MsgrDimens.voiceBubblePadding,
-                top = MsgrDimens.voiceBubblePadding,
-                bottom = MsgrDimens.voiceBubblePadding,
-                end = MsgrDimens.voiceBubbleEndPadding,
-            ),
-        horizontalArrangement = Arrangement.spacedBy(MsgrDimens.voiceGap),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier =
-            Modifier
-                .size(MsgrDimens.composerControlSize)
-                .clip(RoundedCornerShape(MsgrDimens.composerControlCorner))
-                .background(MsgrColors.accent)
-                .clickable(enabled = false, role = Role.Button) {},
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = ConversationIcons.play,
-                contentDescription = stringResource(R.string.conversation_play_voice),
-                tint = MsgrColors.onAccent,
-            )
-        }
-        Row(
-            modifier = Modifier.weight(1f).height(MsgrDimens.waveformHeight),
-            horizontalArrangement = Arrangement.spacedBy(MsgrDimens.waveformBarGap),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            MsgrDimens.waveformBars.forEachIndexed { index, height ->
-                val played = index < MsgrDimens.WAVEFORM_PLAYED_BARS
-                Box(
-                    modifier =
-                    Modifier
-                        .width(MsgrDimens.waveformBarWidth)
-                        .height(height)
-                        .clip(RoundedCornerShape(MsgrDimens.waveformBarCorner))
-                        .background(if (played) MsgrColors.accent else MsgrColors.waveformIdle),
-                )
-            }
-        }
-        Text(
-            text = stringResource(R.string.conversation_voice_meta, duration),
-            style = MsgrTypography.caption,
-            color = MsgrColors.muted,
-        )
-    }
-}
-
-/** A view-once photo until attachments land (MSGR-5.4-ANDROID): a dashed accent pill. */
-@Composable
-private fun ViewOncePlaceholder(outgoing: Boolean) {
-    val corner = with(LocalDensity.current) { MsgrDimens.bubbleCorner.toPx() }
-    Row(
-        modifier =
-        Modifier
-            .height(MsgrDimens.viewOnceHeight)
-            .drawBehind {
-                val dash = MsgrDimens.viewOnceDash.toPx()
-                drawRoundRect(
-                    color = MsgrColors.accent,
-                    cornerRadius = CornerRadius(corner),
-                    style =
-                    Stroke(
-                        width = MsgrDimens.viewOnceBorder.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash)),
-                    ),
-                )
-            }.padding(start = MsgrDimens.viewOnceStartPadding, end = MsgrDimens.viewOnceEndPadding),
-        horizontalArrangement = Arrangement.spacedBy(MsgrDimens.viewOnceGap),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(imageVector = ConversationIcons.viewOnce, contentDescription = null, tint = MsgrColors.accent)
-        val label = if (outgoing) R.string.conversation_view_once_sent else R.string.conversation_view_once
-        Text(text = stringResource(label), style = MsgrTypography.body, color = MsgrColors.accent)
     }
 }
 

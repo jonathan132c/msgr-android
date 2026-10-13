@@ -53,14 +53,25 @@ internal object ConversationIcons {
     /** Pinned banner: the pin. */
     val pin: ImageVector = stroke("pin", MsgrDimens.pinGlyphSize, STROKE, "M9 4h6l-1 6 3 3H7l3-3-1-6zM12 13v7")
 
-    /** Voice-note placeholder: the filled play triangle. */
+    /** Voice note: the filled play triangle. */
     val play: ImageVector =
         ImageVector
             .Builder("play", MsgrDimens.playGlyphSize, MsgrDimens.playGlyphSize, UNITS, UNITS)
             .apply { addPath(pathData = addPathNodes("M8 5l11 7-11 7V5z"), fill = SolidColor(Color.Black)) }
             .build()
 
-    /** View-once placeholder: the circled 1. */
+    /** Voice note playing: the filled pause bars (MSGR-5.4-ANDROID). */
+    val pause: ImageVector =
+        ImageVector
+            .Builder("pause", MsgrDimens.playGlyphSize, MsgrDimens.playGlyphSize, UNITS, UNITS)
+            .apply { addPath(pathData = addPathNodes(PAUSE_BARS), fill = SolidColor(Color.Black)) }
+            .build()
+
+    /** A file attachment: a page with a folded corner (MSGR-5.4-ANDROID). */
+    val file: ImageVector =
+        stroke("file", MsgrDimens.conversationGlyphSize, STROKE, "M7 3h7l5 5v13H7z", "M14 3v5h5")
+
+    /** View-once: the circled 1. */
     val viewOnce: ImageVector =
         stroke("viewOnce", MsgrDimens.viewOnceGlyphSize, STROKE, circle(cx = 12f, cy = 12f, r = 8.5f), "M11 9l1.5-1v8")
 
@@ -104,6 +115,7 @@ internal object ConversationIcons {
     val close: ImageVector = stroke("close", MsgrDimens.pinGlyphSize, STROKE, "M6 6l12 12M18 6L6 18")
 
     private const val UNITS = 24f
+    private const val PAUSE_BARS = "M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"
     private const val STROKE = 1.8f
     private const val VERIFIED_STROKE = 2.2f
     private const val TIMER_STROKE = 2f

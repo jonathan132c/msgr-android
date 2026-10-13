@@ -39,6 +39,7 @@ object ContentCodec {
     const val KIND_TYPING = "typing"
     const val KIND_TIMER_UPDATE = "timerUpdate"
     const val KIND_SENT_SYNC = "sentSync"
+    const val KIND_ATTACHMENT = "attachment"
 
     /** [content] as padded bytes, ready for SessionCipher.encrypt. Throws for [Content.Unsupported]. */
     fun encode(content: Content): ByteArray = pad(encodeJson(content).toByteArray(Charsets.UTF_8))
@@ -114,6 +115,12 @@ object ContentCodec {
                 put("timestamp", content.timestamp)
                 put("content", nestedDocument(content.content))
             }
+            is Content.Attachment -> {
+                put("kind", KIND_ATTACHMENT)
+                put("timestamp", content.timestamp)
+                put("attachments", AttachmentJson.write(content.attachments))
+                content.expireTimerSeconds?.let { put("expireTimerSeconds", it) }
+            }
             is Content.Unsupported -> throw IllegalArgumentException("an Unsupported document cannot be encoded")
         }
     }
@@ -133,6 +140,7 @@ object ContentCodec {
         KIND_TYPING -> readTyping(document)
         KIND_TIMER_UPDATE -> readTimer(document)
         KIND_SENT_SYNC -> readSentSync(document)
+        KIND_ATTACHMENT -> readAttachment(document)
         else -> null
     }
 
@@ -172,6 +180,14 @@ object ContentCodec {
         val timer =
             if (document.containsKey("expireTimerSeconds")) document.int("expireTimerSeconds") ?: return null else null
         return Content.Text(timestamp, body, quote, timer)
+    }
+
+    private fun readAttachment(document: JsonObject): Content? {
+        val timestamp = document.long("timestamp") ?: return null
+        val pointers = AttachmentJson.read(document["attachments"]) ?: return null
+        val timer =
+            if (document.containsKey("expireTimerSeconds")) document.int("expireTimerSeconds") ?: return null else null
+        return Content.Attachment(timestamp, pointers, timer)
     }
 
     private fun readQuote(quote: JsonObject): Quote? {

@@ -96,16 +96,34 @@ object MsgrMigrations {
         }
 
     /**
-     * 0006 (MSGR-2.6-ANDROID): whether the user marked a remote identity key as verified by comparing safety numbers.
+     * 0006 (MSGR-5.4-ANDROID): one row per attachment of a message, in pointer order (`idx`). The pointer's key, nonce
+     * and digest sit here, inside SQLCipher's msgr.db, and nowhere else on the device; `state` is where the download
+     * (or the sender's local copy) stands, and `outbox_file` names the encrypted upload still to delete once sent.
+     */
+    val ATTACHMENTS =
+        Migration(6) { db ->
+            db.execSQL(
+                """CREATE TABLE attachments (
+                    message_id TEXT NOT NULL, idx INT NOT NULL, attachment_id TEXT NOT NULL, key BLOB NOT NULL,
+                    nonce BLOB NOT NULL, digest BLOB NOT NULL, size INT NOT NULL, content_type TEXT NOT NULL,
+                    file_name TEXT, duration_ms INT, view_once INT NOT NULL, width INT, height INT,
+                    state TEXT NOT NULL CHECK(state IN ('pending','ready','failed','viewed')), outbox_file TEXT,
+                    PRIMARY KEY (message_id, idx))""",
+            )
+        }
+
+    /**
+     * 0007 (MSGR-2.6-ANDROID): whether the user marked a remote identity key as verified by comparing safety numbers.
      * Every row starts unverified. Any rewrite of the row for a new or changed key (INSERT OR REPLACE without this
      * column) resets it to 0, which is how a key change clears the flag; confirming the SAME key leaves it alone.
+     * Numbered after 0006 (attachments), which shipped first.
      */
     val IDENTITY_VERIFIED =
-        Migration(6) { db ->
+        Migration(7) { db ->
             db.execSQL("ALTER TABLE identities ADD COLUMN verified INTEGER NOT NULL DEFAULT 0")
         }
 
     /** Every migration, in order; what the app's database opens with. */
     val ALL: List<Migration> =
-        listOf(PROTOCOL_STORES, CONVERSATIONS, SETTINGS, MESSAGES, PROCESSED_ENVELOPES, IDENTITY_VERIFIED)
+        listOf(PROTOCOL_STORES, CONVERSATIONS, SETTINGS, MESSAGES, PROCESSED_ENVELOPES, ATTACHMENTS, IDENTITY_VERIFIED)
 }

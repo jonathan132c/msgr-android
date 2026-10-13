@@ -277,6 +277,62 @@ class TwoPartyMessagingTest {
         assertEquals(MessageKind.UNSUPPORTED_TEXT, bobConversation.previewText, "bob's preview")
     }
 
+    private fun pointer(
+        contentType: String,
+        durationMs: Long? = null,
+        viewOnce: Boolean = false,
+    ) = app.msgr.core.content.AttachmentPointer(
+        attachmentId = "att-${contentType.replace('/', '_')}-$viewOnce",
+        key = ByteArray(32) { 1 },
+        nonce = ByteArray(12) { 2 },
+        digest = ByteArray(32) { 3 },
+        size = 2_048,
+        contentType = contentType,
+        durationMs = durationMs,
+        viewOnce = viewOnce,
+    )
+
+    @Test
+    fun `received attachments are stored Pending as voice, view-once or attachment rows and acknowledged`() {
+        val aliceConversation = alice.messages.directConversation(BOB, now)
+        alice.outbox.enqueue(aliceConversation.id, "hi")
+        alice.sendQueued()
+        bob.pump()
+        alice.pump()
+        val before = relay.putsFrom(BOB, ALICE).size
+
+        val documents =
+            listOf(
+                Content.Attachment(now + 1, listOf(pointer("audio/mp4", durationMs = 3_000))),
+                Content.Attachment(now + 2, listOf(pointer("image/jpeg", viewOnce = true))),
+                Content.Attachment(
+                    now + 3,
+                    listOf(pointer("image/jpeg"), pointer("image/png")),
+                    expireTimerSeconds = 60,
+                ),
+            )
+        documents.forEach { alice.sender.send(BOB, it, it.timestamp) }
+        val results = bob.pump()
+
+        assertTrue(results.all { it is ReceiveResult.Stored }, "attachments processed as $results")
+        val rows = results.map { checkNotNull(bob.messages.message((it as ReceiveResult.Stored).messageId)) }
+        assertEquals(
+            listOf(MessageKind.Voice, MessageKind.ViewOnce, MessageKind.Attachment),
+            rows.map { it.kind },
+            "row kinds",
+        )
+        assertEquals("3000", rows[0].body, "voice row body is its duration")
+        assertEquals(documents.map { it.attachments }, rows.map { r -> r.attachments.map { it.pointer } }, "pointers")
+        val states = rows.flatMap { it.attachments }.map { it.state }
+        assertTrue(states.all { it == AttachmentState.Pending }, "states $states")
+        assertEquals(now + 60_000, rows[2].expireAt, "expire_at of a timed attachment")
+        assertEquals(rows.map { it.id }, bob.messages.pendingDownloads().map { it.id }, "pending downloads")
+        assertEquals(3, relay.putsFrom(BOB, ALICE).size - before, "delivery receipts bob sent")
+
+        alice.sender.send(BOB, documents[0], documents[0].timestamp)
+        assertEquals(listOf(ReceiveResult.Duplicate), bob.pump(), "a repeated voice note")
+    }
+
     /** MSGR-11.18-ANDROID: a timer is a setting of an existing conversation, so from a stranger it creates none. */
     @Test
     fun `a timer update from someone with no conversation creates none and is ignored`() {

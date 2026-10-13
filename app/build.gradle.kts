@@ -342,6 +342,10 @@ dependencies {
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
     implementation(libs.mlkit.barcode.scanning)
+    // Attachments (MSGR-5.4-ANDROID): androidx ExifInterface (Apache-2.0, pure Java, no manifest entries or permissions)
+    // reads a photo's orientation before it is re-encoded, and proves the re-encoded JPEG holds no GPS tag before upload.
+    // It only ever reads in-memory bytes; it never writes a file.
+    implementation(libs.androidx.exifinterface)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     testImplementation(libs.junit.jupiter)

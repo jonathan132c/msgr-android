@@ -104,6 +104,18 @@ class SqlMessageStoreContractTest : MessageStoreContractTest() {
     @Test
     override fun aSafetyNumberChangeNoticeRoundTripsAndIsNeitherPreviewNorUnread() = super.aSafetyNumberChangeNoticeRoundTripsAndIsNeitherPreviewNorUnread()
 
+    @Test
+    override fun attachmentsArePersistedWithTheirRowInPointerOrder() = super.attachmentsArePersistedWithTheirRowInPointerOrder()
+
+    @Test
+    override fun setAttachmentStateMovesOneAttachmentAndPendingDownloadsFollows() = super.setAttachmentStateMovesOneAttachmentAndPendingDownloadsFollows()
+
+    @Test
+    override fun latestMessagesCarriesEachRowsAttachments() = super.latestMessagesCarriesEachRowsAttachments()
+
+    @Test
+    override fun attachmentRowsSetTheirOwnPreviews() = super.attachmentRowsSetTheirOwnPreviews()
+
     private companion object {
         const val KEY_BYTES = 32
     }

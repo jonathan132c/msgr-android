@@ -89,12 +89,13 @@ class LiveDeliveryUpgradeTest {
                         opened += Unit
                     }
 
+                    // Answer the client's close frame (LiveDelivery.resetForTest closes gracefully with 1000) so the
+                    // close handshake completes and MockWebServer.shutdown() can drain its queue instead of giving up.
                     override fun onClosing(
                         webSocket: WebSocket,
                         code: Int,
                         reason: String,
                     ) {
-                        // Complete the peer's close handshake so teardown never leaves a live server socket.
                         webSocket.close(code, reason)
                     }
                 },

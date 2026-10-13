@@ -35,6 +35,7 @@ import app.msgr.android.ui.conversation.ConversationUiState
 import app.msgr.android.ui.conversation.PinnedBanner
 import app.msgr.android.ui.theme.MsgrTheme
 import app.msgr.core.conversation.ConversationFormat
+import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.MessageStatus
 import org.junit.Assert.assertEquals
@@ -160,6 +161,87 @@ class ConversationScreenTest {
         compose.onNodeWithText("Replying to Mara Okafor").assertIsDisplayed()
         compose.onNodeWithContentDescription("Cancel reply").performClick()
         compose.onNode(hasText("Replying to Mara Okafor")).assertDoesNotExist()
+    }
+
+    /**
+     * MSGR-11.18-ANDROID: only a text row can be replied to — a placeholder or Unsupported row has no text to quote,
+     * so swiping it starts no reply.
+     */
+    @Test
+    fun swipingAPlaceholderOrUnsupportedRowQuotesNothing() {
+        val placeholders =
+            ConversationFixture.messages("mara", self).filter {
+                it.kind == MessageKind.VoicePlaceholder || it.kind == MessageKind.ViewOncePlaceholder
+            }
+        val unsupported =
+            MessageRow(
+                id = "unsupported",
+                conversationId = "mara",
+                senderAci = ConversationFixture.MARA_ACI,
+                sentAt = ConversationFixture.at(14, 20),
+                status = MessageStatus.Delivered,
+                kind = MessageKind.Unsupported,
+            )
+        show(seeded(messages = placeholders + unsupported))
+
+        listOf("voice", "viewOnce", "unsupported").forEach {
+            compose.onNodeWithTag(ConversationTags.message(it)).performTouchInput { swipeRight() }
+        }
+
+        compose.waitForIdle()
+        assertEquals("reply targets", emptyList<String>(), replies)
+        compose.onNode(hasText("Replying to", substring = true)).assertDoesNotExist()
+    }
+
+    /**
+     * MSGR-11.18-ANDROID review nit: a full page arriving into an empty screen must not read as "oldest reached"
+     * before the list has measured it (that loaded a second page on open). Only scrolling the oldest row into view
+     * asks for older history.
+     */
+    @Test
+    fun aPageArrivingOnOpenAsksForNoOlderHistoryUntilTheOldestRowIsScrolledTo() {
+        val page =
+            List(100) { i ->
+                MessageRow(
+                    id = "m$i",
+                    conversationId = "mara",
+                    senderAci = ConversationFixture.MARA_ACI,
+                    sentAt = ConversationFixture.at(10, 0) + i * 60_000L,
+                    body = "message $i",
+                    status = MessageStatus.Delivered,
+                )
+            }
+        var reachedOldest = 0
+        var state by mutableStateOf(seeded(messages = emptyList()))
+        compose.setContent {
+            val actions =
+                object : ConversationActions {
+                    override fun onBack() = Unit
+
+                    override fun onComposerChange(text: String) = Unit
+
+                    override fun onSend() = Unit
+
+                    override fun onReply(message: MessageRow) = Unit
+
+                    override fun onCancelReply() = Unit
+
+                    override fun onRetry(message: MessageRow) = Unit
+
+                    override fun onReachedOldest() {
+                        reachedOldest++
+                    }
+                }
+            MsgrTheme { ConversationScreen(state, ComposerState(), actions, ConversationFormat(ZoneOffset.UTC)) }
+        }
+        compose.waitForIdle()
+
+        state = seeded(messages = page)
+        compose.waitForIdle()
+        assertEquals("older-page requests on open", 0, reachedOldest)
+
+        compose.onNodeWithTag(ConversationTags.LIST).performScrollToNode(hasText("message 0"))
+        compose.waitUntil(timeoutMillis = 5_000) { reachedOldest == 1 }
     }
 
     @Test

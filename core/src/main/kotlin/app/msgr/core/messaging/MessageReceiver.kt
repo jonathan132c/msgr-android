@@ -90,11 +90,16 @@ enum class DecryptFailure {
  *
  * - text → stored, and a delivery receipt sent at once; when the conversation is on screen ([isOnScreen]) and
  *   read_receipts allows it, a read receipt too, and the row is marked read;
- * - receipt → this device's named messages move forward, never backwards ([MessageStatus.advance]);
+ * - receipt → this device's named messages move forward, never backwards ([MessageStatus.advance]); it never
+ *   creates a conversation — one from an account with no conversation names nothing and changes nothing
+ *   (MSGR-11.18-ANDROID), rather than adding an empty chat to the list;
  * - typing → the peer's flag in [typing] (auto-clearing after [TYPING_WINDOW_MS] on [clock]);
- * - timerUpdate → the conversation's timer, plus a timer row;
+ * - timerUpdate → the conversation's timer, plus a timer row; like a receipt it never creates a conversation — from
+ *   an account with no conversation there is no timer to set, so it is [ReceiveResult.Ignored] (MSGR-11.18-ANDROID);
  * - sentSync (only from this account's own devices) → the text as an outgoing row, status sent;
- * - anything unreadable → an "Unsupported message" row; the envelope is never dropped.
+ * - anything unreadable → an "Unsupported message" row; the envelope is never dropped. From an account with no
+ *   conversation the row lands in a new conversation that is a message request, so content no one can read never
+ *   adds a chat to the top of the main list (MSGR-11.18-ANDROID).
  *
  * Blocking and NOT thread-safe, like [MessageSender]. Logs event names only, never content.
  */
@@ -132,7 +137,7 @@ class MessageReceiver(
         val guid = envelope.guid
         return when (val content = ContentCodec.decode(plaintext)) {
             is Content.Text -> onText(source, content, now, guid)
-            is Content.Receipt -> onReceipt(source, content, now)
+            is Content.Receipt -> onReceipt(source, content)
             is Content.Typing -> {
                 typing.onReceived(source, content.action, now)
                 ReceiveResult.TypingUpdated
@@ -182,9 +187,9 @@ class MessageReceiver(
     private fun onReceipt(
         source: String,
         receipt: Content.Receipt,
-        now: Long,
     ): ReceiveResult {
-        val conversation = messages.directConversation(source, now)
+        // A receipt can only name messages this device stored, so with no conversation there is nothing to advance.
+        val conversation = messages.findDirectConversation(source) ?: return ReceiveResult.StatusAdvanced(0)
         val target = if (receipt.type == ReceiptType.Read) MessageStatus.Read else MessageStatus.Delivered
         return ReceiveResult.StatusAdvanced(
             messages.advanceStatus(conversation.id, selfAci, receipt.timestamps, target),
@@ -197,7 +202,8 @@ class MessageReceiver(
         now: Long,
         guid: String,
     ): ReceiveResult {
-        val conversation = messages.directConversation(source, now)
+        // A timer is a setting of an existing conversation; with none there is nothing to set (MSGR-11.18-ANDROID).
+        val conversation = messages.findDirectConversation(source) ?: return ReceiveResult.Ignored
         messages.setExpireTimer(conversation.id, timer.expireTimerSeconds)
         val row =
             MessageRow(
@@ -245,7 +251,10 @@ class MessageReceiver(
         guid: String,
     ): ReceiveResult {
         logger?.warn(TAG, "content_unsupported")
-        val conversation = messages.directConversation(source, now)
+        // Never dropped, but from a stranger it only opens a message request, not a main-list chat
+        // (MSGR-11.18-ANDROID).
+        val conversation =
+            messages.findDirectConversation(source) ?: messages.directConversation(source, now, request = true)
         val row =
             MessageRow(
                 id = UUID.randomUUID().toString(),

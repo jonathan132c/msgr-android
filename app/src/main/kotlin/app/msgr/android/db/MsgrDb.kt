@@ -48,6 +48,12 @@ class MsgrDb private constructor(
     val conversations: ConversationDao = ConversationDao(sql)
 
     /**
+     * The messages and outbox tables (MSGR-3.6-ANDROID) as :core's MessageStore: blocking, so every call runs on
+     * [dispatcher] (Messaging wraps it with dbHopping); its conversation changes go through [conversations].
+     */
+    val messages: MessageDao = MessageDao(sql, conversations)
+
+    /**
      * The settings table (MSGR-3.8-ANDROID), the only writer of it; same single-writer [dispatcher] as the rest.
      * Most callers want [privacy], the typed view over it.
      */

@@ -1,0 +1,203 @@
+package app.msgr.core.content
+
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+
+/**
+ * The content document's ONE byte form (MSGR-3.6-ANDROID; the rules and test vectors are docs/content-schema.md,
+ * which iOS reproduces byte for byte): UTF-8 JSON with `v` first, then `kind`, then the fields in the spec table's
+ * order, absent optional fields omitted, no whitespace, non-ASCII as raw UTF-8 and `/` unescaped; zero-padded to
+ * the next multiple of [PADDING_BLOCK] bytes before SessionCipher.encrypt (a document that is already a multiple
+ * gets no padding).
+ *
+ * [decode] never throws: whatever it cannot read becomes [Content.Unsupported], so an envelope is never dropped.
+ * Nothing here logs — a body never leaves this object except as the value it returns.
+ */
+// detekt TooManyFunctions / ReturnCount: one object owns the whole byte contract, and its readers are guard-clause
+// parsers — each missing or mistyped field returns early, which is what turns a bad document into Unsupported.
+@Suppress("TooManyFunctions", "ReturnCount")
+object ContentCodec {
+    /** The only document version this build writes and reads. */
+    const val VERSION = 1
+
+    /** Padded documents are a multiple of this many bytes, so the ciphertext length leaks only a coarse size. */
+    const val PADDING_BLOCK = 160
+
+    /** Wire names of the kinds this build reads and writes. */
+    const val KIND_TEXT = "text"
+    const val KIND_RECEIPT = "receipt"
+    const val KIND_TYPING = "typing"
+    const val KIND_TIMER_UPDATE = "timerUpdate"
+    const val KIND_SENT_SYNC = "sentSync"
+
+    /** [content] as padded bytes, ready for SessionCipher.encrypt. Throws for [Content.Unsupported]. */
+    fun encode(content: Content): ByteArray = pad(encodeJson(content).toByteArray(Charsets.UTF_8))
+
+    /** [content]'s canonical JSON, unpadded. Throws IllegalArgumentException for [Content.Unsupported]. */
+    fun encodeJson(content: Content): String = toJson(content).toString()
+
+    /** Reads a decrypted, padded document: trailing zero bytes are stripped first. */
+    fun decode(padded: ByteArray): Content = decodeJson(String(unpad(padded), Charsets.UTF_8))
+
+    /** Reads one unpadded JSON document; anything this build cannot read is [Content.Unsupported]. */
+    fun decodeJson(json: String): Content {
+        val document =
+            try {
+                Json.parseToJsonElement(json) as? JsonObject
+            } catch (_: SerializationException) {
+                null
+            } ?: return Content.Unsupported(null)
+        val kind = document.string("kind")
+        if (document.long("v") != VERSION.toLong()) return Content.Unsupported(kind)
+        return readKind(kind, document) ?: Content.Unsupported(kind)
+    }
+
+    /** [bytes] zero-padded to the next multiple of [PADDING_BLOCK]; an exact multiple is returned unchanged. */
+    fun pad(bytes: ByteArray): ByteArray {
+        val blocks = (bytes.size + PADDING_BLOCK - 1) / PADDING_BLOCK
+        return bytes.copyOf(maxOf(blocks, 1) * PADDING_BLOCK)
+    }
+
+    /** [padded] without its trailing zero bytes (JSON text never ends in one). */
+    fun unpad(padded: ByteArray): ByteArray {
+        var end = padded.size
+        while (end > 0 && padded[end - 1] == ZERO) end--
+        return padded.copyOf(end)
+    }
+
+    private const val ZERO: Byte = 0
+
+    private fun toJson(content: Content): JsonObject = buildJsonObject {
+        put("v", VERSION)
+        when (content) {
+            is Content.Text -> {
+                put("kind", KIND_TEXT)
+                put("timestamp", content.timestamp)
+                put("body", content.body)
+                content.quote?.let { quote ->
+                    putJsonObject("quote") {
+                        put("timestamp", quote.timestamp)
+                        put("authorAci", quote.authorAci)
+                        put("text", quote.text)
+                    }
+                }
+                content.expireTimerSeconds?.let { put("expireTimerSeconds", it) }
+            }
+            is Content.Receipt -> {
+                put("kind", KIND_RECEIPT)
+                put("type", content.type.wire)
+                putJsonArray("timestamps") { content.timestamps.forEach { add(JsonPrimitive(it)) } }
+            }
+            is Content.Typing -> {
+                put("kind", KIND_TYPING)
+                put("action", content.action.wire)
+                put("timestamp", content.timestamp)
+            }
+            is Content.TimerUpdate -> {
+                put("kind", KIND_TIMER_UPDATE)
+                put("timestamp", content.timestamp)
+                put("expireTimerSeconds", content.expireTimerSeconds)
+            }
+            is Content.SentSync -> {
+                put("kind", KIND_SENT_SYNC)
+                put("destinationAci", content.destinationAci)
+                put("timestamp", content.timestamp)
+                put("content", nestedDocument(content.content))
+            }
+            is Content.Unsupported -> throw IllegalArgumentException("an Unsupported document cannot be encoded")
+        }
+    }
+
+    private fun nestedDocument(json: String): JsonObject = try {
+        Json.parseToJsonElement(json) as? JsonObject
+    } catch (_: SerializationException) {
+        null
+    } ?: throw IllegalArgumentException("sentSync content is not a JSON object")
+
+    private fun readKind(
+        kind: String?,
+        document: JsonObject,
+    ): Content? = when (kind) {
+        KIND_TEXT -> readText(document)
+        KIND_RECEIPT -> readReceipt(document)
+        KIND_TYPING -> readTyping(document)
+        KIND_TIMER_UPDATE -> readTimer(document)
+        KIND_SENT_SYNC -> readSentSync(document)
+        else -> null
+    }
+
+    private fun readTyping(document: JsonObject): Content? {
+        val action = TypingAction.entries.firstOrNull { it.wire == document.string("action") }
+        val timestamp = document.long("timestamp")
+        return if (action != null && timestamp != null) Content.Typing(action, timestamp) else null
+    }
+
+    private fun readTimer(document: JsonObject): Content? {
+        val timestamp = document.long("timestamp")
+        val seconds = document.int("expireTimerSeconds")
+        val valid = timestamp != null && seconds != null && seconds >= 0
+        return if (valid) Content.TimerUpdate(checkNotNull(timestamp), checkNotNull(seconds)) else null
+    }
+
+    private fun readSentSync(document: JsonObject): Content? {
+        val destination = document.string("destinationAci")
+        val timestamp = document.long("timestamp")
+        val inner = document["content"] as? JsonObject
+        return if (destination != null && timestamp != null && inner != null) {
+            Content.SentSync(destination, timestamp, inner.toString())
+        } else {
+            null
+        }
+    }
+
+    private fun readText(document: JsonObject): Content? {
+        val timestamp = document.long("timestamp") ?: return null
+        val body = document.string("body") ?: return null
+        val quote =
+            when (val element = document["quote"]) {
+                null -> null
+                is JsonObject -> readQuote(element) ?: return null
+                else -> return null
+            }
+        val timer =
+            if (document.containsKey("expireTimerSeconds")) document.int("expireTimerSeconds") ?: return null else null
+        return Content.Text(timestamp, body, quote, timer)
+    }
+
+    private fun readQuote(quote: JsonObject): Quote? {
+        val timestamp = quote.long("timestamp") ?: return null
+        val author = quote.string("authorAci") ?: return null
+        val text = quote.string("text") ?: return null
+        return Quote(timestamp, author, text)
+    }
+
+    private fun readReceipt(document: JsonObject): Content? {
+        val type = ReceiptType.entries.firstOrNull { it.wire == document.string("type") } ?: return null
+        val array = document["timestamps"] as? JsonArray ?: return null
+        val timestamps = array.map { (it as? JsonPrimitive)?.takeUnless { p -> p.isString }?.longOrNull ?: return null }
+        return Content.Receipt(type, timestamps)
+    }
+
+    /** A JSON string field; null when absent or not a string. */
+    private fun JsonObject.string(name: String): String? {
+        val primitive = this[name] as? JsonPrimitive
+        return primitive?.takeIf { it.isString }?.content
+    }
+
+    /** A JSON integer field; null when absent, a string, or not an integer. */
+    private fun JsonObject.long(name: String): Long? = number(this[name])?.longOrNull
+
+    private fun JsonObject.int(name: String): Int? = number(this[name])?.intOrNull
+
+    private fun number(element: JsonElement?): JsonPrimitive? = (element as? JsonPrimitive)?.takeUnless { it.isString }
+}

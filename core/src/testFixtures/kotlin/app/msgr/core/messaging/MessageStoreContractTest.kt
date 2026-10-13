@@ -1,0 +1,247 @@
+package app.msgr.core.messaging
+
+import app.msgr.core.content.Quote
+import org.junit.jupiter.api.Test
+
+/**
+ * The message-store CONTRACT (MSGR-3.6-ANDROID): what any [MessageStore] must do for the sender, receiver and outbox
+ * rules to hold. :core runs it against [InMemoryMessageStore]; :app's androidTest runs the SAME methods against
+ * MessageDao over SQLCipher from a JUnit 4 subclass that re-annotates each override — shaped exactly like
+ * ProtocolStoreContractTest: `open` camelCase methods (D8 rejects spaces below API 30) and plain `check`s carrying
+ * the actual values. A JUnit 4 subclass must re-annotate every NEW method here, or the device silently skips it.
+ */
+abstract class MessageStoreContractTest {
+    /** A fresh, empty store. */
+    protected abstract fun newStore(): MessageStore
+
+    private fun outgoing(
+        conversationId: String,
+        sentAt: Long,
+        status: MessageStatus = MessageStatus.Sending,
+    ) = MessageRow(
+        id = "out-$sentAt",
+        conversationId = conversationId,
+        senderAci = SELF,
+        sentAt = sentAt,
+        body = "out $sentAt",
+        status = status,
+    )
+
+    private fun incoming(
+        conversationId: String,
+        sentAt: Long,
+    ) = MessageRow(
+        id = "in-$sentAt",
+        conversationId = conversationId,
+        senderAci = PEER,
+        sentAt = sentAt,
+        receivedAt = sentAt + 1,
+        body = "in $sentAt",
+        status = MessageStatus.Delivered,
+    )
+
+    @Test
+    open fun directConversationIsCreatedOnceAndFoundAgain() {
+        val store = newStore()
+        val first = store.directConversation(PEER, T0)
+        val second = store.directConversation(PEER, T0 + 1)
+
+        check(first.id == second.id) { "a second call made a second conversation: ${first.id} vs ${second.id}" }
+        check(first.peerAci == PEER) { "peer is ${first.peerAci}" }
+        check(store.conversation(first.id)?.expireTimerSeconds == 0) {
+            "a new conversation's timer is ${store.conversation(first.id)?.expireTimerSeconds}"
+        }
+    }
+
+    @Test
+    open fun aMessageRoundTripsEveryColumn() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        val row =
+            MessageRow(
+                id = "m1",
+                conversationId = conversation.id,
+                senderAci = PEER,
+                sentAt = T0,
+                receivedAt = T0 + 5,
+                body = "Did the draft agreement come through? é /",
+                status = MessageStatus.Delivered,
+                quote = Quote(T0 - 10, SELF, "quoted"),
+                editedAt = T0 + 7,
+                expireAt = T0 + 9,
+                kind = MessageKind.Text,
+            )
+
+        check(store.insertMessage(row, incoming = true)) { "insert refused a new row" }
+
+        val read = store.message("m1")
+        check(read == row) { "stored $row, read back $read (quote ${read?.quote}, body equal ${read?.body == row.body})" }
+    }
+
+    @Test
+    open fun aRepeatedIncomingMessageIsIgnored() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        check(store.insertMessage(incoming(conversation.id, T0), incoming = true)) { "first insert refused" }
+
+        val again = store.insertMessage(incoming(conversation.id, T0).copy(id = "other"), incoming = true)
+
+        check(!again) { "the same sender + sentAt was stored twice" }
+        val rows = store.messages(conversation.id)
+        check(rows.size == 1) { "conversation holds ${rows.size} rows: $rows" }
+        val unread = store.conversation(conversation.id)?.unreadCount
+        check(unread == 1) { "unread count $unread after a duplicate" }
+    }
+
+    @Test
+    open fun anIncomingTextBecomesThePreviewAndCountsAsUnread() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+
+        store.insertMessage(incoming(conversation.id, T0 + 100), incoming = true)
+        store.insertMessage(outgoing(conversation.id, T0 + 200), incoming = false)
+
+        val after = checkNotNull(store.conversation(conversation.id))
+        check(after.previewText == "out ${T0 + 200}") { "preview is '${after.previewText}'" }
+        check(after.lastMessageAt == T0 + 200) { "last message at ${after.lastMessageAt}" }
+        check(after.unreadCount == 1) { "unread count ${after.unreadCount}" }
+    }
+
+    @Test
+    open fun messagesComeBackOldestFirst() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        store.insertMessage(outgoing(conversation.id, T0 + 30), incoming = false)
+        store.insertMessage(incoming(conversation.id, T0 + 10), incoming = true)
+        store.insertMessage(outgoing(conversation.id, T0 + 20), incoming = false)
+
+        val order = store.messages(conversation.id).map { it.sentAt - T0 }
+
+        check(order == listOf(10L, 20L, 30L)) { "order is $order" }
+    }
+
+    @Test
+    open fun aStatusNeverMovesBackwards() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        store.insertMessage(outgoing(conversation.id, T0), incoming = false)
+
+        store.advanceStatus("out-$T0", MessageStatus.Sent)
+        store.advanceStatus(conversation.id, SELF, listOf(T0), MessageStatus.Delivered)
+        store.advanceStatus(conversation.id, SELF, listOf(T0), MessageStatus.Read)
+        val late = store.advanceStatus(conversation.id, SELF, listOf(T0), MessageStatus.Delivered)
+        store.advanceStatus("out-$T0", MessageStatus.Sent)
+
+        val status = store.message("out-$T0")?.status
+        check(status == MessageStatus.Read) { "a late delivery/sent moved Read back to $status" }
+        check(late == 0) { "a late delivery reported $late changed rows" }
+    }
+
+    @Test
+    open fun aReceiptOnlyMovesTheNamedMessagesOfThatSender() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        store.insertMessage(outgoing(conversation.id, T0 + 1, MessageStatus.Sent), incoming = false)
+        store.insertMessage(outgoing(conversation.id, T0 + 2, MessageStatus.Sent), incoming = false)
+        store.insertMessage(incoming(conversation.id, T0 + 1), incoming = true)
+
+        val changed = store.advanceStatus(conversation.id, SELF, listOf(T0 + 1), MessageStatus.Delivered)
+
+        check(changed == 1) { "receipt changed $changed rows" }
+        check(store.message("out-${T0 + 2}")?.status == MessageStatus.Sent) {
+            "an unnamed message moved to ${store.message("out-${T0 + 2}")?.status}"
+        }
+        check(store.message("in-${T0 + 1}")?.status == MessageStatus.Delivered) {
+            "the peer's own message moved to ${store.message("in-${T0 + 1}")?.status}"
+        }
+    }
+
+    @Test
+    open fun failedIsStickyUntilRetryAndRetryKeepsSentAt() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        store.insertMessage(outgoing(conversation.id, T0), incoming = false)
+
+        store.advanceStatus("out-$T0", MessageStatus.Failed)
+        store.advanceStatus(conversation.id, SELF, listOf(T0), MessageStatus.Delivered)
+        val stuck = store.message("out-$T0")?.status
+        check(stuck == MessageStatus.Failed) { "a receipt moved a failed message to $stuck" }
+
+        check(store.retryFailed("out-$T0")) { "retryFailed refused a failed message" }
+        val retried = checkNotNull(store.message("out-$T0"))
+        check(retried.status == MessageStatus.Sending) { "after retry the status is ${retried.status}" }
+        check(retried.sentAt == T0) { "retry changed sent_at to ${retried.sentAt}" }
+        check(!store.retryFailed("out-$T0")) { "retryFailed accepted a message that is not failed" }
+    }
+
+    @Test
+    open fun aSentMessageNeverBecomesFailed() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        store.insertMessage(outgoing(conversation.id, T0, MessageStatus.Sent), incoming = false)
+
+        val status = store.advanceStatus("out-$T0", MessageStatus.Failed)
+
+        check(status == MessageStatus.Sent) { "a sent message became $status" }
+    }
+
+    @Test
+    open fun markIncomingReadReturnsEachUnreadTimestampOnceAndClearsTheCount() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        store.insertMessage(incoming(conversation.id, T0 + 2), incoming = true)
+        store.insertMessage(incoming(conversation.id, T0 + 1), incoming = true)
+        store.insertMessage(outgoing(conversation.id, T0 + 3), incoming = false)
+
+        val first = store.markIncomingRead(conversation.id, PEER)
+        val second = store.markIncomingRead(conversation.id, PEER)
+
+        check(first == listOf(T0 + 1, T0 + 2)) { "first markIncomingRead returned $first" }
+        check(second.isEmpty()) { "second markIncomingRead returned $second" }
+        check(store.message("in-${T0 + 1}")?.status == MessageStatus.Read) { "row not read" }
+        val unread = store.conversation(conversation.id)?.unreadCount
+        check(unread == 0) { "unread count is $unread" }
+    }
+
+    @Test
+    open fun theExpireTimerIsStoredOnTheConversation() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+
+        store.setExpireTimer(conversation.id, WEEK_SECONDS)
+
+        val timer = store.conversation(conversation.id)?.expireTimerSeconds
+        check(timer == WEEK_SECONDS) { "timer is $timer" }
+    }
+
+    @Test
+    open fun theOutboxHandsOutDueRowsEarliestFirst() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        listOf(30L, 10L, 20L).forEach { offset ->
+            store.insertMessage(outgoing(conversation.id, T0 + offset), incoming = false)
+            store.putOutbox(OutboxEntry("out-${T0 + offset}", attempts = 0, nextAttemptAt = T0 + offset))
+        }
+
+        val due = store.dueOutbox(T0 + 25).map { it.messageId }
+        check(due == listOf("out-${T0 + 10}", "out-${T0 + 20}")) { "due at +25: $due" }
+        check(store.nextOutboxAttemptAt() == T0 + 10) { "next attempt at ${store.nextOutboxAttemptAt()}" }
+
+        store.putOutbox(OutboxEntry("out-${T0 + 10}", attempts = 2, nextAttemptAt = T0 + 40))
+        check(store.outbox("out-${T0 + 10}") == OutboxEntry("out-${T0 + 10}", 2, T0 + 40)) {
+            "replaced entry reads ${store.outbox("out-${T0 + 10}")}"
+        }
+        store.removeOutbox("out-${T0 + 20}")
+        store.removeOutbox("out-${T0 + 30}")
+        check(store.nextOutboxAttemptAt() == T0 + 40) { "next attempt after removals ${store.nextOutboxAttemptAt()}" }
+        store.removeOutbox("out-${T0 + 10}")
+        check(store.nextOutboxAttemptAt() == null) { "empty outbox reports ${store.nextOutboxAttemptAt()}" }
+    }
+
+    private companion object {
+        const val T0 = 1_700_000_000_000L
+        const val WEEK_SECONDS = 604_800
+        const val SELF = "00000000-0000-4000-8000-00000000000a"
+        const val PEER = "00000000-0000-4000-8000-00000000000b"
+    }
+}

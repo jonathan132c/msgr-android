@@ -1,0 +1,232 @@
+package app.msgr.android.db
+
+import android.database.Cursor
+import androidx.sqlite.db.SupportSQLiteDatabase
+import app.msgr.core.chatlist.ConversationRow
+import app.msgr.core.content.Quote
+import app.msgr.core.messaging.MessageKind
+import app.msgr.core.messaging.MessageRow
+import app.msgr.core.messaging.MessageStatus
+import app.msgr.core.messaging.MessageStore
+import app.msgr.core.messaging.OutboxEntry
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
+
+/**
+ * msgr.db's messages and outbox tables (migration 0004, MSGR-3.6-ANDROID) as :core's [MessageStore], so the
+ * sender, receiver and outbox rules run unchanged over SQLCipher; held equal to the in-memory store by
+ * MessageStoreContractTest (androidTest SqlMessageStoreContractTest).
+ *
+ * The [MessageStore] calls are BLOCKING and must run on [MsgrDb.dispatcher], the one writer — :app's Messaging wraps
+ * this class so every call from the protocol code hops there. Conversation changes (preview, unread count, timer) go
+ * through [conversations], which stays the only writer of that table and re-emits its own Flows. Every write here
+ * bumps [version], so [observeMessages] re-queries; like ConversationDao, nothing else may write these tables.
+ */
+// detekt TooManyFunctions: it implements the MessageStore seam, which is one interface on purpose.
+@Suppress("TooManyFunctions")
+class MessageDao internal constructor(
+    private val sql: SupportSQLiteDatabase,
+    private val conversations: ConversationDao,
+) : MessageStore {
+    private val version = MutableStateFlow(0L)
+
+    /** [conversationId]'s messages, oldest first, re-emitted after every write (the conversation screen). */
+    fun observeMessages(conversationId: String): Flow<List<MessageRow>> = version.map {
+        withContext(MsgrDb.dispatcher) { messages(conversationId) }
+    }
+
+    override fun conversation(id: String): ConversationRow? = conversations.conversationNow(id)
+
+    override fun directConversation(
+        peerAci: String,
+        now: Long,
+    ): ConversationRow = conversations.directConversationNow(peerAci, now)
+
+    override fun insertMessage(
+        row: MessageRow,
+        incoming: Boolean,
+    ): Boolean {
+        val duplicate =
+            sql
+                .query(
+                    """SELECT 1 FROM messages WHERE id = ? OR
+                        (conversation_id = ? AND sender_aci = ? AND sent_at = ? AND kind = ?) LIMIT 1""",
+                    arrayOf<Any?>(row.id, row.conversationId, row.senderAci, row.sentAt, row.kind.sql),
+                ).use { it.moveToFirst() }
+        if (duplicate) return false
+        sql.execSQL(
+            """INSERT INTO messages (id, conversation_id, sender_aci, sent_at, received_at, body, status,
+                quote_author_aci, quote_sent_at, quote_text, edited_at, expire_at, kind)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            arrayOf<Any?>(
+                row.id,
+                row.conversationId,
+                row.senderAci,
+                row.sentAt,
+                row.receivedAt,
+                row.body,
+                row.status?.sql,
+                row.quote?.authorAci,
+                row.quote?.timestamp,
+                row.quote?.text,
+                row.editedAt,
+                row.expireAt,
+                row.kind.sql,
+            ),
+        )
+        changed()
+        if (row.kind == MessageKind.Text || row.kind == MessageKind.Unsupported) {
+            val preview = row.body ?: MessageKind.UNSUPPORTED_TEXT
+            conversations.recordMessageNow(row.conversationId, preview, row.sentAt, incoming)
+        }
+        return true
+    }
+
+    override fun message(id: String): MessageRow? = sql
+        .query("$SELECT_MESSAGES WHERE id = ?", arrayOf<Any?>(id))
+        .use { if (it.moveToFirst()) it.toMessage() else null }
+
+    override fun messages(conversationId: String): List<MessageRow> = sql
+        .query("$SELECT_MESSAGES WHERE conversation_id = ? ORDER BY sent_at, rowid", arrayOf<Any?>(conversationId))
+        .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toMessage()) } }
+
+    override fun advanceStatus(
+        id: String,
+        target: MessageStatus,
+    ): MessageStatus? {
+        val row = message(id) ?: return null
+        val next = row.status?.advance(target) ?: target
+        if (next != row.status) setStatus(id, next)
+        return next
+    }
+
+    override fun advanceStatus(
+        conversationId: String,
+        senderAci: String,
+        sentAts: Collection<Long>,
+        target: MessageStatus,
+    ): Int {
+        val named = sentAts.toSet()
+        var changed = 0
+        messages(conversationId)
+            .filter { it.senderAci == senderAci && it.sentAt in named }
+            .forEach { row ->
+                val next = row.status?.advance(target) ?: target
+                if (next != row.status) {
+                    setStatus(row.id, next)
+                    changed++
+                }
+            }
+        return changed
+    }
+
+    override fun retryFailed(id: String): Boolean {
+        if (message(id)?.status != MessageStatus.Failed) return false
+        setStatus(id, MessageStatus.Sending)
+        return true
+    }
+
+    override fun markIncomingRead(
+        conversationId: String,
+        peerAci: String,
+    ): List<Long> {
+        val unread = messages(conversationId).filter { it.senderAci == peerAci && it.status == MessageStatus.Delivered }
+        unread.forEach { setStatus(it.id, MessageStatus.Read) }
+        conversations.clearUnreadNow(conversationId)
+        return unread.map { it.sentAt }
+    }
+
+    override fun setExpireTimer(
+        conversationId: String,
+        seconds: Int,
+    ) = conversations.setExpireTimerNow(conversationId, seconds)
+
+    override fun putOutbox(entry: OutboxEntry) {
+        sql.execSQL(
+            "INSERT OR REPLACE INTO outbox (message_id, attempts, next_attempt_at) VALUES (?, ?, ?)",
+            arrayOf<Any?>(entry.messageId, entry.attempts, entry.nextAttemptAt),
+        )
+    }
+
+    override fun outbox(messageId: String): OutboxEntry? = sql
+        .query("$SELECT_OUTBOX WHERE message_id = ?", arrayOf<Any?>(messageId))
+        .use { if (it.moveToFirst()) it.toOutbox() else null }
+
+    override fun dueOutbox(now: Long): List<OutboxEntry> = sql
+        .query("$SELECT_OUTBOX WHERE next_attempt_at <= ? ORDER BY next_attempt_at, message_id", arrayOf<Any?>(now))
+        .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toOutbox()) } }
+
+    override fun nextOutboxAttemptAt(): Long? = sql
+        .query("SELECT MIN(next_attempt_at) FROM outbox")
+        .use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null }
+
+    override fun removeOutbox(messageId: String) {
+        sql.execSQL("DELETE FROM outbox WHERE message_id = ?", arrayOf<Any?>(messageId))
+    }
+
+    private fun setStatus(
+        id: String,
+        status: MessageStatus,
+    ) {
+        sql.execSQL("UPDATE messages SET status = ? WHERE id = ?", arrayOf<Any?>(status.sql, id))
+        changed()
+    }
+
+    private fun changed() = version.update { it + 1 }
+
+    private companion object {
+        const val SELECT_MESSAGES =
+            """SELECT id, conversation_id, sender_aci, sent_at, received_at, body, status, quote_author_aci,
+                quote_sent_at, quote_text, edited_at, expire_at, kind FROM messages"""
+        const val SELECT_OUTBOX = "SELECT message_id, attempts, next_attempt_at FROM outbox"
+
+        fun Cursor.stringOrNull(index: Int): String? = if (isNull(index)) null else getString(index)
+
+        fun Cursor.longOrNull(index: Int): Long? = if (isNull(index)) null else getLong(index)
+
+        fun Cursor.toMessage(): MessageRow {
+            val quoteAuthor = stringOrNull(Col.QUOTE_AUTHOR)
+            val quoteSentAt = longOrNull(Col.QUOTE_SENT_AT)
+            return MessageRow(
+                id = getString(Col.ID),
+                conversationId = getString(Col.CONVERSATION),
+                senderAci = getString(Col.SENDER),
+                sentAt = getLong(Col.SENT_AT),
+                receivedAt = longOrNull(Col.RECEIVED_AT),
+                body = stringOrNull(Col.BODY),
+                status = MessageStatus.fromSql(stringOrNull(Col.STATUS)),
+                quote =
+                if (quoteAuthor != null && quoteSentAt != null) {
+                    Quote(quoteSentAt, quoteAuthor, stringOrNull(Col.QUOTE_TEXT).orEmpty())
+                } else {
+                    null
+                },
+                editedAt = longOrNull(Col.EDITED_AT),
+                expireAt = longOrNull(Col.EXPIRE_AT),
+                kind = MessageKind.fromSql(stringOrNull(Col.KIND)),
+            )
+        }
+
+        fun Cursor.toOutbox(): OutboxEntry = OutboxEntry(getString(0), getInt(1), getLong(2))
+    }
+
+    /** Column positions of [SELECT_MESSAGES]. */
+    private object Col {
+        const val ID = 0
+        const val CONVERSATION = 1
+        const val SENDER = 2
+        const val SENT_AT = 3
+        const val RECEIVED_AT = 4
+        const val BODY = 5
+        const val STATUS = 6
+        const val QUOTE_AUTHOR = 7
+        const val QUOTE_SENT_AT = 8
+        const val QUOTE_TEXT = 9
+        const val EDITED_AT = 10
+        const val EXPIRE_AT = 11
+        const val KIND = 12
+    }
+}

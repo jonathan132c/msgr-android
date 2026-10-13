@@ -35,8 +35,12 @@ object PreKeySync {
     @Suppress("InjectDispatcher")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    // One refresh at a time across every trigger (foreground, registration, later MSGR-3.7's WebSocket connect).
-    private val mutex = Mutex()
+    /**
+     * The ONE protocol lock: one refresh at a time across every trigger (foreground, registration, later MSGR-3.7's
+     * WebSocket connect), and — since MSGR-3.6-ANDROID — shared with Messaging's sends and decrypts, so a session or
+     * a one-time pre-key is never touched by two operations at once.
+     */
+    internal val mutex = Mutex()
 
     /** Runs [sync] in the background each time the whole app comes to the foreground (ProcessLifecycleOwner). */
     fun foregroundObserver(context: Context): DefaultLifecycleObserver {

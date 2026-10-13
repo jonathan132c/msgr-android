@@ -57,6 +57,29 @@ object MsgrMigrations {
             db.execSQL("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)")
         }
 
+    /**
+     * 0004 (MSGR-3.6-ANDROID): messages and the outbox of messages still being sent. `kind` says how a row renders
+     * (text, a timer change, an unsupported document, a placeholder); incoming rows are 'delivered' until read. The
+     * conversation gains its disappearing-message timer (0 = off) as a NEW column, so 0002 stays as shipped. Numbered
+     * after 0003 (settings), which shipped first.
+     */
+    val MESSAGES =
+        Migration(4) { db ->
+            listOf(
+                """CREATE TABLE messages (
+                    id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, sender_aci TEXT NOT NULL,
+                    sent_at INT NOT NULL, received_at INT, body TEXT,
+                    status TEXT CHECK(status IN ('sending','sent','delivered','read','failed')),
+                    quote_author_aci TEXT, quote_sent_at INT, quote_text TEXT, edited_at INT, expire_at INT,
+                    kind TEXT NOT NULL DEFAULT 'text')""",
+                "CREATE INDEX messages_by_conversation ON messages (conversation_id, sent_at)",
+                "CREATE INDEX messages_by_sender ON messages (sender_aci, sent_at)",
+                """CREATE TABLE outbox (
+                    message_id TEXT PRIMARY KEY, attempts INT NOT NULL DEFAULT 0, next_attempt_at INT NOT NULL)""",
+                "ALTER TABLE conversations ADD COLUMN expire_timer_seconds INT NOT NULL DEFAULT 0",
+            ).forEach { db.execSQL(it) }
+        }
+
     /** Every migration, in order; what the app's database opens with. */
-    val ALL: List<Migration> = listOf(PROTOCOL_STORES, CONVERSATIONS, SETTINGS)
+    val ALL: List<Migration> = listOf(PROTOCOL_STORES, CONVERSATIONS, SETTINGS, MESSAGES)
 }

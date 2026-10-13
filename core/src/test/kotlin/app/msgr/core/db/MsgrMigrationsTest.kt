@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class MsgrMigrationsTest {
-    /** Records statements only; migrations 0002 and 0003 need no reads. */
+    /** Records statements only; migrations 0002..0004 need no reads. */
     private class RecordingSql : SqlExecutor {
         val statements = mutableListOf<String>()
 
@@ -23,6 +23,8 @@ class MsgrMigrationsTest {
 
     private fun run0002(): List<String> = RecordingSql().also { MsgrMigrations.CONVERSATIONS.apply(it) }.statements
 
+    private fun run0004(): List<String> = RecordingSql().also { MsgrMigrations.MESSAGES.apply(it) }.statements
+
     @Test
     fun `0002 is the second migration`() {
         val second = MsgrMigrations.ALL[1]
@@ -32,13 +34,14 @@ class MsgrMigrationsTest {
     }
 
     @Test
-    fun `0003 is the third migration and ALL stays contiguous`() {
+    fun `0003 is settings and 0004 is messages, and ALL stays contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals(listOf(1, 2, 3), versions, "shipped versions $versions")
+        assertEquals(listOf(1, 2, 3, 4), versions, "shipped versions $versions")
+        assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         val last = MsgrMigrations.ALL.last()
-        assertEquals(MsgrMigrations.SETTINGS, last, "last migration $last")
-        assertEquals(3, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        assertEquals(MsgrMigrations.MESSAGES, last, "last migration $last")
+        assertEquals(4, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
     }
 
     @Test
@@ -50,6 +53,47 @@ class MsgrMigrationsTest {
             statements,
             "0003 ran $statements",
         )
+    }
+
+    @Test
+    fun `0004 creates messages with every column, the status check and both indexes`() {
+        val statements = run0004()
+        val create = statements.single { it.startsWith("CREATE TABLE messages") }
+        val columns =
+            listOf(
+                "id TEXT PRIMARY KEY",
+                "conversation_id TEXT NOT NULL",
+                "sender_aci TEXT NOT NULL",
+                "sent_at INT NOT NULL",
+                "received_at INT",
+                "body TEXT",
+                "status TEXT CHECK(status IN ('sending','sent','delivered','read','failed'))",
+                "quote_author_aci TEXT",
+                "quote_sent_at INT",
+                "quote_text TEXT",
+                "edited_at INT",
+                "expire_at INT",
+                "kind TEXT NOT NULL DEFAULT 'text'",
+            )
+        columns.forEach { column -> assertTrue(create.contains(column), "messages lacks '$column': $create") }
+        listOf(
+            "CREATE INDEX messages_by_conversation ON messages (conversation_id, sent_at)",
+            "CREATE INDEX messages_by_sender ON messages (sender_aci, sent_at)",
+        ).forEach { index -> assertTrue(index in statements, "missing '$index' in $statements") }
+    }
+
+    @Test
+    fun `0004 creates the outbox and adds the conversation timer without touching 0002`() {
+        val statements = run0004()
+        val outbox = statements.single { it.startsWith("CREATE TABLE outbox") }
+
+        listOf("message_id TEXT PRIMARY KEY", "attempts INT NOT NULL DEFAULT 0", "next_attempt_at INT NOT NULL")
+            .forEach { column -> assertTrue(outbox.contains(column), "outbox lacks '$column': $outbox") }
+        assertTrue(
+            "ALTER TABLE conversations ADD COLUMN expire_timer_seconds INT NOT NULL DEFAULT 0" in statements,
+            "no timer column in $statements",
+        )
+        assertTrue(run0002().none { "expire_timer_seconds" in it }, "0002 was edited")
     }
 
     @Test

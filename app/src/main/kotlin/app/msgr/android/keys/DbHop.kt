@@ -35,20 +35,31 @@ internal suspend fun <T> refreshOffDb(
  * Blocking; call it only from a thread that is NOT [dbDispatcher]'s, or it deadlocks. A store exception
  * propagates unwrapped, exactly as a direct call would throw it.
  */
-// detekt SpreadOperator: Method.invoke takes the call's arguments as varargs; the copy is a few references per call.
-@Suppress("SpreadOperator")
 internal fun dbHoppingStore(
     real: MsgrPreKeyStore,
     dbDispatcher: CoroutineDispatcher,
-): MsgrPreKeyStore = Proxy.newProxyInstance(
-    MsgrPreKeyStore::class.java.classLoader,
-    arrayOf(MsgrPreKeyStore::class.java),
-) { _, method, args ->
-    runBlocking(dbDispatcher) {
-        try {
-            method.invoke(real, *args.orEmpty())
-        } catch (e: InvocationTargetException) {
-            throw e.targetException
+): MsgrPreKeyStore = dbHopping(MsgrPreKeyStore::class.java, real, dbDispatcher)
+
+/**
+ * [real] seen through interface [type] with every call run on [dbDispatcher] — [dbHoppingStore] for any blocking
+ * store seam (MSGR-3.6-ANDROID's MessageStore too). Same rule: never call it from [dbDispatcher]'s own thread.
+ */
+// detekt SpreadOperator: Method.invoke takes the call's arguments as varargs; the copy is a few references per call.
+@Suppress("SpreadOperator")
+internal fun <T : Any> dbHopping(
+    type: Class<T>,
+    real: T,
+    dbDispatcher: CoroutineDispatcher,
+): T {
+    val proxy =
+        Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, args ->
+            runBlocking(dbDispatcher) {
+                try {
+                    method.invoke(real, *args.orEmpty())
+                } catch (e: InvocationTargetException) {
+                    throw e.targetException
+                }
+            }
         }
-    }
-} as MsgrPreKeyStore
+    return checkNotNull(type.cast(proxy)) { "proxy is not a ${type.simpleName}" }
+}

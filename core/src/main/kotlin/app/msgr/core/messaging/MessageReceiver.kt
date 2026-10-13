@@ -1,0 +1,308 @@
+package app.msgr.core.messaging
+
+import app.msgr.core.chatlist.ConversationRow
+import app.msgr.core.content.Content
+import app.msgr.core.content.ContentCodec
+import app.msgr.core.content.ReceiptType
+import app.msgr.core.log.Logger
+import org.signal.libsignal.protocol.DuplicateMessageException
+import org.signal.libsignal.protocol.InvalidKeyException
+import org.signal.libsignal.protocol.InvalidKeyIdException
+import org.signal.libsignal.protocol.InvalidMessageException
+import org.signal.libsignal.protocol.InvalidVersionException
+import org.signal.libsignal.protocol.LegacyMessageException
+import org.signal.libsignal.protocol.NoSessionException
+import org.signal.libsignal.protocol.SessionCipher
+import org.signal.libsignal.protocol.SignalProtocolAddress
+import org.signal.libsignal.protocol.UntrustedIdentityException
+import org.signal.libsignal.protocol.message.PreKeySignalMessage
+import org.signal.libsignal.protocol.message.SignalMessage
+import org.signal.libsignal.protocol.state.SignalProtocolStore
+import java.util.Base64
+import java.util.UUID
+
+/** What [MessageReceiver.process] did with one envelope; a value, never an exception, carrying no content. */
+sealed interface ReceiveResult {
+    /** A text message was stored as message [messageId]. */
+    data class Stored(
+        val messageId: String,
+    ) : ReceiveResult
+
+    /** The envelope repeated a message already stored; nothing changed. */
+    data object Duplicate : ReceiveResult
+
+    /** A receipt moved [rows] of this device's own messages forward. */
+    data class StatusAdvanced(
+        val rows: Int,
+    ) : ReceiveResult
+
+    /** The peer's typing flag was set or cleared. */
+    data object TypingUpdated : ReceiveResult
+
+    /** The conversation's disappearing-message timer changed (and a timer row was stored). */
+    data object TimerUpdated : ReceiveResult
+
+    /** An unreadable document was stored as "Unsupported message" row [messageId]. */
+    data class Unsupported(
+        val messageId: String,
+    ) : ReceiveResult
+
+    /** Valid but not for this device to act on (e.g. a sentSync from someone else); nothing stored. */
+    data object Ignored : ReceiveResult
+
+    /** libsignal could not decrypt it; nothing is stored here (quarantine is MSGR-3.7-ANDROID's). */
+    data class DecryptFailed(
+        val reason: DecryptFailure,
+    ) : ReceiveResult
+}
+
+/** Why an envelope did not decrypt. */
+enum class DecryptFailure {
+    /** No sender (sealed sender is not supported), not base64, or not a libsignal message. */
+    Malformed,
+
+    /** The ratchet already consumed this message's key: a replay. */
+    Duplicate,
+
+    /** The sender's identity key changed and is not trusted. */
+    UntrustedIdentity,
+
+    /** A SignalMessage for a session this device does not have. */
+    NoSession,
+
+    /** Any other libsignal refusal (bad MAC, unknown pre-key id, invalid key). */
+    Invalid,
+}
+
+/**
+ * Decrypts and applies one incoming envelope (MSGR-3.6-ANDROID). A [EnvelopeType.PREKEY] envelope is a
+ * PreKeySignalMessage; every other type is a SignalMessage (iOS tags everything it sends as ciphertext). Then, by
+ * content kind:
+ *
+ * - text → stored, and a delivery receipt sent at once; when the conversation is on screen ([isOnScreen]) and
+ *   read_receipts allows it, a read receipt too, and the row is marked read;
+ * - receipt → this device's named messages move forward, never backwards ([MessageStatus.advance]);
+ * - typing → the peer's flag in [typing] (auto-clearing after [TYPING_WINDOW_MS] on [clock]);
+ * - timerUpdate → the conversation's timer, plus a timer row;
+ * - sentSync (only from this account's own devices) → the text as an outgoing row, status sent;
+ * - anything unreadable → an "Unsupported message" row; the envelope is never dropped.
+ *
+ * Blocking and NOT thread-safe, like [MessageSender]. Logs event names only, never content.
+ */
+// detekt LongParameterList: each collaborator is a distinct seam the tests replace; none is optional.
+@Suppress("LongParameterList")
+class MessageReceiver(
+    private val protocol: SignalProtocolStore,
+    private val messages: MessageStore,
+    private val sender: ContentSender,
+    private val typing: TypingState,
+    private val prefs: MessagingPrefs,
+    private val selfAci: String,
+    private val clock: () -> Long,
+    private val isOnScreen: (conversationId: String) -> Boolean = { false },
+    private val logger: Logger? = null,
+) {
+    /** Decrypts [envelope] and applies its content. */
+    // detekt ReturnCount: two guard clauses (no sender, no plaintext), each a typed result, then the dispatch.
+    @Suppress("ReturnCount")
+    fun process(envelope: IncomingEnvelope): ReceiveResult {
+        val source = envelope.sourceAci ?: return ReceiveResult.DecryptFailed(DecryptFailure.Malformed)
+        val address = SignalProtocolAddress(source, envelope.sourceDeviceId ?: PRIMARY_DEVICE_ID)
+        val plaintext =
+            when (val decrypted = decrypt(address, envelope)) {
+                is Decrypted.Bytes -> decrypted.bytes
+                is Decrypted.Failed -> {
+                    logger?.warn(TAG, "decrypt_failed")
+                    return ReceiveResult.DecryptFailed(decrypted.reason)
+                }
+            }
+        val now = clock()
+        return when (val content = ContentCodec.decode(plaintext)) {
+            is Content.Text -> onText(source, content, now)
+            is Content.Receipt -> onReceipt(source, content, now)
+            is Content.Typing -> {
+                typing.onReceived(source, content.action, now)
+                ReceiveResult.TypingUpdated
+            }
+            is Content.TimerUpdate -> onTimer(source, content, now)
+            is Content.SentSync -> onSentSync(source, content, now)
+            is Content.Unsupported -> onUnsupported(source, envelope.timestamp, now)
+        }
+    }
+
+    private fun onText(
+        source: String,
+        text: Content.Text,
+        now: Long,
+    ): ReceiveResult {
+        val conversation = messages.directConversation(source, now)
+        val row =
+            MessageRow(
+                id = UUID.randomUUID().toString(),
+                conversationId = conversation.id,
+                senderAci = source,
+                sentAt = text.timestamp,
+                receivedAt = now,
+                body = text.body,
+                status = MessageStatus.Delivered,
+                quote = text.quote,
+                expireAt = text.expireTimerSeconds?.takeIf { it > 0 }?.let { now + it * MILLIS_PER_SECOND },
+            )
+        if (!messages.insertMessage(row, incoming = true)) return ReceiveResult.Duplicate
+        typing.clear(source)
+        sendReceipt(source, ReceiptType.Delivery, listOf(text.timestamp), now)
+        if (isOnScreen(conversation.id)) markRead(conversation, now)
+        return ReceiveResult.Stored(row.id)
+    }
+
+    /** The conversation is on screen: its unread messages are read, and the peer hears so when the setting allows. */
+    private fun markRead(
+        conversation: ConversationRow,
+        now: Long,
+    ) {
+        val peer = conversation.peerAci ?: return
+        val read = messages.markIncomingRead(conversation.id, peer)
+        if (read.isNotEmpty() && prefs.readReceipts()) sendReceipt(peer, ReceiptType.Read, read, now)
+    }
+
+    private fun onReceipt(
+        source: String,
+        receipt: Content.Receipt,
+        now: Long,
+    ): ReceiveResult {
+        val conversation = messages.directConversation(source, now)
+        val target = if (receipt.type == ReceiptType.Read) MessageStatus.Read else MessageStatus.Delivered
+        return ReceiveResult.StatusAdvanced(
+            messages.advanceStatus(conversation.id, selfAci, receipt.timestamps, target),
+        )
+    }
+
+    private fun onTimer(
+        source: String,
+        timer: Content.TimerUpdate,
+        now: Long,
+    ): ReceiveResult {
+        val conversation = messages.directConversation(source, now)
+        messages.setExpireTimer(conversation.id, timer.expireTimerSeconds)
+        val row =
+            MessageRow(
+                id = UUID.randomUUID().toString(),
+                conversationId = conversation.id,
+                senderAci = source,
+                sentAt = timer.timestamp,
+                receivedAt = now,
+                body = timer.expireTimerSeconds.toString(),
+                kind = MessageKind.TimerUpdate,
+            )
+        messages.insertMessage(row, incoming = true)
+        return ReceiveResult.TimerUpdated
+    }
+
+    private fun onSentSync(
+        source: String,
+        sync: Content.SentSync,
+        now: Long,
+    ): ReceiveResult {
+        // Only this account's own other devices may tell it what it sent.
+        val inner = ContentCodec.decodeJson(sync.content)
+        if (source != selfAci || inner !is Content.Text) return ReceiveResult.Ignored
+        val conversation = messages.directConversation(sync.destinationAci, now)
+        val row =
+            MessageRow(
+                id = UUID.randomUUID().toString(),
+                conversationId = conversation.id,
+                senderAci = selfAci,
+                sentAt = inner.timestamp,
+                receivedAt = now,
+                body = inner.body,
+                status = MessageStatus.Sent,
+                quote = inner.quote,
+            )
+        val stored = messages.insertMessage(row, incoming = false)
+        return if (stored) ReceiveResult.Stored(row.id) else ReceiveResult.Duplicate
+    }
+
+    private fun onUnsupported(
+        source: String,
+        sentAt: Long,
+        now: Long,
+    ): ReceiveResult {
+        logger?.warn(TAG, "content_unsupported")
+        val conversation = messages.directConversation(source, now)
+        val row =
+            MessageRow(
+                id = UUID.randomUUID().toString(),
+                conversationId = conversation.id,
+                senderAci = source,
+                sentAt = sentAt,
+                receivedAt = now,
+                status = MessageStatus.Delivered,
+                kind = MessageKind.Unsupported,
+            )
+        return if (messages.insertMessage(row, incoming = true)) {
+            ReceiveResult.Unsupported(row.id)
+        } else {
+            ReceiveResult.Duplicate
+        }
+    }
+
+    private fun sendReceipt(
+        peerAci: String,
+        type: ReceiptType,
+        timestamps: List<Long>,
+        now: Long,
+    ) {
+        // A lost receipt only leaves the peer's tick behind; it is never worth failing the message that caused it.
+        val result = sender.send(peerAci, Content.Receipt(type, timestamps), now)
+        if (result != SendResult.Sent) logger?.warn(TAG, "receipt_send_failed")
+    }
+
+    private fun decrypt(
+        address: SignalProtocolAddress,
+        envelope: IncomingEnvelope,
+    ): Decrypted = try {
+        val bytes = Base64.getDecoder().decode(envelope.content)
+        val cipher = SessionCipher(protocol, address)
+        val plaintext =
+            if (envelope.type == EnvelopeType.PREKEY) {
+                cipher.decrypt(PreKeySignalMessage(bytes))
+            } else {
+                cipher.decrypt(SignalMessage(bytes))
+            }
+        Decrypted.Bytes(plaintext)
+    } catch (_: IllegalArgumentException) {
+        Decrypted.Failed(DecryptFailure.Malformed)
+    } catch (_: DuplicateMessageException) {
+        Decrypted.Failed(DecryptFailure.Duplicate)
+    } catch (_: UntrustedIdentityException) {
+        Decrypted.Failed(DecryptFailure.UntrustedIdentity)
+    } catch (_: NoSessionException) {
+        Decrypted.Failed(DecryptFailure.NoSession)
+    } catch (_: InvalidMessageException) {
+        Decrypted.Failed(DecryptFailure.Invalid)
+    } catch (_: InvalidKeyIdException) {
+        Decrypted.Failed(DecryptFailure.Invalid)
+    } catch (_: InvalidKeyException) {
+        Decrypted.Failed(DecryptFailure.Invalid)
+    } catch (_: InvalidVersionException) {
+        Decrypted.Failed(DecryptFailure.Invalid)
+    } catch (_: LegacyMessageException) {
+        Decrypted.Failed(DecryptFailure.Invalid)
+    }
+
+    private sealed interface Decrypted {
+        class Bytes(
+            val bytes: ByteArray,
+        ) : Decrypted
+
+        class Failed(
+            val reason: DecryptFailure,
+        ) : Decrypted
+    }
+
+    private companion object {
+        const val TAG = "msgr.receive"
+        const val PRIMARY_DEVICE_ID = 1
+        const val MILLIS_PER_SECOND = 1000L
+    }
+}

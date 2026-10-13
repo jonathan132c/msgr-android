@@ -88,6 +88,15 @@ class LiveDeliveryUpgradeTest {
                     ) {
                         opened += Unit
                     }
+
+                    override fun onClosing(
+                        webSocket: WebSocket,
+                        code: Int,
+                        reason: String,
+                    ) {
+                        // Complete the peer's close handshake so teardown never leaves a live server socket.
+                        webSocket.close(code, reason)
+                    }
                 },
             )
         }

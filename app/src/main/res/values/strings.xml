@@ -187,4 +187,10 @@
     <string name="app_lock_open_settings">Open device settings</string>
     <string name="app_lock_open_failed">msgr could not open its data on this device.</string>
     <string name="app_lock_retry">Try again</string>
+
+    <!-- Live delivery notifications (MSGR-3.7-ANDROID). The generic pair is all a locked app (or a hidden lock-screen
+         notification) ever shows: no sender, no body. -->
+    <string name="notification_channel_messages">Messages</string>
+    <string name="notification_generic_title">msgr</string>
+    <string name="notification_new_message">New message</string>
 </resources>

@@ -127,14 +127,38 @@ interface MessageStore {
     ): ConversationRow
 
     /**
-     * Inserts [row]. Returns false, changing nothing, when the conversation already holds a message of the same
+     * Inserts [row]. Returns false, changing nothing else, when the conversation already holds a message of the same
      * kind from the same sender at the same sentAt (a re-delivered envelope). A Text or Unsupported row becomes the
      * conversation's preview; an [incoming] one also adds one to its unread count.
+     *
+     * With an [envelopeGuid] (MSGR-3.7-ANDROID) the guid is recorded as processed in the SAME transaction as the
+     * insert — and recorded too when the insert is refused as a duplicate — so a crash can never leave a stored
+     * message whose envelope would be decrypted (and acked) a second time.
      */
     fun insertMessage(
         row: MessageRow,
         incoming: Boolean,
+        envelopeGuid: String? = null,
     ): Boolean
+
+    /** True once envelope [guid] was recorded by [recordProcessed] or [insertMessage] (MSGR-3.7-ANDROID). */
+    fun isProcessed(guid: String): Boolean
+
+    /**
+     * Records envelope [guid] as processed at [processedAt]; [quarantined] marks one that did not decrypt and was
+     * acknowledged anyway. Insert-or-ignore: a guid already recorded keeps its first row, so a second call is a no-op.
+     */
+    fun recordProcessed(
+        guid: String,
+        processedAt: Long,
+        quarantined: Boolean,
+    )
+
+    /** True when envelope [guid] was recorded as quarantined (did not decrypt). */
+    fun isQuarantined(guid: String): Boolean
+
+    /** Deletes every processed-envelope row older than [cutoff] (processed_at < cutoff); returns how many. */
+    fun pruneProcessedBefore(cutoff: Long): Int
 
     /** The message [id], or null. */
     fun message(id: String): MessageRow?

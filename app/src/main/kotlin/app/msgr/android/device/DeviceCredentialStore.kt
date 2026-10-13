@@ -26,14 +26,25 @@ import java.util.Base64
  * plaintext. Since MSGR-3.3-ANDROID it also holds msgr.db's Keystore-WRAPPED database key, and the identity key
  * pair + registration id only until MsgrDb moves them into the protocol store's key_meta on first open.
  */
+// detekt TooManyFunctions: the ONLY reader/writer of msgr.device by design (every key in one file, one MasterKey);
+// MSGR-3.7-ANDROID's invalid flag belongs with the credential it qualifies.
+@Suppress("TooManyFunctions")
 class DeviceCredentialStore private constructor(
     private val prefs: SharedPreferences,
 ) {
-    /** True once a registration has completed on this install; decides chat shell vs phone screen at launch. */
-    fun exists(): Boolean = prefs.contains(KEY_ACI) && prefs.contains(KEY_PASSWORD)
+    /**
+     * True once a registration has completed on this install and the server has not refused the credential since
+     * ([markInvalid]); decides chat shell vs phone screen at launch.
+     */
+    fun exists(): Boolean = !isInvalid() && prefs.contains(KEY_ACI) && prefs.contains(KEY_PASSWORD)
 
-    /** The stored credential, or null before registration. */
+    /**
+     * The stored credential, or null before registration — and null once the server refused it ([markInvalid]), so
+     * Messaging, the pre-key refresh, the outbox, live delivery and push registration all go quiet until the device
+     * registers again.
+     */
     fun load(): DeviceCredentials? {
+        if (isInvalid()) return null
         val aci = prefs.getString(KEY_ACI, null)
         val password = prefs.getString(KEY_PASSWORD, null)
         val deviceId = prefs.getInt(KEY_DEVICE_ID, NO_DEVICE_ID).takeIf { it != NO_DEVICE_ID }
@@ -58,7 +69,10 @@ class DeviceCredentialStore private constructor(
         it != NO_REGISTRATION_ID
     }
 
-    /** Persists a completed registration atomically (commit, not apply: the caller navigates on success). */
+    /**
+     * Persists a completed registration atomically (commit, not apply: the caller navigates on success). Clears any
+     * [markInvalid] flag: a fresh registration is a credential the server just accepted.
+     */
     // lint UseKtx: core-ktx's SharedPreferences.edit discards commit()'s Boolean, and that Boolean is this
     // function's contract (the flow navigates only on a confirmed write).
     @SuppressLint("UseKtx")
@@ -73,7 +87,20 @@ class DeviceCredentialStore private constructor(
         .putString(KEY_PASSWORD, credentials.password)
         .putString(KEY_IDENTITY_KEY_PAIR, Base64.getEncoder().encodeToString(identityKeyPair))
         .putInt(KEY_REGISTRATION_ID, registrationId)
+        .remove(KEY_INVALID)
         .commit()
+        .also { saved -> if (saved) CredentialState.clear() }
+
+    /**
+     * Records that the server refused this credential (MSGR-3.7-ANDROID: a 401 on the WebSocket upgrade). From then on
+     * [exists] is false and [load] null until [save] stores a new registration; the stored values stay, so nothing
+     * else (msgr.db's wrapped key) is lost.
+     */
+    @SuppressLint("UseKtx") // same reason as save(): the commit() result is returned
+    fun markInvalid(): Boolean = prefs.edit().putBoolean(KEY_INVALID, true).commit()
+
+    /** True once [markInvalid] ran and no registration has been saved since. */
+    fun isInvalid(): Boolean = prefs.getBoolean(KEY_INVALID, false)
 
     /**
      * Removes the identity key pair and registration id once MSGR-3.3-ANDROID's MsgrDb has copied them into msgr.db's
@@ -117,6 +144,7 @@ class DeviceCredentialStore private constructor(
         .remove(KEY_PASSWORD)
         .remove(KEY_IDENTITY_KEY_PAIR)
         .remove(KEY_REGISTRATION_ID)
+        .remove(KEY_INVALID)
         .commit()
 
     /** Removes msgr.db's wrapped key; only for a database that is being deleted with it (MsgrDb). */
@@ -138,6 +166,7 @@ class DeviceCredentialStore private constructor(
         private const val KEY_REGISTRATION_ID = "device.registrationId"
         private const val KEY_DB_KEY_WRAPPED = "db.key.wrapped"
         private const val KEY_DB_KEY_IV = "db.key.iv"
+        private const val KEY_INVALID = "device.invalid"
         private const val NO_DEVICE_ID = 0
         private const val NO_REGISTRATION_ID = 0
 

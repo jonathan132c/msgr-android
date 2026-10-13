@@ -80,6 +80,21 @@ object MsgrMigrations {
             ).forEach { db.execSQL(it) }
         }
 
+    /**
+     * 0005 (MSGR-3.7-ANDROID): the guid of every envelope already processed, so a replay (the same envelope over the
+     * socket and again from GET /messages, or redelivered after a lost ack) is acknowledged without a second decrypt.
+     * `quarantined` marks an envelope that did not decrypt and was acked anyway (the server cannot help). The age
+     * index serves the 30-day prune on start.
+     */
+    val PROCESSED_ENVELOPES =
+        Migration(5) { db ->
+            listOf(
+                """CREATE TABLE processed_envelopes (
+                    guid TEXT PRIMARY KEY, processed_at INT NOT NULL, quarantined INT NOT NULL DEFAULT 0)""",
+                "CREATE INDEX processed_envelopes_age ON processed_envelopes (processed_at)",
+            ).forEach { db.execSQL(it) }
+        }
+
     /** Every migration, in order; what the app's database opens with. */
-    val ALL: List<Migration> = listOf(PROTOCOL_STORES, CONVERSATIONS, SETTINGS, MESSAGES)
+    val ALL: List<Migration> = listOf(PROTOCOL_STORES, CONVERSATIONS, SETTINGS, MESSAGES, PROCESSED_ENVELOPES)
 }

@@ -143,3 +143,50 @@ Expected observation:
 
 Record: date, device model + Android version, TalkBack version, app commit, and the outcome of each expected
 observation in the PR.
+
+## MSGR-3.7-ANDROID — background wake
+
+Protects: a message sent to a backgrounded app wakes it through FCM (the push carries no content — only
+`data["wake"] = "1"`), the app fetches and decrypts the envelope itself (GET /messages) and posts a notification with
+the sender and body, without ever writing the body or the envelope guid to the system log. The unit tests pin the
+fetch, ack and dedupe rules (`MailboxFetcherTest`, `LiveDeliveryDedupTest`, `WebSocketClientTest`) and the
+instrumented test pins the socket upgrade (`LiveDeliveryUpgradeTest`), but not a real FCM delivery, Doze, or what the
+platform and Firebase log on our behalf — this step does.
+
+Preconditions:
+
+- Two **real devices** (not emulators; FCM on emulators is unreliable), USB debugging on for device A, a **debug**
+  build installed on A (`./gradlew :app:installDebug`; debug is the build whose `MsgrLogger` writes to logcat, so it is
+  the stricter test), built with a **real** `app/google-services.json` for the Firebase project the server sends
+  through (a build carrying the committed placeholder never receives a push).
+- A server at the build's `MSGR_BASE_URL` running MSGR-1.7-SERVER (WebSocket + mailbox) and MSGR-1.8-SERVER (push wake)
+  with FCM credentials configured.
+- Device A registered as account A, with notifications allowed (accept the prompt on first open of the chat list);
+  device B registered as account B, which has already exchanged one message with A (so A shows B's name).
+- A stopwatch, and a distinctive message body you have never sent before, e.g. `wake-check-<today's date>`.
+
+Actions:
+
+1. On device A, open msgr, then press **Home** to background it. Wait **40 s** (past the 30 s socket grace, so the
+   socket is closed and only a push can deliver).
+2. Capture logcat filtered to the app's pid only:
+   `adb logcat -c && adb logcat --pid=$(adb shell pidof -s app.msgr.android) | tee msgr-3.7-logcat.txt`
+   (if the process was killed in the background, `pidof` prints nothing: start the capture unfiltered with
+   `adb logcat | tee msgr-3.7-logcat.txt` and filter by the pid shown in the first msgr line).
+3. On device B, send the distinctive body to account A and start the stopwatch.
+4. On device A, watch the status bar; stop the stopwatch when the notification appears. Tap it.
+5. Repeat steps 1-4 with **Settings → Privacy → App lock** on (authenticate when asked).
+6. Stop the capture. Find the envelope guid in the server's log (or its database) for that delivery, then search the
+   capture for both secrets:
+   `grep -n -e 'wake-check-' -e '<envelope guid>' msgr-3.7-logcat.txt`
+
+Expected observation:
+
+- At step 4 a notification appears **within 10 s** of the send, titled with B's name and showing the body; tapping it
+  opens msgr on the conversation with B (after the app-lock prompt, if on).
+- At step 5 the notification reads only "msgr" / "New message": no sender, no body.
+- The `grep` at step 6 prints nothing and exits 1: logcat contains **neither the message body nor the envelope guid**.
+  Lines from the app's own tags, if any, are constant event names only.
+
+Record: date, both device models + Android versions, app commit, server commit, the stopwatch readings, and the grep
+exit code in the PR or release notes.

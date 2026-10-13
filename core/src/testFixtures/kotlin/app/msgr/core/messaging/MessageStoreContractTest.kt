@@ -301,7 +301,69 @@ abstract class MessageStoreContractTest {
         check(store.nextOutboxAttemptAt() == null) { "empty outbox reports ${store.nextOutboxAttemptAt()}" }
     }
 
+    @Test
+    open fun anEnvelopeGuidIsRecordedWithItsInsert() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        check(!store.isProcessed(GUID)) { "a fresh store already knows $GUID" }
+
+        val inserted = store.insertMessage(incoming(conversation.id, T0), incoming = true, envelopeGuid = GUID)
+
+        check(inserted) { "insert with a guid refused a new row" }
+        check(store.isProcessed(GUID)) { "the guid was not recorded with its insert" }
+        check(!store.isQuarantined(GUID)) { "a stored envelope reads as quarantined" }
+        check(!store.isProcessed(OTHER_GUID)) { "an unrelated guid reads as processed" }
+    }
+
+    @Test
+    open fun aDuplicateInsertStillRecordsItsGuid() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        store.insertMessage(incoming(conversation.id, T0), incoming = true)
+
+        val again =
+            store.insertMessage(
+                incoming(conversation.id, T0).copy(id = "other"),
+                incoming = true,
+                envelopeGuid = GUID,
+            )
+
+        check(!again) { "the duplicate was stored" }
+        check(store.isProcessed(GUID)) { "a refused duplicate did not record its guid" }
+        val rows = store.messages(conversation.id).size
+        check(rows == 1) { "conversation holds $rows rows" }
+    }
+
+    @Test
+    open fun recordProcessedKeepsTheFirstRowAndItsQuarantineFlag() {
+        val store = newStore()
+
+        store.recordProcessed(GUID, T0, quarantined = true)
+        store.recordProcessed(GUID, T0 + 1, quarantined = false)
+        store.recordProcessed(OTHER_GUID, T0, quarantined = false)
+
+        check(store.isProcessed(GUID)) { "quarantined guid not recorded" }
+        check(store.isQuarantined(GUID)) { "a second record overwrote the quarantine flag" }
+        check(!store.isQuarantined(OTHER_GUID)) { "a clean guid reads as quarantined" }
+        check(store.pruneProcessedBefore(T0 + 1) == 2) { "the first row's processed_at was replaced" }
+    }
+
+    @Test
+    open fun pruneDeletesOnlyRowsOlderThanTheCutoff() {
+        val store = newStore()
+        store.recordProcessed(GUID, T0 - 1, quarantined = false)
+        store.recordProcessed(OTHER_GUID, T0, quarantined = true)
+
+        val pruned = store.pruneProcessedBefore(T0)
+
+        check(pruned == 1) { "pruned $pruned rows" }
+        check(!store.isProcessed(GUID)) { "a row older than the cutoff survived" }
+        check(store.isProcessed(OTHER_GUID)) { "a row AT the cutoff was pruned" }
+    }
+
     private companion object {
+        const val GUID = "0f9c3a52-6b1e-4d7a-9e2f-1a2b3c4d5e6f"
+        const val OTHER_GUID = "7d1e2f30-4a5b-4c6d-8e7f-90a1b2c3d4e5"
         const val T0 = 1_700_000_000_000L
         const val WEEK_SECONDS = 604_800
         const val SELF = "00000000-0000-4000-8000-00000000000a"

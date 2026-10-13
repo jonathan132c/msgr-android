@@ -410,6 +410,12 @@ class PreKeyManager(
         /** key_meta: epoch ms of the last successful refresh (the hourly throttle). */
         const val META_LAST_REFRESH_AT = "last_refresh_at"
 
+        /**
+         * key_meta: the FCM token the server last accepted (PUT /accounts/push answered 204), so an unchanged token is
+         * never sent again (MSGR-3.7-ANDROID's PushTokenRegistrar).
+         */
+        const val META_PUSH_TOKEN = "push_token"
+
         /** key_meta: set (epoch ms) once the initial upload succeeded; absent means refresh() retries it. */
         const val META_INITIAL_UPLOAD_DONE = "initial_upload_done"
 

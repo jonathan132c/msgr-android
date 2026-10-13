@@ -16,6 +16,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,8 +39,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import app.msgr.android.db.MsgrDb
+import app.msgr.android.device.CredentialState
 import app.msgr.android.keys.PreKeySync
 import app.msgr.android.log.MsgrLogger
+import app.msgr.android.push.PushSync
 import app.msgr.android.registration.RegistrationDependencies
 import app.msgr.android.registration.RegistrationFlowState
 import app.msgr.android.registration.RegistrationStep
@@ -121,6 +124,17 @@ fun MsgrNavHost(
     val act: (suspend () -> RegistrationStep) -> Unit = { action ->
         scope.launch(Dispatchers.Main.immediate) { navController.goTo(action()) }
     }
+    // MSGR-3.7-ANDROID: the server refused the credential (401 on the socket upgrade) — leave whatever is on screen for
+    // the re-register screen, with nothing to go Back to.
+    val invalidated by CredentialState.invalidated.collectAsState()
+    LaunchedEffect(invalidated) {
+        if (invalidated && navController.currentDestination?.route?.startsWith(REGISTER_PREFIX) != true) {
+            navController.navigate(MsgrRoutes.REGISTER_PHONE) {
+                popUpTo(navController.graph.id) { inclusive = true }
+                launchSingleTop = true
+            }
+        }
+    }
     NavHost(navController = navController, startDestination = start) {
         composable(MsgrRoutes.REGISTER_PHONE) {
             PhoneScreen(state = flow, onSubmit = { number, iso -> act { flow.submitPhone(number, iso) } })
@@ -148,8 +162,9 @@ fun MsgrNavHost(
 /**
  * Opens msgr.db in the background once the device is registered (MSGR-3.3-ANDROID), which moves the identity key
  * pair out of the preferences into the encrypted protocol store, then publishes this device's pre-keys
- * (MSGR-3.4-ANDROID: the initial upload right after registration; a no-op refresh when it ran within the hour). A
- * failure is logged as an event, not shown: the next open or foreground retries.
+ * (MSGR-3.4-ANDROID: the initial upload right after registration; a no-op refresh when it ran within the hour), then
+ * registers the FCM token (MSGR-3.7-ANDROID). A failure is logged as an event, not shown: the next open or foreground
+ * retries.
  */
 @Composable
 private fun OpenProtocolDatabase() {
@@ -159,6 +174,8 @@ private fun OpenProtocolDatabase() {
             MsgrDb.warm(context)
             // After warm: the upload signs with the identity read from key_meta. Never throws; logs its failures.
             PreKeySync.sync(context)
+            // MSGR-3.7-ANDROID: register the FCM token right after registration too. Never throws; logs its failures.
+            PushSync.syncCurrent(context)
         } catch (e: CancellationException) {
             throw e
         } catch (
@@ -171,6 +188,9 @@ private fun OpenProtocolDatabase() {
 }
 
 private const val DB_LOG_TAG = "msgr.db"
+
+/** Every registration route starts with this ("register/phone", "register/code", "register/lock"). */
+private const val REGISTER_PREFIX = "register/"
 
 @Composable
 private fun rememberDefaultRegistrationDependencies(): RegistrationDependencies {
@@ -252,6 +272,7 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
         }
     }
     if (composing) NewConversation(navController, onClose = { composing = false })
+    NotificationEffects(navController)
 }
 
 @Composable

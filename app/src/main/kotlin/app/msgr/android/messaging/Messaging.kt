@@ -14,6 +14,8 @@ import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.content.Content
 import app.msgr.core.content.Quote
 import app.msgr.core.content.ReceiptType
+import app.msgr.core.messaging.EnvelopeOutcome
+import app.msgr.core.messaging.EnvelopeProcessor
 import app.msgr.core.messaging.IncomingEnvelope
 import app.msgr.core.messaging.MessageReceiver
 import app.msgr.core.messaging.MessageRow
@@ -125,14 +127,7 @@ object Messaging {
         val clock: () -> Long = System::currentTimeMillis
         val sender = MessageSender(protocol, MsgrHttp, MsgrLogger)
         val typing = TypingState(clock).also { it.onChange = { typingChanges.update { v -> v + 1 } } }
-        return MessagingRuntime(
-            db = db,
-            selfAci = selfAci,
-            settings = settings,
-            settingsScope = settingsScope,
-            messages = messages,
-            sender = sender,
-            receiver =
+        val receiver =
             MessageReceiver(
                 protocol,
                 messages,
@@ -143,7 +138,22 @@ object Messaging {
                 clock,
                 { it == visible.value },
                 MsgrLogger,
-            ),
+            )
+        // MSGR-3.7-ANDROID: the one idempotent door for socket and mailbox envelopes. Guids older than 30 days are
+        // pruned once per runtime (each process start, or a reopened database); a failure is logged, never thrown.
+        // Launched, not awaited: protocolWork waits for the protocol lock, which a foreground pre-key refresh can hold
+        // across a network call, and the runtime (the conversation screen's selfAci) must not wait behind it.
+        val processor = EnvelopeProcessor(receiver, messages, clock, MsgrLogger)
+        scope.launch { guarded("envelope_prune_failed") { protocolWork { processor.pruneOnStart() } } }
+        return MessagingRuntime(
+            db = db,
+            selfAci = selfAci,
+            settings = settings,
+            settingsScope = settingsScope,
+            messages = messages,
+            sender = sender,
+            receiver = receiver,
+            processor = processor,
             outbox = Outbox(messages, sender, selfAci, clock),
             typingSender =
             TypingSender(settings, clock) { peer, content ->
@@ -206,6 +216,7 @@ class MessagingRuntime internal constructor(
     private val messages: MessageStore,
     private val sender: MessageSender,
     private val receiver: MessageReceiver,
+    private val processor: EnvelopeProcessor,
     private val outbox: Outbox,
     private val typingSender: TypingSender,
     private val typing: TypingState,
@@ -267,10 +278,19 @@ class MessagingRuntime internal constructor(
         }
     }
 
-    /** Decrypts and applies one delivered envelope — the seam MSGR-3.7-ANDROID's WebSocket and pull feed. */
-    suspend fun receive(envelope: IncomingEnvelope): ReceiveResult {
-        val result = Messaging.protocolWork { receiver.process(envelope) }
-        return result
+    /** Decrypts and applies one envelope without the guid bookkeeping (tests; live delivery uses [processEnvelope]). */
+    suspend fun receive(envelope: IncomingEnvelope): ReceiveResult = Messaging.protocolWork {
+        receiver.process(envelope)
+    }
+
+    /**
+     * One envelope from the WebSocket or GET /messages (MSGR-3.7-ANDROID): the guid check, the decrypt and the guid
+     * record run as ONE protocolWork block under the protocol lock, so the socket, a foreground drain and an FCM wake
+     * delivering the same guid at once still decrypt it once. Ack means the envelope may be acknowledged. Never call it
+     * from inside protocolWork (the lock is not reentrant) or on MsgrDb.dispatcher.
+     */
+    suspend fun processEnvelope(envelope: IncomingEnvelope): EnvelopeOutcome = Messaging.protocolWork {
+        processor.process(envelope)
     }
 
     /** Sends every due outbox row; returns when the next one is due (epoch ms), or null when the outbox is empty. */

@@ -89,6 +89,18 @@ class SqlMessageStoreContractTest : MessageStoreContractTest() {
     @Test
     override fun theOutboxHandsOutDueRowsEarliestFirst() = super.theOutboxHandsOutDueRowsEarliestFirst()
 
+    @Test
+    override fun anEnvelopeGuidIsRecordedWithItsInsert() = super.anEnvelopeGuidIsRecordedWithItsInsert()
+
+    @Test
+    override fun aDuplicateInsertStillRecordsItsGuid() = super.aDuplicateInsertStillRecordsItsGuid()
+
+    @Test
+    override fun recordProcessedKeepsTheFirstRowAndItsQuarantineFlag() = super.recordProcessedKeepsTheFirstRowAndItsQuarantineFlag()
+
+    @Test
+    override fun pruneDeletesOnlyRowsOlderThanTheCutoff() = super.pruneDeletesOnlyRowsOlderThanTheCutoff()
+
     private companion object {
         const val KEY_BYTES = 32
     }

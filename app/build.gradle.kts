@@ -6,6 +6,19 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.detekt)
     alias(libs.plugins.ktlint)
+    // MSGR-3.7-ANDROID: turns app/google-services.json into Firebase's string resources (FCM wake). Security: it adds
+    // no permission or component itself; firebase-messaging's merged manifest is documented in AndroidManifest.xml.
+    alias(libs.plugins.google.services)
+}
+
+// Firebase config (MSGR-3.7-ANDROID). The real app/google-services.json is gitignored: CI's release job writes it from
+// a secret, a developer drops in their own. Without it, the committed placeholder (dummy project "msgr-placeholder") is
+// copied in at configuration time so `./gradlew build check` stays green on a clean clone, in CI and in a worktree. A
+// placeholder build boots fine but never receives a push — and verifyFirebaseConfig below refuses to sign one.
+val firebasePlaceholderProjectId = "msgr-placeholder"
+val googleServicesJson: File = file("google-services.json")
+if (!googleServicesJson.exists()) {
+    rootProject.file("config/firebase/google-services.placeholder.json").copyTo(googleServicesJson)
 }
 
 // Server endpoint + TLS pin, both from gradle.properties (overridable with -P). Security-relevant:
@@ -37,7 +50,9 @@ android {
         // Play needs a monotonic versionCode: the nightly passes its run number as -PMSGR_VERSION_CODE.
         versionCode = providers.gradleProperty("MSGR_VERSION_CODE").map(String::toInt).getOrElse(1)
         versionName = "0.1.0"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // MsgrTestRunner (androidTest) grants POST_NOTIFICATIONS before any test starts (MSGR-3.7-ANDROID), so the API 33+
+        // permission dialog can never cover a Compose screen under test.
+        testInstrumentationRunner = "app.msgr.android.MsgrTestRunner"
 
         buildConfigField("String", "MSGR_BASE_URL", "\"${msgrBaseUrl.get()}\"")
         buildConfigField("String", "MSGR_PUBLIC_BASE_URL", "\"${msgrPublicBaseUrl.get()}\"")
@@ -198,6 +213,29 @@ val verifyMsgrBaseUrl =
     }
 tasks.named("preBuild") { dependsOn(verifyMsgrBaseUrl) }
 
+// A SIGNED release (MSGR_UPLOAD_KEYSTORE set) must carry the real Firebase config: a placeholder build would install and
+// run but never wake for a message, so it fails here rather than ship. Unsigned builds (the gate) are not affected.
+// -PMSGR_FIREBASE_PLACEHOLDER_OK=true is the one explicit exception, for a signed build that is never published (the
+// nightly's artifact-only run until its FIREBASE_GOOGLE_SERVICES_JSON secret exists; android-release.yml refuses it when
+// publishing to Play).
+val firebasePlaceholderOk: Boolean =
+    providers.gradleProperty("MSGR_FIREBASE_PLACEHOLDER_OK").map { it.toBoolean() }.getOrElse(false)
+val verifyFirebaseConfig =
+    tasks.register("verifyFirebaseConfig") {
+        val signed = uploadKeystore != null && !firebasePlaceholderOk
+        val config = googleServicesJson
+        val placeholderId = firebasePlaceholderProjectId
+        doLast {
+            if (signed && config.readText().contains("\"$placeholderId\"")) {
+                throw GradleException(
+                    "app/google-services.json is the placeholder ($placeholderId) but this release is signed — write the " +
+                        "real Firebase config before signing.",
+                )
+            }
+        }
+    }
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(verifyFirebaseConfig) }
+
 /** Writes res/xml/network_security_config_pinned.xml (baseline + <pin-set> for the base URL's host). */
 abstract class GeneratePinnedNetworkSecurityConfig : DefaultTask() {
     @get:Input
@@ -285,6 +323,12 @@ dependencies {
     // InitializationProvider, and no permission. The MSGR-3.8 app lock's background grace uses it too.
     implementation(libs.androidx.lifecycle.process)
     implementation(libs.androidx.lifecycle.common)
+    // MSGR-3.7-ANDROID: FCM wake (Apache-2.0, Google Maven). Security: merges the normal install-time permissions
+    // WAKE_LOCK, ACCESS_NETWORK_STATE and com.google.android.c2dm.permission.RECEIVE, the app-private
+    // <applicationId>.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION, Google's own (permission-protected) FirebaseInstanceIdReceiver,
+    // and non-exported FirebaseInitProvider / ComponentDiscoveryService entries; it reads nothing on the device. The push
+    // carries no content: MsgrMessagingService reads only data["wake"].
+    implementation(libs.firebase.messaging)
     // Username QR code (MSGR-3.9-ANDROID): ZXing core, the only dependency that ticket adds. Apache-2.0, pure Java,
     // no native code, no manifest entries or permissions; it only encodes the shareable link into a module matrix.
     implementation(libs.zxing.core)

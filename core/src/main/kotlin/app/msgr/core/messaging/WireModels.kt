@@ -88,6 +88,47 @@ data class IncomingEnvelope(
     val timestamp: Long,
     val content: String,
 ) {
-    /** Never prints the sender or the ciphertext. */
-    override fun toString(): String = "IncomingEnvelope(guid=$guid, type=$type)"
+    /** Never prints the sender, the ciphertext or the guid (MSGR-3.7-ANDROID: logcat must never carry a guid). */
+    override fun toString(): String = "IncomingEnvelope(type=$type)"
 }
+
+/**
+ * One delivered envelope on the wire (MSGR-3.7-ANDROID): a WebSocket text frame, and each item of a GET /messages
+ * page. Field names are msgr-server's deliveredEnvelopeSchema (src/messages/message-store.ts), every one required;
+ * [sourceAci] / [sourceDeviceId] are nullable there.
+ */
+@Serializable
+internal data class WireEnvelope(
+    val guid: String,
+    val type: String,
+    val sourceAci: String?,
+    val sourceDeviceId: Int?,
+    val timestamp: Long,
+    val content: String,
+) {
+    /** The seam value [MessageReceiver] decrypts. */
+    fun toIncoming(): IncomingEnvelope = IncomingEnvelope(guid, type, sourceAci, sourceDeviceId, timestamp, content)
+
+    /** Never prints the sender or the ciphertext (the guid stays out too: it must not reach a log). */
+    override fun toString(): String = "WireEnvelope(type=$type)"
+}
+
+/** GET /messages reply: up to 100 pending envelopes, oldest first; [more] says older-than-the-rest ones remain. */
+@Serializable
+internal data class MailboxPage(
+    val messages: List<WireEnvelope>,
+    val more: Boolean,
+)
+
+/** The only frame this client ever sends on the socket: exactly `{"ack":"<guid>"}` (src/delivery/websocket.ts). */
+@Serializable
+internal data class AckFrame(
+    val ack: String,
+)
+
+/** PUT /accounts/push body (MSGR-1.8-SERVER src/push/routes.ts, answered 204): this device's push token. */
+@Serializable
+internal data class PushTokenRequest(
+    val platform: String,
+    val token: String,
+)

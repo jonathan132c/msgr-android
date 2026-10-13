@@ -117,6 +117,92 @@ class ContentCodecTest {
         texts.forEach { assertTrue("secret" !in it, "toString leaked content: $it") }
     }
 
+    private fun pointer(
+        fileName: String? = null,
+        durationMs: Long? = null,
+        viewOnce: Boolean = false,
+    ) = AttachmentPointer(
+        attachmentId = "5b0e4c1a-2f3d-4e6a-9b8c-7d1e0f2a3b4c",
+        key = ByteArray(32) { it.toByte() },
+        nonce = ByteArray(12) { (it + 100).toByte() },
+        digest = ByteArray(32) { (it + 200).toByte() },
+        size = 1_234,
+        contentType = "application/pdf",
+        fileName = fileName,
+        durationMs = durationMs,
+        viewOnce = viewOnce,
+    )
+
+    @Test
+    fun `an attachment document round-trips every pointer field, optional ones included`() {
+        val documents =
+            listOf(
+                Content.Attachment(T0, listOf(pointer(fileName = "Lease draft.pdf"))),
+                Content.Attachment(T0, listOf(pointer(durationMs = 3_000).copy(contentType = "audio/mp4"))),
+                Content.Attachment(
+                    T0,
+                    listOf(pointer(viewOnce = true).copy(contentType = "image/jpeg", width = 3, height = 4)),
+                    expireTimerSeconds = 60,
+                ),
+                Content.Attachment(T0, listOf(pointer(), pointer().copy(attachmentId = "second"))),
+            )
+
+        documents.forEach { content ->
+            val decoded = ContentCodec.decode(ContentCodec.encode(content))
+            assertEquals(content, decoded, "${json(content)} decoded as $decoded")
+        }
+    }
+
+    @Test
+    fun `an attachment pointer is written in contract order with padded standard base64`() {
+        val written = json(Content.Attachment(T0, listOf(pointer(fileName = "a/b.pdf", durationMs = 5))))
+        val keys = Regex("\"([a-zA-Z]+)\":").findAll(written).map { it.groupValues[1] }.toList()
+
+        assertEquals(
+            listOf(
+                "v", "kind", "timestamp", "attachments", "attachmentId", "key", "nonce", "digest", "size",
+                "contentType", "fileName", "duration", "viewOnce",
+            ),
+            keys,
+            "key order in $written",
+        )
+        val key = java.util.Base64.getEncoder().encodeToString(ByteArray(32) { it.toByte() })
+        assertTrue("\"key\":\"$key\"" in written, "key is not padded standard base64: $written")
+        assertTrue(key.endsWith("="), "the 32-byte key's base64 should be padded: $key")
+    }
+
+    @Test
+    fun `an attachment document with a bad pointer reads as Unsupported attachment`() {
+        val good = json(Content.Attachment(T0, listOf(pointer())))
+        val key = java.util.Base64.getEncoder().encodeToString(ByteArray(32) { it.toByte() })
+        val broken =
+            mapOf(
+                "no attachments" to good.replace(Regex("\"attachments\":\\[.*]"), "\"attachments\":[]"),
+                "short key" to good.replace(key, java.util.Base64.getEncoder().encodeToString(ByteArray(16))),
+                "key not base64" to good.replace(key, "%%%not-base64%%%"),
+                "viewOnce as a string" to good.replace("\"viewOnce\":false", "\"viewOnce\":\"false\""),
+                "negative size" to good.replace("\"size\":1234", "\"size\":-1"),
+                "missing contentType" to good.replace("\"contentType\":\"application/pdf\",", ""),
+            )
+
+        broken.forEach { (case, document) ->
+            assertTrue(document != good, "$case: the fixture did not change the document")
+            val decoded = ContentCodec.decodeJson(document)
+            assertEquals(Content.Unsupported("attachment"), decoded, "$case: $document decoded as $decoded")
+        }
+    }
+
+    @Test
+    fun `an attachment and its pointer never print a key, nonce, digest or file name`() {
+        val content = Content.Attachment(T0, listOf(pointer(fileName = "secret plans.pdf")))
+        val key = java.util.Base64.getEncoder().encodeToString(ByteArray(32) { it.toByte() })
+        val printed = listOf(content.toString(), content.attachments.single().toString())
+
+        printed.forEach {
+            assertTrue("secret" !in it && key !in it && "[B@" !in it, "toString leaked pointer data: $it")
+        }
+    }
+
     private companion object {
         const val T0 = 1_700_000_000_000L
         const val ACI = "2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f"

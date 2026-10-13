@@ -2,7 +2,7 @@ package app.msgr.core.messaging
 
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
-import app.msgr.core.chatlist.PreviewKind
+import app.msgr.core.chatlist.MessagePreview
 import java.util.UUID
 
 /**
@@ -40,6 +40,8 @@ class InMemoryMessageStore : MessageStore {
             lastMessageAt = now,
         ).also { conversations[it.id] = it }
 
+    // detekt ReturnCount: refused duplicates and preview-less rows each end early; the in-memory twin of MessageDao.
+    @Suppress("ReturnCount")
     @Synchronized
     override fun insertMessage(
         row: MessageRow,
@@ -57,17 +59,16 @@ class InMemoryMessageStore : MessageStore {
             }
         if (duplicate || row.id in rows) return false
         rows[row.id] = row
-        val conversation = conversations[row.conversationId]
-        if (conversation != null && row.kind in PREVIEW_KINDS) {
-            conversations[conversation.id] =
-                conversation.copy(
-                    previewKind = PreviewKind.Text.sql,
-                    previewText = row.body ?: MessageKind.UNSUPPORTED_TEXT,
-                    previewMeta = null,
-                    lastMessageAt = maxOf(conversation.lastMessageAt ?: row.sentAt, row.sentAt),
-                    unreadCount = conversation.unreadCount + if (incoming) 1 else 0,
-                )
-        }
+        val conversation = conversations[row.conversationId] ?: return true
+        val preview = MessagePreview.of(row, if (incoming) conversation.title else null) ?: return true
+        conversations[conversation.id] =
+            conversation.copy(
+                previewKind = preview.kind.sql,
+                previewText = preview.text,
+                previewMeta = preview.metaJson,
+                lastMessageAt = maxOf(conversation.lastMessageAt ?: row.sentAt, row.sentAt),
+                unreadCount = conversation.unreadCount + if (incoming) 1 else 0,
+            )
         return true
     }
 
@@ -158,6 +159,26 @@ class InMemoryMessageStore : MessageStore {
         outboxRows.remove(messageId)
     }
 
+    // detekt ReturnCount: two guard clauses (no row, no such attachment), then the update.
+    @Suppress("ReturnCount")
+    @Synchronized
+    override fun setAttachmentState(
+        messageId: String,
+        index: Int,
+        state: AttachmentState,
+    ): Boolean {
+        val row = rows[messageId] ?: return false
+        if (row.attachments.none { it.index == index }) return false
+        val updated = row.attachments.map { if (it.index == index) it.copy(state = state) else it }
+        rows[messageId] = row.copy(attachments = updated)
+        return true
+    }
+
+    @Synchronized
+    override fun pendingDownloads(): List<MessageRow> = rows.values
+        .filter { row -> row.attachments.any { it.state == AttachmentState.Pending } }
+        .sortedBy { it.sentAt }
+
     @Synchronized
     override fun isProcessed(guid: String): Boolean = guid in processed
 
@@ -185,9 +206,4 @@ class InMemoryMessageStore : MessageStore {
         val at: Long,
         val quarantined: Boolean,
     )
-
-    private companion object {
-        /** Kinds that become the conversation's preview line. */
-        val PREVIEW_KINDS = setOf(MessageKind.Text, MessageKind.Unsupported)
-    }
 }

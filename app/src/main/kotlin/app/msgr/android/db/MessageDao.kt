@@ -3,7 +3,9 @@ package app.msgr.android.db
 import android.database.Cursor
 import androidx.sqlite.db.SupportSQLiteDatabase
 import app.msgr.core.chatlist.ConversationRow
+import app.msgr.core.chatlist.MessagePreview
 import app.msgr.core.content.Quote
+import app.msgr.core.messaging.AttachmentState
 import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.MessageStatus
@@ -16,8 +18,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 /**
- * msgr.db's messages and outbox tables (migration 0004, MSGR-3.6-ANDROID) and processed_envelopes (0005,
- * MSGR-3.7-ANDROID) as :core's [MessageStore], so the
+ * msgr.db's messages and outbox tables (migration 0004, MSGR-3.6-ANDROID), processed_envelopes (0005,
+ * MSGR-3.7-ANDROID) and attachments (0006, MSGR-5.4-ANDROID, through [AttachmentRows]) as :core's [MessageStore], so
+ * the
  * sender, receiver and outbox rules run unchanged over SQLCipher; held equal to the in-memory store by
  * MessageStoreContractTest (androidTest SqlMessageStoreContractTest).
  *
@@ -33,6 +36,7 @@ class MessageDao internal constructor(
     private val conversations: ConversationDao,
 ) : MessageStore {
     private val version = MutableStateFlow(0L)
+    private val attachments = AttachmentRows(sql)
 
     /** [conversationId]'s messages, oldest first, re-emitted after every write (the conversation screen). */
     fun observeMessages(conversationId: String): Flow<List<MessageRow>> = version.map {
@@ -51,12 +55,12 @@ class MessageDao internal constructor(
         incoming: Boolean,
         envelopeGuid: String?,
     ): Boolean {
-        if (envelopeGuid == null) return insertRow(row, incoming)
         // MSGR-3.7-ANDROID: the envelope's guid and its row commit together, so no crash leaves a stored message
-        // whose envelope would be decrypted again; a refused duplicate still records the guid.
+        // whose envelope would be decrypted again; a refused duplicate still records the guid. MSGR-5.4-ANDROID: the
+        // row's attachments commit in the same transaction.
         sql.beginTransaction()
         try {
-            recordProcessed(envelopeGuid, row.receivedAt ?: row.sentAt, quarantined = false)
+            envelopeGuid?.let { recordProcessed(it, row.receivedAt ?: row.sentAt, quarantined = false) }
             val inserted = insertRow(row, incoming)
             sql.setTransactionSuccessful()
             return inserted
@@ -125,21 +129,43 @@ class MessageDao internal constructor(
                 row.kind.sql,
             ),
         )
+        attachments.insert(row.id, row.attachments)
         changed()
-        if (row.kind == MessageKind.Text || row.kind == MessageKind.Unsupported) {
-            val preview = row.body ?: MessageKind.UNSUPPORTED_TEXT
-            conversations.recordMessageNow(row.conversationId, preview, row.sentAt, incoming)
-        }
+        val sender = if (incoming) conversations.conversationNow(row.conversationId)?.title else null
+        val preview = MessagePreview.of(row, sender)
+        if (preview != null) conversations.recordMessageNow(row.conversationId, preview, row.sentAt, incoming)
         return true
     }
 
     override fun message(id: String): MessageRow? = sql
         .query("$SELECT_MESSAGES WHERE id = ?", arrayOf<Any?>(id))
         .use { if (it.moveToFirst()) it.toMessage() else null }
+        ?.let { it.copy(attachments = attachments.of(it.id)) }
 
-    override fun messages(conversationId: String): List<MessageRow> = sql
-        .query("$SELECT_MESSAGES WHERE conversation_id = ? ORDER BY sent_at, rowid", arrayOf<Any?>(conversationId))
-        .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toMessage()) } }
+    override fun messages(conversationId: String): List<MessageRow> {
+        val byMessage = attachments.ofConversation(conversationId)
+        return sql
+            .query("$SELECT_MESSAGES WHERE conversation_id = ? ORDER BY sent_at, rowid", arrayOf<Any?>(conversationId))
+            .use { cursor ->
+                buildList {
+                    while (cursor.moveToNext()) {
+                        val row = cursor.toMessage()
+                        add(row.copy(attachments = byMessage[row.id].orEmpty()))
+                    }
+                }
+            }
+    }
+
+    override fun setAttachmentState(
+        messageId: String,
+        index: Int,
+        state: AttachmentState,
+    ): Boolean = attachments.setState(messageId, index, state).also { if (it) changed() }
+
+    override fun pendingDownloads(): List<MessageRow> = attachments
+        .pendingMessageIds()
+        .mapNotNull { message(it) }
+        .sortedBy { it.sentAt }
 
     override fun advanceStatus(
         id: String,

@@ -79,6 +79,13 @@ object MsgrHttp : HttpTransport {
     }
 
     /**
+     * The one OkHttpClient. MSGR-5.4-ANDROID's object-store transfers (MsgrBlobs) run on it, so they share its TLS
+     * trust — [overrideForTest]'s included — and its no-interceptor rule. It carries no credential of its own: the msgr
+     * Authorization header is only ever added per request by [execute] and [newWebSocket].
+     */
+    internal fun client(): OkHttpClient = current().client
+
+    /**
      * The live-delivery socket's URL (MSGR-3.7-ANDROID): the current base URL (`https://<host>/v1`) with its scheme
      * swapped for wss and `/websocket` appended. Refuses anything that is not https, so the socket can never be
      * cleartext either.

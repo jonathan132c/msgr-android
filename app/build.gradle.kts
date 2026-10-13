@@ -332,6 +332,10 @@ dependencies {
     // Username QR code (MSGR-3.9-ANDROID): ZXing core, the only dependency that ticket adds. Apache-2.0, pure Java,
     // no native code, no manifest entries or permissions; it only encodes the shareable link into a module matrix.
     implementation(libs.zxing.core)
+    // Attachments (MSGR-5.4-ANDROID): androidx ExifInterface (Apache-2.0, pure Java, no manifest entries or permissions)
+    // reads a photo's orientation before it is re-encoded, and proves the re-encoded JPEG holds no GPS tag before upload.
+    // It only ever reads in-memory bytes; it never writes a file.
+    implementation(libs.androidx.exifinterface)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     testImplementation(libs.junit.jupiter)

@@ -48,6 +48,38 @@ class ContentSchemaVectorsTest {
             "timer-update" to Content.TimerUpdate(T0, 604_800),
             "sent-sync" to Content.SentSync(B, T0, """{"v":1,"kind":"text","timestamp":$T0,"body":"there"}"""),
             "text-exactly-160" to Content.Text(T0, "x".repeat(103)),
+            "attachment-photo" to
+                Content.Attachment(
+                    T0,
+                    listOf(
+                        AttachmentPointer(
+                            attachmentId = "5b0e4c1a-2f3d-4e6a-9b8c-7d1e0f2a3b4c",
+                            key = filler(0x11, 32),
+                            nonce = filler(0x22, 12),
+                            digest = filler(0x33, 32),
+                            size = 48_213,
+                            contentType = "image/jpeg",
+                            width = 1600,
+                            height = 1200,
+                        ),
+                    ),
+                ),
+            "attachment-voice" to
+                Content.Attachment(
+                    T0,
+                    listOf(
+                        AttachmentPointer(
+                            attachmentId = "9d3c2b1a-0f4e-4d5c-8b7a-6e5f4d3c2b1a",
+                            key = filler(0x11, 32),
+                            nonce = filler(0x22, 12),
+                            digest = filler(0x33, 32),
+                            size = 12_288,
+                            contentType = "audio/mp4",
+                            durationMs = 3_000,
+                        ),
+                    ),
+                    expireTimerSeconds = 604_800,
+                ),
             "unknown-kind" to Content.Unsupported("hologram"),
             "future-version" to Content.Unsupported("text"),
             "missing-body" to Content.Unsupported("text"),
@@ -98,6 +130,11 @@ class ContentSchemaVectorsTest {
     }
 
     private companion object {
+        fun filler(
+            byte: Int,
+            size: Int,
+        ): ByteArray = ByteArray(size) { byte.toByte() }
+
         val FENCE = Regex("```json ([^\\n]*vector=[^\\n]*)\\n(.*?)\\n```", RegexOption.DOT_MATCHES_ALL)
         const val T0 = 1_700_000_000_000L
         const val A = "2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f"

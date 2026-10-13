@@ -13,6 +13,15 @@ object ConversationTags {
     /** The composer's text field. */
     const val COMPOSER_FIELD = "conversation.composer"
 
+    /** The full-screen view-once viewer (MSGR-5.4-ANDROID). */
+    const val VIEW_ONCE_VIEWER = "conversation.viewOnceViewer"
+
+    /** The attachment menu above the composer. */
+    const val ATTACH_MENU = "conversation.attachMenu"
+
+    /** The picked photo's preview sheet. */
+    const val PICKED_SHEET = "conversation.pickedSheet"
+
     /** A message row's tag: its id, so a test can find the row it seeded. */
     fun message(id: String): String = "conversation.message.$id"
 }

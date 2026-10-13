@@ -39,7 +39,8 @@ import app.msgr.core.conversation.ConversationFormat
 /**
  * One conversation, as drawn on the Conversation artboard (MSGR-3.6-ANDROID): the header (back, initials, name with
  * the verified tick, the disappearing-message subtitle, and the call buttons — disabled until MSGR-8.2-ANDROID), the
- * pinned banner when there is one, the message list newest at the bottom, and the composer. Stateless: everything
+ * pinned banner when there is one, the message list newest at the bottom, and the composer — and, over all of it,
+ * the view-once viewer while one is open (MSGR-5.4-ANDROID). Stateless: everything
  * it shows is [state] and [composer], every event goes to [actions]; [format] pins the times in tests.
  */
 @Composable
@@ -50,18 +51,22 @@ fun ConversationScreen(
     format: ConversationFormat,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier =
-        modifier
-            .fillMaxSize()
-            .background(MsgrColors.background)
-            .imePadding()
-            .testTag(ConversationTags.ROOT),
-    ) {
-        ConversationHeader(state, actions)
-        state.pinned?.let { PinnedBannerRow(it) }
-        MessageList(state, format, actions, Modifier.weight(1f))
-        Composer(composer, state, actions)
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier =
+            Modifier
+                .fillMaxSize()
+                .background(MsgrColors.background)
+                .imePadding()
+                .testTag(ConversationTags.ROOT),
+        ) {
+            ConversationHeader(state, actions)
+            state.pinned?.let { PinnedBannerRow(it) }
+            MessageList(state, format, actions, Modifier.weight(1f))
+            Composer(composer, state, actions)
+        }
+        // MSGR-5.4-ANDROID: the view-once viewer covers the whole screen, in this same window.
+        state.viewOnceOpen?.let { ViewOnceViewer(it, state.images, actions) }
     }
 }
 

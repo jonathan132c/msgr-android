@@ -95,6 +95,24 @@ object MsgrMigrations {
             ).forEach { db.execSQL(it) }
         }
 
+    /**
+     * 0006 (MSGR-5.4-ANDROID): one row per attachment of a message, in pointer order (`idx`). The pointer's key, nonce
+     * and digest sit here, inside SQLCipher's msgr.db, and nowhere else on the device; `state` is where the download
+     * (or the sender's local copy) stands, and `outbox_file` names the encrypted upload still to delete once sent.
+     */
+    val ATTACHMENTS =
+        Migration(6) { db ->
+            db.execSQL(
+                """CREATE TABLE attachments (
+                    message_id TEXT NOT NULL, idx INT NOT NULL, attachment_id TEXT NOT NULL, key BLOB NOT NULL,
+                    nonce BLOB NOT NULL, digest BLOB NOT NULL, size INT NOT NULL, content_type TEXT NOT NULL,
+                    file_name TEXT, duration_ms INT, view_once INT NOT NULL, width INT, height INT,
+                    state TEXT NOT NULL CHECK(state IN ('pending','ready','failed','viewed')), outbox_file TEXT,
+                    PRIMARY KEY (message_id, idx))""",
+            )
+        }
+
     /** Every migration, in order; what the app's database opens with. */
-    val ALL: List<Migration> = listOf(PROTOCOL_STORES, CONVERSATIONS, SETTINGS, MESSAGES, PROCESSED_ENVELOPES)
+    val ALL: List<Migration> =
+        listOf(PROTOCOL_STORES, CONVERSATIONS, SETTINGS, MESSAGES, PROCESSED_ENVELOPES, ATTACHMENTS)
 }

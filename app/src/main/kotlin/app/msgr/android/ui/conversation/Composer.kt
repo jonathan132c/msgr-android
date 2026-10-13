@@ -2,6 +2,7 @@ package app.msgr.android.ui.conversation
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,9 +22,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import app.msgr.android.R
 import app.msgr.android.ui.theme.MsgrColors
@@ -31,9 +36,10 @@ import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 
 /**
- * The composer row from the Conversation artboard: "Add attachment" (disabled until MSGR-5.4-ANDROID), the
- * "Message" field, and a trailing 44dp control — the "Record voice message" mic (disabled) while the field is empty,
- * "Send" once it has text. A reply chip sits above the row while a message is being quoted.
+ * The composer row from the Conversation artboard: "Add attachment" (MSGR-5.4-ANDROID: opens the Photos & videos /
+ * File menu), the "Message" field, and a trailing 44dp control — the "Record voice message" mic while the field is
+ * empty (hold to record, release to send, drag off to discard), "Send" once it has text. A reply chip sits above the
+ * row while a message is being quoted, the attachment menu while it is open, and a picked photo's preview sheet.
  */
 @Composable
 internal fun Composer(
@@ -43,6 +49,8 @@ internal fun Composer(
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         composer.replyTo?.let { ReplyChip(it.body.orEmpty(), it.senderAci == state.selfAci, state.title, actions) }
+        composer.picked?.let { PickedSheet(it, actions) }
+        if (composer.attachMenuOpen && composer.picked == null) AttachMenu(actions)
         Row(
             modifier =
             Modifier
@@ -60,18 +68,16 @@ internal fun Composer(
                 icon = ConversationIcons.plus,
                 description = stringResource(R.string.conversation_add_attachment),
                 style = ControlStyle.Surface,
-                enabled = false,
-                onClick = {},
+                enabled = !composer.recording,
+                onClick = actions::onAddAttachment,
             )
-            MessageField(composer.text, actions::onComposerChange, Modifier.weight(1f))
+            if (composer.recording) {
+                RecordingLabel(Modifier.weight(1f))
+            } else {
+                MessageField(composer.text, actions::onComposerChange, Modifier.weight(1f))
+            }
             if (composer.text.isBlank()) {
-                ComposerButton(
-                    icon = ConversationIcons.mic,
-                    description = stringResource(R.string.conversation_record_voice),
-                    style = ControlStyle.Accent,
-                    enabled = false,
-                    onClick = {},
-                )
+                HoldToRecord(actions)
             } else {
                 ComposerButton(
                     icon = ConversationIcons.send,
@@ -114,6 +120,56 @@ private fun ComposerButton(
         contentAlignment = Alignment.Center,
     ) {
         Icon(imageVector = icon, contentDescription = description, tint = style.tint)
+    }
+}
+
+/**
+ * "Record voice message": recording runs exactly while the button is held. Release sends; a cancelled press (the
+ * finger dragged off, the gesture interrupted) discards.
+ */
+@Composable
+private fun HoldToRecord(actions: ConversationActions) {
+    val description = stringResource(R.string.conversation_record_voice)
+    Box(
+        modifier =
+        Modifier
+            .size(MsgrDimens.composerControlSize)
+            .clip(RoundedCornerShape(MsgrDimens.composerControlCorner))
+            .background(ControlStyle.Accent.background)
+            .semantics {
+                contentDescription = description
+                role = Role.Button
+            }.pointerInput(actions) {
+                detectTapGestures(
+                    onPress = {
+                        actions.onVoiceStart()
+                        if (tryAwaitRelease()) actions.onVoiceRelease() else actions.onVoiceCancel()
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(imageVector = ConversationIcons.mic, contentDescription = null, tint = ControlStyle.Accent.tint)
+    }
+}
+
+/** Shown in place of the field while the microphone records. */
+@Composable
+private fun RecordingLabel(modifier: Modifier) {
+    Box(
+        modifier =
+        modifier
+            .height(MsgrDimens.composerControlSize)
+            .clip(RoundedCornerShape(MsgrDimens.composerControlCorner))
+            .background(MsgrColors.surface)
+            .padding(horizontal = MsgrDimens.composerFieldPadding),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            text = stringResource(R.string.conversation_recording),
+            style = MsgrTypography.body,
+            color = MsgrColors.accent,
+        )
     }
 }
 

@@ -66,6 +66,7 @@ fun ConversationRoute(
     var composer by remember(conversationId) { mutableStateOf(ComposerState()) }
     val scope = rememberCoroutineScope()
     val back = onBack
+    val attachments = rememberAttachmentController({ runtime }, { conversation })
 
     // On screen and something new (or unread) arrived: mark it read, sending the read receipt the setting allows.
     LaunchedEffect(runtime, conversation?.unreadCount, resumed) {
@@ -107,10 +108,47 @@ fun ConversationRoute(
                 val ready = runtime ?: return
                 scope.launch { Messaging.guarded("retry_failed") { ready.retry(context, message.id) } }
             }
+
+            // MSGR-5.4-ANDROID: attachments, voice notes and view-once, all in the AttachmentController.
+            override fun onAddAttachment() = attachments.toggleMenu()
+
+            override fun onPickMedia() = attachments.pickMedia()
+
+            override fun onPickFile() = attachments.pickFile()
+
+            override fun onToggleViewOnce(viewOnce: Boolean) = attachments.toggleViewOnce(viewOnce)
+
+            override fun onSendPicked() = attachments.sendPicked()
+
+            override fun onCancelPicked() = attachments.cancelPicked()
+
+            override fun onVoiceStart() = attachments.voiceStart()
+
+            override fun onVoiceRelease() = attachments.voiceRelease()
+
+            override fun onVoiceCancel() = attachments.voiceCancel()
+
+            override fun onTogglePlay(message: MessageRow) = attachments.togglePlay(message)
+
+            override fun onCycleSpeed() = attachments.cycleSpeed()
+
+            override fun onOpenViewOnce(message: MessageRow) = attachments.openViewOnce(message)
+
+            override fun onCloseViewOnce() = attachments.closeViewOnce()
         }
     ConversationScreen(
-        state = uiState(conversation, messages, runtime?.selfAci.orEmpty(), peerTyping),
-        composer = composer,
+        state =
+        uiState(conversation, messages, runtime?.selfAci.orEmpty(), peerTyping).copy(
+            voice = attachments.voice,
+            viewOnceOpen = attachments.viewOnceOpen,
+            images = attachments.images,
+        ),
+        composer =
+        composer.copy(
+            attachMenuOpen = attachments.menuOpen,
+            picked = attachments.picked,
+            recording = attachments.recording,
+        ),
         actions = actions,
         format = format,
     )

@@ -5,7 +5,8 @@ import app.msgr.core.content.Quote
 import java.util.UUID
 
 /**
- * Outgoing text messages and their retries (MSGR-3.6-ANDROID): a message is stored first (status sending) and sent
+ * Outgoing messages and their retries (MSGR-3.6-ANDROID; attachments since MSGR-5.4-ANDROID): a message is stored
+ * first (status sending) and sent
  * from the outbox table, so a send that fails — offline, a refused batch — is retried without the user doing
  * anything, and survives a restart.
  *
@@ -15,6 +16,10 @@ import java.util.UUID
  * attempt count reset and its original sent_at, which is also the content timestamp every attempt sends — so
  * receipts and quotes keep naming the one message.
  *
+ * An attachment message ([enqueueAttachment]) is queued only once its ciphertext is uploaded, so an attempt sends
+ * just the pointer document; the encrypted outbox files are handed to [deleteOutboxFile] after a successful send and
+ * not before, so a failed message can still be retried.
+ *
  * Runs on the injected [clock]; nothing here sleeps — [runDue] returns when the next attempt is due and :app's
  * runner waits for that. Blocking and NOT thread-safe; :app serializes it with the rest of the protocol work.
  */
@@ -23,6 +28,8 @@ class Outbox(
     private val sender: ContentSender,
     private val selfAci: String,
     private val clock: () -> Long,
+    /** Deletes one encrypted outbox file by name (MSGR-5.4-ANDROID); :app removes it from attachments/outbox. */
+    private val deleteOutboxFile: (String) -> Unit = {},
 ) {
     /**
      * Stores a text message from this device in [conversationId] (status sending, sent_at now) and makes its first
@@ -43,6 +50,38 @@ class Outbox(
                 body = body,
                 status = MessageStatus.Sending,
                 quote = quote,
+            )
+        messages.insertMessage(row, incoming = false)
+        messages.putOutbox(OutboxEntry(row.id, attempts = 0, nextAttemptAt = now + ATTEMPT_AT_MS.first()))
+        return row
+    }
+
+    /**
+     * Stores an attachment message of [kind] (Voice, ViewOnce or Attachment) from this device in [conversationId] with
+     * its already-uploaded [attachments] (status sending, sent_at now) and makes its first attempt due on the same
+     * schedule as text. [body] is a voice note's duration in ms; [id] lets the caller name the row before it exists
+     * (it stores the local copies under that id first).
+     */
+    fun enqueueAttachment(
+        conversationId: String,
+        kind: MessageKind,
+        attachments: List<StoredAttachment>,
+        body: String? = null,
+        id: String = UUID.randomUUID().toString(),
+    ): MessageRow {
+        require(kind in ATTACHMENT_KINDS) { "not an attachment kind: $kind" }
+        require(attachments.isNotEmpty()) { "an attachment message needs an attachment" }
+        val now = clock()
+        val row =
+            MessageRow(
+                id = id,
+                conversationId = conversationId,
+                senderAci = selfAci,
+                sentAt = now,
+                body = body,
+                status = MessageStatus.Sending,
+                kind = kind,
+                attachments = attachments,
             )
         messages.insertMessage(row, incoming = false)
         messages.putOutbox(OutboxEntry(row.id, attempts = 0, nextAttemptAt = now + ATTEMPT_AT_MS.first()))
@@ -78,16 +117,17 @@ class Outbox(
             messages.removeOutbox(entry.messageId)
             return
         }
+        val timer = conversation.expireTimerSeconds.takeIf { it > 0 }
         val content =
-            Content.Text(
-                timestamp = row.sentAt,
-                body = row.body.orEmpty(),
-                quote = row.quote,
-                expireTimerSeconds = conversation.expireTimerSeconds.takeIf { it > 0 },
-            )
+            if (row.kind in ATTACHMENT_KINDS) {
+                Content.Attachment(row.sentAt, row.attachments.sortedBy { it.index }.map { it.pointer }, timer)
+            } else {
+                Content.Text(row.sentAt, row.body.orEmpty(), row.quote, timer)
+            }
         if (sender.send(peer, content, row.sentAt) == SendResult.Sent) {
             messages.advanceStatus(row.id, MessageStatus.Sent)
             messages.removeOutbox(row.id)
+            row.attachments.mapNotNull { it.outboxFile }.forEach(deleteOutboxFile)
             return
         }
         // attempts = how many attempts failed before this one; this one makes it attempts + 1.
@@ -106,5 +146,8 @@ class Outbox(
     companion object {
         /** When attempt n (1-based) runs, measured from enqueue (or retry): +1, +2, +4, +8, +16 s. Five attempts. */
         val ATTEMPT_AT_MS: List<Long> = listOf(1_000L, 2_000L, 4_000L, 8_000L, 16_000L)
+
+        /** The kinds whose attempt sends a [Content.Attachment] document. */
+        val ATTACHMENT_KINDS: Set<MessageKind> = setOf(MessageKind.Voice, MessageKind.ViewOnce, MessageKind.Attachment)
     }
 }

@@ -190,3 +190,38 @@ Expected observation:
 
 Record: date, both device models + Android versions, app commit, server commit, the stopwatch readings, and the grep
 exit code in the PR or release notes.
+
+## MSGR-5.4-ANDROID — voice message
+
+Protects: hold-to-record, playback and the speed label on real audio hardware — what the instrumented tests
+cannot drive (they pin the strings, `VoiceSpeedTest` pins the speed cycle and `MessagePreviewTest` the chat-list
+line, but no emulator records a real microphone or plays to a real speaker).
+
+Preconditions:
+
+- A **real device** with a working microphone and speaker, a debug build installed (`./gradlew :app:installDebug`),
+  registered, with a conversation open to a second registered account (any device) that has exchanged one message.
+- The microphone permission not yet granted (Settings → Apps → msgr → Permissions → Microphone → "Ask every time" or
+  not allowed), so the first-use prompt is exercised.
+
+Actions:
+
+1. In the conversation, with the message field empty, press and hold **Record voice message** once; accept the
+   microphone prompt when it appears and release.
+2. Press and hold **Record voice message** again for **3 s** (count it on a stopwatch), speaking while you hold, then
+   release.
+3. Tap **play** (Play voice message) on the voice note you just sent.
+4. Tap the speed label (the "0:03 · 1x" text) on the same bubble.
+5. Go back to the chat list and read the conversation's preview line.
+
+Expected observation:
+
+- At step 1 the system asks for microphone access once; nothing is sent from that first, permission-granting press.
+- At step 2 the composer shows "Recording · release to send" while held; after release the sent bubble reads
+  **"0:03 · 1x"**.
+- At step 3 **playback plays**: your recording is heard, and the button turns to pause until it ends.
+- At step 4 the speed label cycles to **"1.5x"** (the bubble reads "0:03 · 1.5x"); a further tap gives "2x", then
+  "1x" again.
+- At step 5 the chat list preview reads **"Voice message · 0:03"**.
+
+Record: date, device model + Android version, app commit, and the stopwatch reading in the PR or release notes.

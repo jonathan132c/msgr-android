@@ -16,6 +16,11 @@
          FirebaseInstanceIdReceiver, exported but guarded by com.google.android.c2dm.permission.SEND, which only Google
          Play services holds. Nothing here reads data on the device; the push itself carries no content. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Voice messages (MSGR-5.4-ANDROID): a dangerous (runtime) permission, requested only the first time the user
+         holds "Record voice message". MediaRecorder captures the microphone ONLY while that button is held, and the
+         recording is encrypted and deleted from disk as soon as it is sent or released-to-cancel. Photos and files
+         come from the system pickers (PickVisualMedia, OpenDocument), so no storage or media permission is added. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- MsgrApp: process-wide triggers (the pre-key refresh, outbox and live delivery on every app foreground;
          MSGR-3.4/3.6/3.7-ANDROID) and the "Messages" notification channel. An Application subclass is not a

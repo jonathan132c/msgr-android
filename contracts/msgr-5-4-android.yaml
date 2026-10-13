@@ -1,0 +1,81 @@
+# MSGR-5.4-ANDROID — attachments: what this client sends and reads on the attachment routes owned by msgr-server
+# (MSGR-5.1-SERVER, checked against src/attachments/routes.ts), what it PUTs to and GETs from the object store, and the
+# content document's new `attachment` kind (shared byte for byte with iOS, MSGR-5.5-IOS). Field names are the wire's
+# JSON keys (core/.../attachments/AttachmentWire.kt: UploadUrlRequest, UploadUrlResponse, DownloadUrlResponse;
+# core/.../content/AttachmentJson.kt for the pointer).
+#
+# upload-url-request: POST /v1/attachments/upload-url {contentLength}, authenticated. contentLength is the CIPHERTEXT's
+#   exact byte count (1..104 857 600). The client refuses before any request when the plaintext is over 100 MiB OR its
+#   ciphertext would exceed the server's 104 857 600-byte cap (exactly 100 MiB of plaintext encrypts to 104 859 200).
+# upload-url-response: {attachmentId, uploadUrl, uploadHeaders: {content-length}}; the uploadUrl must be https and a
+#   named content-length must equal the requested one, or the reply is refused as invalid.
+# blob-put: PUT <uploadUrl> with the ciphertext streamed, Content-Length = its length, the uploadHeaders as given, NO
+#   Authorization header and NO Content-Type (the presigned signature covers neither).
+# download-url-response: GET /v1/attachments/{attachmentId}/download-url → {downloadUrl}; the object is then fetched
+#   with a plain GET to that https URL, again without the msgr credential.
+# attachment-pointer: one item of the content document's `attachments` array (docs/content-schema.md, vectors
+#   attachment-photo and attachment-voice). key (32 B), nonce (12 B base nonce) and digest (SHA-256 of the whole
+#   ciphertext) are standard padded base64; size is the PLAINTEXT byte count; duration is in ms (a voice note is
+#   audio/mp4 with a duration). The ciphertext is the chunked AES-256-GCM contract documented there.
+key: MSGR-5.4-ANDROID
+
+exposes:
+  - name: upload-url-request
+    type: mock
+    spec:
+      fields: [contentLength]
+      wire:
+        contentLength: {name: contentLength, nullable: false, optional: false}
+  - name: upload-url-response
+    type: mock
+    spec:
+      fields: [attachmentId, uploadUrl, uploadHeaders]
+      wire:
+        attachmentId: {name: attachmentId, nullable: false, optional: false}
+        uploadUrl: {name: uploadUrl, nullable: false, optional: false}
+        uploadHeaders: {name: uploadHeaders, nullable: false, optional: false}
+        uploadHeaders.content-length: {name: content-length, nullable: false, optional: false}
+  # The object-store PUT's headers: Content-Length (= the ciphertext length = upload-url-request.contentLength) plus
+  # whatever uploadHeaders named. Authorization and Content-Type are deliberately NEVER sent (see the header comment).
+  - name: blob-put
+    type: mock
+    spec:
+      fields: [content-length]
+      wire:
+        content-length: {name: Content-Length, nullable: false, optional: false}
+  - name: download-url-response
+    type: mock
+    spec:
+      fields: [downloadUrl]
+      wire:
+        downloadUrl: {name: downloadUrl, nullable: false, optional: false}
+  - name: attachment-pointer
+    type: mock
+    spec:
+      fields: [attachmentId, key, nonce, digest, size, contentType, fileName, duration, viewOnce, width, height]
+      wire:
+        attachmentId: {name: attachmentId, nullable: false, optional: false}
+        key: {name: key, nullable: false, optional: false}
+        nonce: {name: nonce, nullable: false, optional: false}
+        digest: {name: digest, nullable: false, optional: false}
+        size: {name: size, nullable: false, optional: false}
+        contentType: {name: contentType, nullable: false, optional: false}
+        fileName: {name: fileName, nullable: false, optional: true}
+        duration: {name: duration, nullable: false, optional: true}
+        viewOnce: {name: viewOnce, nullable: false, optional: false}
+        width: {name: width, nullable: false, optional: true}
+        height: {name: height, nullable: false, optional: true}
+  - name: content-document-attachment
+    type: mock
+    spec:
+      fields: [v, kind, timestamp, attachments, expireTimerSeconds]
+      wire:
+        v: {name: v, nullable: false, optional: false}
+        kind: {name: kind, nullable: false, optional: false}
+        timestamp: {name: timestamp, nullable: false, optional: false}
+        attachments: {name: attachments, nullable: false, optional: false}
+        expireTimerSeconds: {name: expireTimerSeconds, nullable: false, optional: true}
+
+# MSGR-5.1-SERVER publishes no contract record yet (shapes checked against msgr-server src/attachments/routes.ts), so
+# nothing is declared as a dependency.
+dependsOn: []

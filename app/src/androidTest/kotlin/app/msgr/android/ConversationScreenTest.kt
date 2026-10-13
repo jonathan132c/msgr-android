@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasContentDescription
@@ -33,10 +34,15 @@ import app.msgr.android.ui.conversation.ConversationScreen
 import app.msgr.android.ui.conversation.ConversationTags
 import app.msgr.android.ui.conversation.ConversationUiState
 import app.msgr.android.ui.conversation.PinnedBanner
+import app.msgr.android.ui.conversation.VoicePlayback
 import app.msgr.android.ui.theme.MsgrTheme
 import app.msgr.core.conversation.ConversationFormat
+import app.msgr.core.conversation.VoiceSpeed
+import app.msgr.core.messaging.AttachmentState
+import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.MessageStatus
+import app.msgr.core.messaging.StoredAttachment
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -123,8 +129,9 @@ class ConversationScreenTest {
         listOf("Back to chats", "Add attachment", "Record voice message").forEach {
             compose.onNodeWithContentDescription(it).assertIsDisplayed()
         }
-        compose.onNodeWithContentDescription("Add attachment").assertIsNotEnabled()
-        compose.onNodeWithContentDescription("Record voice message").assertIsNotEnabled()
+        // MSGR-5.4-ANDROID: both composer controls are live now.
+        compose.onNodeWithContentDescription("Add attachment").assertIsEnabled()
+        compose.onNodeWithContentDescription("Record voice message").assertIsEnabled()
         listOf("Video call", "Voice call").forEach { compose.onNodeWithContentDescription(it).assertIsNotEnabled() }
 
         compose.onNodeWithTag(ConversationTags.COMPOSER_FIELD).performTextInput("See you there")
@@ -141,13 +148,73 @@ class ConversationScreenTest {
     }
 
     @Test
-    fun theAttachmentPlaceholdersRenderUntilAttachmentsLand() {
+    fun aVoiceNoteAndASentViewOncePhotoRenderTheirRows() {
         show()
 
         compose.onNodeWithText("0:42 · 1x").assertExists()
         compose.onNodeWithText("View-once photo · sent").assertExists()
+        // The fixture's voice note has no stored audio, so there is nothing to play yet.
         compose.onNodeWithContentDescription("Play voice message").assertIsNotEnabled()
     }
+
+    @Test
+    fun theSpeedLabelCyclesAndViewOnceRowsFollowTheirState() {
+        var speed by mutableStateOf(VoiceSpeed.Normal)
+        val viewed = viewOnceRow("viewed", AttachmentState.Viewed)
+        val failed = viewOnceRow("failed", AttachmentState.Failed)
+        val ready = viewOnceRow("ready", AttachmentState.Ready)
+        val opened = mutableListOf<String>()
+        val voice = ConversationFixture.messages("mara", self).single { it.id == "voice" }
+        compose.setContent {
+            val actions =
+                object : ConversationActions {
+                    override fun onBack() = Unit
+
+                    override fun onComposerChange(text: String) = Unit
+
+                    override fun onSend() = Unit
+
+                    override fun onReply(message: MessageRow) = Unit
+
+                    override fun onCancelReply() = Unit
+
+                    override fun onRetry(message: MessageRow) = Unit
+
+                    override fun onCycleSpeed() {
+                        speed = speed.next()
+                    }
+
+                    override fun onOpenViewOnce(message: MessageRow) {
+                        opened += message.id
+                    }
+                }
+            val state =
+                seeded(listOf(voice, viewed, failed, ready)).copy(voice = VoicePlayback(speed = speed), peerTyping = false)
+            MsgrTheme { ConversationScreen(state, ComposerState(), actions, ConversationFormat(ZoneOffset.UTC)) }
+        }
+
+        compose.onNodeWithText("0:42 · 1x").assertIsDisplayed().assertHeightIsAtLeast(44.dp).performClick()
+        compose.onNodeWithText("0:42 · 1.5x").assertIsDisplayed().performClick()
+        compose.onNodeWithText("0:42 · 2x").assertIsDisplayed()
+        compose.onNodeWithText("Photo viewed").assertIsDisplayed()
+        compose.onNodeWithText("Couldn't open attachment").assertIsDisplayed()
+        compose.onNodeWithText("View-once photo").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        assertEquals("opened view-once rows", listOf("ready"), opened)
+    }
+
+    private fun viewOnceRow(
+        id: String,
+        state: AttachmentState,
+    ): MessageRow = MessageRow(
+        id = id,
+        conversationId = "mara",
+        senderAci = ConversationFixture.MARA_ACI,
+        sentAt = ConversationFixture.at(14, 20 + id.length),
+        status = MessageStatus.Read,
+        kind = MessageKind.ViewOnce,
+        attachments = listOf(StoredAttachment(0, viewOncePointer(id), state)),
+    )
 
     @Test
     fun swipingABubbleRightQuotesIt() {

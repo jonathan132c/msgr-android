@@ -15,7 +15,6 @@
     "hooks/testq_state.py": "scaffold-bootstrap",
     "hooks/turn-limit.sh": "scaffold-bootstrap",
     "settings.json": "scaffold-bootstrap",
-    "skills/quality-gate/SKILL.md": "scaffold-bootstrap",
     "skills/run-install-debug/SKILL.md": "scaffold-bootstrap",
     "workflows/domain-review.js": "scaffold-bootstrap"
   },
@@ -35,7 +34,6 @@
     "hooks/testq_state.py": "bb61a4eaebaf81c631c97feba7e43710f1bb00d574a667adf0d60f30d9f2b28b",
     "hooks/turn-limit.sh": "bb61a4eaebaf81c631c97feba7e43710f1bb00d574a667adf0d60f30d9f2b28b",
     "settings.json": "bb61a4eaebaf81c631c97feba7e43710f1bb00d574a667adf0d60f30d9f2b28b",
-    "skills/quality-gate/SKILL.md": "bb61a4eaebaf81c631c97feba7e43710f1bb00d574a667adf0d60f30d9f2b28b",
     "skills/run-install-debug/SKILL.md": "bb61a4eaebaf81c631c97feba7e43710f1bb00d574a667adf0d60f30d9f2b28b",
     "workflows/domain-review.js": "bb61a4eaebaf81c631c97feba7e43710f1bb00d574a667adf0d60f30d9f2b28b"
   },
@@ -55,11 +53,17 @@
     "hooks/testq_state.py": "c5714ecf9aef08a133d444cc748d91dc1c8e1d67bf273a61e2bc3d2421faf70e",
     "hooks/turn-limit.sh": "072bb8acbb7a206f24025e0eab51ae49573ebefc236aabfb7b7408c3572cd005",
     "settings.json": "94bc56a0c64c3529d07c1ee3c9a1b3b22460848a05fa3d8cbccced2686d6f13f",
-    "skills/quality-gate/SKILL.md": "4635f40115619faaf2c5e01ecbd12b8f28786c5690f67dbc244d211e0d88e7fe",
     "skills/run-install-debug/SKILL.md": "62cf7d47657fcd6d02ae2fbb65ee6b10e6a797e4de9f54e17d41d1eb3b42036c",
     "workflows/domain-review.js": "7fa42f36889ccfbe5588e570db2f76259ca1b9ba5704a5962a58bc9336dca119"
   },
   "generator": "scaffold-bootstrap",
   "generator_input_sha": "bb61a4eaebaf81c631c97feba7e43710f1bb00d574a667adf0d60f30d9f2b28b",
+  "repository_owned": {
+    "skills/quality-gate/SKILL.md": {
+      "previous_sha256": "4635f40115619faaf2c5e01ecbd12b8f28786c5690f67dbc244d211e0d88e7fe",
+      "reason": "Repository maintains this canonical source alongside its own CI and runtime contracts; preserve its committed implementation during additive scaffolding.",
+      "reviewed_sha256": "e71327073d7bbd6dcf734f0ce23bd1a9508527e3341ac0293a476d32cdc9dfcc"
+    }
+  },
   "version": 1
 }

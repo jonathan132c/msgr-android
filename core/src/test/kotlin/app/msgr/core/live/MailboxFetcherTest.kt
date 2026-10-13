@@ -161,6 +161,40 @@ class MailboxFetcherTest {
         assertEquals(listOf(guid(1), guid(2)), transport.deletes, "DELETEs")
     }
 
+    @Test
+    fun `a page that claims more but brings no new guid ends the drain instead of looping`() {
+        // MSGR-11.20-ANDROID: a server that keeps re-serving the same page with more == true would spin a deadline-free
+        // foreground drain forever.
+        val transport = ScriptedTransport(List(3) { page(1..3, more = true) })
+
+        val result = MailboxFetcher(transport, acking, { now }).drain()
+
+        assertEquals(DrainResult.Stalled(3), result, "result")
+        assertEquals(2, transport.gets, "GET /messages calls")
+        assertEquals((1..3).map(::guid), transport.deletes, "DELETEs")
+    }
+
+    @Test
+    fun `an empty page that claims more ends the drain`() {
+        val transport = ScriptedTransport(List(3) { """{"messages":[],"more":true}""" })
+
+        val result = MailboxFetcher(transport, acking, { now }).drain()
+
+        assertEquals(DrainResult.Stalled(0), result, "result")
+        assertEquals(1, transport.gets, "GET /messages calls")
+    }
+
+    @Test
+    fun `a drain with no deadline stops after MAX_DRAIN_PAGES pages`() {
+        val transport = ScriptedTransport((1..MAX_DRAIN_PAGES + 1).map { page(it..it, more = true) })
+
+        val result = MailboxFetcher(transport, acking, { now }).drain()
+
+        assertEquals(DrainResult.Stalled(MAX_DRAIN_PAGES), result, "result")
+        assertEquals(MAX_DRAIN_PAGES, transport.gets, "GET /messages calls")
+        assertEquals((1..MAX_DRAIN_PAGES).map(::guid), transport.deletes, "DELETEs")
+    }
+
     private companion object {
         const val T0 = 1_700_000_000_000L
         const val PEER = "00000000-0000-4000-8000-00000000000b"

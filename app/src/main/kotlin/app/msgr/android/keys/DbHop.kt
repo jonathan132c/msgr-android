@@ -31,14 +31,16 @@ internal suspend fun <T> refreshOffDb(
 }
 
 /**
- * [real] with every call run on [dbDispatcher] (a Proxy: SignalProtocolStore is too large to delegate by hand).
+ * [real] with every call run on [dbDispatcher]. Kotlin delegation provides concrete JNI-visible methods;
+ * passing a java.lang.reflect.Proxy directly to libsignal aborts under Android CheckJNI on primitive returns.
+ * The inner proxy still dispatches every store method, including newly added interface methods.
  * Blocking; call it only from a thread that is NOT [dbDispatcher]'s, or it deadlocks. A store exception
  * propagates unwrapped, exactly as a direct call would throw it.
  */
 internal fun dbHoppingStore(
     real: MsgrPreKeyStore,
     dbDispatcher: CoroutineDispatcher,
-): MsgrPreKeyStore = dbHopping(MsgrPreKeyStore::class.java, real, dbDispatcher)
+): MsgrPreKeyStore = object : MsgrPreKeyStore by dbHopping(MsgrPreKeyStore::class.java, real, dbDispatcher) {}
 
 /**
  * [real] seen through interface [type] with every call run on [dbDispatcher] — [dbHoppingStore] for any blocking

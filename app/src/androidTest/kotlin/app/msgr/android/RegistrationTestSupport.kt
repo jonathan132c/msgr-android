@@ -25,6 +25,8 @@ import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import org.junit.rules.ExternalResource
+import org.junit.runner.Description
+import org.junit.runners.model.Statement
 import org.signal.libsignal.protocol.IdentityKeyPair
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -111,6 +113,12 @@ val seededIdentity: IdentityKeyPair by lazy { IdentityKeyPair.generate() }
 
 /** Stores a credential BEFORE the activity launches, so the app opens on the chat shell. */
 class SeededCredentialsRule : ExternalResource() {
+    private val localRelay = TlsRegistrationServer(emptyMap())
+
+    // Fixture accounts are not registered at the production URL. An inner test-specific TLS server can
+    // override this default; otherwise the local 404 keeps background work away from real services.
+    override fun apply(base: Statement, description: Description): Statement = localRelay.apply(super.apply(base, description), description)
+
     override fun before() {
         credentialStore().clear()
         credentialStore().save(

@@ -420,6 +420,32 @@ abstract class MessageStoreContractTest {
         check(listed.attachments == row.attachments) { "messages() read ${listed.attachments}" }
     }
 
+    /**
+     * The conversation screen reads [MessageStore.latestMessages] (MSGR-11.18-ANDROID), so the window must carry each
+     * row's attachments and their state — without them a downloaded view-once photo is never openable.
+     */
+    @Test
+    open fun latestMessagesCarriesEachRowsAttachments() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        val viewOnce =
+            attachmentRow(
+                conversation.id,
+                T0 + 2,
+                MessageKind.ViewOnce,
+                StoredAttachment(0, pointer(1, viewOnce = true), AttachmentState.Ready),
+            )
+        store.insertMessage(outgoing(conversation.id, T0 + 1), incoming = false)
+        store.insertMessage(viewOnce, incoming = true)
+
+        val window = store.latestMessages(conversation.id, 2)
+        val read = window.single { it.id == viewOnce.id }
+
+        check(read.attachments == viewOnce.attachments) { "latestMessages read ${read.attachments}" }
+        check(read.attachments.single().state == AttachmentState.Ready) { "state ${read.attachments.map { it.state }}" }
+        check(window.single { it.id != viewOnce.id }.attachments.isEmpty()) { "a text row gained attachments" }
+    }
+
     @Test
     open fun setAttachmentStateMovesOneAttachmentAndPendingDownloadsFollows() {
         val store = newStore()

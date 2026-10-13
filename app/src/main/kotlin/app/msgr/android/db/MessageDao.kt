@@ -185,12 +185,15 @@ class MessageDao internal constructor(
     ): List<MessageRow> {
         require(limit > 0) { "limit must be positive, was $limit" }
         // Newest first under LIMIT (messages_by_conversation serves it), then flipped back to oldest first.
-        return sql
-            .query(
-                "$SELECT_MESSAGES WHERE conversation_id = ? ORDER BY sent_at DESC, rowid DESC LIMIT ?",
-                arrayOf<Any?>(conversationId, limit),
-            ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toMessage()) } }
-            .asReversed()
+        val rows =
+            sql
+                .query(
+                    "$SELECT_MESSAGES WHERE conversation_id = ? ORDER BY sent_at DESC, rowid DESC LIMIT ?",
+                    arrayOf<Any?>(conversationId, limit),
+                ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toMessage()) } }
+        // Only the window's attachments are read (MSGR-5.4-ANDROID) — the screen needs their state to open them.
+        val byMessage = attachments.ofMessages(rows.map { it.id })
+        return rows.map { it.copy(attachments = byMessage[it.id].orEmpty()) }.asReversed()
     }
 
     override fun advanceStatus(

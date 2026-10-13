@@ -64,6 +64,28 @@ internal class AttachmentRows(
             }
         }
 
+    /**
+     * The attachments of the messages named by [messageIds] only (the conversation screen's bounded window,
+     * MSGR-11.18-ANDROID), grouped by message id, each list in index order.
+     * Chunked under SQLite's bound-parameter limit.
+     */
+    fun ofMessages(messageIds: Collection<String>): Map<String, List<StoredAttachment>> {
+        val ids = messageIds.distinct()
+        if (ids.isEmpty()) return emptyMap()
+        return buildMap<String, MutableList<StoredAttachment>> {
+            ids.chunked(IN_CHUNK).forEach { chunk ->
+                val marks = chunk.joinToString(",") { "?" }
+                sql
+                    .query("$SELECT WHERE message_id IN ($marks) ORDER BY message_id, idx", chunk.toTypedArray<Any?>())
+                    .use { cursor ->
+                        while (cursor.moveToNext()) {
+                            getOrPut(cursor.getString(Col.MESSAGE)) { mutableListOf() } += cursor.toAttachment()
+                        }
+                    }
+            }
+        }
+    }
+
     /** Sets one attachment's state; false when there is no such attachment. */
     fun setState(
         messageId: String,
@@ -88,6 +110,7 @@ internal class AttachmentRows(
             """SELECT message_id, idx, attachment_id, key, nonce, digest, size, content_type, file_name, duration_ms,
                 view_once, width, height, state, outbox_file FROM attachments"""
         const val BIND_INDEX = 3
+        const val IN_CHUNK = 500
         const val PENDING = "SELECT DISTINCT message_id FROM attachments WHERE state = ?"
 
         fun Cursor.stringOrNull(index: Int): String? = if (isNull(index)) null else getString(index)

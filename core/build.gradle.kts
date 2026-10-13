@@ -1,4 +1,5 @@
 plugins {
+    jacoco
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.detekt)
@@ -69,4 +70,16 @@ tasks.test {
     val contentSchema = rootProject.file("docs/content-schema.md")
     inputs.file(contentSchema)
     systemProperty("msgr.contentSchema", contentSchema.path)
+}
+
+// Coverage includes every compiled production class, including classes no test loads.
+jacoco {
+    toolVersion = libs.versions.jacoco.get()
+}
+tasks.jacocoTestReport {
+    dependsOn(tasks.test)
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+    }
 }

@@ -21,6 +21,22 @@ class MsgrColorsTest {
         )
 
     @Test
+    fun `the Conversation artboard's colors are tokens, byte for byte`() {
+        // #2B3A1C tile, #2E3D0A meta on accent, rgba(17,26,0,0.12) quote block, #4A565B idle waveform.
+        val conversation =
+            mapOf(
+                "avatarTile" to (MsgrColors.avatarTile to 0xFF2B3A1CL),
+                "onAccentMuted" to (MsgrColors.onAccentMuted to 0xFF2E3D0AL),
+                "quoteOnAccent" to (MsgrColors.quoteOnAccent to 0x1F111A00L),
+                "waveformIdle" to (MsgrColors.waveformIdle to 0xFF4A565BL),
+            )
+        conversation.forEach { (name, pair) ->
+            val actual = pair.first.toArgb().toLong() and 0xFFFFFFFFL
+            assertEquals(pair.second, actual, "MsgrColors.$name is 0x${actual.toString(16).uppercase()}")
+        }
+    }
+
+    @Test
     fun `all nine canvas colors are tokens`() {
         assertEquals(9, expected.size, "palette entries: ${expected.keys}")
     }

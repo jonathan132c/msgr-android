@@ -1,0 +1,106 @@
+package app.msgr.core.content
+
+import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+import java.io.File
+
+/**
+ * docs/content-schema.md is the byte contract iOS reproduces (MSGR-3.6-ANDROID). This reads THAT file — its path is
+ * passed by core/build.gradle.kts — so the doc and the codec cannot drift apart: every vector must encode to exactly
+ * its bytes and padded length, decode back to the content it describes, and every vector here must be in the doc.
+ */
+class ContentSchemaVectorsTest {
+    private class Vector(
+        val name: String,
+        val json: String,
+        val attributes: Map<String, String>,
+    )
+
+    private val vectors: List<Vector> by lazy {
+        val path = checkNotNull(System.getProperty("msgr.contentSchema")) { "msgr.contentSchema is not set" }
+        FENCE.findAll(File(path).readText(Charsets.UTF_8)).map { match ->
+            val attributes =
+                match.groupValues[1].trim().split(Regex("\\s+")).associate {
+                    val parts = it.split('=', limit = 2)
+                    parts[0] to parts.getOrElse(1) { "" }
+                }
+            Vector(checkNotNull(attributes["vector"]) { "fence without a name" }, match.groupValues[2], attributes)
+        }.toList()
+    }
+
+    /** What each encodable vector in the doc must decode to. */
+    private val expected: Map<String, Content> =
+        mapOf(
+            "text-quote" to
+                Content.Text(
+                    1_700_000_120_000,
+                    "Yes, reading it now.",
+                    Quote(1_700_000_000_000, A, "Did the draft agreement come through?"),
+                ),
+            "text-unicode-slash" to Content.Text(T0, "Meet 6/7 at the café — 6 pm 🙂"),
+            "text-escapes" to Content.Text(T0, "She said \"ok\"\nthen left \\ é"),
+            "text-timer" to Content.Text(T0, "hi", expireTimerSeconds = 604_800),
+            "receipt-delivery" to Content.Receipt(ReceiptType.Delivery, listOf(T0, T0 + 1_000)),
+            "receipt-read" to Content.Receipt(ReceiptType.Read, listOf(T0)),
+            "typing-started" to Content.Typing(TypingAction.Started, T0),
+            "typing-stopped" to Content.Typing(TypingAction.Stopped, T0 + 2_000),
+            "timer-update" to Content.TimerUpdate(T0, 604_800),
+            "sent-sync" to Content.SentSync(B, T0, """{"v":1,"kind":"text","timestamp":$T0,"body":"there"}"""),
+            "text-exactly-160" to Content.Text(T0, "x".repeat(103)),
+            "unknown-kind" to Content.Unsupported("hologram"),
+            "future-version" to Content.Unsupported("text"),
+            "missing-body" to Content.Unsupported("text"),
+        )
+
+    @Test
+    fun `the doc and this test name the same vectors`() {
+        val names = vectors.map { it.name }
+
+        assertEquals(expected.keys.sorted(), names.sorted(), "vectors in docs/content-schema.md: $names")
+        assertEquals(names.size, names.toSet().size, "a vector name repeats: $names")
+    }
+
+    @Test
+    fun `every vector encodes to exactly its documented bytes and padded length`() {
+        vectors.filter { it.attributes["decode"] == null }.forEach { vector ->
+            val content = checkNotNull(expected[vector.name]) { "no expectation for ${vector.name}" }
+            val documented = vector.json.toByteArray(Charsets.UTF_8)
+            val encoded = ContentCodec.encodeJson(content).toByteArray(Charsets.UTF_8)
+            assertArrayEquals(documented, encoded, "${vector.name} encodes as ${String(encoded, Charsets.UTF_8)}")
+            assertEquals(vector.attributes["bytes"]?.toInt(), documented.size, "${vector.name} byte count")
+
+            val padded = ContentCodec.encode(content)
+            assertEquals(vector.attributes["padded"]?.toInt(), padded.size, "${vector.name} padded length")
+            assertArrayEquals(documented, padded.copyOf(documented.size), "${vector.name} padded prefix")
+            assertEquals(content, ContentCodec.decode(padded), "${vector.name} round trip")
+        }
+    }
+
+    @Test
+    fun `a 160-byte document is not padded`() {
+        val vector = vectors.single { it.name == "text-exactly-160" }
+
+        assertEquals(160, vector.json.toByteArray(Charsets.UTF_8).size, "the vector is not 160 bytes")
+        assertEquals(160, ContentCodec.encode(checkNotNull(expected[vector.name])).size, "it was padded")
+    }
+
+    @Test
+    fun `decode-only vectors read as Unsupported with their kind`() {
+        val decodeOnly = vectors.filter { it.attributes["decode"] == "unsupported" }
+
+        assertEquals(3, decodeOnly.size, "decode-only vectors: ${decodeOnly.map { it.name }}")
+        decodeOnly.forEach { vector ->
+            val decoded = ContentCodec.decode(ContentCodec.pad(vector.json.toByteArray(Charsets.UTF_8)))
+            assertEquals(Content.Unsupported(vector.attributes["kind"]), decoded, "${vector.name} decoded as $decoded")
+            assertEquals(expected[vector.name], decoded, "${vector.name} expectation")
+        }
+    }
+
+    private companion object {
+        val FENCE = Regex("```json ([^\\n]*vector=[^\\n]*)\\n(.*?)\\n```", RegexOption.DOT_MATCHES_ALL)
+        const val T0 = 1_700_000_000_000L
+        const val A = "2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f"
+        const val B = "7c9e2b4d-1a3f-4e5b-8c6d-0f1e2a3b4c5d"
+    }
+}

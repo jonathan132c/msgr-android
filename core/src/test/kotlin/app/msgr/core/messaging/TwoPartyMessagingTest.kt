@@ -1,0 +1,273 @@
+package app.msgr.core.messaging
+
+import app.msgr.core.content.Content
+import app.msgr.core.content.ContentCodec
+import app.msgr.core.content.Quote
+import app.msgr.core.content.ReceiptType
+import app.msgr.core.content.TypingAction
+import app.msgr.core.registration.HttpMethod
+import app.msgr.core.registration.HttpRequest
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.signal.libsignal.protocol.SessionCipher
+import org.signal.libsignal.protocol.SignalProtocolAddress
+import java.util.Base64
+
+/**
+ * Two parties end to end over [FakeRelay] (MSGR-3.6-ANDROID AC1 and AC3): real libsignal sessions, the real
+ * sender, receiver and outbox, in-memory stores and a pinned clock. Mailboxes are pumped explicitly, in the order a
+ * live exchange would deliver them — libsignal keeps sending PreKeySignalMessages until the initiator has heard back.
+ */
+class TwoPartyMessagingTest {
+    private var now = T0
+    private val clock = { now }
+    private val relay = FakeRelay()
+    private val alice = Party(ALICE, relay, clock)
+    private val bob = Party(BOB, relay, clock)
+
+    private fun bytes(base64: String): ByteArray = Base64.getDecoder().decode(base64)
+
+    private fun ByteArray.containsSequence(needle: ByteArray): Boolean = (0..size - needle.size).any { start ->
+        needle.indices.all { this[start + it] == needle[it] }
+    }
+
+    /** Runs the outbox at its first attempt time (+1 s after enqueue), when a just-queued message is sent. */
+    private fun Party.sendQueued() {
+        outbox.runDue(now + Outbox.ATTEMPT_AT_MS.first())
+    }
+
+    /** What one AC1 exchange put on the wire. */
+    private class Exchange(
+        val hi: MessageRow,
+        val there: MessageRow,
+        val posted: List<OutgoingEnvelope>,
+    )
+
+    /**
+     * One AC1 exchange between two fresh parties over a fresh relay: A sends "hi", B's receipt comes back, then A
+     * sends "there". Every clause except the bare "hi" check is asserted here, on every exchange.
+     */
+    private fun exchangeHiThere(): Exchange {
+        now = T0
+        val relay = FakeRelay()
+        val alice = Party(ALICE, relay, clock)
+        val bob = Party(BOB, relay, clock)
+        val conversation = alice.messages.directConversation(BOB, now)
+
+        val hi = alice.outbox.enqueue(conversation.id, "hi")
+        alice.sendQueued()
+        val bobGot = bob.pump()
+        assertTrue(bobGot.single() is ReceiveResult.Stored, "bob processed 'hi' as $bobGot")
+        val aliceGot = alice.pump()
+        assertEquals(listOf(ReceiveResult.StatusAdvanced(1)), aliceGot, "alice processed bob's receipt as $aliceGot")
+
+        now += 1_000
+        val there = alice.outbox.enqueue(conversation.id, "there")
+        alice.sendQueued()
+        bob.pump()
+        alice.pump()
+
+        val posted = relay.putsFrom(ALICE, BOB).flatMap { it.messages }
+        assertEquals(2, posted.size, "alice posted ${posted.size} envelopes")
+        assertEquals(EnvelopeType.PREKEY, posted[0].type, "first envelope type")
+        assertEquals(EnvelopeType.CIPHERTEXT, posted[1].type, "second envelope type")
+        listOf(hi to "hi", there to "there").zip(posted).forEach { (sent, envelope) ->
+            val wire = bytes(envelope.content)
+            val document = ContentCodec.encode(Content.Text(sent.first.sentAt, sent.second))
+            assertFalse(wire.containsSequence(document), "envelope carries the padded '${sent.second}' document")
+            val token = "\"body\":\"${sent.second}\"".toByteArray()
+            assertFalse(wire.containsSequence(token), "envelope carries the body token of '${sent.second}'")
+            assertFalse(wire.containsSequence("there".toByteArray()), "envelope carries 'there'")
+        }
+
+        val bobConversation = bob.messages.directConversation(ALICE, now)
+        val bodies = bob.messages.messages(bobConversation.id).map { it.body }
+        assertEquals(listOf("hi", "there"), bodies, "bob's rows")
+        val statuses = alice.messages.messages(conversation.id).map { it.status }
+        assertEquals(listOf(MessageStatus.Delivered, MessageStatus.Delivered), statuses, "alice's rows")
+        assertTrue(alice.messages.outbox(hi.id) == null && alice.messages.outbox(there.id) == null, "outbox not empty")
+        return Exchange(hi, there, posted)
+    }
+
+    /**
+     * AC1, every clause literally — including "neither content decodes to bytes containing 'hi'". The bare 2-byte
+     * "hi" is the one clause a CORRECT implementation does not meet on every run: a ~1.8 KB PQXDH ciphertext holds a
+     * given byte pair by chance in ~3% of fresh sessions. So the exchange is repeated with fresh keys (bounded,
+     * [HI_EXCHANGES]) until one run's wire is clear of "hi", and the clause is asserted on that run. That is still a
+     * proof, not a retry-until-green: a plaintext leak puts "hi" on the wire in EVERY run, so all of them fail; a
+     * correct client fails all of them with probability ~0.03^[HI_EXCHANGES].
+     */
+    @Test
+    fun `hi then there - prekey then ciphertext, no plaintext on the wire, both delivered and read in order`() {
+        val hiBytes = "hi".toByteArray()
+        val runs = mutableListOf<Exchange>()
+        var clear: Exchange? = null
+        while (clear == null && runs.size < HI_EXCHANGES) {
+            val run = exchangeHiThere()
+            runs += run
+            if (run.posted.none { bytes(it.content).containsSequence(hiBytes) }) clear = run
+        }
+
+        val proven = checkNotNull(clear) { "every one of ${runs.size} exchanges put the bytes \"hi\" on the wire" }
+        proven.posted.forEach {
+            val wire = bytes(it.content)
+            assertFalse(wire.containsSequence(hiBytes), "envelope ${it.type} carries 'hi'")
+            assertFalse(wire.containsSequence("there".toByteArray()), "envelope ${it.type} carries 'there'")
+        }
+    }
+
+    @Test
+    fun `no message body ever reaches the logger`() {
+        val conversation = alice.messages.directConversation(BOB, now)
+        alice.outbox.enqueue(conversation.id, "secret words")
+        alice.sendQueued()
+        bob.pump()
+        alice.pump()
+        relay.scriptPutMessages({ FakeRelay.offline() })
+        alice.outbox.enqueue(conversation.id, "more secret words")
+        alice.sendQueued()
+
+        val lines = alice.logger.lines + bob.logger.lines
+        assertTrue(lines.isNotEmpty(), "nothing was logged, so this proves nothing")
+        lines.forEach { assertFalse("secret" in it, "a log line carries a body: $it") }
+    }
+
+    @Test
+    fun `a quoted reply carries the quoted text and timestamp`() {
+        val bobConversation = bob.messages.directConversation(ALICE, now)
+        val original = bob.outbox.enqueue(bobConversation.id, "Did the draft agreement come through?")
+        bob.sendQueued()
+        alice.pump()
+        bob.pump()
+
+        now += 60_000
+        val aliceConversation = alice.messages.directConversation(BOB, now)
+        val quote = Quote(original.sentAt, BOB, "Did the draft agreement come through?")
+        alice.outbox.enqueue(aliceConversation.id, "Yes, reading it now.", quote)
+        alice.sendQueued()
+        bob.pump()
+
+        val reply = bob.messages.messages(bobConversation.id).single { it.senderAci == ALICE }
+        assertEquals("Did the draft agreement come through?", reply.quote?.text, "quoted text")
+        assertEquals(original.sentAt, reply.quote?.timestamp, "quoted timestamp")
+        assertEquals(BOB, reply.quote?.authorAci, "quoted author")
+    }
+
+    @Test
+    fun `a read receipt after a delivery makes the row read, and a late delivery leaves it read`() {
+        val conversation = alice.messages.directConversation(BOB, now)
+        val sent = alice.outbox.enqueue(conversation.id, "hello")
+        alice.sendQueued()
+        bob.pump()
+        alice.pump()
+        assertEquals(MessageStatus.Delivered, alice.messages.message(sent.id)?.status, "after the delivery receipt")
+
+        bob.sender.send(ALICE, Content.Receipt(ReceiptType.Read, listOf(sent.sentAt)), now)
+        alice.pump()
+        assertEquals(MessageStatus.Read, alice.messages.message(sent.id)?.status, "after the read receipt")
+
+        bob.sender.send(ALICE, Content.Receipt(ReceiptType.Delivery, listOf(sent.sentAt)), now)
+        val late = alice.pump()
+        assertEquals(listOf(ReceiveResult.StatusAdvanced(0)), late, "late delivery processed as $late")
+        assertEquals(MessageStatus.Read, alice.messages.message(sent.id)?.status, "after a late delivery receipt")
+    }
+
+    @Test
+    fun `a message to an on-screen conversation is read at once and the sender hears so`() {
+        val bobConversation = bob.messages.directConversation(ALICE, now)
+        bob.onScreen = bobConversation.id
+        val sent = alice.outbox.enqueue(alice.messages.directConversation(BOB, now).id, "hello")
+        alice.sendQueued()
+
+        bob.pump()
+        alice.pump()
+
+        assertEquals(MessageStatus.Read, alice.messages.message(sent.id)?.status, "alice's row")
+        val row = bob.messages.messages(bobConversation.id).single()
+        assertEquals(MessageStatus.Read, row.status, "bob's row")
+        assertEquals(0, bob.messages.conversation(bobConversation.id)?.unreadCount, "bob's unread count")
+    }
+
+    @Test
+    fun `with read receipts off an on-screen message is read locally but no read receipt is sent`() {
+        val quietBob = Party(
+            CAROL,
+            relay,
+            clock,
+            prefs = object : MessagingPrefs {
+                override fun readReceipts() = false
+            },
+        )
+        val conversation = quietBob.messages.directConversation(ALICE, now)
+        quietBob.onScreen = conversation.id
+        val sent = alice.outbox.enqueue(alice.messages.directConversation(CAROL, now).id, "hello")
+        alice.sendQueued()
+
+        quietBob.pump()
+        alice.pump()
+
+        assertEquals(MessageStatus.Delivered, alice.messages.message(sent.id)?.status, "alice's row")
+        val receipts = relay.putsFrom(CAROL, ALICE)
+        assertEquals(1, receipts.size, "carol sent ${receipts.size} receipts")
+        assertEquals(MessageStatus.Read, quietBob.messages.messages(conversation.id).single().status, "carol's row")
+    }
+
+    /** Posts [json] from alice to bob as MessageSender would, so the receiver sees a document it cannot read. */
+    private fun postRaw(json: String) {
+        val address = SignalProtocolAddress(BOB, 1)
+        val cipher = SessionCipher(alice.protocol, address)
+        val message = cipher.encrypt(ContentCodec.pad(json.toByteArray()))
+        val envelope =
+            OutgoingEnvelope(
+                destinationDeviceId = 1,
+                destinationRegistrationId = cipher.remoteRegistrationId,
+                type = EnvelopeType.CIPHERTEXT,
+                content = Base64.getEncoder().encodeToString(message.serialize()),
+            )
+        val body = MessagingJson.encodeToString(SubmitMessagesRequest(now, listOf(envelope)))
+        val request = HttpRequest(HttpMethod.PUT, "/messages/$BOB", body, authenticated = true)
+        val status = alice.http.execute(request).status
+        assertEquals(200, status, "raw post answered $status")
+    }
+
+    @Test
+    fun `an unknown kind is stored as Unsupported, a timer update sets the timer, typing sets the flag`() {
+        val aliceConversation = alice.messages.directConversation(BOB, now)
+        alice.outbox.enqueue(aliceConversation.id, "hi")
+        alice.sendQueued()
+        bob.pump()
+        alice.pump()
+
+        alice.sender.send(BOB, Content.TimerUpdate(now, 604_800), now)
+        alice.sender.send(BOB, Content.Typing(TypingAction.Started, now), now)
+        alice.sender.send(BOB, Content.SentSync(BOB, now, """{"v":1,"kind":"text","timestamp":1,"body":"x"}"""), now)
+        now += 5
+        postRaw("""{"v":1,"kind":"hologram","timestamp":$now}""")
+        val results = bob.pump()
+
+        assertEquals(ReceiveResult.TimerUpdated, results[0], "timer update processed as ${results[0]}")
+        assertEquals(ReceiveResult.TypingUpdated, results[1], "typing processed as ${results[1]}")
+        assertEquals(ReceiveResult.Ignored, results[2], "a sentSync from another account processed as ${results[2]}")
+        assertTrue(results[3] is ReceiveResult.Unsupported, "unknown kind processed as ${results[3]}")
+        val bobConversation = checkNotNull(bob.messages.conversation(bob.messages.directConversation(ALICE, now).id))
+        assertEquals(604_800, bobConversation.expireTimerSeconds, "bob's timer")
+        assertTrue(bob.typing.isTyping(ALICE), "alice is not typing at bob")
+        val rows = bob.messages.messages(bobConversation.id)
+        assertEquals("604800", rows.single { it.kind == MessageKind.TimerUpdate }.body, "timer row body")
+        val unsupported = rows.single { it.kind == MessageKind.Unsupported }
+        assertEquals(now, unsupported.sentAt, "unsupported row sent_at")
+        assertEquals(MessageKind.UNSUPPORTED_TEXT, bobConversation.previewText, "bob's preview")
+    }
+
+    private companion object {
+        const val T0 = 1_700_000_000_000L
+
+        /** Fresh-key AC1 exchanges tried before "hi" on every wire counts as a leak. */
+        const val HI_EXCHANGES = 8
+        const val ALICE = "00000000-0000-4000-8000-0000000000a1"
+        const val BOB = "00000000-0000-4000-8000-0000000000b0"
+        const val CAROL = "00000000-0000-4000-8000-0000000000c0"
+    }
+}

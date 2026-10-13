@@ -95,6 +95,38 @@ object MsgrTypography {
             fontSize = 12.sp,
         )
 
+    /** The conversation header's peer name: Hanken 600, 16sp (MSGR-3.6-ANDROID). */
+    val conversationName =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 16.sp,
+        )
+
+    /** Bubble times and the outgoing meta line: Hanken 400, 12sp. */
+    val meta =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.Normal,
+            fontSize = 12.sp,
+        )
+
+    /** Quote blocks: Hanken 400, 13sp (the author line adds 600). */
+    val quote =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.Normal,
+            fontSize = 13.sp,
+        )
+
+    /** The header's initials: Hanken 600, 14sp. */
+    val initials =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 14.sp,
+        )
+
     /** A settings screen's title ("Privacy", MSGR-3.8-ANDROID): Bricolage 700, 26sp, -0.3sp tracking. */
     val screenTitle =
         TextStyle(

@@ -64,4 +64,9 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    // ContentSchemaVectorsTest (MSGR-3.6-ANDROID) checks the codec against the vectors in docs/content-schema.md, the
+    // byte contract iOS reproduces; declared as an input so editing the doc re-runs the tests.
+    val contentSchema = rootProject.file("docs/content-schema.md")
+    inputs.file(contentSchema)
+    systemProperty("msgr.contentSchema", contentSchema.path)
 }

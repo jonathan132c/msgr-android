@@ -1,0 +1,198 @@
+package app.msgr.android.ui.conversation
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import app.msgr.android.R
+import app.msgr.android.ui.theme.MsgrColors
+import app.msgr.android.ui.theme.MsgrDimens
+import app.msgr.android.ui.theme.MsgrTypography
+
+/**
+ * The composer row from the Conversation artboard: "Add attachment" (disabled until MSGR-5.4-ANDROID), the
+ * "Message" field, and a trailing 44dp control — the "Record voice message" mic (disabled) while the field is empty,
+ * "Send" once it has text. A reply chip sits above the row while a message is being quoted.
+ */
+@Composable
+internal fun Composer(
+    composer: ComposerState,
+    state: ConversationUiState,
+    actions: ConversationActions,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        composer.replyTo?.let { ReplyChip(it.body.orEmpty(), it.senderAci == state.selfAci, state.title, actions) }
+        Row(
+            modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = MsgrDimens.composerHorizontalPadding,
+                    top = MsgrDimens.composerTopPadding,
+                    end = MsgrDimens.composerHorizontalPadding,
+                    bottom = MsgrDimens.composerBottomPadding,
+                ),
+            horizontalArrangement = Arrangement.spacedBy(MsgrDimens.composerGap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ComposerButton(
+                icon = ConversationIcons.plus,
+                description = stringResource(R.string.conversation_add_attachment),
+                style = ControlStyle.Surface,
+                enabled = false,
+                onClick = {},
+            )
+            MessageField(composer.text, actions::onComposerChange, Modifier.weight(1f))
+            if (composer.text.isBlank()) {
+                ComposerButton(
+                    icon = ConversationIcons.mic,
+                    description = stringResource(R.string.conversation_record_voice),
+                    style = ControlStyle.Accent,
+                    enabled = false,
+                    onClick = {},
+                )
+            } else {
+                ComposerButton(
+                    icon = ConversationIcons.send,
+                    description = stringResource(R.string.conversation_send),
+                    style = ControlStyle.Accent,
+                    enabled = true,
+                    onClick = actions::onSend,
+                )
+            }
+        }
+    }
+}
+
+/** The composer's control colors: surface + text (attach), accent + onAccent (mic, send), surface + muted. */
+private enum class ControlStyle(
+    val background: Color,
+    val tint: Color,
+) {
+    Surface(MsgrColors.surface, MsgrColors.text),
+    Accent(MsgrColors.accent, MsgrColors.onAccent),
+    Subtle(MsgrColors.surface, MsgrColors.muted),
+}
+
+/** A 44dp square control with 15dp corners; disabled ones keep their name for accessibility. */
+@Composable
+private fun ComposerButton(
+    icon: ImageVector,
+    description: String,
+    style: ControlStyle,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier =
+        Modifier
+            .size(MsgrDimens.composerControlSize)
+            .clip(RoundedCornerShape(MsgrDimens.composerControlCorner))
+            .background(style.background)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(imageVector = icon, contentDescription = description, tint = style.tint)
+    }
+}
+
+/** The 44dp "Message" field. The draft is never saved to the instance-state bundle: it is message text. */
+@Composable
+private fun MessageField(
+    text: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier,
+) {
+    BasicTextField(
+        value = text,
+        onValueChange = onChange,
+        textStyle = MsgrTypography.body.copy(color = MsgrColors.text),
+        cursorBrush = SolidColor(MsgrColors.accent),
+        singleLine = true,
+        modifier = modifier.testTag(ConversationTags.COMPOSER_FIELD),
+        decorationBox = { field ->
+            Box(
+                modifier =
+                Modifier
+                    .height(MsgrDimens.composerControlSize)
+                    .clip(RoundedCornerShape(MsgrDimens.composerControlCorner))
+                    .background(MsgrColors.surface)
+                    .padding(horizontal = MsgrDimens.composerFieldPadding),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (text.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.conversation_message_placeholder),
+                        style = MsgrTypography.body,
+                        color = MsgrColors.muted,
+                    )
+                }
+                field()
+            }
+        },
+    )
+}
+
+/** "Replying to <name>" with the quoted excerpt, and a cancel button. */
+@Composable
+private fun ReplyChip(
+    excerpt: String,
+    fromSelf: Boolean,
+    peerTitle: String,
+    actions: ConversationActions,
+) {
+    val author = if (fromSelf) stringResource(R.string.conversation_you) else peerTitle
+    Row(
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = MsgrDimens.composerHorizontalPadding)
+            .clip(RoundedCornerShape(MsgrDimens.quoteCorner))
+            .background(MsgrColors.surface)
+            .padding(start = MsgrDimens.replyChipPadding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.conversation_replying_to, author),
+                style = MsgrTypography.quote,
+                color = MsgrColors.accent,
+            )
+            Text(
+                text = excerpt,
+                style = MsgrTypography.quote,
+                color = MsgrColors.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        ComposerButton(
+            icon = ConversationIcons.close,
+            description = stringResource(R.string.conversation_cancel_reply),
+            style = ControlStyle.Subtle,
+            enabled = true,
+            onClick = actions::onCancelReply,
+        )
+    }
+}

@@ -1,0 +1,271 @@
+package app.msgr.android.messaging
+
+import android.content.Context
+import app.msgr.android.db.ConversationDao
+import app.msgr.android.db.MessageDao
+import app.msgr.android.db.MsgrDb
+import app.msgr.android.device.DeviceCredentialStore
+import app.msgr.android.keys.PreKeySync
+import app.msgr.android.keys.dbHopping
+import app.msgr.android.keys.dbHoppingStore
+import app.msgr.android.log.MsgrLogger
+import app.msgr.android.net.MsgrHttp
+import app.msgr.core.chatlist.ConversationRow
+import app.msgr.core.content.Content
+import app.msgr.core.content.Quote
+import app.msgr.core.content.ReceiptType
+import app.msgr.core.messaging.IncomingEnvelope
+import app.msgr.core.messaging.MessageReceiver
+import app.msgr.core.messaging.MessageRow
+import app.msgr.core.messaging.MessageSender
+import app.msgr.core.messaging.MessageStore
+import app.msgr.core.messaging.MessagingPrefs
+import app.msgr.core.messaging.Outbox
+import app.msgr.core.messaging.ReceiveResult
+import app.msgr.core.messaging.SendResult
+import app.msgr.core.messaging.SettingsMessagingPrefs
+import app.msgr.core.messaging.TypingSender
+import app.msgr.core.messaging.TypingState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/**
+ * The process-wide messaging runtime (MSGR-3.6-ANDROID): :core's MessageSender, MessageReceiver, Outbox and typing
+ * rules wired to msgr.db, MsgrHttp, this device's ACI and the privacy settings. Exists only once a device credential
+ * does ([get] returns null before registration).
+ *
+ * Threading, the one rule that keeps it correct: every operation that touches the protocol store or the outbox runs
+ * on Dispatchers.IO under [PreKeySync.mutex] — the SAME lock the pre-key refresh holds — so a session or a one-time
+ * pre-key is never used by two operations at once; each store call then hops onto MsgrDb.dispatcher (dbHopping), and
+ * nothing here ever runs ON that dispatcher, which would deadlock the hop.
+ */
+object Messaging {
+    private const val TAG = "msgr.messaging"
+
+    // detekt InjectDispatcher: a process-lifetime scope for fire-and-forget typing sends, like PreKeySync's.
+    @Suppress("InjectDispatcher")
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val building = Mutex()
+
+    @Volatile
+    private var runtime: MessagingRuntime? = null
+
+    private val visible = MutableStateFlow<String?>(null)
+    private val typingChanges = MutableStateFlow(0L)
+
+    /** The conversation on screen right now (null when none): its incoming messages are read on arrival. */
+    val visibleConversation: StateFlow<String?> = visible.asStateFlow()
+
+    /** Bumped on every typing change, so a screen re-reads [MessagingRuntime.isTyping]. */
+    val typingVersion: StateFlow<Long> = typingChanges.asStateFlow()
+
+    /** Marks [conversationId] as the one on screen, or none. */
+    fun setVisibleConversation(conversationId: String?) {
+        visible.value = conversationId
+    }
+
+    /**
+     * The runtime, built on first use; null while this device has no credential. Rebuilt when msgr.db was reopened
+     * or the account changed, so it never holds a closed database. Opens msgr.db on its dispatcher; main-safe.
+     */
+    // detekt InjectDispatcher: the credential read is Keystore IPC plus disk, which belongs on IO.
+    @Suppress("InjectDispatcher")
+    suspend fun get(context: Context): MessagingRuntime? {
+        val app = context.applicationContext
+        val self = withContext(Dispatchers.IO) { DeviceCredentialStore.get(app).load() } ?: return null
+        val db = withContext(MsgrDb.dispatcher) { MsgrDb.get(app) }
+        return building.withLock {
+            runtime?.takeIf { it.db === db && it.selfAci == self.aci }
+                ?: build(app, db, self.aci).also {
+                    runtime?.close()
+                    runtime = it
+                }
+        }
+    }
+
+    // detekt InjectDispatcher: the settings follower is a runtime-lifetime scope, like [scope]; its reads hop onto
+    // MsgrDb.dispatcher inside SettingsDao.
+    @Suppress("InjectDispatcher")
+    private suspend fun build(
+        app: Context,
+        db: MsgrDb,
+        selfAci: String,
+    ): MessagingRuntime {
+        val credentials = DeviceCredentialStore.get(app)
+        MsgrHttp.setAuthHeaderSupplier { credentials.load()?.basicAuthHeader() }
+        // withStore adopts the identity into key_meta first; the store stays valid past the block (it wraps the
+        // process-wide database), and the hopping proxy runs each later call back on the dispatcher.
+        val protocol = dbHoppingStore(db.withStore { it }, MsgrDb.dispatcher)
+        val messages = dbHopping(MessageStore::class.java, db.messages, MsgrDb.dispatcher)
+        // read_receipts / typing_indicators live in msgr.db's settings table (MSGR-3.8-ANDROID), written by the
+        // Privacy screen; followed in a scope this runtime owns, so a replaced runtime stops following its database.
+        // A failed re-query (msgr.db closed under the follower) is logged, never thrown at the process: the follower
+        // stops and the last read values stay. A failed FIRST read still throws out of follow(), to the guarded caller.
+        val settingsScope =
+            CoroutineScope(
+                SupervisorJob() + Dispatchers.IO +
+                    CoroutineExceptionHandler { _, e -> MsgrLogger.error(TAG, "settings_follow_failed", e) },
+            )
+        val settings = SettingsMessagingPrefs.follow(db.privacy, settingsScope)
+        val clock: () -> Long = System::currentTimeMillis
+        val sender = MessageSender(protocol, MsgrHttp, MsgrLogger)
+        val typing = TypingState(clock).also { it.onChange = { typingChanges.update { v -> v + 1 } } }
+        return MessagingRuntime(
+            db = db,
+            selfAci = selfAci,
+            settings = settings,
+            settingsScope = settingsScope,
+            messages = messages,
+            sender = sender,
+            receiver =
+            MessageReceiver(
+                protocol,
+                messages,
+                sender,
+                typing,
+                settings,
+                selfAci,
+                clock,
+                { it == visible.value },
+                MsgrLogger,
+            ),
+            outbox = Outbox(messages, sender, selfAci, clock),
+            typingSender =
+            TypingSender(settings, clock) { peer, content ->
+                // Never on the caller's (main) thread: a typing send is HTTP plus protocol-store work.
+                scope.launch {
+                    guarded("typing_send_failed") { protocolWork { sender.send(peer, content, content.timestamp) } }
+                }
+            },
+            typing = typing,
+            clock = clock,
+        )
+    }
+
+    /** Runs blocking protocol/outbox [block] on IO under the one protocol lock. */
+    // detekt InjectDispatcher: the network + protocol leg always belongs on IO; the store hops are the proxies' job.
+    @Suppress("InjectDispatcher")
+    internal suspend fun <T> protocolWork(block: () -> T): T = PreKeySync.mutex.withLock {
+        withContext(Dispatchers.IO) { block() }
+    }
+
+    /** Logs a background failure as an event; never rethrows anything but cancellation. */
+    internal suspend fun <T> guarded(
+        event: String,
+        block: suspend () -> T,
+    ): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (
+        // detekt TooGenericExceptionCaught: any failure (SQLCipher, Keystore, libsignal) is reported the same way and
+        // retried by the next trigger; it must never crash the app from a background path.
+        @Suppress("TooGenericExceptionCaught") e: Exception,
+    ) {
+        MsgrLogger.error(TAG, event, e)
+        null
+    }
+}
+
+/**
+ * One device's messaging, built by [Messaging.get]. The suspend functions are safe to call from the main thread:
+ * each moves its work to IO under the protocol lock ([Messaging.protocolWork]).
+ */
+// detekt LongParameterList: the runtime IS the wiring of these parts; [Messaging.get] is the only constructor call.
+@Suppress("LongParameterList")
+class MessagingRuntime internal constructor(
+    internal val db: MsgrDb,
+    /** This device's account. */
+    val selfAci: String,
+    private val settings: MessagingPrefs,
+    private val settingsScope: CoroutineScope,
+    private val messages: MessageStore,
+    private val sender: MessageSender,
+    private val receiver: MessageReceiver,
+    private val outbox: Outbox,
+    private val typingSender: TypingSender,
+    private val typing: TypingState,
+    private val clock: () -> Long,
+) {
+    /** The messages table's Flow side, for the conversation screen. */
+    val dao: MessageDao get() = db.messages
+
+    /** The conversations table's Flow side, for the conversation header. */
+    val conversations: ConversationDao get() = db.conversations
+
+    /** Stores [body] as an outgoing message of [conversation] (status sending) and wakes the outbox to schedule it. */
+    suspend fun send(
+        context: Context,
+        conversation: ConversationRow,
+        body: String,
+        quote: Quote?,
+    ): MessageRow {
+        val row = Messaging.protocolWork { outbox.enqueue(conversation.id, body, quote) }
+        typingSender.onSent(conversation)
+        OutboxRunner.start(context)
+        return row
+    }
+
+    /** Tap to retry: a failed message goes back into the outbox with its original sent_at. */
+    suspend fun retry(
+        context: Context,
+        messageId: String,
+    ) {
+        if (Messaging.protocolWork { outbox.retry(messageId) }) OutboxRunner.start(context)
+    }
+
+    /** The composer of [conversation] now holds [text]: typing started/stopped per :core's TypingSender rules. */
+    fun onComposerChanged(
+        conversation: ConversationRow,
+        text: String,
+    ) = typingSender.onTextChanged(conversation, text)
+
+    /**
+     * [conversation] is on screen: its unread messages become read and, when read_receipts allows, the peer gets one
+     * read receipt naming them.
+     */
+    suspend fun markDisplayed(conversation: ConversationRow) {
+        val peer = conversation.peerAci ?: return
+        Messaging.protocolWork {
+            val read = messages.markIncomingRead(conversation.id, peer)
+            if (read.isNotEmpty() && settings.readReceipts()) {
+                val result = sender.send(peer, Content.Receipt(ReceiptType.Read, read), clock())
+                if (result != SendResult.Sent) MsgrLogger.warn(TAG, "read_receipt_send_failed")
+            }
+        }
+    }
+
+    /** Decrypts and applies one delivered envelope — the seam MSGR-3.7-ANDROID's WebSocket and pull feed. */
+    suspend fun receive(envelope: IncomingEnvelope): ReceiveResult {
+        val result = Messaging.protocolWork { receiver.process(envelope) }
+        return result
+    }
+
+    /** Sends every due outbox row; returns when the next one is due (epoch ms), or null when the outbox is empty. */
+    suspend fun runDue(): Long? = Messaging.protocolWork { outbox.runDue() }
+
+    /** Stops following the settings table; called when [Messaging.get] replaces this runtime. */
+    internal fun close() = settingsScope.cancel()
+
+    /** True while [peerAci]'s last typing "started" is under 10 s old. */
+    fun isTyping(peerAci: String): Boolean = typing.isTyping(peerAci)
+
+    /** When [peerAci]'s current typing "started" arrived, or null. */
+    fun typingSince(peerAci: String): Long? = typing.typingSince(peerAci)
+
+    private companion object {
+        const val TAG = "msgr.messaging"
+    }
+}

@@ -1,0 +1,206 @@
+package app.msgr.android.ui.conversation
+
+import android.content.Context
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import app.msgr.android.db.MessageDao
+import app.msgr.android.db.MsgrDb
+import app.msgr.android.log.MsgrLogger
+import app.msgr.android.messaging.Messaging
+import app.msgr.android.messaging.MessagingRuntime
+import app.msgr.android.ui.chatlist.rememberConversationDao
+import app.msgr.android.ui.registration.SecureWindow
+import app.msgr.core.chatlist.ChatListFormat
+import app.msgr.core.chatlist.ConversationRow
+import app.msgr.core.content.Quote
+import app.msgr.core.conversation.ConversationFormat
+import app.msgr.core.messaging.MessageRow
+import app.msgr.core.messaging.TYPING_WINDOW_MS
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * The conversation destination (MSGR-3.6-ANDROID): [ConversationScreen] over msgr.db (the conversation row and its
+ * messages, re-read after every write) and the messaging runtime (send, retry, typing, read receipts), under
+ * [SecureWindow] — no screenshots of a conversation. While [lifecycle] is RESUMED the conversation counts as on
+ * screen: what arrives is read at once, and what was unread is marked read (with a read receipt when allowed).
+ */
+@Composable
+fun ConversationRoute(
+    conversationId: String,
+    lifecycle: Lifecycle,
+    onBack: () -> Unit,
+    format: ConversationFormat = remember { ConversationFormat() },
+    clock: () -> Long = System::currentTimeMillis,
+) {
+    SecureWindow()
+    val context = LocalContext.current.applicationContext
+    val runtime by produceState<MessagingRuntime?>(initialValue = null, context) {
+        value = Messaging.guarded("conversation_runtime_failed") { Messaging.get(context) }
+    }
+    val conversationDao = rememberConversationDao()
+    val messageDao = rememberMessageDao()
+    val conversation by remember(conversationDao, conversationId) {
+        conversationDao?.conversation(conversationId) ?: emptyFlow()
+    }.collectAsState(initial = null)
+    val messages by remember(messageDao, conversationId) {
+        messageDao?.observeMessages(conversationId) ?: emptyFlow()
+    }.collectAsState(initial = emptyList())
+    val resumed = rememberResumed(lifecycle, conversationId)
+    val peerTyping = rememberPeerTyping(runtime, conversation?.peerAci, clock)
+    var composer by remember(conversationId) { mutableStateOf(ComposerState()) }
+    val scope = rememberCoroutineScope()
+    val back = onBack
+
+    // On screen and something new (or unread) arrived: mark it read, sending the read receipt the setting allows.
+    LaunchedEffect(runtime, conversation?.unreadCount, resumed) {
+        val row = conversation ?: return@LaunchedEffect
+        val ready = runtime ?: return@LaunchedEffect
+        if (resumed && row.unreadCount > 0) Messaging.guarded("mark_displayed_failed") { ready.markDisplayed(row) }
+    }
+
+    val actions =
+        object : ConversationActions {
+            override fun onBack() = back()
+
+            override fun onComposerChange(text: String) {
+                composer = composer.copy(text = text)
+                val row = conversation ?: return
+                runtime?.onComposerChanged(row, text)
+            }
+
+            override fun onSend() {
+                val row = conversation
+                val ready = runtime
+                val body = composer.text.trim()
+                // Before the runtime or the row has loaded there is nothing to send with; the text stays put.
+                if (row == null || ready == null || body.isEmpty()) return
+                val quote = composer.replyTo?.let { Quote(it.sentAt, it.senderAci, it.body.orEmpty()) }
+                composer = ComposerState()
+                scope.launch { Messaging.guarded("send_failed") { ready.send(context, row, body, quote) } }
+            }
+
+            override fun onReply(message: MessageRow) {
+                composer = composer.copy(replyTo = message)
+            }
+
+            override fun onCancelReply() {
+                composer = composer.copy(replyTo = null)
+            }
+
+            override fun onRetry(message: MessageRow) {
+                val ready = runtime ?: return
+                scope.launch { Messaging.guarded("retry_failed") { ready.retry(context, message.id) } }
+            }
+        }
+    ConversationScreen(
+        state = uiState(conversation, messages, runtime?.selfAci.orEmpty(), peerTyping),
+        composer = composer,
+        actions = actions,
+        format = format,
+    )
+}
+
+private fun uiState(
+    conversation: ConversationRow?,
+    messages: List<MessageRow>,
+    selfAci: String,
+    peerTyping: Boolean,
+): ConversationUiState = ConversationUiState(
+    title = conversation?.let(ChatListFormat::displayTitle).orEmpty(),
+    selfAci = selfAci,
+    timerSeconds = conversation?.expireTimerSeconds ?: 0,
+    // Pinning arrives with MSGR-5.6-ANDROID; until then there is never a banner to show.
+    pinned = null,
+    messages = messages,
+    peerTyping = peerTyping,
+)
+
+/**
+ * True while [lifecycle] is RESUMED; also tells Messaging which conversation is on screen, so a message arriving
+ * then is read at once. Cleared when the screen pauses or leaves.
+ */
+@Composable
+private fun rememberResumed(
+    lifecycle: Lifecycle,
+    conversationId: String,
+): Boolean {
+    var resumed by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+    DisposableEffect(lifecycle, conversationId) {
+        val observer =
+            LifecycleEventObserver { _, event ->
+                resumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                when (event) {
+                    Lifecycle.Event.ON_RESUME -> Messaging.setVisibleConversation(conversationId)
+                    Lifecycle.Event.ON_PAUSE -> Messaging.setVisibleConversation(null)
+                    else -> Unit
+                }
+            }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            if (Messaging.visibleConversation.value == conversationId) Messaging.setVisibleConversation(null)
+        }
+    }
+    return resumed
+}
+
+/**
+ * "<Name> is typing": re-read on every typing change, and once more when the 10 s window of the last "started"
+ * runs out, so the row disappears on time without anyone polling.
+ */
+@Composable
+private fun rememberPeerTyping(
+    runtime: MessagingRuntime?,
+    peerAci: String?,
+    clock: () -> Long,
+): Boolean {
+    val version by Messaging.typingVersion.collectAsState()
+    var expiredAt by remember { mutableLongStateOf(0L) }
+    val typing = runtime != null && peerAci != null && runtime.isTyping(peerAci)
+    LaunchedEffect(version, typing, peerAci) {
+        val since = peerAci?.let { runtime?.typingSince(it) } ?: return@LaunchedEffect
+        if (!typing) return@LaunchedEffect
+        delay((since + TYPING_WINDOW_MS - clock()).coerceAtLeast(0L))
+        expiredAt = clock()
+    }
+    // Reading expiredAt makes the expiry above recompose this.
+    return typing && expiredAt >= 0L
+}
+
+/** msgr.db's [MessageDao], opened off the main thread; null while it opens or when it cannot be opened (logged). */
+@Composable
+private fun rememberMessageDao(): MessageDao? {
+    val context = LocalContext.current.applicationContext
+    val dao by produceState<MessageDao?>(initialValue = null, context) { value = openMessageDao(context) }
+    return dao
+}
+
+private suspend fun openMessageDao(context: Context): MessageDao? = try {
+    withContext(MsgrDb.dispatcher) { MsgrDb.get(context).messages }
+} catch (e: CancellationException) {
+    throw e
+} catch (
+    // detekt TooGenericExceptionCaught: any open failure (SQLCipher, Keystore, I/O) is reported the same way.
+    @Suppress("TooGenericExceptionCaught") e: Exception,
+) {
+    MsgrLogger.error(LOG_TAG, "conversation_db_open_failed", e)
+    null
+}
+
+private const val LOG_TAG = "msgr.conversation"

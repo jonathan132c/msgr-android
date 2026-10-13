@@ -22,6 +22,23 @@ object MsgrColors {
     val accent = Color(0xFFC8F169)
     val onAccent = Color(0xFF111A00)
     val warn = Color(0xFFFFB199)
+
+    // Conversation (MSGR-3.6-ANDROID, Conversation artboard).
+
+    /** The header's initials tile behind accent initials. */
+    val avatarTile = Color(0xFF2B3A1C)
+
+    /** The meta line ("Edited · 14:02 · Read") inside an accent bubble. */
+    val onAccentMuted = Color(0xFF2E3D0A)
+
+    /** A quote block inside an accent bubble: onAccent at 12% (rgba(17,26,0,0.12)). */
+    val quoteOnAccent = Color(0x1F111A00)
+
+    /** A quote block inside an incoming (surface2) bubble: text at 12%, the artboard's on-accent recipe inverted. */
+    val quoteOnSurface = Color(0x1FEEF1EC)
+
+    /** The not-yet-played part of a voice-note waveform. */
+    val waveformIdle = Color(0xFF4A565B)
 }
 
 /** Layout measurements from the design canvas (390-wide artboard); dp values, named for where they apply. */
@@ -125,6 +142,103 @@ object MsgrDimens {
 
     /** Vertical gap between the empty state / sheet elements. */
     val emptyStateTopPadding = 48.dp
+
+    // Conversation (MSGR-3.6-ANDROID, Conversation artboard).
+
+    /** Header: 56dp tall, 8dp side inset and gaps; 44dp buttons with 22dp glyphs; 40dp initials tile, 13dp corners. */
+    val conversationHeaderHeight = 56.dp
+    val conversationHeaderPadding = 8.dp
+    val conversationHeaderGap = 8.dp
+    val conversationAvatarSize = 40.dp
+    val conversationAvatarCorner = 13.dp
+    val conversationGlyphSize = 22.dp
+
+    /** Header title row: 6dp to the 16dp verified tick; 1dp to the subtitle, 4dp to its 14dp timer glyph. */
+    val conversationTitleGap = 6.dp
+    val verifiedSize = 16.dp
+    val conversationSubtitleGap = 1.dp
+    val timerGlyphSize = 14.dp
+    val timerGlyphGap = 4.dp
+
+    /** Pinned banner: 44dp, 12dp outer margin and inner inset, 14dp corners, 10dp gaps, 18dp pin glyph. */
+    val pinnedBannerHeight = 44.dp
+    val pinnedBannerMargin = 12.dp
+    val pinnedBannerPadding = 12.dp
+    val pinnedBannerCorner = 14.dp
+    val pinnedBannerGap = 10.dp
+    val pinGlyphSize = 18.dp
+
+    /** Message list: 16dp inset (12dp at the bottom), 10dp between rows; system rows 6dp glyph-to-text. */
+    val messageListPadding = 16.dp
+    val messageListBottomPadding = 12.dp
+    val messageGap = 10.dp
+    val systemRowGap = 6.dp
+
+    /** Bubbles: at most 280dp wide, 20dp corners with a 6dp tail corner. */
+    val bubbleMaxWidth = 280.dp
+    val bubbleCorner = 20.dp
+    val bubbleTailCorner = 6.dp
+
+    /** Incoming bubble inset (10dp × 14dp) and its 4dp body-to-time gap. */
+    val incomingBubbleVertical = 10.dp
+    val incomingBubbleHorizontal = 14.dp
+    val incomingBubbleGap = 4.dp
+
+    /** Outgoing bubble inset (8dp, 10dp at the bottom), 6dp gaps, 6dp extra inset for the body and meta lines. */
+    val outgoingBubblePadding = 8.dp
+    val outgoingBubbleBottomPadding = 10.dp
+    val outgoingBubbleGap = 6.dp
+    val outgoingTextInset = 6.dp
+
+    /** Quote block inside a bubble: 8dp × 10dp inset, 14dp corners, 2dp gap, 2dp left rule. */
+    val quoteVertical = 8.dp
+    val quoteHorizontal = 10.dp
+    val quoteCorner = 14.dp
+    val quoteGap = 2.dp
+    val quoteRule = 2.dp
+
+    /** Voice-note placeholder: 268dp bubble, 8dp/14dp inset, 10dp gaps, 28dp waveform of 3dp bars 3dp apart. */
+    val voiceBubbleWidth = 268.dp
+    val voiceBubblePadding = 8.dp
+    val voiceBubbleEndPadding = 14.dp
+    val voiceGap = 10.dp
+    val waveformHeight = 28.dp
+    val waveformBarWidth = 3.dp
+    val waveformBarGap = 3.dp
+    val waveformBarCorner = 2.dp
+    val playGlyphSize = 18.dp
+
+    /** The artboard's 24 waveform bar heights, and how many of them are drawn as already played. */
+    val waveformBars =
+        listOf(
+            8, 14, 22, 12, 18, 26, 16, 10, 20, 24, 14, 8,
+            18, 22, 12, 26, 16, 10, 14, 20, 8, 12, 18, 10,
+        ).map { it.dp }
+    const val WAVEFORM_PLAYED_BARS = 9
+
+    /** View-once placeholder: 48dp dashed pill, 12dp/16dp inset, 8dp gap, 20dp glyph, 1dp dashes of 4dp. */
+    val viewOnceHeight = 48.dp
+    val viewOnceStartPadding = 12.dp
+    val viewOnceEndPadding = 16.dp
+    val viewOnceGap = 8.dp
+    val viewOnceGlyphSize = 20.dp
+    val viewOnceBorder = 1.dp
+    val viewOnceDash = 4.dp
+
+    /** Composer: 8/12/24/12 inset, 8dp gaps, 44dp controls with 15dp corners, 14dp field inset, 22dp glyphs. */
+    val composerTopPadding = 8.dp
+    val composerHorizontalPadding = 12.dp
+    val composerBottomPadding = 24.dp
+    val composerGap = 8.dp
+    val composerControlSize = 44.dp
+    val composerControlCorner = 15.dp
+    val composerFieldPadding = 14.dp
+
+    /** The reply chip above the composer while quoting. */
+    val replyChipPadding = 10.dp
+
+    /** How far a bubble must be dragged right before letting go sets it as the reply target. */
+    val swipeToReplyThreshold = 64.dp
 
     // Privacy settings (MSGR-3.8-ANDROID, Privacy artboard).
 

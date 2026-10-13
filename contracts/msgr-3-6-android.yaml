@@ -1,0 +1,49 @@
+# MSGR-3.6-ANDROID — what this client puts on the wire for 1:1 messaging.
+#
+# content-document: the plaintext INSIDE every libsignal ciphertext, shared byte for byte with iOS (MSGR-4.6-IOS).
+#   Canonical form, padding (zero bytes to the next multiple of 160) and test vectors: docs/content-schema.md, which
+#   ContentSchemaVectorsTest checks against core/src/main/kotlin/app/msgr/core/content/ContentCodec.kt.
+# put-messages-body: the PUT /messages/{aci} body this client serializes (SubmitMessagesRequest in
+#   core/.../messaging/WireModels.kt, MessagingJson). `type` is "prekey" for a PreKeySignalMessage and "ciphertext"
+#   for a SignalMessage; `content` is base64 of libsignal's serialize(). It also READS the 409
+#   {missingDevices, extraDevices} and 410 {staleDevices} replies and GET /keys/{aci}/{deviceId or *} bundles.
+key: MSGR-3.6-ANDROID
+
+exposes:
+  - name: content-document
+    type: mock
+    spec:
+      fields: [v, kind, timestamp, body, quote, expireTimerSeconds, type, timestamps, action, destinationAci, content]
+      kinds:
+        text: [timestamp, body, quote, expireTimerSeconds]
+        receipt: [type, timestamps]
+        typing: [action, timestamp]
+        timerUpdate: [timestamp, expireTimerSeconds]
+        sentSync: [destinationAci, timestamp, content]
+      wire:
+        v: {name: v, nullable: false, optional: false}
+        kind: {name: kind, nullable: false, optional: false}
+        timestamp: {name: timestamp, nullable: false, optional: false}
+        body: {name: body, nullable: false, optional: false}
+        quote: {name: quote, nullable: false, optional: true}
+        expireTimerSeconds: {name: expireTimerSeconds, nullable: false, optional: true}
+        type: {name: type, nullable: false, optional: false}
+        timestamps: {name: timestamps, nullable: false, optional: false}
+        action: {name: action, nullable: false, optional: false}
+        destinationAci: {name: destinationAci, nullable: false, optional: false}
+        content: {name: content, nullable: false, optional: false}
+  - name: put-messages-body
+    type: mock
+    spec:
+      fields: [timestamp, messages]
+      wire:
+        timestamp: {name: timestamp, nullable: false, optional: false}
+        messages: {name: messages, nullable: false, optional: false}
+        messages[].destinationDeviceId: {name: destinationDeviceId, nullable: false, optional: false}
+        messages[].destinationRegistrationId: {name: destinationRegistrationId, nullable: false, optional: false}
+        messages[].type: {name: type, nullable: false, optional: false}
+        messages[].content: {name: content, nullable: false, optional: false}
+
+# MSGR-1.6-SERVER publishes no contract record yet (shapes checked against msgr-server src/messages/routes.ts and
+# src/keys/routes.ts), so nothing is declared as a dependency.
+dependsOn: []

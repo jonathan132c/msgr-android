@@ -1,0 +1,225 @@
+package app.msgr.android
+
+import android.app.Activity
+import android.view.WindowManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.msgr.android.ui.chatlist.ChatListTags
+import app.msgr.android.ui.conversation.ComposerState
+import app.msgr.android.ui.conversation.ConversationActions
+import app.msgr.android.ui.conversation.ConversationScreen
+import app.msgr.android.ui.conversation.ConversationTags
+import app.msgr.android.ui.conversation.ConversationUiState
+import app.msgr.android.ui.conversation.PinnedBanner
+import app.msgr.android.ui.theme.MsgrTheme
+import app.msgr.core.conversation.ConversationFormat
+import app.msgr.core.messaging.MessageRow
+import app.msgr.core.messaging.MessageStatus
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+import java.time.ZoneOffset
+
+/**
+ * The conversation screen (MSGR-3.6-ANDROID AC4) rendered from a seeded state matching the Conversation artboard:
+ * every node the criterion names, and a Send button of at least 44dp once the field has text. Times are formatted
+ * in UTC so "14:02" does not depend on the device's zone.
+ */
+@RunWith(AndroidJUnit4::class)
+class ConversationScreenTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val self = "00000000-0000-4000-8000-0000000000a1"
+    private val replies = mutableListOf<String>()
+    private val retries = mutableListOf<String>()
+    private val sent = mutableListOf<String>()
+
+    private fun seeded(messages: List<MessageRow> = ConversationFixture.messages("mara", self)) = ConversationUiState(
+        title = "Mara Okafor",
+        selfAci = self,
+        verified = true,
+        timerSeconds = ConversationFixture.WEEK_SECONDS,
+        pinned = PinnedBanner("Meet at the east entrance, 6 pm", position = 1, count = 3),
+        messages = messages,
+        peerTyping = true,
+    )
+
+    /** The screen with a real, test-held composer state, so typing and replying behave as in the app. */
+    private fun show(state: ConversationUiState = seeded()) {
+        compose.setContent {
+            var composer by remember { mutableStateOf(ComposerState()) }
+            val actions =
+                object : ConversationActions {
+                    override fun onBack() = Unit
+
+                    override fun onComposerChange(text: String) {
+                        composer = composer.copy(text = text)
+                    }
+
+                    override fun onSend() {
+                        sent += composer.text
+                        composer = ComposerState()
+                    }
+
+                    override fun onReply(message: MessageRow) {
+                        replies += message.id
+                        composer = composer.copy(replyTo = message)
+                    }
+
+                    override fun onCancelReply() {
+                        composer = composer.copy(replyTo = null)
+                    }
+
+                    override fun onRetry(message: MessageRow) {
+                        retries += message.id
+                    }
+                }
+            MsgrTheme { ConversationScreen(state, composer, actions, ConversationFormat(ZoneOffset.UTC)) }
+        }
+    }
+
+    @Test
+    fun theSeededArtboardShowsEveryNamedNodeAndAFortyFourDpSendButton() {
+        show()
+
+        compose.onNode(heading("Mara Okafor")).assertIsDisplayed()
+        compose.onNodeWithText("Disappears after 1 week").assertIsDisplayed()
+        compose.onNodeWithText("1 of 3", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Pinned: Meet at the east entrance, 6 pm").assertExists()
+        compose.onNodeWithText("You set disappearing messages to 1 week").assertIsDisplayed()
+        compose.onNodeWithText("Edited · 14:02 · Read").assertIsDisplayed()
+        compose.onNodeWithText("Mara is typing").assertIsDisplayed()
+        compose.onNodeWithText("Message").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Verified").assertIsDisplayed()
+        listOf("Back to chats", "Add attachment", "Record voice message").forEach {
+            compose.onNodeWithContentDescription(it).assertIsDisplayed()
+        }
+        compose.onNodeWithContentDescription("Add attachment").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Record voice message").assertIsNotEnabled()
+        listOf("Video call", "Voice call").forEach { compose.onNodeWithContentDescription(it).assertIsNotEnabled() }
+
+        compose.onNodeWithTag(ConversationTags.COMPOSER_FIELD).performTextInput("See you there")
+
+        compose
+            .onNodeWithContentDescription("Send")
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(44.dp)
+            .assertHeightIsAtLeast(44.dp)
+            .performClick()
+        compose.waitForIdle()
+        assertEquals("sent texts", listOf("See you there"), sent)
+        compose.onNodeWithContentDescription("Record voice message").assertIsDisplayed()
+    }
+
+    @Test
+    fun theAttachmentPlaceholdersRenderUntilAttachmentsLand() {
+        show()
+
+        compose.onNodeWithText("0:42 · 1x").assertExists()
+        compose.onNodeWithText("View-once photo · sent").assertExists()
+        compose.onNodeWithContentDescription("Play voice message").assertIsNotEnabled()
+    }
+
+    @Test
+    fun swipingABubbleRightQuotesIt() {
+        show()
+
+        compose.onNodeWithTag(ConversationTags.message("call")).performTouchInput { swipeRight() }
+
+        compose.waitForIdle()
+        assertEquals("reply targets", listOf("call"), replies)
+        compose.onNodeWithText("Replying to Mara Okafor").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Cancel reply").performClick()
+        compose.onNode(hasText("Replying to Mara Okafor")).assertDoesNotExist()
+    }
+
+    @Test
+    fun aFailedMessageSaysSoAndATapRetriesIt() {
+        val failed =
+            MessageRow(
+                id = "failed",
+                conversationId = "mara",
+                senderAci = self,
+                sentAt = ConversationFixture.at(14, 10),
+                body = "This one did not go",
+                status = MessageStatus.Failed,
+            )
+        show(seeded(messages = listOf(failed)))
+
+        compose.onNodeWithText("Not sent · tap to retry").assertIsDisplayed().performClick()
+
+        compose.waitForIdle()
+        assertEquals("retried", listOf("failed"), retries)
+    }
+}
+
+/**
+ * The conversation destination over a real msgr.db on a registered device: opened from the chat list, it shows the
+ * seeded conversation and holds FLAG_SECURE, which is released again on the way back to the chat list.
+ */
+@RunWith(AndroidJUnit4::class)
+class ConversationRouteTest {
+    private val compose = createEmptyComposeRule()
+
+    @get:Rule
+    val rules: RuleChain =
+        RuleChain
+            .outerRule(SeededCredentialsRule())
+            .around(FreshMsgrDbRule())
+            .around(FreshSettingsRule())
+            .around(compose)
+
+    private fun Activity.secure(): Boolean = (window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
+
+    @Test
+    fun openingTheSeededConversationShowsItUnderFlagSecure() {
+        seedConversationFixture()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.awaitNode(heading("Chats"))
+            compose.awaitNode(chatRow("mara"))
+            compose.onNode(chatRow("mara")).performClick()
+
+            compose.awaitNode(hasTestTag(ConversationTags.ROOT))
+            compose.awaitNode(hasText("Disappears after 1 week"))
+            compose.awaitNode(hasText("Call me when you're free"))
+            compose.onNode(heading("Mara Okafor")).assertIsDisplayed()
+            compose.onNode(hasText("You set disappearing messages to 1 week")).assertIsDisplayed()
+            var secure = false
+            scenario.onActivity { secure = it.secure() }
+            assertEquals("conversation: FLAG_SECURE", true, secure)
+
+            compose.onNode(hasContentDescription("Back to chats")).performClick()
+            compose.awaitNode(chatRow("mara"))
+            compose.waitUntil(ASYNC_TIMEOUT_MS) {
+                var stillSecure = true
+                scenario.onActivity { stillSecure = it.secure() }
+                !stillSecure
+            }
+            compose.onNode(hasTestTag(ChatListTags.CONVERSATION)).assertDoesNotExist()
+        }
+    }
+}

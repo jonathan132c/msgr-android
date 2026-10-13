@@ -13,10 +13,14 @@ import androidx.navigation.NavHostController
 import app.msgr.android.BuildConfig
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.log.MsgrLogger
+import app.msgr.android.net.MsgrHttp
 import app.msgr.android.ui.chatlist.NewMessageSheet
 import app.msgr.android.ui.chatlist.rememberConversationDao
 import app.msgr.core.settings.Settings
+import app.msgr.core.username.DefaultUsernameClient
+import app.msgr.core.username.UsernameClient
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -25,11 +29,16 @@ import kotlinx.coroutines.withContext
 // Shell pieces added by MSGR-3.5-ANDROID (the New-message flow, conversation routing) and MSGR-3.8-ANDROID (the
 // privacy settings and the block_screenshots read they feed).
 
-/** The New-message sheet wired to msgr.db: a debug-build aci opens (or creates) its direct conversation. */
+/**
+ * The New-message sheet wired to msgr.db and the username lookup (MSGR-3.9-ANDROID): a resolved username — or, in a
+ * debug build, a raw aci — opens (or creates) its direct conversation. The lookup runs on [io].
+ */
 @Composable
 internal fun NewConversation(
     navController: NavHostController,
     onClose: () -> Unit,
+    usernameClient: UsernameClient = remember { DefaultUsernameClient(MsgrHttp, MsgrLogger) },
+    io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     val dao = rememberConversationDao()
     val scope = rememberCoroutineScope()
@@ -46,6 +55,7 @@ internal fun NewConversation(
                 navController.openConversation(id)
             }
         },
+        resolveUsername = { name -> withContext(io) { usernameClient.resolve(name) } },
     )
 }
 

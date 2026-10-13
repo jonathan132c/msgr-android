@@ -60,6 +60,9 @@ interface PrivacyActions {
 
     /** The Registration lock PIN row tapped (turns it on through the PIN dialog, or off). */
     fun onRegistrationLock()
+
+    /** The Username row tapped: opens Settings → Privacy → Username (MSGR-3.9-ANDROID). */
+    fun onUsername()
 }
 
 /** The live data the Privacy screen shows besides the settings themselves. */
@@ -76,9 +79,10 @@ private const val MAX_LINKED_DEVICES = 5
 
 /**
  * Settings → Privacy, per the Privacy artboard (MSGR-3.8-ANDROID). Pure: renders [state] and [extras] and reports taps
- * through [actions], so an instrumented test drives it with no database or network. Rows whose destination is a later
- * ticket are value-only: Username (MSGR-3.9-ANDROID), Default timer (MSGR-5.2-ANDROID), Linked devices
- * (MSGR-7.2-ANDROID) and Secure backups (MSGR-9.2-ANDROID). The rows scroll; a notice is pinned below them, outside
+ * through [actions], so an instrumented test drives it with no database or network. The Username row opens the
+ * Username screen (MSGR-3.9-ANDROID) and shows the confirmed username or "None". Rows whose destination is a later
+ * ticket are value-only: Default timer (MSGR-5.2-ANDROID), Linked devices (MSGR-7.2-ANDROID) and Secure backups
+ * (MSGR-9.2-ANDROID). The rows scroll; a notice is pinned below them, outside
  * the scroll, so it is always visible however far the rows are scrolled (MSGR-11.15-ANDROID).
  */
 @Composable
@@ -160,6 +164,7 @@ private fun ReachSection(
         valueStyle = if (username != null) MsgrTypography.mono else MsgrTypography.body,
         valueColor = if (username != null) MsgrColors.accent else MsgrColors.muted,
         chevron = true,
+        onClick = actions::onUsername,
         modifier = Modifier.testTag(PrivacyTags.USERNAME),
     )
     val nobody = stringResource(R.string.privacy_nobody)

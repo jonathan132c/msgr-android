@@ -71,7 +71,10 @@
     <string name="chat_list_new_message_label">Username or phone number</string>
     <string name="chat_list_new_message_label_debug">Username, phone number or ACI (debug)</string>
     <string name="chat_list_new_message_start">Start chat</string>
-    <string name="chat_list_new_message_unavailable">Finding people by username or number is not available yet</string>
+    <string name="chat_list_new_message_unavailable">Finding people by number is not available yet</string>
+    <!-- New-message username lookup (MSGR-3.9-ANDROID). -->
+    <string name="chat_list_new_message_no_user">No one has that username</string>
+    <string name="chat_list_new_message_lookup_failed">Could not look up that username. Check your connection and try again.</string>
 
     <!-- Settings tab and Privacy (MSGR-3.8-ANDROID), copy as drawn on the Privacy artboard. None carries a PIN. -->
     <string name="settings_privacy_row">Privacy</string>
@@ -113,6 +116,37 @@
     <string name="privacy_pin_too_long">Use at most 8 digits</string>
     <string name="privacy_pin_not_digits">Use digits only</string>
     <string name="privacy_pin_mismatch">The PINs do not match</string>
+
+    <!-- Username (MSGR-3.9-ANDROID), copy as drawn on the Username artboard plus the reserve/confirm states it does not
+         draw. None of these strings ever carries a phone number. -->
+    <string name="username_title">Username</string>
+    <string name="username_back">Back to privacy</string>
+    <string name="username_intro">Share this instead of your phone number. It is only used to start a chat and never shows as your name in chat lists.</string>
+    <string name="username_field_label">Your username</string>
+    <string name="username_discriminator_none">.--</string>
+    <string name="username_helper">The two digits are assigned for you so names can\'t be squatted or guessed.</string>
+    <string name="username_invalid">3–32 letters, digits or underscores, starting with a letter</string>
+    <string name="username_save">Save</string>
+    <string name="username_confirm">Confirm</string>
+    <string name="username_reserved_as">Reserved for you: %1$s</string>
+    <string name="username_countdown">Confirm within %1$s</string>
+    <string name="username_qr">QR code</string>
+    <string name="username_share">Share link</string>
+    <string name="username_copy">Copy</string>
+    <string name="username_copy_label">Username link</string>
+    <string name="username_copied">Link copied</string>
+    <string name="username_warning">If you delete your username while \"Find me by number\" is set to Nobody, new people will have no way to reach you.</string>
+    <string name="username_reset">Reset link and QR code</string>
+    <string name="username_reset_caption">Available with username links</string>
+    <string name="username_delete">Delete username</string>
+    <string name="username_delete_title">Delete your username?</string>
+    <string name="username_delete_body">Your link and QR code stop working, and someone else can take this username later.</string>
+    <string name="username_delete_confirm">Delete</string>
+    <string name="username_cancel">Cancel</string>
+    <string name="username_taken">Every number for that name is taken. Try a different name.</string>
+    <string name="username_unavailable">That name can\'t be used. Try a different name.</string>
+    <string name="username_expired">The reservation expired. Save again to get a new one.</string>
+    <string name="username_failed">Could not change your username. Check your connection and try again.</string>
 
     <!-- App lock view (MSGR-3.8-ANDROID). -->
     <string name="app_lock_title">msgr is locked</string>

@@ -61,6 +61,7 @@ import app.msgr.android.ui.registration.SecureWindowWhen
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.username.UsernameRoute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -84,6 +85,9 @@ object MsgrRoutes {
      * the Settings tab stays selected while it shows.
      */
     const val SETTINGS_PRIVACY = "settings/privacy"
+
+    /** Settings → Privacy → Username (MSGR-3.9-ANDROID); also under "settings/" so the Settings tab stays selected. */
+    const val SETTINGS_USERNAME = "settings/privacy/username"
 
     /** Registration (MSGR-3.2): phone number → SMS code → registration-lock PIN (only on a 423). */
     const val REGISTER_PHONE = "register/phone"
@@ -250,7 +254,14 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
             }
             // "Back to chats" does what it says; the system Back still pops to the Settings tab.
             composable(MsgrRoutes.SETTINGS_PRIVACY) {
-                PrivacyRoute(onBack = { navController.navigateToTab(TopLevelTab.Chats) })
+                PrivacyRoute(
+                    onBack = { navController.navigateToTab(TopLevelTab.Chats) },
+                    onOpenUsername = { navController.navigate(MsgrRoutes.SETTINGS_USERNAME) },
+                )
+            }
+            // "Back to privacy" pops back to the Privacy screen, like the system Back.
+            composable(MsgrRoutes.SETTINGS_USERNAME) {
+                UsernameRoute(onBack = { navController.popBackStack() })
             }
             // Stubs: registered now so deep links and later screens have a home; each renders nothing yet.
             composable(MsgrRoutes.CONVERSATION) { StubScreen(Modifier.testTag(ChatListTags.CONVERSATION)) }

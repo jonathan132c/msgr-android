@@ -332,7 +332,7 @@ class Party(
     /** Which conversation is on screen; none unless a test says so. */
     var onScreen: String? = null
     val receiver =
-        MessageReceiver(protocol, messages, sender, typing, prefs, aci, clock, { it == onScreen }, logger)
+        MessageReceiver(protocol, protocol, messages, sender, typing, prefs, aci, clock, { it == onScreen }, logger)
     val outbox = Outbox(messages, sender, aci, clock)
 
     init {

@@ -86,6 +86,15 @@ class SqlCipherProtocolStoreContractTest : ProtocolStoreContractTest() {
     @Test
     override fun removeKyberPreKeyDeletesAOneTimeOrALastResortKeyAndLeavesTheOthers() = super.removeKyberPreKeyDeletesAOneTimeOrALastResortKeyAndLeavesTheOthers()
 
+    @Test
+    override fun verifiedDefaultsFalseAndIsSetOnlyForTheKeyOnRecord() = super.verifiedDefaultsFalseAndIsSetOnlyForTheKeyOnRecord()
+
+    @Test
+    override fun aChangedKeyClearsVerifiedAndTheSameKeyKeepsIt() = super.aChangedKeyClearsVerifiedAndTheSameKeyKeepsIt()
+
+    @Test
+    override fun acceptIdentityTrustsEveryFlaggedDeviceRowOnlyForTheMatchingKey() = super.acceptIdentityTrustsEveryFlaggedDeviceRowOnlyForTheMatchingKey()
+
     private companion object {
         const val KEY_BYTES = 32
     }

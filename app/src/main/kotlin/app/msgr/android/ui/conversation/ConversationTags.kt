@@ -13,6 +13,18 @@ object ConversationTags {
     /** The composer's text field. */
     const val COMPOSER_FIELD = "conversation.composer"
 
+    /** The header's name, which opens the safety-number screen (MSGR-2.6-ANDROID). */
+    const val OPEN_SAFETY_NUMBER = "conversation.openSafetyNumber"
+
+    /** The accept gate that replaces the composer while a verified contact's key changed (MSGR-2.6-ANDROID). */
+    const val SAFETY_NUMBER_GATE = "conversation.safetyNumberGate"
+
+    /** The gate's "Accept new safety number" button. */
+    const val ACCEPT_SAFETY_NUMBER = "conversation.acceptSafetyNumber"
+
+    /** A safety-number change notice row's tag (the row also carries [message] for its id). */
+    fun safetyNumberNotice(id: String): String = "conversation.safetyNumberNotice.$id"
+
     /** A message row's tag: its id, so a test can find the row it seeded. */
     fun message(id: String): String = "conversation.message.$id"
 }

@@ -165,6 +165,12 @@ class ConversationDao internal constructor(
         changed()
     }
 
+    /**
+     * Something the conversation rows DERIVE changed outside this class — a peer's identity was verified, un-verified
+     * or accepted (MSGR-2.6-ANDROID) — so the chat list and the header re-read. Writes nothing.
+     */
+    fun notifyChanged() = changed()
+
     private fun changed() = version.update { it + 1 }
 
     private suspend fun <T> write(block: () -> T): T {
@@ -176,9 +182,17 @@ class ConversationDao internal constructor(
     private suspend fun <T> onDb(block: () -> T): T = withContext(MsgrDb.dispatcher) { block() }
 
     private companion object {
+        // `verified` (MSGR-2.6-ANDROID) is derived: a direct conversation whose peer has identity rows, every one of
+        // them verified — the same rule as SqlCipherProtocolStore.isVerified. Groups and Note to Self never are.
         const val SELECT_CONVERSATIONS =
             """SELECT id, kind, peer_aci, title, pinned, folder, muted, request, unread_count, preview_kind,
-                preview_text, preview_meta, last_message_at, draft, expire_timer_seconds FROM conversations"""
+                preview_text, preview_meta, last_message_at, draft, expire_timer_seconds,
+                (kind = 'direct'
+                    AND EXISTS (SELECT 1 FROM identities i WHERE i.address = conversations.peer_aci)
+                    AND NOT EXISTS (
+                        SELECT 1 FROM identities i WHERE i.address = conversations.peer_aci AND i.verified = 0
+                    )) AS verified
+                FROM conversations"""
 
         fun SupportSQLiteDatabase.queryConversations(): List<ConversationRow> = query(
             "$SELECT_CONVERSATIONS ORDER BY pinned DESC, last_message_at DESC",
@@ -214,6 +228,7 @@ class ConversationDao internal constructor(
             lastMessageAt = if (isNull(Col.LAST_MESSAGE_AT)) null else getLong(Col.LAST_MESSAGE_AT),
             draft = stringOrNull(Col.DRAFT),
             expireTimerSeconds = getInt(Col.EXPIRE_TIMER),
+            verified = getInt(Col.VERIFIED) != 0,
         )
     }
 
@@ -234,5 +249,6 @@ class ConversationDao internal constructor(
         const val LAST_MESSAGE_AT = 12
         const val DRAFT = 13
         const val EXPIRE_TIMER = 14
+        const val VERIFIED = 15
     }
 }

@@ -89,6 +89,10 @@ internal fun MessageItem(
         TimerRow(message, outgoing, state.title)
         return
     }
+    if (message.kind == MessageKind.SafetyNumberChange) {
+        SafetyNumberNotice(message, state.title)
+        return
+    }
     Box(
         modifier = Modifier.fillMaxWidth().testTag(ConversationTags.message(message.id)),
         contentAlignment = if (outgoing) Alignment.CenterEnd else Alignment.CenterStart,
@@ -141,6 +145,30 @@ private fun TimerRow(
     ) {
         Icon(imageVector = ConversationIcons.timer, contentDescription = null, tint = MsgrColors.muted)
         Text(text = text, style = MsgrTypography.caption, color = MsgrColors.muted)
+    }
+}
+
+/** "Your safety number with <name> has changed" (MSGR-2.6-ANDROID): centred and muted, like the timer row. */
+@Composable
+private fun SafetyNumberNotice(
+    message: MessageRow,
+    peerTitle: String,
+) {
+    Row(
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .testTag(ConversationTags.message(message.id)),
+        horizontalArrangement = Arrangement.spacedBy(MsgrDimens.systemRowGap, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(imageVector = ConversationIcons.safetyNumber, contentDescription = null, tint = MsgrColors.muted)
+        Text(
+            text = stringResource(R.string.safety_number_changed_notice, peerTitle),
+            style = MsgrTypography.caption,
+            color = MsgrColors.muted,
+            modifier = Modifier.testTag(ConversationTags.safetyNumberNotice(message.id)),
+        )
     }
 }
 

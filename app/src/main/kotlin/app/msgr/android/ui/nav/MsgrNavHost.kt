@@ -49,7 +49,6 @@ import app.msgr.android.registration.RegistrationStep
 import app.msgr.android.registration.defaultRegistrationDependencies
 import app.msgr.android.ui.chatlist.ChatListRoute
 import app.msgr.android.ui.chatlist.NewMessageFab
-import app.msgr.android.ui.conversation.ConversationRoute
 import app.msgr.android.ui.privacy.AppLockGate
 import app.msgr.android.ui.registration.CodeScreen
 import app.msgr.android.ui.registration.PhoneScreen
@@ -62,6 +61,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
+/** Destinations drawn without the tab bar: a conversation and its safety-number screen. */
+private val FULL_SCREEN_ROUTES = setOf(MsgrRoutes.CONVERSATION, MsgrRoutes.SAFETY_NUMBER)
+
 /** Route strings for every destination; later tickets fill the stubs without touching [MsgrNavHost]. */
 object MsgrRoutes {
     const val CHATS = "chats"
@@ -72,6 +74,9 @@ object MsgrRoutes {
     /** A single conversation (MSGR-3.6-ANDROID's ConversationRoute). */
     const val CONVERSATION = "chats/{conversationId}"
     const val CONVERSATION_ARG = "conversationId"
+
+    /** "Verify safety number" for a conversation's peer (MSGR-2.6-ANDROID), opened from the conversation header. */
+    const val SAFETY_NUMBER = "chats/{conversationId}/safety-number"
 
     /** The message-request list the chat list's request banner opens (stub until the request screen lands). */
     const val MESSAGE_REQUESTS = "chats/requests"
@@ -233,8 +238,9 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
         containerColor = MsgrColors.background,
         contentColor = MsgrColors.text,
         bottomBar = {
-            // A conversation is full screen on the artboard: its composer sits where the tab bar would.
-            if (backStackEntry?.destination?.route != MsgrRoutes.CONVERSATION) {
+            // A conversation is full screen on the artboard: its composer sits where the tab bar would. So is its
+            // safety-number screen.
+            if (backStackEntry?.destination?.route !in FULL_SCREEN_ROUTES) {
                 MsgrTabBar(
                     currentDestination = backStackEntry?.destination,
                     onSelect = { tab -> navController.navigateToTab(tab) },
@@ -260,14 +266,8 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
                 composable(tab.route) { TabTitleScreen(tab.label) }
             }
             settingsDestinations(navController)
-            // Stubs: registered now so deep links and later screens have a home; each renders nothing yet.
-            composable(MsgrRoutes.CONVERSATION) { entry ->
-                ConversationRoute(
-                    conversationId = entry.arguments?.getString(MsgrRoutes.CONVERSATION_ARG).orEmpty(),
-                    lifecycle = entry.lifecycle,
-                    onBack = { navController.popBackStack() },
-                )
-            }
+            conversationDestinations(navController)
+            // Stub: registered now so deep links and later screens have a home; it renders nothing yet.
             composable(MsgrRoutes.MESSAGE_REQUESTS) { StubScreen() }
         }
     }

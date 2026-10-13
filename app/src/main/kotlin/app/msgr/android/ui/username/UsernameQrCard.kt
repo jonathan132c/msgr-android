@@ -129,8 +129,11 @@ private fun QrTile(link: String) {
     }
 }
 
-/** QR_CODE at error-correction M with a one-module margin, at its natural size (one bit per module). */
-private fun encodeQr(link: String): BitMatrix = QRCodeWriter().encode(
+/**
+ * QR_CODE at error-correction M with a one-module margin, at its natural size (one bit per module). Shared with the
+ * safety-number QR card (MSGR-2.6-ANDROID).
+ */
+internal fun encodeQr(link: String): BitMatrix = QRCodeWriter().encode(
     link,
     BarcodeFormat.QR_CODE,
     0,
@@ -145,7 +148,7 @@ private fun encodeQr(link: String): BitMatrix = QRCodeWriter().encode(
  * Draws each dark module as a square of a WHOLE number of pixels, centered, so edges stay crisp (no anti-aliased
  * fractional modules) and the code decodes reliably. Runs of dark modules in a row are drawn as one rectangle.
  */
-private fun DrawScope.drawModules(matrix: BitMatrix) {
+internal fun DrawScope.drawModules(matrix: BitMatrix) {
     val modules = matrix.width
     val cell = floor(min(size.width, size.height) / modules)
     if (cell <= 0f) return

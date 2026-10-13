@@ -73,6 +73,33 @@ class SqlCipherIdentityRowTest {
         assertEquals(flagged.copy(trusted = true), confirmed)
     }
 
+    /** MSGR-2.6-ANDROID: verified lives in the row and follows the key — kept for the same key, cleared on a change. */
+    @Test
+    fun aChangedKeyClearsVerifiedAndTheSameKeyKeepsIt() {
+        val key = IdentityKeyPair.generate().publicKey
+        store.saveIdentity(bob, key)
+        assertTrue("could not verify bob's key on record", store.setVerified(bob.name, key.serialize(), true))
+        assertTrue("verified column", verifiedColumn())
+
+        store.saveIdentity(bob, key)
+        store.confirmIdentity(bob, key)
+        assertTrue("the same key cleared verified", verifiedColumn())
+
+        now = 2_000L
+        assertEquals(IdentityChange.REPLACED_EXISTING, store.saveIdentity(bob, IdentityKeyPair.generate().publicKey))
+        assertFalse("a changed key kept verified", verifiedColumn())
+        assertFalse("isVerified after a key change", store.isVerified(bob.name))
+    }
+
+    private fun verifiedColumn(): Boolean = db
+        .query(
+            "SELECT verified FROM identities WHERE address = ? AND device_id = ?",
+            arrayOf<Any?>(bob.name, bob.deviceId),
+        ).use {
+            check(it.moveToFirst()) { "no identities row for $bob" }
+            it.getInt(0) != 0
+        }
+
     private data class Row(
         val rowid: Long,
         val trusted: Boolean,

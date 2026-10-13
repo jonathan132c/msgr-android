@@ -16,6 +16,14 @@
          FirebaseInstanceIdReceiver, exported but guarded by com.google.android.c2dm.permission.SEND, which only Google
          Play services holds. Nothing here reads data on the device; the push itself carries no content. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Safety numbers (MSGR-2.6-ANDROID): CAMERA is used ONLY by the "Scan" action of the Verify safety number
+         screen, asked at runtime when the user taps Scan (refusing it leaves digit comparison). Frames go to the
+         on-device ML Kit model bundled in the APK and are dropped: never stored, never sent, no network at scan time.
+         The camera is optional hardware: a device without one still installs and compares the 60 digits. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
 
     <!-- MsgrApp: process-wide triggers (the pre-key refresh, outbox and live delivery on every app foreground;
          MSGR-3.4/3.6/3.7-ANDROID) and the "Messages" notification channel. An Application subclass is not a

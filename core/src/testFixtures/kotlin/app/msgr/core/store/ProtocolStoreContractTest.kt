@@ -16,6 +16,7 @@ import org.signal.libsignal.protocol.message.CiphertextMessage
 import org.signal.libsignal.protocol.message.PreKeySignalMessage
 import org.signal.libsignal.protocol.message.SenderKeyDistributionMessage
 import org.signal.libsignal.protocol.message.SignalMessage
+import org.signal.libsignal.protocol.state.IdentityKeyStore.Direction
 import org.signal.libsignal.protocol.state.KyberPreKeyRecord
 import org.signal.libsignal.protocol.state.PreKeyBundle
 import org.signal.libsignal.protocol.state.PreKeyRecord
@@ -35,6 +36,7 @@ import java.util.UUID
  * must re-annotate every NEW contract method too, or the device silently skips it.
  *
  * Since MSGR-3.4-ANDROID the contract is over [MsgrPreKeyStore]: key_meta, and one-time vs last-resort Kyber keys.
+ * Since MSGR-2.6-ANDROID every store is also an [IdentityVerificationStore]: verified follows the key, per account.
  */
 abstract class ProtocolStoreContractTest {
     /** A fresh, empty store for one party, seeded with [identity] and [registrationId]. */
@@ -247,6 +249,78 @@ abstract class ProtocolStoreContractTest {
         check(left == listOf(8)) { "Kyber pre-keys left after removing 7 and the last resort: $left" }
     }
 
+    @Test
+    open fun verifiedDefaultsFalseAndIsSetOnlyForTheKeyOnRecord() {
+        val store = newStore(IdentityKeyPair.generate(), REGISTRATION_ID)
+        val verification = store.verification()
+        val key = IdentityKeyPair.generate().publicKey
+        val stale = IdentityKeyPair.generate().publicKey.serialize()
+        check(!verification.setVerified(PEER, key.serialize(), true)) { "verified a peer with no identity on record" }
+        store.saveIdentity(SignalProtocolAddress(PEER, 1), key)
+        store.saveIdentity(SignalProtocolAddress(PEER, 2), key)
+
+        check(!verification.isVerified(PEER)) { "a new identity reads verified" }
+        check(!verification.setVerified(PEER, stale, true)) { "a key that is not on record was marked verified" }
+        check(!verification.isVerified(PEER)) { "a refused setVerified still verified the peer" }
+        check(verification.setVerified(PEER, key.serialize(), true)) { "the key on record could not be verified" }
+        check(verification.setVerified(PEER, stale, false)) { "un-verifying was refused" }
+        check(!verification.isVerified(PEER)) { "the peer still reads verified after un-verifying" }
+        check(verification.setVerified(PEER, key.serialize(), true)) { "the key could not be verified again" }
+        check(reopen(store).verification().isVerified(PEER)) { "verified did not survive a fresh store instance" }
+    }
+
+    @Test
+    open fun aChangedKeyClearsVerifiedAndTheSameKeyKeepsIt() {
+        val store = newStore(IdentityKeyPair.generate(), REGISTRATION_ID)
+        val verification = store.verification()
+        val peer = SignalProtocolAddress(PEER, 1)
+        val key = IdentityKeyPair.generate().publicKey
+        store.saveIdentity(peer, key)
+        check(verification.setVerified(PEER, key.serialize(), true)) { "the key on record could not be verified" }
+
+        store.saveIdentity(peer, key)
+        check(store.isTrustedIdentity(peer, key, Direction.RECEIVING)) { "the verified key was refused for RECEIVING" }
+        check(verification.isVerified(PEER)) { "re-saving the SAME key cleared verified" }
+
+        val changed = IdentityKeyPair.generate().publicKey
+        check(store.isTrustedIdentity(peer, changed, Direction.RECEIVING)) { "a changed key was refused for RECEIVING" }
+        check(!verification.isVerified(PEER)) { "isTrustedIdentity(RECEIVING) with a changed key kept verified" }
+        check(verification.isFlagged(PEER)) { "a changed key is not flagged" }
+
+        check(verification.setVerified(PEER, changed.serialize(), true)) { "the new key could not be verified" }
+        check(!verification.isFlagged(PEER)) { "verifying the key on record did not also accept it" }
+        store.saveIdentity(peer, IdentityKeyPair.generate().publicKey)
+        check(!verification.isVerified(PEER)) { "saveIdentity with a changed key kept verified" }
+    }
+
+    @Test
+    open fun acceptIdentityTrustsEveryFlaggedDeviceRowOnlyForTheMatchingKey() {
+        val store = newStore(IdentityKeyPair.generate(), REGISTRATION_ID)
+        val verification = store.verification()
+        val old = IdentityKeyPair.generate().publicKey
+        val new = IdentityKeyPair.generate().publicKey
+        listOf(1, 2).forEach { device ->
+            val address = SignalProtocolAddress(PEER, device)
+            store.saveIdentity(address, old)
+            store.isTrustedIdentity(address, new, Direction.RECEIVING)
+        }
+        check(verification.isFlagged(PEER)) { "two changed device rows are not flagged" }
+
+        check(!verification.acceptIdentity(PEER, old.serialize())) { "accepting a key that is not on record succeeded" }
+        check(verification.isFlagged(PEER)) { "a refused accept cleared the flag" }
+        check(verification.acceptIdentity(PEER, new.serialize())) { "accepting the new key was refused" }
+
+        listOf(1, 2).forEach { device ->
+            val address = SignalProtocolAddress(PEER, device)
+            check(store.isTrustedIdentity(address, new, Direction.SENDING)) { "device $device refused after accept" }
+        }
+        check(!verification.isVerified(PEER)) { "accepting a new key verified it" }
+        check(!reopen(store).verification().isFlagged(PEER)) { "the accept did not survive a fresh store instance" }
+    }
+
+    /** [this] as an [IdentityVerificationStore]: every msgr protocol store is one since MSGR-2.6-ANDROID. */
+    private fun MsgrPreKeyStore.verification(): IdentityVerificationStore = checkNotNull(this as? IdentityVerificationStore) { "$this is not an IdentityVerificationStore" }
+
     /** One participant: its address and its store. */
     protected data class Party(
         val address: SignalProtocolAddress,
@@ -329,6 +403,7 @@ abstract class ProtocolStoreContractTest {
         const val REGISTRATION_ID = 4242
         const val LAST_RESORT_KYBER_ID = 99
         const val NEVER_STORED_KYBER_ID = 4242
+        const val PEER = "peer"
 
         /** PreKeyBundle's "no one-time pre-key" id, as libsignal's own bundles use. */
         const val NO_PRE_KEY = -1

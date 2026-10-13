@@ -6,6 +6,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -43,14 +44,20 @@ import kotlinx.coroutines.withContext
  * messages, re-read after every write) and the messaging runtime (send, retry, typing, read receipts), under
  * [SecureWindow] — no screenshots of a conversation. While [lifecycle] is RESUMED the conversation counts as on
  * screen: what arrives is read at once, and what was unread is marked read (with a read receipt when allowed).
+ *
+ * Safety numbers (MSGR-2.6-ANDROID): the header's name opens [onOpenSafetyNumber]; while the peer's key changed
+ * unaccepted the composer is replaced by the accept gate and sending is refused here as well as in the runtime.
  */
 // flatMapLatest is the window's switch to a wider query; it is stable in practice but still marked experimental.
+// detekt LongParameterList: the destination's wiring; format and clock are defaulted test seams.
+@Suppress("LongParameterList")
 @OptIn(ExperimentalCoroutinesApi::class)
 @Composable
 fun ConversationRoute(
     conversationId: String,
     lifecycle: Lifecycle,
     onBack: () -> Unit,
+    onOpenSafetyNumber: () -> Unit = {},
     format: ConversationFormat = remember { ConversationFormat() },
     clock: () -> Long = System::currentTimeMillis,
 ) {
@@ -74,6 +81,19 @@ fun ConversationRoute(
     var composer by remember(conversationId) { mutableStateOf(ComposerState()) }
     val scope = rememberCoroutineScope()
     val back = onBack
+    val openSafetyNumber = onOpenSafetyNumber
+    // Bumped after an accept, so the gate re-reads at once rather than on the next message.
+    var identityVersion by remember(conversationId) { mutableIntStateOf(0) }
+    val peerAci = conversation?.peerAci
+    // Re-read whenever a message or the conversation changes: the change notice arriving is what raises the gate.
+    val safetyNumberChanged by produceState(false, runtime, peerAci, messages, conversation, identityVersion) {
+        val ready = runtime
+        value = if (ready != null && peerAci != null) {
+            Messaging.guarded("safety_number_state_failed") { ready.isSafetyNumberChanged(peerAci) } == true
+        } else {
+            false
+        }
+    }
 
     // On screen and something new (or unread) arrived: mark it read, sending the read receipt the setting allows.
     LaunchedEffect(runtime, conversation?.unreadCount, resumed) {
@@ -96,8 +116,10 @@ fun ConversationRoute(
                 val row = conversation
                 val ready = runtime
                 val body = composer.text.trim()
-                // Before the runtime or the row has loaded there is nothing to send with; the text stays put.
+                // Before the runtime or the row has loaded there is nothing to send with; the text stays put. Nor while
+                // the peer's safety number changed unaccepted (MSGR-2.6-ANDROID).
                 if (row == null || ready == null || body.isEmpty()) return
+                if (safetyNumberChanged) return
                 val quote = composer.replyTo?.let { Quote(it.sentAt, it.senderAci, it.body.orEmpty()) }
                 composer = ComposerState()
                 scope.launch { Messaging.guarded("send_failed") { ready.send(context, row, body, quote) } }
@@ -120,9 +142,24 @@ fun ConversationRoute(
                 // A full window may have older rows behind it; a short one is the whole history.
                 if (messages.size >= window.value) window.update { it + MESSAGE_PAGE }
             }
+
+            override fun onOpenSafetyNumber() = openSafetyNumber()
+
+            override fun onAcceptSafetyNumber() {
+                val ready = runtime ?: return
+                val peer = peerAci ?: return
+                scope.launch {
+                    Messaging.guarded("accept_safety_number_failed") {
+                        // The key on record now is the one the notice is about; accept names it, so a key that
+                        // changed yet again in between is refused rather than silently accepted.
+                        ready.safetyNumber(peer)?.let { ready.acceptNewSafetyNumber(peer, it.peerKey) }
+                    }
+                    identityVersion++
+                }
+            }
         }
     ConversationScreen(
-        state = uiState(conversation, messages, runtime?.selfAci.orEmpty(), peerTyping),
+        state = uiState(conversation, messages, runtime?.selfAci.orEmpty(), peerTyping, safetyNumberChanged),
         composer = composer,
         actions = actions,
         format = format,
@@ -134,9 +171,13 @@ private fun uiState(
     messages: List<MessageRow>,
     selfAci: String,
     peerTyping: Boolean,
+    safetyNumberChanged: Boolean,
 ): ConversationUiState = ConversationUiState(
     title = conversation?.let(ChatListFormat::displayTitle).orEmpty(),
     selfAci = selfAci,
+    // Derived by ConversationDao from the identities table (MSGR-2.6-ANDROID): false unless the user verified.
+    verified = conversation?.verified == true,
+    safetyNumberChanged = safetyNumberChanged,
     timerSeconds = conversation?.expireTimerSeconds ?: 0,
     // Pinning arrives with MSGR-5.6-ANDROID; until then there is never a banner to show.
     pinned = null,

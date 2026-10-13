@@ -332,6 +332,16 @@ dependencies {
     // Username QR code (MSGR-3.9-ANDROID): ZXing core, the only dependency that ticket adds. Apache-2.0, pure Java,
     // no native code, no manifest entries or permissions; it only encodes the shareable link into a module matrix.
     implementation(libs.zxing.core)
+    // Safety-number scan (MSGR-2.6-ANDROID). Security: these merge no permission (CAMERA is declared, with its reason,
+    // in our manifest) and read nothing until the user taps Scan. CameraX (Apache-2.0) gives the preview and frames;
+    // ML Kit's BUNDLED barcode model (ML Kit terms, closed-source) decodes QR codes on device — the model is in the APK,
+    // so no download and no network at scan time. ML Kit's merged manifest adds only its non-exported
+    // MlKitComponentDiscoveryService / MlKitInitProvider and Google's datatransport, which FCM already brings.
+    implementation(libs.androidx.camera.core)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
+    implementation(libs.mlkit.barcode.scanning)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     testImplementation(libs.junit.jupiter)

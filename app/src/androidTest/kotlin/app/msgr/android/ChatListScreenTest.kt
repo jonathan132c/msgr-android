@@ -21,14 +21,18 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.msgr.android.db.MsgrDb
 import app.msgr.android.ui.chatlist.ChatListTags
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
+import org.signal.libsignal.protocol.IdentityKeyPair
+import org.signal.libsignal.protocol.SignalProtocolAddress
 
 /**
  * The chat list (MSGR-3.5-ANDROID) on a registered device over a real, freshly created msgr.db: rows are seeded
@@ -135,6 +139,32 @@ class ChatListScreenTest {
             first.assert(chatRow("note"))
             first.assert(hasText("Pinned"))
             first.assert(hasText("Note to Self"))
+        }
+    }
+
+    /**
+     * MSGR-2.6-ANDROID AC4: the accent check after a name is drawn only for a peer whose safety number the user
+     * verified — derived from msgr.db's identities table — and never for one merely known; the verified row proves the
+     * absence is not vacuous.
+     */
+    @Test
+    fun onlyAVerifiedPeerGetsTheCheckBadge() {
+        val verifiedAci = "00000000-0000-4000-8000-0000000000b0"
+        val unverifiedAci = "00000000-0000-4000-8000-0000000000d0"
+        seedConversations(mara.copy(peerAci = verifiedAci), dad.copy(peerAci = unverifiedAci))
+        runBlocking {
+            MsgrDb.get(targetContext()).withStore { store ->
+                val key = IdentityKeyPair.generate().publicKey
+                store.saveIdentity(SignalProtocolAddress(verifiedAci, 1), key)
+                store.saveIdentity(SignalProtocolAddress(unverifiedAci, 1), IdentityKeyPair.generate().publicKey)
+                check(store.setVerified(verifiedAci, key.serialize(), true)) { "could not verify mara's key" }
+            }
+        }
+        launch {
+            compose.awaitNode(chatRow("mara"))
+            compose.awaitNode(chatRow("dad"))
+            compose.onNode(hasTestTag(ChatListTags.verifiedBadge("mara")), useUnmergedTree = true).assertIsDisplayed()
+            compose.onNode(hasTestTag(ChatListTags.verifiedBadge("dad")), useUnmergedTree = true).assertDoesNotExist()
         }
     }
 

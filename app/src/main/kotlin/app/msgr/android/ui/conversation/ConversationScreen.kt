@@ -45,7 +45,8 @@ import kotlinx.coroutines.flow.first
 /**
  * One conversation, as drawn on the Conversation artboard (MSGR-3.6-ANDROID): the header (back, initials, name with
  * the verified tick, the disappearing-message subtitle, and the call buttons — disabled until MSGR-8.2-ANDROID), the
- * pinned banner when there is one, the message list newest at the bottom, and the composer. Stateless: everything
+ * pinned banner when there is one, the message list newest at the bottom, and the composer — or, while a verified
+ * contact's safety number changed unaccepted, the accept gate (MSGR-2.6-ANDROID). Stateless: everything
  * it shows is [state] and [composer], every event goes to [actions]; [format] pins the times in tests.
  */
 @Composable
@@ -67,7 +68,8 @@ fun ConversationScreen(
         ConversationHeader(state, actions)
         state.pinned?.let { PinnedBannerRow(it) }
         MessageList(state, format, actions, Modifier.weight(1f))
-        Composer(composer, state, actions)
+        // MSGR-2.6-ANDROID: a verified contact's new key blocks sending until the user accepts it.
+        if (state.safetyNumberChanged) SafetyNumberGate(state.title, actions) else Composer(composer, state, actions)
     }
 }
 
@@ -87,7 +89,15 @@ private fun ConversationHeader(
     ) {
         HeaderButton(ConversationIcons.back, stringResource(R.string.conversation_back), true, actions::onBack)
         InitialsTile(state.title)
-        TitleColumn(state, Modifier.weight(1f))
+        // Tapping the name opens "Verify safety number" (MSGR-2.6-ANDROID).
+        val openLabel = stringResource(R.string.safety_number_open)
+        TitleColumn(
+            state,
+            Modifier
+                .weight(1f)
+                .clickable(onClickLabel = openLabel, role = Role.Button, onClick = actions::onOpenSafetyNumber)
+                .testTag(ConversationTags.OPEN_SAFETY_NUMBER),
+        )
         // Calls arrive with MSGR-8.2-ANDROID; the buttons exist now so the header matches the artboard.
         HeaderButton(ConversationIcons.video, stringResource(R.string.conversation_video_call), false) {}
         HeaderButton(ConversationIcons.phone, stringResource(R.string.conversation_voice_call), false) {}

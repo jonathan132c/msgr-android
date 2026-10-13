@@ -1,0 +1,173 @@
+package app.msgr.core.messaging
+
+import app.msgr.core.content.Content
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.signal.libsignal.protocol.SignalProtocolAddress
+
+/**
+ * MSGR-2.6-ANDROID AC3 on the two-party harness: bob re-registers with a NEW identity key and writes to alice. The
+ * receiver must notice the change from the key on record before and after the decrypt — libsignal's own saveIdentity
+ * reports nothing by then, because the TOFU store already rewrote the row inside isTrustedIdentity(RECEIVING).
+ */
+class SafetyNumberChangeTest {
+    private var now = T0
+    private val clock = { now }
+    private val relay = FakeRelay()
+    private val alice = Party(ALICE, relay, clock)
+    private val bob = Party(BOB, relay, clock)
+
+    private val bobAddress = SignalProtocolAddress(BOB, 1)
+
+    /** alice and bob exchange one message each way, so alice has a conversation and bob's first key on record. */
+    private fun converse(): String {
+        val conversation = alice.messages.directConversation(BOB, now)
+        alice.outbox.enqueue(conversation.id, "hi")
+        alice.outbox.runDue(now + Outbox.ATTEMPT_AT_MS.first())
+        bob.pump()
+        alice.pump()
+        now += 1_000
+        val reply = bob.messages.directConversation(ALICE, now)
+        bob.outbox.enqueue(reply.id, "hello")
+        bob.outbox.runDue(now + Outbox.ATTEMPT_AT_MS.first())
+        alice.pump()
+        return conversation.id
+    }
+
+    /** bob reinstalls (a new identity key, same account) and sends alice [body]; returns what alice did with it. */
+    private fun rekeyedBobSends(body: String): Pair<Party, List<IncomingEnvelope>> {
+        now += 60_000
+        val newBob = Party(BOB, relay, clock)
+        val conversation = newBob.messages.directConversation(ALICE, now)
+        newBob.outbox.enqueue(conversation.id, body)
+        newBob.outbox.runDue(now + Outbox.ATTEMPT_AT_MS.first())
+        return newBob to relay.drain(ALICE, 1)
+    }
+
+    private fun aliceSends(): SendResult = alice.sender.send(BOB, Content.Text(now, "are you there?"), now)
+
+    private fun kinds(id: String): List<MessageKind> = alice.messages.messages(id).map { it.kind }
+
+    @Test
+    fun `a verified contact's new key stores the notice above the message, clears verified and blocks sending`() {
+        val conversationId = converse()
+        val oldKey = checkNotNull(alice.protocol.getIdentity(bobAddress)).serialize()
+        assertTrue(alice.protocol.setVerified(BOB, oldKey, true), "alice could not verify bob's key on record")
+
+        val (newBob, envelopes) = rekeyedBobSends("new phone")
+        val results = envelopes.map { alice.receiver.process(it) }
+
+        assertTrue(results.single() is ReceiveResult.Stored, "alice processed the re-keyed message as $results")
+        val newKey = checkNotNull(alice.protocol.getIdentity(bobAddress)).serialize()
+        assertNotEquals(oldKey.toList(), newKey.toList(), "bob's key on record did not change")
+        val rows = alice.messages.messages(conversationId)
+        assertEquals(
+            listOf(MessageKind.Text, MessageKind.Text, MessageKind.SafetyNumberChange, MessageKind.Text),
+            rows.map { it.kind },
+            "alice's rows",
+        )
+        assertEquals("new phone", rows.last().body, "the notice must sit just above the triggering message")
+        assertEquals(null, rows[2].body, "the notice carries no body")
+        assertFalse(alice.protocol.isVerified(BOB), "verified survived bob's key change")
+        assertTrue(alice.protocol.isFlagged(BOB), "a verified contact's new key was accepted without the user")
+        assertTrue(alice.logger.lines.contains("msgr.receive identity_changed"), "lines: ${alice.logger.lines}")
+
+        assertEquals(SendFailure.UntrustedIdentity, aliceSends(), "alice sent to bob's unaccepted key")
+
+        assertTrue(alice.protocol.acceptIdentity(BOB, newKey), "accepting bob's new key was refused")
+        assertFalse(alice.protocol.isFlagged(BOB), "bob still flagged after accept")
+        assertFalse(alice.protocol.isVerified(BOB), "accepting a new key must not verify it")
+        assertEquals(SendResult.Sent, aliceSends(), "alice still cannot send after accepting")
+        val bobGot = newBob.pump()
+        assertTrue(bobGot.any { it is ReceiveResult.Stored }, "re-keyed bob processed alice's sends as $bobGot")
+    }
+
+    @Test
+    fun `an unverified contact's new key stores the notice and keeps sending working`() {
+        val conversationId = converse()
+
+        val (_, envelopes) = rekeyedBobSends("new phone")
+        envelopes.forEach { alice.receiver.process(it) }
+
+        assertEquals(
+            listOf(MessageKind.Text, MessageKind.Text, MessageKind.SafetyNumberChange, MessageKind.Text),
+            kinds(conversationId),
+            "alice's rows",
+        )
+        assertFalse(alice.protocol.isFlagged(BOB), "an unverified contact's new key was left blocking sends")
+        assertEquals(SendResult.Sent, aliceSends(), "alice cannot send to an unverified contact after a key change")
+    }
+
+    @Test
+    fun `the notice is neither the preview nor unread`() {
+        val conversationId = converse()
+        val before = checkNotNull(alice.messages.conversation(conversationId))
+
+        val (_, envelopes) = rekeyedBobSends("new phone")
+        envelopes.forEach { alice.receiver.process(it) }
+
+        val after = checkNotNull(alice.messages.conversation(conversationId))
+        assertEquals("new phone", after.previewText, "preview after the key change")
+        assertEquals(before.unreadCount + 1, after.unreadCount, "only the message counts as unread")
+    }
+
+    @Test
+    fun `an unchanged key stores no notice`() {
+        val conversationId = converse()
+        now += 1_000
+        val reply = bob.messages.directConversation(ALICE, now)
+        bob.outbox.enqueue(reply.id, "again")
+        bob.outbox.runDue(now + Outbox.ATTEMPT_AT_MS.first())
+        alice.pump()
+
+        assertFalse(MessageKind.SafetyNumberChange in kinds(conversationId), "rows: ${kinds(conversationId)}")
+    }
+
+    @Test
+    fun `a replayed envelope does not store a second notice`() {
+        val conversationId = converse()
+        val (_, envelopes) = rekeyedBobSends("new phone")
+        envelopes.forEach { alice.receiver.process(it) }
+
+        val replayed = envelopes.map { alice.receiver.process(it) }
+
+        assertTrue(replayed.all { it is ReceiveResult.DecryptFailed }, "the replay was processed as $replayed")
+        val notices = kinds(conversationId).count { it == MessageKind.SafetyNumberChange }
+        assertEquals(1, notices, "notices after a replay: ${kinds(conversationId)}")
+    }
+
+    @Test
+    fun `a key change lands in the existing conversation and never opens a second one`() {
+        val carol = Party(CAROL, relay, clock)
+        val toAlice = carol.messages.directConversation(ALICE, now)
+        carol.outbox.enqueue(toAlice.id, "hello")
+        carol.outbox.runDue(now + Outbox.ATTEMPT_AT_MS.first())
+        val first = relay.drain(ALICE, 1).map { alice.receiver.process(it) }
+        assertTrue(first.single() is ReceiveResult.Stored, "carol's first message: $first")
+        val existing = alice.messages.findDirectConversation(CAROL)
+        now += 60_000
+        val newCarol = Party(CAROL, relay, clock)
+        newCarol.outbox.enqueue(newCarol.messages.directConversation(ALICE, now).id, "again")
+        newCarol.outbox.runDue(now + Outbox.ATTEMPT_AT_MS.first())
+
+        relay.drain(ALICE, 1).forEach { alice.receiver.process(it) }
+
+        val conversation = checkNotNull(alice.messages.findDirectConversation(CAROL))
+        assertEquals(existing?.id, conversation.id, "a second conversation was created")
+        assertEquals(
+            listOf(MessageKind.Text, MessageKind.SafetyNumberChange, MessageKind.Text),
+            alice.messages.messages(conversation.id).map { it.kind },
+            "carol's conversation",
+        )
+    }
+
+    private companion object {
+        const val T0 = 1_700_000_000_000L
+        const val ALICE = "00000000-0000-4000-8000-0000000000a1"
+        const val BOB = "00000000-0000-4000-8000-0000000000b0"
+        const val CAROL = "00000000-0000-4000-8000-0000000000c3"
+    }
+}

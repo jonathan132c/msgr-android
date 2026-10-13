@@ -101,6 +101,9 @@ class SqlMessageStoreContractTest : MessageStoreContractTest() {
     @Test
     override fun pruneDeletesOnlyRowsOlderThanTheCutoff() = super.pruneDeletesOnlyRowsOlderThanTheCutoff()
 
+    @Test
+    override fun aSafetyNumberChangeNoticeRoundTripsAndIsNeitherPreviewNorUnread() = super.aSafetyNumberChangeNoticeRoundTripsAndIsNeitherPreviewNorUnread()
+
     private companion object {
         const val KEY_BYTES = 32
     }

@@ -34,15 +34,30 @@ class MsgrMigrationsTest {
     }
 
     @Test
-    fun `0003 is settings, 0004 is messages, 0005 is processed envelopes, and ALL stays contiguous`() {
+    fun `0003 settings, 0004 messages, 0005 processed envelopes, 0006 verified, and ALL is contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals(listOf(1, 2, 3, 4, 5), versions, "shipped versions $versions")
+        assertEquals(listOf(1, 2, 3, 4, 5, 6), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
+        val fifth = MsgrMigrations.ALL[4]
+        assertEquals(MsgrMigrations.PROCESSED_ENVELOPES, fifth, "fifth migration $fifth")
         val last = MsgrMigrations.ALL.last()
-        assertEquals(MsgrMigrations.PROCESSED_ENVELOPES, last, "last migration $last")
-        assertEquals(5, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        assertEquals(MsgrMigrations.IDENTITY_VERIFIED, last, "last migration $last")
+        assertEquals(6, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+    }
+
+    @Test
+    fun `0006 adds identities verified defaulting to 0 without touching 0001`() {
+        val statements = RecordingSql().also { MsgrMigrations.IDENTITY_VERIFIED.apply(it) }.statements
+
+        assertEquals(
+            listOf("ALTER TABLE identities ADD COLUMN verified INTEGER NOT NULL DEFAULT 0"),
+            statements,
+            "0006 ran $statements",
+        )
+        val shipped = RecordingSql().also { MsgrMigrations.PROTOCOL_STORES.apply(it) }.statements
+        assertTrue(shipped.none { "verified" in it }, "0001 was edited: $shipped")
     }
 
     @Test

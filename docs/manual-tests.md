@@ -190,3 +190,39 @@ Expected observation:
 
 Record: date, both device models + Android versions, app commit, server commit, the stopwatch readings, and the grep
 exit code in the PR or release notes.
+
+## MSGR-2.6-ANDROID — safety-number QR scan between two phones, and a key change
+
+Why manual: the instrumented tests drive the "Verify safety number" screen through its scanner callback, never a real
+camera, and the key-change test runs on one device. This step proves the real CameraX + ML Kit path reads the other
+phone's code (the same Base64 payload iOS must read, docs/safety-number.md) and that a reinstall raises the notice.
+
+Preconditions:
+
+- Two devices with cameras, a debug build of this commit on both, registered as accounts A and B, which have already
+  exchanged at least one message each way.
+- Camera permission NOT yet granted on device A (Settings → Apps → msgr → Permissions, or a fresh install).
+
+Actions:
+
+1. On both devices open the conversation with the other and tap the name in the header: "Verify safety number" opens.
+2. Read the 12 groups aloud: they are identical on both devices.
+3. On A tap **Scan**. Deny the camera prompt: A explains that comparing the 60 digits still works. Tap Scan again
+   (or grant from Settings) and allow it.
+4. Point A's camera at B's QR code. Then point it at A's own code on a screenshot-free second screen (or at any other QR
+   code, e.g. a URL).
+5. On A switch **Mark as verified** on; go back: the check badge shows next to B's name in the header and in the chat
+   list.
+6. On device B, clear app data (or reinstall) and register account B again; send A a message.
+7. On A open the conversation.
+
+Expected observation:
+
+- Step 4: B's code shows "Safety numbers match"; any other code shows "Safety numbers do not match", and the switch
+  does not move by itself in either case.
+- Step 7: "Your safety number with B has changed" sits just above B's new message, the badge is gone (header and chat
+  list), the composer is replaced by "Accept new safety number", and nothing can be sent until it is tapped; after
+  tapping it, sending works and the contact is not verified until the numbers are compared again.
+- Logcat (debug build) shows only constant event names (`identity_changed`); never digits, payloads or keys.
+
+Record: date, both device models + Android versions, app commit, and the outcome of each step in the PR.

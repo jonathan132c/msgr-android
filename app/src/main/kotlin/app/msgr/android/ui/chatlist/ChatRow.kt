@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import app.msgr.android.R
+import app.msgr.android.ui.conversation.ConversationIcons
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
@@ -112,14 +113,29 @@ private fun TitleLine(
         horizontalArrangement = Arrangement.spacedBy(MsgrDimens.chatRowColumnGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = ChatListFormat.displayTitle(row),
-            style = MsgrTypography.rowTitle,
-            color = MsgrColors.text,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Row(
             modifier = Modifier.weight(1f),
-        )
+            horizontalArrangement = Arrangement.spacedBy(MsgrDimens.conversationTitleGap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = ChatListFormat.displayTitle(row),
+                style = MsgrTypography.rowTitle,
+                color = MsgrColors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            // The accent check of a verified safety number (MSGR-2.6-ANDROID); never drawn for an unverified peer.
+            if (row.verified) {
+                Icon(
+                    imageVector = ConversationIcons.verified,
+                    contentDescription = stringResource(R.string.conversation_verified),
+                    tint = MsgrColors.accent,
+                    modifier = Modifier.testTag(ChatListTags.verifiedBadge(row.id)),
+                )
+            }
+        }
         val trailing =
             when {
                 row.pinned -> stringResource(R.string.chat_list_pinned)

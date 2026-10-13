@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -139,6 +141,38 @@ class ConversationScreenTest {
         compose.waitForIdle()
         assertEquals("sent texts", listOf("See you there"), sent)
         compose.onNodeWithContentDescription("Record voice message").assertIsDisplayed()
+    }
+
+    /** MSGR-2.6-ANDROID AC4: an unverified contact's header has no check; the verified seed above proves it can. */
+    @Test
+    fun anUnverifiedContactHasNoCheckBadgeInTheHeader() {
+        show(seeded().copy(verified = false))
+
+        compose.onNode(heading("Mara Okafor")).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Verified").assertDoesNotExist()
+    }
+
+    /** MSGR-2.6-ANDROID AC3: while the safety number changed unaccepted, the composer gives way to the accept gate. */
+    @Test
+    fun aChangedSafetyNumberReplacesTheComposerWithTheAcceptGate() {
+        val notice =
+            MessageRow(
+                id = "notice",
+                conversationId = "mara",
+                senderAci = ConversationFixture.MARA_ACI,
+                sentAt = ConversationFixture.at(14, 7),
+                kind = MessageKind.SafetyNumberChange,
+            )
+        show(seeded(ConversationFixture.messages("mara", self) + notice).copy(verified = false, safetyNumberChanged = true))
+
+        // Once as the notice row, once on the gate.
+        compose
+            .onAllNodesWithText("Your safety number with Mara Okafor has changed", useUnmergedTree = true)
+            .assertCountEquals(2)
+        compose.onNodeWithTag(ConversationTags.safetyNumberNotice("notice"), useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag(ConversationTags.ACCEPT_SAFETY_NUMBER).assertIsDisplayed().assertHeightIsAtLeast(44.dp)
+        compose.onNodeWithTag(ConversationTags.COMPOSER_FIELD).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Send").assertDoesNotExist()
     }
 
     @Test

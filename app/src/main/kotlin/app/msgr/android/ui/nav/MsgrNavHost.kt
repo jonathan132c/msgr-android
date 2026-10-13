@@ -27,8 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -39,7 +37,6 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import app.msgr.android.R
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.keys.PreKeySync
 import app.msgr.android.log.MsgrLogger
@@ -51,9 +48,6 @@ import app.msgr.android.ui.chatlist.ChatListRoute
 import app.msgr.android.ui.chatlist.NewMessageFab
 import app.msgr.android.ui.conversation.ConversationRoute
 import app.msgr.android.ui.privacy.AppLockGate
-import app.msgr.android.ui.privacy.NavRow
-import app.msgr.android.ui.privacy.PrivacyRoute
-import app.msgr.android.ui.privacy.PrivacyTags
 import app.msgr.android.ui.registration.CodeScreen
 import app.msgr.android.ui.registration.PhoneScreen
 import app.msgr.android.ui.registration.RegistrationLockScreen
@@ -61,7 +55,6 @@ import app.msgr.android.ui.registration.SecureWindowWhen
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
-import app.msgr.android.ui.username.UsernameRoute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -246,26 +239,7 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
             TopLevelTab.entries.filter { it != TopLevelTab.Chats && it != TopLevelTab.Settings }.forEach { tab ->
                 composable(tab.route) { TabTitleScreen(tab.label) }
             }
-            composable(MsgrRoutes.SETTINGS) {
-                TabTitleScreen(TopLevelTab.Settings.label) {
-                    NavRow(
-                        label = stringResource(R.string.settings_privacy_row),
-                        onClick = { navController.navigate(MsgrRoutes.SETTINGS_PRIVACY) },
-                        modifier = Modifier.testTag(PrivacyTags.SETTINGS_PRIVACY_ROW),
-                    )
-                }
-            }
-            // "Back to chats" does what it says; the system Back still pops to the Settings tab.
-            composable(MsgrRoutes.SETTINGS_PRIVACY) {
-                PrivacyRoute(
-                    onBack = { navController.navigateToTab(TopLevelTab.Chats) },
-                    onOpenUsername = { navController.navigate(MsgrRoutes.SETTINGS_USERNAME) },
-                )
-            }
-            // "Back to privacy" pops back to the Privacy screen, like the system Back.
-            composable(MsgrRoutes.SETTINGS_USERNAME) {
-                UsernameRoute(onBack = { navController.popBackStack() })
-            }
+            settingsDestinations(navController)
             // Stubs: registered now so deep links and later screens have a home; each renders nothing yet.
             composable(MsgrRoutes.CONVERSATION) { entry ->
                 ConversationRoute(
@@ -321,7 +295,7 @@ private fun MsgrTabBar(
 
 /** A top-level tab's screen: its title, in the canvas header position and style, then any [content] rows. */
 @Composable
-private fun TabTitleScreen(
+internal fun TabTitleScreen(
     title: String,
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
@@ -356,7 +330,7 @@ private fun NavDestination?.isIn(tab: TopLevelTab): Boolean {
     return route == tab.route || route.startsWith("${tab.route}/")
 }
 
-private fun NavHostController.navigateToTab(tab: TopLevelTab) {
+internal fun NavHostController.navigateToTab(tab: TopLevelTab) {
     navigate(tab.route) {
         // Standard bottom-nav behavior: one copy of each tab, its back stack saved and restored on reselect.
         popUpTo(graph.findStartDestination().id) { saveState = true }

@@ -8,14 +8,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
+import androidx.navigation.compose.composable
 import app.msgr.android.BuildConfig
+import app.msgr.android.R
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.log.MsgrLogger
 import app.msgr.android.net.MsgrHttp
 import app.msgr.android.ui.chatlist.NewMessageSheet
 import app.msgr.android.ui.chatlist.rememberConversationDao
+import app.msgr.android.ui.privacy.NavRow
+import app.msgr.android.ui.privacy.PrivacyRoute
+import app.msgr.android.ui.privacy.PrivacyTags
+import app.msgr.android.ui.username.UsernameRoute
 import app.msgr.core.settings.Settings
 import app.msgr.core.username.DefaultUsernameClient
 import app.msgr.core.username.UsernameClient
@@ -26,8 +36,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// Shell pieces added by MSGR-3.5-ANDROID (the New-message flow, conversation routing) and MSGR-3.8-ANDROID (the
-// privacy settings and the block_screenshots read they feed).
+// Shell pieces added by MSGR-3.5-ANDROID (the New-message flow, conversation routing), MSGR-3.8-ANDROID (the
+// privacy settings and the block_screenshots read they feed) and MSGR-3.9-ANDROID (the Settings → Username route).
 
 /**
  * The New-message sheet wired to msgr.db and the username lookup (MSGR-3.9-ANDROID): a resolved username — or, in a
@@ -101,4 +111,28 @@ private const val SETTINGS_LOG_TAG = "msgr.settings"
 
 internal fun NavHostController.openConversation(id: String) {
     navigate(MsgrRoutes.CONVERSATION.replace("{${MsgrRoutes.CONVERSATION_ARG}}", Uri.encode(id)))
+}
+
+/** The Settings tab and its Settings → Privacy → Username destinations, registered inside [MsgrShell]'s NavHost. */
+internal fun NavGraphBuilder.settingsDestinations(navController: NavHostController) {
+    composable(MsgrRoutes.SETTINGS) {
+        TabTitleScreen(TopLevelTab.Settings.label) {
+            NavRow(
+                label = stringResource(R.string.settings_privacy_row),
+                onClick = { navController.navigate(MsgrRoutes.SETTINGS_PRIVACY) },
+                modifier = Modifier.testTag(PrivacyTags.SETTINGS_PRIVACY_ROW),
+            )
+        }
+    }
+    // "Back to chats" does what it says; the system Back still pops to the Settings tab.
+    composable(MsgrRoutes.SETTINGS_PRIVACY) {
+        PrivacyRoute(
+            onBack = { navController.navigateToTab(TopLevelTab.Chats) },
+            onOpenUsername = { navController.navigate(MsgrRoutes.SETTINGS_USERNAME) },
+        )
+    }
+    // "Back to privacy" pops back to the Privacy screen, like the system Back.
+    composable(MsgrRoutes.SETTINGS_USERNAME) {
+        UsernameRoute(onBack = { navController.popBackStack() })
+    }
 }

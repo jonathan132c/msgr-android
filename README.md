@@ -57,8 +57,14 @@ or `ANDROID_HOME`.
 - Screenshots are blocked on sensitive screens (`FLAG_SECURE`).
 - The app requests `INTERNET` plus the biometric permissions BiometricPrompt
   needs (`USE_BIOMETRIC`, and `USE_FINGERPRINT` merged by androidx.biometric
-  for API 26-27; normal install-time permissions, MSGR-3.8) and nothing else;
-  backups are disabled.
+  for API 26-27; normal install-time permissions, MSGR-3.8), `POST_NOTIFICATIONS`
+  for new-message notifications, and what firebase-messaging merges for the FCM
+  wake (`WAKE_LOCK`, `ACCESS_NETWORK_STATE`, `com.google.android.c2dm.permission.RECEIVE`
+  and an app-private receiver permission; MSGR-3.7) and nothing else; backups
+  are disabled.
+- A push never carries content: the app reads only `data["wake"]` and then
+  fetches and decrypts its mailbox itself. Under app lock a notification shows
+  only "New message".
 - Cleartext HTTP is refused for every host (`network_security_config.xml`),
   debug builds included.
 - Logging goes only through `app.msgr.core.log.Logger`, which takes event
@@ -75,6 +81,7 @@ All from Maven Central / Google Maven, versions pinned in `gradle/libs.versions.
 | `org.jetbrains.kotlinx:kotlinx-serialization-json` | `:core` | Apache-2.0 | Registration wire models (pure JVM). |
 | `com.squareup.okhttp3:okhttp` | `:app` | Apache-2.0 | `MsgrHttp`, the app's single HTTP client (no interceptors). `mockwebserver` + `okhttp-tls` are androidTest-only. |
 | `androidx.lifecycle:lifecycle-process` (+ `lifecycle-common`) | `:app` | Apache-2.0 | `ProcessLifecycleOwner`: the app-foreground signal that runs the pre-key refresh (MSGR-3.4). |
+| `com.google.firebase:firebase-messaging` | `:app` | Apache-2.0 | FCM wake (MSGR-3.7). Pulls Google Play services base/basement/tasks/cloud-messaging, Firebase Installations and Google's datatransport telemetry libraries. The gitignored `app/google-services.json` is processed by the `com.google.gms.google-services` Gradle plugin (Apache-2.0, build-time only); without it the committed placeholder `config/firebase/google-services.placeholder.json` is used, which never receives a push, and a signed release refuses it. |
 | `androidx.security:security-crypto` | `:app` | Apache-2.0 | EncryptedSharedPreferences `msgr.device` on a Keystore MasterKey — the device credential's only home. Deprecated upstream; kept because the registration spec names it. |
 
 ## Registration (MSGR-3.2)

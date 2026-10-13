@@ -50,10 +50,19 @@ sealed interface ReceiveResult {
     /** Valid but not for this device to act on (e.g. a sentSync from someone else); nothing stored. */
     data object Ignored : ReceiveResult
 
-    /** libsignal could not decrypt it; nothing is stored here (quarantine is MSGR-3.7-ANDROID's). */
+    /** libsignal could not decrypt it; nothing is stored here ([EnvelopeProcessor] records the guid quarantined). */
     data class DecryptFailed(
         val reason: DecryptFailure,
     ) : ReceiveResult
+}
+
+/**
+ * Decrypts and applies one envelope (MSGR-3.7-ANDROID): the seam [EnvelopeProcessor] calls, which [MessageReceiver]
+ * implements and tests replace to count decrypts.
+ */
+fun interface EnvelopeReceiver {
+    /** Decrypts [envelope] and applies its content; never returns before the effect is stored. */
+    fun process(envelope: IncomingEnvelope): ReceiveResult
 }
 
 /** Why an envelope did not decrypt. */
@@ -101,11 +110,14 @@ class MessageReceiver(
     private val clock: () -> Long,
     private val isOnScreen: (conversationId: String) -> Boolean = { false },
     private val logger: Logger? = null,
-) {
-    /** Decrypts [envelope] and applies its content. */
+) : EnvelopeReceiver {
+    /**
+     * Decrypts [envelope] and applies its content. Every row it stores records [IncomingEnvelope.guid] as processed
+     * in the same transaction (MSGR-3.7-ANDROID), so a replay of the envelope is never decrypted again.
+     */
     // detekt ReturnCount: two guard clauses (no sender, no plaintext), each a typed result, then the dispatch.
     @Suppress("ReturnCount")
-    fun process(envelope: IncomingEnvelope): ReceiveResult {
+    override fun process(envelope: IncomingEnvelope): ReceiveResult {
         val source = envelope.sourceAci ?: return ReceiveResult.DecryptFailed(DecryptFailure.Malformed)
         val address = SignalProtocolAddress(source, envelope.sourceDeviceId ?: PRIMARY_DEVICE_ID)
         val plaintext =
@@ -117,16 +129,17 @@ class MessageReceiver(
                 }
             }
         val now = clock()
+        val guid = envelope.guid
         return when (val content = ContentCodec.decode(plaintext)) {
-            is Content.Text -> onText(source, content, now)
+            is Content.Text -> onText(source, content, now, guid)
             is Content.Receipt -> onReceipt(source, content, now)
             is Content.Typing -> {
                 typing.onReceived(source, content.action, now)
                 ReceiveResult.TypingUpdated
             }
-            is Content.TimerUpdate -> onTimer(source, content, now)
-            is Content.SentSync -> onSentSync(source, content, now)
-            is Content.Unsupported -> onUnsupported(source, envelope.timestamp, now)
+            is Content.TimerUpdate -> onTimer(source, content, now, guid)
+            is Content.SentSync -> onSentSync(source, content, now, guid)
+            is Content.Unsupported -> onUnsupported(source, envelope.timestamp, now, guid)
         }
     }
 
@@ -134,6 +147,7 @@ class MessageReceiver(
         source: String,
         text: Content.Text,
         now: Long,
+        guid: String,
     ): ReceiveResult {
         val conversation = messages.directConversation(source, now)
         val row =
@@ -148,7 +162,7 @@ class MessageReceiver(
                 quote = text.quote,
                 expireAt = text.expireTimerSeconds?.takeIf { it > 0 }?.let { now + it * MILLIS_PER_SECOND },
             )
-        if (!messages.insertMessage(row, incoming = true)) return ReceiveResult.Duplicate
+        if (!messages.insertMessage(row, incoming = true, envelopeGuid = guid)) return ReceiveResult.Duplicate
         typing.clear(source)
         sendReceipt(source, ReceiptType.Delivery, listOf(text.timestamp), now)
         if (isOnScreen(conversation.id)) markRead(conversation, now)
@@ -181,6 +195,7 @@ class MessageReceiver(
         source: String,
         timer: Content.TimerUpdate,
         now: Long,
+        guid: String,
     ): ReceiveResult {
         val conversation = messages.directConversation(source, now)
         messages.setExpireTimer(conversation.id, timer.expireTimerSeconds)
@@ -194,7 +209,7 @@ class MessageReceiver(
                 body = timer.expireTimerSeconds.toString(),
                 kind = MessageKind.TimerUpdate,
             )
-        messages.insertMessage(row, incoming = true)
+        messages.insertMessage(row, incoming = true, envelopeGuid = guid)
         return ReceiveResult.TimerUpdated
     }
 
@@ -202,6 +217,7 @@ class MessageReceiver(
         source: String,
         sync: Content.SentSync,
         now: Long,
+        guid: String,
     ): ReceiveResult {
         // Only this account's own other devices may tell it what it sent.
         val inner = ContentCodec.decodeJson(sync.content)
@@ -218,7 +234,7 @@ class MessageReceiver(
                 status = MessageStatus.Sent,
                 quote = inner.quote,
             )
-        val stored = messages.insertMessage(row, incoming = false)
+        val stored = messages.insertMessage(row, incoming = false, envelopeGuid = guid)
         return if (stored) ReceiveResult.Stored(row.id) else ReceiveResult.Duplicate
     }
 
@@ -226,6 +242,7 @@ class MessageReceiver(
         source: String,
         sentAt: Long,
         now: Long,
+        guid: String,
     ): ReceiveResult {
         logger?.warn(TAG, "content_unsupported")
         val conversation = messages.directConversation(source, now)
@@ -239,7 +256,7 @@ class MessageReceiver(
                 status = MessageStatus.Delivered,
                 kind = MessageKind.Unsupported,
             )
-        return if (messages.insertMessage(row, incoming = true)) {
+        return if (messages.insertMessage(row, incoming = true, envelopeGuid = guid)) {
             ReceiveResult.Unsupported(row.id)
         } else {
             ReceiveResult.Duplicate

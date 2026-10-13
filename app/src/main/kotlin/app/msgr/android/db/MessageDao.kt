@@ -16,7 +16,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 /**
- * msgr.db's messages and outbox tables (migration 0004, MSGR-3.6-ANDROID) as :core's [MessageStore], so the
+ * msgr.db's messages and outbox tables (migration 0004, MSGR-3.6-ANDROID) and processed_envelopes (0005,
+ * MSGR-3.7-ANDROID) as :core's [MessageStore], so the
  * sender, receiver and outbox rules run unchanged over SQLCipher; held equal to the in-memory store by
  * MessageStoreContractTest (androidTest SqlMessageStoreContractTest).
  *
@@ -46,6 +47,53 @@ class MessageDao internal constructor(
     ): ConversationRow = conversations.directConversationNow(peerAci, now)
 
     override fun insertMessage(
+        row: MessageRow,
+        incoming: Boolean,
+        envelopeGuid: String?,
+    ): Boolean {
+        if (envelopeGuid == null) return insertRow(row, incoming)
+        // MSGR-3.7-ANDROID: the envelope's guid and its row commit together, so no crash leaves a stored message
+        // whose envelope would be decrypted again; a refused duplicate still records the guid.
+        sql.beginTransaction()
+        try {
+            recordProcessed(envelopeGuid, row.receivedAt ?: row.sentAt, quarantined = false)
+            val inserted = insertRow(row, incoming)
+            sql.setTransactionSuccessful()
+            return inserted
+        } finally {
+            sql.endTransaction()
+        }
+    }
+
+    override fun isProcessed(guid: String): Boolean = sql
+        .query("SELECT 1 FROM processed_envelopes WHERE guid = ? LIMIT 1", arrayOf<Any?>(guid))
+        .use { it.moveToFirst() }
+
+    override fun recordProcessed(
+        guid: String,
+        processedAt: Long,
+        quarantined: Boolean,
+    ) {
+        sql.execSQL(
+            "INSERT OR IGNORE INTO processed_envelopes (guid, processed_at, quarantined) VALUES (?, ?, ?)",
+            arrayOf<Any?>(guid, processedAt, if (quarantined) 1 else 0),
+        )
+    }
+
+    override fun isQuarantined(guid: String): Boolean = sql
+        .query("SELECT quarantined FROM processed_envelopes WHERE guid = ?", arrayOf<Any?>(guid))
+        .use { it.moveToFirst() && it.getInt(0) == 1 }
+
+    override fun pruneProcessedBefore(cutoff: Long): Int {
+        val count =
+            sql
+                .query("SELECT COUNT(*) FROM processed_envelopes WHERE processed_at < ?", arrayOf<Any?>(cutoff))
+                .use { if (it.moveToFirst()) it.getInt(0) else 0 }
+        sql.execSQL("DELETE FROM processed_envelopes WHERE processed_at < ?", arrayOf<Any?>(cutoff))
+        return count
+    }
+
+    private fun insertRow(
         row: MessageRow,
         incoming: Boolean,
     ): Boolean {

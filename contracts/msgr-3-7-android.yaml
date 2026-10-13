@@ -1,0 +1,59 @@
+# MSGR-3.7-ANDROID — live delivery: what this client sends and reads on the WebSocket, the mailbox pull and the push
+# token route, all owned by msgr-server (checked against src/delivery/websocket.ts, src/messages/message-store.ts
+# deliveredEnvelopeSchema, src/messages/routes.ts and src/push/routes.ts). Field names are the server's JSON keys
+# (core/.../messaging/WireModels.kt: WireEnvelope, MailboxPage, AckFrame, PushTokenRequest; MessagingJson).
+#
+# websocket-ack-frame: the ONLY frame this client sends on wss://<host>/v1/websocket — exactly {"ack":"<guid>"}, sent
+#   only after the envelope was processed (stored, or recorded quarantined); the upgrade carries
+#   Authorization: Basic base64(<aci>.<deviceId>:<password>).
+# delivered-envelope: what this client READS — one envelope per socket text frame, and each item of a GET /messages
+#   page {messages: [...], more}. Every field is required; sourceAci / sourceDeviceId may be null.
+# mailbox-ack: DELETE /messages/{guid} after the envelope was processed; 200 and 404 (already acked over the socket)
+#   both count as done.
+# push-token-body: PUT /accounts/push {platform: "fcm", token}, sent only when the token differs from the last one the
+#   server answered 204 for.
+key: MSGR-3.7-ANDROID
+
+exposes:
+  - name: websocket-ack-frame
+    type: mock
+    spec:
+      fields: [ack]
+      wire:
+        ack: {name: ack, nullable: false, optional: false}
+  - name: delivered-envelope
+    type: mock
+    spec:
+      fields: [guid, type, sourceAci, sourceDeviceId, timestamp, content]
+      wire:
+        guid: {name: guid, nullable: false, optional: false}
+        type: {name: type, nullable: false, optional: false}
+        sourceAci: {name: sourceAci, nullable: true, optional: false}
+        sourceDeviceId: {name: sourceDeviceId, nullable: true, optional: false}
+        timestamp: {name: timestamp, nullable: false, optional: false}
+        content: {name: content, nullable: false, optional: false}
+  - name: mailbox-page
+    type: mock
+    spec:
+      fields: [messages, more]
+      wire:
+        messages: {name: messages, nullable: false, optional: false}
+        more: {name: more, nullable: false, optional: false}
+  - name: mailbox-ack
+    type: mock
+    spec:
+      method: DELETE
+      path: /v1/messages/{guid}
+      done: [200, 404]
+  - name: push-token-body
+    type: mock
+    spec:
+      fields: [platform, token]
+      wire:
+        platform: {name: platform, nullable: false, optional: false}
+        token: {name: token, nullable: false, optional: false}
+      platform: fcm
+
+# MSGR-1.7-SERVER / MSGR-1.8-SERVER publish no contract record yet (shapes checked against msgr-server source), so
+# nothing is declared as a dependency.
+dependsOn: []

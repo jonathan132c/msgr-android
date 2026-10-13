@@ -10,6 +10,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLSocketFactory
@@ -24,6 +26,12 @@ object MsgrHttp : HttpTransport {
     private const val API_VERSION_PATH = "/v1"
     private const val TIMEOUT_SECONDS = 30L
     private const val AUTHORIZATION = "Authorization"
+    private const val WEBSOCKET_PATH = "/websocket"
+    private const val HTTPS = "https://"
+    private const val WSS = "wss://"
+
+    /** Client pings on the live socket (MSGR-3.7-ANDROID), so a dead connection is noticed between server pings. */
+    private const val PING_INTERVAL_SECONDS = 25L
     private val JSON = "application/json; charset=utf-8".toMediaType()
 
     private class Endpoint(
@@ -68,6 +76,30 @@ object MsgrHttp : HttpTransport {
         target.client.newCall(builder.build()).execute().use { response ->
             return HttpResponse(status = response.code, body = response.body?.string().orEmpty())
         }
+    }
+
+    /**
+     * The live-delivery socket's URL (MSGR-3.7-ANDROID): the current base URL (`https://<host>/v1`) with its scheme
+     * swapped for wss and `/websocket` appended. Refuses anything that is not https, so the socket can never be
+     * cleartext either.
+     */
+    fun webSocketUrl(): String {
+        val base = current().baseUrl
+        require(base.startsWith(HTTPS)) { "the msgr base URL is not https" }
+        return WSS + base.removePrefix(HTTPS) + WEBSOCKET_PATH
+    }
+
+    /**
+     * Opens the live-delivery socket on THIS client (same TLS trust, including [overrideForTest]'s; still no
+     * interceptor, so no frame can reach a log) with the device's Basic credential on the upgrade. Throws
+     * [IOException] when there is no credential, like an authenticated [execute].
+     */
+    fun newWebSocket(listener: WebSocketListener): WebSocket {
+        val target = current()
+        val header = authHeader() ?: throw IOException("no device credential for the websocket upgrade")
+        val request = Request.Builder().url(webSocketUrl()).header(AUTHORIZATION, header).build()
+        val client = target.client.newBuilder().pingInterval(PING_INTERVAL_SECONDS, TimeUnit.SECONDS).build()
+        return client.newWebSocket(request, listener)
     }
 
     /**

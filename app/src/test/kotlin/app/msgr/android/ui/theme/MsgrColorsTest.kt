@@ -31,6 +31,8 @@ class MsgrColorsTest {
                 "onAccentMuted" to (MsgrColors.onAccentMuted to 0xFF2E3D0AL),
                 "quoteOnAccent" to (MsgrColors.quoteOnAccent to 0x1F111A00L),
                 "waveformIdle" to (MsgrColors.waveformIdle to 0xFF4A565BL),
+                // MSGR-5.4-ANDROID: the view-once viewer's full black backdrop.
+                "viewerBackground" to (MsgrColors.viewerBackground to 0xFF000000L),
             )
         conversation.forEach { (name, pair) ->
             val actual = pair.first.toArgb().toLong() and 0xFFFFFFFFL

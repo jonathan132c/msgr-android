@@ -1,6 +1,7 @@
 package app.msgr.core.messaging
 
 import app.msgr.core.chatlist.ConversationRow
+import app.msgr.core.content.AttachmentPointer
 import app.msgr.core.content.Quote
 
 /**
@@ -40,7 +41,7 @@ enum class MessageStatus(
 enum class MessageKind(
     val sql: String,
 ) {
-    /** A text message (the only kind this ticket sends). */
+    /** A text message. */
     Text("text"),
 
     /** "<who> set disappearing messages to <timer>": [MessageRow.body] holds the new timer in seconds. */
@@ -49,11 +50,14 @@ enum class MessageKind(
     /** A document this build could not read; rendered as "Unsupported message". */
     Unsupported("unsupported"),
 
-    /** A voice note until attachments land (MSGR-5.4-ANDROID): [MessageRow.body] holds its duration in ms. */
-    VoicePlaceholder("voice"),
+    /** A voice note (MSGR-5.4-ANDROID): one audio/mp4 attachment; [MessageRow.body] holds its duration in ms. */
+    Voice("voice"),
 
-    /** A view-once photo until attachments land (MSGR-5.4-ANDROID). */
-    ViewOncePlaceholder("view_once"),
+    /** A view-once photo (MSGR-5.4-ANDROID): one image attachment, opened once and then deleted. */
+    ViewOnce("view_once"),
+
+    /** Photos or files (MSGR-5.4-ANDROID): [MessageRow.attachments] holds one or more. */
+    Attachment("attachment"),
     ;
 
     /** Lookup from the stored TEXT, and the text an unreadable document shows as. */
@@ -82,9 +86,46 @@ data class MessageRow(
     val editedAt: Long? = null,
     val expireAt: Long? = null,
     val kind: MessageKind = MessageKind.Text,
+    /** The row's attachments in pointer order (migration 0006, MSGR-5.4-ANDROID); empty for every other kind. */
+    val attachments: List<StoredAttachment> = emptyList(),
 ) {
     /** Id and status only: a row carries a body and a quote, neither of which may reach a log line. */
     override fun toString(): String = "MessageRow(id=$id, status=$status)"
+}
+
+/**
+ * Where one attachment of a message stands on THIS device, stored as attachments.state (migration 0006). Incoming:
+ * Pending until downloaded, then Ready (the plaintext is in the encrypted attachment store) or Failed ("Couldn't open
+ * attachment"); a view-once photo becomes Viewed once its viewer closes and its file is gone. Outgoing: Ready while a
+ * local copy exists, Viewed for a view-once photo, whose original this device never keeps.
+ */
+enum class AttachmentState(
+    val sql: String,
+) {
+    Pending("pending"),
+    Ready("ready"),
+    Failed("failed"),
+    Viewed("viewed"),
+    ;
+
+    /** Lookup from the stored TEXT. */
+    companion object {
+        /** The state stored as [sql]; an unknown value reads as [Failed], which renders and is never fetched. */
+        fun fromSql(sql: String?): AttachmentState = entries.firstOrNull { it.sql == sql } ?: Failed
+    }
+}
+
+/**
+ * One attachments row: attachment [index] of its message, the [pointer] that opens it, its [state] here and, for an
+ * outgoing one, the outbox ciphertext file still waiting to be deleted once the message is sent.
+ */
+data class StoredAttachment(
+    val index: Int,
+    val pointer: AttachmentPointer,
+    val state: AttachmentState,
+    val outboxFile: String? = null,
+) {
+    override fun toString(): String = "StoredAttachment(index=$index, state=$state)"
 }
 
 /** One outbox row: [attempts] failed sends so far, and when the next one is due (epoch ms). */
@@ -128,8 +169,9 @@ interface MessageStore {
 
     /**
      * Inserts [row]. Returns false, changing nothing else, when the conversation already holds a message of the same
-     * kind from the same sender at the same sentAt (a re-delivered envelope). A Text or Unsupported row becomes the
-     * conversation's preview; an [incoming] one also adds one to its unread count.
+     * kind from the same sender at the same sentAt (a re-delivered envelope). Every kind but a timer change becomes the
+     * conversation's preview (app.msgr.core.chatlist.MessagePreview); an [incoming] one also adds one to its unread
+     * count. The row's [MessageRow.attachments] are stored with it, in the same transaction.
      *
      * With an [envelopeGuid] (MSGR-3.7-ANDROID) the guid is recorded as processed in the SAME transaction as the
      * insert — and recorded too when the insert is refused as a duplicate — so a crash can never leave a stored
@@ -224,4 +266,17 @@ interface MessageStore {
 
     /** Deletes [messageId]'s outbox row; a no-op when there is none. */
     fun removeOutbox(messageId: String)
+
+    /**
+     * Sets attachment [index] of message [messageId] to [state] (MSGR-5.4-ANDROID); false when there is no such
+     * attachment. A row's attachments are written by [insertMessage], in the same transaction as the row.
+     */
+    fun setAttachmentState(
+        messageId: String,
+        index: Int,
+        state: AttachmentState,
+    ): Boolean
+
+    /** Every message with at least one [AttachmentState.Pending] attachment, oldest first: what is left to download. */
+    fun pendingDownloads(): List<MessageRow>
 }

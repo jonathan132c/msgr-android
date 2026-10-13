@@ -1,0 +1,301 @@
+package app.msgr.android.ui.conversation
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import app.msgr.android.R
+import app.msgr.android.attachments.AttachmentBitmaps
+import app.msgr.android.attachments.VoicePlayer
+import app.msgr.android.attachments.VoiceRecorder
+import app.msgr.android.log.MsgrLogger
+import app.msgr.android.messaging.AttachmentSendOutcome
+import app.msgr.android.messaging.MessagingRuntime
+import app.msgr.core.chatlist.ConversationRow
+import app.msgr.core.content.AttachmentPointer
+import app.msgr.core.messaging.MessageRow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.security.GeneralSecurityException
+
+/**
+ * The conversation's attachment state and events (MSGR-5.4-ANDROID), kept out of ConversationRoute: the attachment
+ * menu, the picked photo's preview sheet, hold-to-record (RECORD_AUDIO asked for at the first hold), voice playback
+ * with its speed, and the view-once viewer. Sends and the view-once deletion run on the messaging runtime's own scope
+ * ([app.msgr.android.messaging.AttachmentRuntime]), so leaving the screen never cancels them. Main thread only.
+ */
+// detekt TooManyFunctions: it implements the attachment half of ConversationActions, one function per control.
+// InjectDispatcher: decrypting and decoding a photo or a voice note is file and CPU work that belongs on IO.
+@Suppress("TooManyFunctions", "InjectDispatcher")
+internal class AttachmentController(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val runtime: () -> MessagingRuntime?,
+    private val conversation: () -> ConversationRow?,
+) {
+    var menuOpen by mutableStateOf(false)
+        private set
+    var picked by mutableStateOf<PickedPhoto?>(null)
+        private set
+    var recording by mutableStateOf(false)
+        private set
+    var voice by mutableStateOf(VoicePlayback())
+        private set
+    var viewOnceOpen by mutableStateOf<String?>(null)
+        private set
+
+    private val recorder = VoiceRecorder(context)
+    private val player = VoicePlayer()
+
+    /** Set by [rememberAttachmentController] to the activity-result launchers. */
+    var launchMediaPicker: () -> Unit = {}
+    var launchFilePicker: () -> Unit = {}
+    var requestMicrophone: () -> Unit = {}
+
+    /** Stored photos for the screen, decrypted from the EncryptedFile into memory only. */
+    val images =
+        AttachmentImages { messageId, index ->
+            val store = runtime()?.attachments?.store ?: return@AttachmentImages null
+            withContext(Dispatchers.IO) {
+                try {
+                    if (!store.exists(messageId, index)) return@withContext null
+                    AttachmentBitmaps.decode(DISPLAY_EDGE) { store.openPlaintext(messageId, index) }?.asImageBitmap()
+                } catch (e: IOException) {
+                    MsgrLogger.error(TAG, "attachment_display_failed", e)
+                    null
+                } catch (e: GeneralSecurityException) {
+                    MsgrLogger.error(TAG, "attachment_display_failed", e)
+                    null
+                }
+            }
+        }
+
+    fun toggleMenu() {
+        menuOpen = !menuOpen
+    }
+
+    fun pickMedia() {
+        menuOpen = false
+        launchMediaPicker()
+    }
+
+    fun pickFile() {
+        menuOpen = false
+        launchFilePicker()
+    }
+
+    /** The photo picker returned [uri] (null: nothing picked): a photo goes to the preview sheet, a video is sent. */
+    fun onPickedMedia(uri: Uri?) {
+        if (uri == null) return
+        val type = context.contentResolver.getType(uri).orEmpty()
+        if (!type.startsWith(IMAGE)) {
+            send(listOf(uri), viewOnce = false)
+            return
+        }
+        picked = PickedPhoto(uri)
+        scope.launch {
+            val preview = decodePicked(uri)
+            picked = picked?.takeIf { it.uri == uri }?.copy(preview = preview) ?: picked
+        }
+    }
+
+    /** The document picker returned [uri]: sent at once. */
+    fun onPickedFile(uri: Uri?) {
+        if (uri != null) send(listOf(uri), viewOnce = false)
+    }
+
+    fun toggleViewOnce(viewOnce: Boolean) {
+        picked = picked?.copy(viewOnce = viewOnce)
+    }
+
+    fun sendPicked() {
+        val photo = picked ?: return
+        picked = null
+        send(listOf(photo.uri), photo.viewOnce)
+    }
+
+    fun cancelPicked() {
+        picked = null
+    }
+
+    fun voiceStart() {
+        val permission = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
+        if (permission != PackageManager.PERMISSION_GRANTED) {
+            requestMicrophone()
+            return
+        }
+        player.release()
+        voice = voice.copy(messageId = null, playing = false)
+        recording = recorder.start()
+    }
+
+    fun voiceRelease() {
+        val recorded = if (recording) recorder.stop() else null
+        recording = false
+        val row = conversation()
+        val ready = runtime()
+        when {
+            recorded == null -> Unit
+            row == null || ready == null -> recorded.file.delete()
+            else -> ready.attachments.launchSend({ sendVoice(row, recorded.file, recorded.durationMs) }, ::report)
+        }
+    }
+
+    fun voiceCancel() {
+        recording = false
+        recorder.cancel()
+    }
+
+    /** RECORD_AUDIO was answered; a refusal says why the mic does nothing. */
+    fun onMicrophoneAnswer(granted: Boolean) {
+        if (!granted) Toast.makeText(context, R.string.conversation_mic_denied, Toast.LENGTH_SHORT).show()
+    }
+
+    fun togglePlay(message: MessageRow) {
+        val loaded = voice.messageId == message.id && player.current == message.id
+        when {
+            loaded && voice.playing -> {
+                player.pause()
+                voice = voice.copy(playing = false)
+            }
+            loaded -> {
+                player.resume()
+                voice = voice.copy(playing = true)
+            }
+            else -> play(message.id)
+        }
+    }
+
+    fun cycleSpeed() {
+        val next = voice.speed.next()
+        player.setSpeed(next.factor)
+        voice = voice.copy(speed = next)
+    }
+
+    fun openViewOnce(message: MessageRow) {
+        viewOnceOpen = message.id
+    }
+
+    fun closeViewOnce() {
+        val id = viewOnceOpen ?: return
+        viewOnceOpen = null
+        runtime()?.attachments?.closeViewOnce(id)
+    }
+
+    /**
+     * The screen left: an open view-once photo is consumed (a rotation or any teardown must not let it be reopened),
+     * the microphone closes and the player stops.
+     */
+    fun release() {
+        closeViewOnce()
+        recorder.cancel()
+        player.release()
+    }
+
+    private fun play(messageId: String) {
+        val store = runtime()?.attachments?.store ?: return
+        scope.launch {
+            val audio =
+                withContext(Dispatchers.IO) {
+                    try {
+                        store.readPlaintext(messageId, 0, AttachmentPointer.MAX_VOICE_BYTES)
+                    } catch (e: IOException) {
+                        MsgrLogger.error(TAG, "voice_read_failed", e)
+                        null
+                    } catch (e: GeneralSecurityException) {
+                        MsgrLogger.error(TAG, "voice_read_failed", e)
+                        null
+                    } catch (e: OutOfMemoryError) {
+                        // Bounded above, so this is a heap already near its limit: skip playback, never crash.
+                        MsgrLogger.error(TAG, "voice_read_failed", e)
+                        null
+                    }
+                } ?: return@launch
+            player.play(messageId, audio, voice.speed.factor) { voice = voice.copy(messageId = null, playing = false) }
+            voice = voice.copy(messageId = messageId, playing = player.isPlaying)
+        }
+    }
+
+    private fun send(
+        uris: List<Uri>,
+        viewOnce: Boolean,
+    ) {
+        val row = conversation() ?: return
+        val ready = runtime() ?: return
+        ready.attachments.launchSend({ sendPicked(row, uris, viewOnce) }, ::report)
+    }
+
+    private fun report(outcome: AttachmentSendOutcome) {
+        val message =
+            when (outcome) {
+                AttachmentSendOutcome.Queued -> return
+                AttachmentSendOutcome.TooLarge -> R.string.conversation_attachment_too_large
+                AttachmentSendOutcome.Failed -> R.string.conversation_attachment_send_failed
+            }
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
+
+    private suspend fun decodePicked(uri: Uri): ImageBitmap? = withContext(Dispatchers.IO) {
+        try {
+            AttachmentBitmaps.decode(DISPLAY_EDGE) {
+                context.contentResolver.openInputStream(uri) ?: throw IOException("no stream for the picked photo")
+            }?.asImageBitmap()
+        } catch (e: IOException) {
+            MsgrLogger.error(TAG, "picked_preview_failed", e)
+            null
+        }
+    }
+
+    private companion object {
+        const val TAG = "msgr.conversation"
+        const val IMAGE = "image/"
+
+        /** Photos are decoded for the screen at most this many pixels on the long edge. */
+        const val DISPLAY_EDGE = 1600
+    }
+}
+
+/** The [AttachmentController] of one conversation screen, with its pickers and microphone request wired. */
+@Composable
+internal fun rememberAttachmentController(
+    runtime: () -> MessagingRuntime?,
+    conversation: () -> ConversationRow?,
+): AttachmentController {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val controller = remember(context) { AttachmentController(context, scope, runtime, conversation) }
+    val media =
+        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { controller.onPickedMedia(it) }
+    val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { controller.onPickedFile(it) }
+    val mic =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            controller.onMicrophoneAnswer(it)
+        }
+    controller.launchMediaPicker = {
+        media.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+    }
+    controller.launchFilePicker = { file.launch(arrayOf(ANY_TYPE)) }
+    controller.requestMicrophone = { mic.launch(Manifest.permission.RECORD_AUDIO) }
+    DisposableEffect(controller) { onDispose { controller.release() } }
+    return controller
+}
+
+private const val ANY_TYPE = "*/*"

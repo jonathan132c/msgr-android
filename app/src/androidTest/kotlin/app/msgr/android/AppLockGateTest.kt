@@ -68,7 +68,10 @@ class AppLockGateTest {
             }
         }
 
-        // The whole backoff is about 7.75 s of (possibly virtual) time; wait for the surface, bounded.
+        // The backoff's delays run on the test's virtual clock, which waitUntil advances by only one frame per poll:
+        // ~485 frames, which outlast the bound on a slow software-rendered emulator (CI). Advance the whole backoff at
+        // once, then wait for the surface, bounded.
+        compose.mainClock.advanceTimeBy(TOTAL_BACKOFF_MS)
         compose.waitUntil(GIVE_UP_TIMEOUT_MS) {
             compose.onAllNodes(hasTestTag(PrivacyTags.LOCK_OPEN_FAILED)).fetchSemanticsNodes().isNotEmpty()
         }
@@ -87,5 +90,8 @@ class AppLockGateTest {
 
     private companion object {
         const val GIVE_UP_TIMEOUT_MS = 30_000L
+
+        /** Every wait OpenRetry schedules before giving up (about 7.75 s). */
+        val TOTAL_BACKOFF_MS = (1 until OpenRetry.MAX_FAILURES).sumOf { checkNotNull(OpenRetry.delayAfter(it)) }
     }
 }

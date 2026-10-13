@@ -113,12 +113,18 @@ object LiveDelivery {
         return drainWith(app, runtime, deadlineMs)
     }
 
-    /** Foreground: the pull path first (so nothing waits for the socket), then the socket. */
-    private suspend fun connect(app: Context) {
+    /**
+     * Foreground: the pull path first (so nothing waits for the socket), then the socket — unless the app left the
+     * foreground during the drain. [force] (the test hook only) connects regardless of that check.
+     */
+    private suspend fun connect(
+        app: Context,
+        force: Boolean = false,
+    ) {
         connecting.withLock {
             val runtime = Messaging.guarded("live_open_failed") { Messaging.get(app) } ?: return
             drainWith(app, runtime, deadlineMs = null)
-            if (!foreground) return
+            if (!force && !foreground) return
             Messaging.guarded("socket_start_failed") { clientFor(app, runtime).start() }
         }
     }
@@ -189,11 +195,15 @@ object LiveDelivery {
         CredentialState.invalidate()
     }
 
-    /** Test-only: drains, then connects the socket now, as a foreground would. */
+    /**
+     * Test-only: drains, then connects the socket now, as a foreground would. Connects even if a process ON_STOP lands
+     * during the drain (ProcessLifecycleOwner dispatches it 700 ms after the previous test's activity paused), so the
+     * socket under test never depends on that timing.
+     */
     @VisibleForTesting
     suspend fun connectForTest(context: Context) {
         foreground = true
-        connect(context.applicationContext)
+        connect(context.applicationContext, force = true)
     }
 
     /** Test-only: closes and forgets the socket and leaves the foreground state. */

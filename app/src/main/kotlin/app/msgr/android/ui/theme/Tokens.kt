@@ -42,6 +42,9 @@ object MsgrColors {
 
     /** The not-yet-played part of a voice-note waveform. */
     val waveformIdle = Color(0xFF4A565B)
+
+    /** Behind a full-screen view-once photo (MSGR-5.4-ANDROID). */
+    val viewerBackground = Color(0xFF000000)
 }
 
 /** Layout measurements from the design canvas (390-wide artboard); dp values, named for where they apply. */
@@ -200,7 +203,7 @@ object MsgrDimens {
     val quoteGap = 2.dp
     val quoteRule = 2.dp
 
-    /** Voice-note placeholder: 268dp bubble, 8dp/14dp inset, 10dp gaps, 28dp waveform of 3dp bars 3dp apart. */
+    /** Voice-note bubble: 268dp bubble, 8dp/14dp inset, 10dp gaps, 28dp waveform of 3dp bars 3dp apart. */
     val voiceBubbleWidth = 268.dp
     val voiceBubblePadding = 8.dp
     val voiceBubbleEndPadding = 14.dp
@@ -219,7 +222,7 @@ object MsgrDimens {
         ).map { it.dp }
     const val WAVEFORM_PLAYED_BARS = 9
 
-    /** View-once placeholder: 48dp dashed pill, 12dp/16dp inset, 8dp gap, 20dp glyph, 1dp dashes of 4dp. */
+    /** View-once row: 48dp dashed pill, 12dp/16dp inset, 8dp gap, 20dp glyph, 1dp dashes of 4dp. */
     val viewOnceHeight = 48.dp
     val viewOnceStartPadding = 12.dp
     val viewOnceEndPadding = 16.dp
@@ -227,6 +230,20 @@ object MsgrDimens {
     val viewOnceGlyphSize = 20.dp
     val viewOnceBorder = 1.dp
     val viewOnceDash = 4.dp
+
+    /**
+     * Attachments (MSGR-5.4-ANDROID): photo thumbnails up to 240dp with the bubble's corners, a 56dp file row with a
+     * 12dp inset, the speed label's 44dp touch target, the view-once viewer's close button 16dp from the corner, and
+     * the picker sheet's 16dp inset around a 240dp preview.
+     */
+    val photoMaxSize = 240.dp
+    val fileRowHeight = 56.dp
+    val fileRowPadding = 12.dp
+    val speedLabelMinWidth = 44.dp
+    val viewerCloseInset = 16.dp
+    val pickerSheetPadding = 16.dp
+    val pickerPreviewSize = 240.dp
+    val pickerGap = 12.dp
 
     /** Composer: 8/12/24/12 inset, 8dp gaps, 44dp controls with 15dp corners, 14dp field inset, 22dp glyphs. */
     val composerTopPadding = 8.dp

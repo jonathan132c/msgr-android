@@ -53,15 +53,25 @@ or `ANDROID_HOME`.
 - Device credentials (identity keys, registration secrets) live only in
   Android-Keystore-backed storage.
 - The local database will be SQLCipher; nothing message-related is written to
-  disk in plaintext.
+  disk in plaintext. Attachments (MSGR-5.4) are encrypted on device with a
+  per-attachment key before upload (the key travels only inside the
+  Signal-encrypted message), and a received attachment is stored as an
+  androidx.security `EncryptedFile` under `filesDir/attachments/`. The one
+  short-lived exception is a voice recording while the mic button is held
+  (MPEG-4 needs a seekable file): it is encrypted and deleted when released.
+- Every photo is re-encoded before it is sent, so EXIF metadata — GPS
+  location included — never leaves the device.
 - Screenshots are blocked on sensitive screens (`FLAG_SECURE`).
 - The app requests `INTERNET` plus the biometric permissions BiometricPrompt
   needs (`USE_BIOMETRIC`, and `USE_FINGERPRINT` merged by androidx.biometric
   for API 26-27; normal install-time permissions, MSGR-3.8), `POST_NOTIFICATIONS`
   for new-message notifications, and what firebase-messaging merges for the FCM
   wake (`WAKE_LOCK`, `ACCESS_NETWORK_STATE`, `com.google.android.c2dm.permission.RECEIVE`
-  and an app-private receiver permission; MSGR-3.7) and nothing else; backups
-  are disabled.
+  and an app-private receiver permission; MSGR-3.7), `RECORD_AUDIO` for voice
+  messages (a runtime permission asked for at the first hold of the mic button;
+  the microphone records only while the button is held; MSGR-5.4) and nothing
+  else — photos and files come from the system pickers, so there is no storage
+  permission; backups are disabled.
 - A push never carries content: the app reads only `data["wake"]` and then
   fetches and decrypts its mailbox itself. Under app lock a notification shows
   only "New message".
@@ -82,7 +92,8 @@ All from Maven Central / Google Maven, versions pinned in `gradle/libs.versions.
 | `com.squareup.okhttp3:okhttp` | `:app` | Apache-2.0 | `MsgrHttp`, the app's single HTTP client (no interceptors). `mockwebserver` + `okhttp-tls` are androidTest-only. |
 | `androidx.lifecycle:lifecycle-process` (+ `lifecycle-common`) | `:app` | Apache-2.0 | `ProcessLifecycleOwner`: the app-foreground signal that runs the pre-key refresh (MSGR-3.4). |
 | `com.google.firebase:firebase-messaging` | `:app` | Apache-2.0 | FCM wake (MSGR-3.7). Pulls Google Play services base/basement/tasks/cloud-messaging, Firebase Installations and Google's datatransport telemetry libraries. The gitignored `app/google-services.json` is processed by the `com.google.gms.google-services` Gradle plugin (Apache-2.0, build-time only); without it the committed placeholder `config/firebase/google-services.placeholder.json` is used, which never receives a push, and a signed release refuses it. |
-| `androidx.security:security-crypto` | `:app` | Apache-2.0 | EncryptedSharedPreferences `msgr.device` on a Keystore MasterKey — the device credential's only home. Deprecated upstream; kept because the registration spec names it. |
+| `androidx.security:security-crypto` | `:app` | Apache-2.0 | EncryptedSharedPreferences `msgr.device` on a Keystore MasterKey — the device credential's only home — and, since MSGR-5.4, the `EncryptedFile`s holding received attachments on the same MasterKey. Deprecated upstream; kept because the registration and attachment specs name it. |
+| `androidx.exifinterface:exifinterface` | `:app` | Apache-2.0 | MSGR-5.4: reads a photo's orientation before it is re-encoded and proves the re-encoded JPEG carries no GPS tag before upload. Pure Java, no native code, no manifest entries or permissions; transitive edges are only `androidx.annotation` and `org.jspecify` (annotations). |
 
 ## Registration (MSGR-3.2)
 

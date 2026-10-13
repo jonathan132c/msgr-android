@@ -91,7 +91,10 @@
     <string name="conversation_timer_off_by_peer">%1$s turned off disappearing messages</string>
     <string name="conversation_typing">%1$s is typing</string>
     <string name="conversation_play_voice">Play voice message</string>
-    <string name="conversation_voice_meta">%1$s · 1x</string>
+    <string name="conversation_pause_voice">Pause voice message</string>
+    <!-- "0:03 · 1x": the note's length, then its current playback speed (MSGR-5.4-ANDROID). -->
+    <string name="conversation_voice_meta">%1$s · %2$s</string>
+    <string name="conversation_voice_speed">Playback speed %1$s</string>
     <string name="conversation_view_once_sent">View-once photo · sent</string>
     <string name="conversation_view_once">View-once photo</string>
     <string name="conversation_add_attachment">Add attachment</string>
@@ -102,6 +105,22 @@
     <string name="conversation_cancel_reply">Cancel reply</string>
     <string name="conversation_you">You</string>
     <string name="conversation_reply">Reply</string>
+
+    <!-- Attachments (MSGR-5.4-ANDROID). -->
+    <string name="conversation_photo_viewed">Photo viewed</string>
+    <string name="conversation_photo">Photo</string>
+    <string name="conversation_attachment_failed">Couldn\'t open attachment</string>
+    <string name="conversation_attachment_loading">Downloading attachment</string>
+    <string name="conversation_file">File</string>
+    <string name="conversation_attach_media">Photos &amp; videos</string>
+    <string name="conversation_attach_file">File</string>
+    <string name="conversation_attach_cancel">Cancel</string>
+    <string name="conversation_view_once_toggle">View once</string>
+    <string name="conversation_close_view_once">Close photo</string>
+    <string name="conversation_attachment_too_large">Files over 100 MB can\'t be sent</string>
+    <string name="conversation_attachment_send_failed">Couldn\'t send the attachment</string>
+    <string name="conversation_recording">Recording · release to send</string>
+    <string name="conversation_mic_denied">Allow microphone access to record voice messages</string>
 
     <!-- Settings tab and Privacy (MSGR-3.8-ANDROID), copy as drawn on the Privacy artboard. None carries a PIN. -->
     <string name="settings_privacy_row">Privacy</string>

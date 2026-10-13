@@ -1,6 +1,7 @@
 package app.msgr.android.messaging
 
 import android.content.Context
+import app.msgr.android.attachments.EncryptedAttachmentStore
 import app.msgr.android.db.ConversationDao
 import app.msgr.android.db.MessageDao
 import app.msgr.android.db.MsgrDb
@@ -9,7 +10,10 @@ import app.msgr.android.keys.PreKeySync
 import app.msgr.android.keys.dbHopping
 import app.msgr.android.keys.dbHoppingStore
 import app.msgr.android.log.MsgrLogger
+import app.msgr.android.net.MsgrBlobs
 import app.msgr.android.net.MsgrHttp
+import app.msgr.core.attachments.AttachmentDownloader
+import app.msgr.core.attachments.AttachmentUploader
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.content.Content
 import app.msgr.core.content.Quote
@@ -145,6 +149,10 @@ object Messaging {
         // across a network call, and the runtime (the conversation screen's selfAci) must not wait behind it.
         val processor = EnvelopeProcessor(receiver, messages, clock, MsgrLogger)
         scope.launch { guarded("envelope_prune_failed") { protocolWork { processor.pruneOnStart() } } }
+        // MSGR-5.4-ANDROID: encrypted uploads are deleted only once their message is sent (the outbox's callback).
+        val store = EncryptedAttachmentStore(app)
+        val outbox = Outbox(messages, sender, selfAci, clock, store::deleteOutboxFile)
+        val attachments = attachmentRuntime(app, messages, outbox, store).also { it.downloadPending() }
         return MessagingRuntime(
             db = db,
             selfAci = selfAci,
@@ -154,7 +162,8 @@ object Messaging {
             sender = sender,
             receiver = receiver,
             processor = processor,
-            outbox = Outbox(messages, sender, selfAci, clock),
+            outbox = outbox,
+            attachments = attachments,
             typingSender =
             TypingSender(settings, clock) { peer, content ->
                 // Never on the caller's (main) thread: a typing send is HTTP plus protocol-store work.
@@ -164,6 +173,33 @@ object Messaging {
             },
             typing = typing,
             clock = clock,
+        )
+    }
+
+    /** The attachment transfers, on MsgrHttp's one client; both run off the protocol lock (AttachmentRuntime). */
+    private fun attachmentRuntime(
+        app: Context,
+        messages: MessageStore,
+        outbox: Outbox,
+        store: EncryptedAttachmentStore,
+    ): AttachmentRuntime {
+        val blobs = MsgrBlobs()
+        return AttachmentRuntime(
+            app = app,
+            messages = messages,
+            outbox = outbox,
+            uploader = AttachmentUploader(MsgrHttp, blobs, store.outboxDir, MsgrLogger),
+            downloader =
+            AttachmentDownloader(
+                MsgrHttp,
+                blobs,
+                store.tempDir,
+                store,
+                { id, index, state -> messages.setAttachmentState(id, index, state) },
+                MsgrLogger,
+            ),
+            store = store,
+            scope = scope,
         )
     }
 
@@ -206,7 +242,8 @@ object Messaging {
  * each moves its work to IO under the protocol lock ([Messaging.protocolWork]), except [send]'s store-only enqueue.
  */
 // detekt LongParameterList: the runtime IS the wiring of these parts; [Messaging.get] is the only constructor call.
-@Suppress("LongParameterList")
+// TooManyFunctions: each function is one messaging operation the screens call; attachments live in AttachmentRuntime.
+@Suppress("LongParameterList", "TooManyFunctions")
 class MessagingRuntime internal constructor(
     internal val db: MsgrDb,
     /** This device's account. */
@@ -218,6 +255,8 @@ class MessagingRuntime internal constructor(
     private val receiver: MessageReceiver,
     private val processor: EnvelopeProcessor,
     private val outbox: Outbox,
+    /** Photos, files, voice notes and view-once (MSGR-5.4-ANDROID). */
+    val attachments: AttachmentRuntime,
     private val typingSender: TypingSender,
     private val typing: TypingState,
     private val clock: () -> Long,
@@ -279,9 +318,9 @@ class MessagingRuntime internal constructor(
     }
 
     /** Decrypts and applies one envelope without the guid bookkeeping (tests; live delivery uses [processEnvelope]). */
-    suspend fun receive(envelope: IncomingEnvelope): ReceiveResult = Messaging.protocolWork {
-        receiver.process(envelope)
-    }
+    suspend fun receive(envelope: IncomingEnvelope): ReceiveResult = Messaging
+        .protocolWork { receiver.process(envelope) }
+        .also(::fetchAttachments)
 
     /**
      * One envelope from the WebSocket or GET /messages (MSGR-3.7-ANDROID): the guid check, the decrypt and the guid
@@ -289,8 +328,13 @@ class MessagingRuntime internal constructor(
      * delivering the same guid at once still decrypt it once. Ack means the envelope may be acknowledged. Never call it
      * from inside protocolWork (the lock is not reentrant) or on MsgrDb.dispatcher.
      */
-    suspend fun processEnvelope(envelope: IncomingEnvelope): EnvelopeOutcome = Messaging.protocolWork {
-        processor.process(envelope)
+    suspend fun processEnvelope(envelope: IncomingEnvelope): EnvelopeOutcome = Messaging
+        .protocolWork { processor.process(envelope) }
+        .also { outcome -> (outcome as? EnvelopeOutcome.Ack)?.result?.let(::fetchAttachments) }
+
+    /** A stored message may carry attachments: their download starts in the background, OFF the protocol lock. */
+    private fun fetchAttachments(result: ReceiveResult) {
+        if (result is ReceiveResult.Stored) attachments.download(result.messageId)
     }
 
     /** Sends every due outbox row; returns when the next one is due (epoch ms), or null when the outbox is empty. */

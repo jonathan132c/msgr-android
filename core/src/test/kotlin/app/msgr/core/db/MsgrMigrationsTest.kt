@@ -34,15 +34,49 @@ class MsgrMigrationsTest {
     }
 
     @Test
-    fun `0003 is settings, 0004 is messages, 0005 is processed envelopes, and ALL stays contiguous`() {
+    fun `0003 is settings, 0004 messages, 0005 processed envelopes, 0006 attachments, and ALL stays contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals(listOf(1, 2, 3, 4, 5), versions, "shipped versions $versions")
+        assertEquals(listOf(1, 2, 3, 4, 5, 6), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
+        assertEquals(
+            MsgrMigrations.PROCESSED_ENVELOPES,
+            MsgrMigrations.ALL[4],
+            "fifth migration ${MsgrMigrations.ALL[4]}",
+        )
         val last = MsgrMigrations.ALL.last()
-        assertEquals(MsgrMigrations.PROCESSED_ENVELOPES, last, "last migration $last")
-        assertEquals(5, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        assertEquals(MsgrMigrations.ATTACHMENTS, last, "last migration $last")
+        assertEquals(6, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+    }
+
+    @Test
+    fun `0006 creates attachments keyed by message and index with the pointer columns and the state check`() {
+        val statements = RecordingSql().also { MsgrMigrations.ATTACHMENTS.apply(it) }.statements
+        val create = statements.single()
+        val columns =
+            listOf(
+                "message_id TEXT NOT NULL",
+                "idx INT NOT NULL",
+                "attachment_id TEXT NOT NULL",
+                "key BLOB NOT NULL",
+                "nonce BLOB NOT NULL",
+                "digest BLOB NOT NULL",
+                "size INT NOT NULL",
+                "content_type TEXT NOT NULL",
+                "file_name TEXT",
+                "duration_ms INT",
+                "view_once INT NOT NULL",
+                "width INT",
+                "height INT",
+                "state TEXT NOT NULL CHECK(state IN ('pending','ready','failed','viewed'))",
+                "outbox_file TEXT",
+                "PRIMARY KEY (message_id, idx)",
+            )
+
+        assertTrue(create.startsWith("CREATE TABLE attachments"), "0006 ran $statements")
+        columns.forEach { column -> assertTrue(create.contains(column), "attachments lacks '$column': $create") }
+        assertTrue(run0004().none { "attachments" in it }, "0004 was edited")
     }
 
     @Test

@@ -4,7 +4,7 @@ import android.database.Cursor
 import androidx.sqlite.db.SupportSQLiteDatabase
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
-import app.msgr.core.chatlist.PreviewKind
+import app.msgr.core.chatlist.MessagePreviewLine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -132,20 +132,29 @@ class ConversationDao internal constructor(
     }
 
     /**
-     * A message landed in [id]: [previewText] becomes its preview, last_message_at moves forward to [sentAt], and an
-     * [incoming] one counts as unread. Call on [MsgrDb.dispatcher].
+     * A message landed in [id]: [preview] (MSGR-5.4-ANDROID: kind, text and meta, from :core's MessagePreview) becomes
+     * its preview, last_message_at moves forward to [sentAt], and an [incoming] one counts as unread. Call on
+     * [MsgrDb.dispatcher].
      */
     internal fun recordMessageNow(
         id: String,
-        previewText: String,
+        preview: MessagePreviewLine,
         sentAt: Long,
         incoming: Boolean,
     ) {
         sql.execSQL(
-            """UPDATE conversations SET preview_kind = ?, preview_text = ?, preview_meta = NULL,
+            """UPDATE conversations SET preview_kind = ?, preview_text = ?, preview_meta = ?,
                 last_message_at = MAX(COALESCE(last_message_at, ?), ?), unread_count = unread_count + ?
                 WHERE id = ?""",
-            arrayOf<Any?>(PreviewKind.Text.sql, previewText, sentAt, sentAt, if (incoming) 1 else 0, id),
+            arrayOf<Any?>(
+                preview.kind.sql,
+                preview.text,
+                preview.metaJson,
+                sentAt,
+                sentAt,
+                if (incoming) 1 else 0,
+                id,
+            ),
         )
         changed()
     }

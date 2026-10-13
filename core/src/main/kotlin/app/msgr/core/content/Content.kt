@@ -50,6 +50,20 @@ sealed interface Content {
     }
 
     /**
+     * One or more attachments (MSGR-5.4-ANDROID): photos, files, a voice note (contentType audio/mp4 with a duration)
+     * or a view-once photo. Each [AttachmentPointer] names an encrypted blob and carries the key that opens it — which
+     * is why it only ever travels inside this Signal-encrypted document.
+     */
+    data class Attachment(
+        val timestamp: Long,
+        val attachments: List<AttachmentPointer>,
+        /** The chat's disappearing-message timer at send time; null when the sender sent none. */
+        val expireTimerSeconds: Int? = null,
+    ) : Content {
+        override fun toString(): String = "Attachment(timestamp=$timestamp, count=${attachments.size})"
+    }
+
+    /**
      * A document this build cannot read: an unknown [kind] (null when the document had none), another version, or
      * malformed JSON. Stored as an "Unsupported message" row — never dropped, never an exception.
      */
@@ -81,4 +95,84 @@ enum class TypingAction(
 ) {
     Started("started"),
     Stopped("stopped"),
+}
+
+/**
+ * Where one attachment's ciphertext lives and how to open it (MSGR-5.4-ANDROID; field order and encoding are
+ * docs/content-schema.md's `attachment` kind). [key] (32 bytes), [nonce] (12-byte base nonce) and [digest] (SHA-256 of
+ * the whole ciphertext) are the chunked-AEAD contract's inputs (app.msgr.core.attachments.AttachmentCipher); [size] is
+ * the PLAINTEXT byte count; [durationMs] travels as `duration`.
+ *
+ * Holds ByteArrays, so equality compares their contents, and toString prints neither them nor the file name.
+ */
+data class AttachmentPointer(
+    val attachmentId: String,
+    val key: ByteArray,
+    val nonce: ByteArray,
+    val digest: ByteArray,
+    val size: Long,
+    val contentType: String,
+    val fileName: String? = null,
+    val durationMs: Long? = null,
+    val viewOnce: Boolean = false,
+    val width: Int? = null,
+    val height: Int? = null,
+) {
+    /** True for an image/\* attachment (a photo). */
+    val isImage: Boolean get() = contentType.startsWith(IMAGE_PREFIX)
+
+    /**
+     * True for a voice note: audio/mp4 with a duration, no larger than [MAX_VOICE_BYTES]. The sender's pointer alone
+     * claims a row is a voice note and playback holds it in memory, so an oversized one is shown as a file instead.
+     */
+    val isVoice: Boolean get() = contentType == VOICE_CONTENT_TYPE && durationMs != null && size <= MAX_VOICE_BYTES
+
+    override fun equals(other: Any?): Boolean = other is AttachmentPointer &&
+        attachmentId == other.attachmentId &&
+        key.contentEquals(other.key) &&
+        nonce.contentEquals(other.nonce) &&
+        digest.contentEquals(other.digest) &&
+        size == other.size &&
+        contentType == other.contentType &&
+        fileName == other.fileName &&
+        durationMs == other.durationMs &&
+        viewOnce == other.viewOnce &&
+        width == other.width &&
+        height == other.height
+
+    override fun hashCode(): Int {
+        var result = attachmentId.hashCode()
+        result = HASH * result + key.contentHashCode()
+        result = HASH * result + nonce.contentHashCode()
+        result = HASH * result + digest.contentHashCode()
+        result = HASH * result + size.hashCode()
+        result = HASH * result + contentType.hashCode()
+        result = HASH * result + viewOnce.hashCode()
+        return result
+    }
+
+    /** No key, nonce, digest or file name: a pointer opens the attachment, so none of it may reach a log line. */
+    override fun toString(): String = "AttachmentPointer(size=$size, contentType=$contentType, viewOnce=$viewOnce)"
+
+    /** The content types and limits the attachment rules name. */
+    companion object {
+        /** A voice note's content type (AAC in MPEG-4). */
+        const val VOICE_CONTENT_TYPE = "audio/mp4"
+
+        /** The largest voice note played (16 MiB: hours of AAC voice); playback reads the whole note into memory. */
+        const val MAX_VOICE_BYTES = 16L * 1024 * 1024
+
+        /**
+         * True when [id] is one safe URL path segment (letters, digits, `-`, `_`; 1 to 128 characters). A received id
+         * is peer input that goes into an authenticated request path, so `/`, `.`, `?`, `#` and `%` are refused.
+         */
+        fun isSafeId(id: String): Boolean = SAFE_ID.matches(id)
+
+        private val SAFE_ID = Regex("[A-Za-z0-9_-]{1,128}")
+
+        /** The content type every re-encoded photo is sent as. */
+        const val JPEG_CONTENT_TYPE = "image/jpeg"
+        private const val IMAGE_PREFIX = "image/"
+        private const val HASH = 31
+    }
 }

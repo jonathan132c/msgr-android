@@ -5,7 +5,7 @@ contract's "Content document" section). Android and iOS must produce the SAME by
 file is the byte-level contract: every vector below is checked by `core/src/test/kotlin/app/msgr/core/content/
 ContentSchemaVectorsTest.kt`, which reads THIS file, and iOS (MSGR-4.6-IOS) checks the same vectors in its repo.
 
-Implementation: `core/src/main/kotlin/app/msgr/core/content/` (`Content`, `ContentCodec`).
+Implementation: `core/src/main/kotlin/app/msgr/core/content/` (`Content`, `ContentCodec`, `AttachmentJson`).
 
 ## Canonical form
 
@@ -27,6 +27,40 @@ Implementation: `core/src/main/kotlin/app/msgr/core/content/` (`Content`, `Conte
 | `typing` | `action` (`"started"` or `"stopped"`), `timestamp` |
 | `timerUpdate` | `timestamp`, `expireTimerSeconds` (0 = off) |
 | `sentSync` | `destinationAci`, `timestamp`, `content` (the original document, verbatim, as a nested object) |
+| `attachment` | `timestamp`, `attachments` (non-empty array of pointers, below), optional `expireTimerSeconds` |
+
+An attachment pointer (MSGR-5.4-ANDROID; iOS MSGR-5.5-IOS reads and writes the same) is an object with, in order:
+`attachmentId` (the server-minted id), `key`, `nonce`, `digest`, `size`, `contentType`, optional `fileName`, optional
+`duration`, `viewOnce`, optional `width`, optional `height`.
+
+- `key` (32 bytes), `nonce` (the 12-byte base nonce) and `digest` (the SHA-256 of the WHOLE ciphertext) are
+  **standard base64 with `=` padding** (RFC 4648 §4, not URL-safe). A pointer whose decoded lengths are not exactly
+  32 / 12 / 32, or that is not valid base64, makes the whole document Unsupported.
+- `size` is the **plaintext** byte count (the ciphertext is `size + 16 × max(1, ceil(size / 1 048 576))` bytes).
+- `duration` is in **milliseconds**. A voice note is `contentType` `audio/mp4` (AAC in MPEG-4) with a `duration`;
+  there is no separate `voice` flag.
+- `viewOnce` is always written (`true` or `false`); a view-once photo is ONE image pointer with `viewOnce: true`.
+- `width` / `height` are pixels of an image, both positive integers.
+- The key only ever travels inside this Signal-encrypted document.
+
+### Attachment encryption (chunked AEAD)
+
+The same contract in MSGR-5.4-ANDROID, MSGR-5.5-IOS, MSGR-9.2-ANDROID and MSGR-9.3-IOS
+(`core/src/main/kotlin/app/msgr/core/attachments/AttachmentCipher.kt`):
+
+1. AES-256-GCM with a 16-byte tag over **1 MiB (1 048 576-byte)** plaintext chunks, the last possibly shorter.
+2. An **empty** input is ONE empty final chunk (16 bytes of output: just its tag).
+3. A plaintext that is an **exact multiple of 1 MiB** ends on a full final chunk: there is **no** trailing empty
+   chunk.
+4. Chunk `i` (from 0) uses the 12-byte base nonce with its **last 4 bytes XORed with `i` as a big-endian uint32**.
+5. AAD for chunk `i` is `i` as a big-endian uint32 followed by one byte: `0x01` on the final chunk, `0x00` otherwise.
+   Reordering, dropping or truncating chunks therefore fails to open.
+6. The output is each chunk's ciphertext followed by its tag, concatenated. The pointer's `digest` is the SHA-256 of
+   that output; a reader checks it BEFORE decrypting anything.
+
+Test vector: key = 32 bytes of `0x44`, base nonce = 12 bytes of `0x55`, plaintext = 1 048 676 bytes where byte `n` =
+`n mod 251` → an output of **1 048 708** bytes whose SHA-256 is
+`2692b291c6c5b0079c360ea89925b29d1f16a6d56a636b93fd013b72dc0ddefa` (AttachmentCipherTest checks it).
 
 ## Padding
 
@@ -131,6 +165,25 @@ A document of exactly 160 bytes: it gets NO padding. 160 bytes of JSON, padded t
 
 ```json vector=text-exactly-160 bytes=160 padded=160
 {"v":1,"kind":"text","timestamp":1700000000000,"body":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
+```
+
+### `attachment-photo`
+
+One photo (re-encoded JPEG, so `contentType` is `image/jpeg`) with its dimensions; not view-once, no `fileName`. The
+key, nonce and digest are fixed filler (`0x11`, `0x22`, `0x33` bytes), not real secrets. 345 bytes of JSON, padded to
+480 bytes (135 zero bytes; 960 hex characters).
+
+```json vector=attachment-photo bytes=345 padded=480
+{"v":1,"kind":"attachment","timestamp":1700000000000,"attachments":[{"attachmentId":"5b0e4c1a-2f3d-4e6a-9b8c-7d1e0f2a3b4c","key":"ERERERERERERERERERERERERERERERERERERERERERE=","nonce":"IiIiIiIiIiIiIiIi","digest":"MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM=","size":48213,"contentType":"image/jpeg","viewOnce":false,"width":1600,"height":1200}]}
+```
+
+### `attachment-voice`
+
+A 3-second voice note (`audio/mp4` with `duration` in ms) in a chat with a 1-week timer (`expireTimerSeconds` after
+`attachments`). 361 bytes of JSON, padded to 480 bytes (119 zero bytes; 960 hex characters).
+
+```json vector=attachment-voice bytes=361 padded=480
+{"v":1,"kind":"attachment","timestamp":1700000000000,"attachments":[{"attachmentId":"9d3c2b1a-0f4e-4d5c-8b7a-6e5f4d3c2b1a","key":"ERERERERERERERERERERERERERERERERERERERERERE=","nonce":"IiIiIiIiIiIiIiIi","digest":"MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM=","size":12288,"contentType":"audio/mp4","duration":3000,"viewOnce":false}],"expireTimerSeconds":604800}
 ```
 
 ## Decode-only vectors

@@ -2,6 +2,7 @@ package app.msgr.android
 
 import app.msgr.android.db.MsgrDb
 import app.msgr.core.chatlist.ConversationRow
+import app.msgr.core.content.AttachmentPointer
 import app.msgr.core.content.Quote
 import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageRow
@@ -74,7 +75,7 @@ object ConversationFixture {
             sentAt = at(14, 4),
             body = "42000",
             status = MessageStatus.Read,
-            kind = MessageKind.VoicePlaceholder,
+            kind = MessageKind.Voice,
         ),
         MessageRow(
             id = "viewOnce",
@@ -82,7 +83,7 @@ object ConversationFixture {
             senderAci = selfAci,
             sentAt = at(14, 5),
             status = MessageStatus.Sent,
-            kind = MessageKind.ViewOncePlaceholder,
+            kind = MessageKind.ViewOnce,
         ),
         MessageRow(
             id = "call",
@@ -94,6 +95,17 @@ object ConversationFixture {
         ),
     )
 }
+
+/** A view-once JPEG pointer for screen tests; its key material is filler, never opened. */
+fun viewOncePointer(id: String): AttachmentPointer = AttachmentPointer(
+    attachmentId = "att-$id",
+    key = ByteArray(32),
+    nonce = ByteArray(12),
+    digest = ByteArray(32),
+    size = 1_000,
+    contentType = "image/jpeg",
+    viewOnce = true,
+)
 
 /**
  * Writes the fixture conversation and its messages into the app's own msgr.db through the DAOs — never raw SQL — so

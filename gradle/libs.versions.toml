@@ -37,6 +37,14 @@ desugarJdkLibs = "2.1.5"
 # reports as InvalidFragmentVersionForActivityResult against activity 1.10.
 biometric = "1.1.0"
 fragmentKtx = "1.8.9"
+# Live delivery (MSGR-3.7-ANDROID): FCM wakes the app to fetch its mailbox; the push carries no content. firebase-messaging
+# is Apache-2.0 from Google Maven; it pulls play-services-base/basement/tasks/cloud-messaging, firebase-installations
+# and Google's datatransport (transport-runtime/backend-cct) telemetry. 24.1.x is the newest line whose POM stays on
+# Kotlin stdlib 1.8 (25.x moves the firebase-common floor up); allWarningsAsErrors runs on Kotlin 2.1.21.
+firebaseMessaging = "24.1.2"
+# com.google.gms.google-services (Apache-2.0, Google Maven): turns app/google-services.json into the Firebase string
+# resources at build time. 4.4.2 supports AGP 7.3+ and adds no runtime dependency.
+googleServices = "4.4.2"
 # ZXing core (MSGR-3.9-ANDROID): encodes the username QR code in :app and decodes it in the instrumented test.
 # Apache-2.0, pure Java (no native code), no manifest entries or permissions; :app only, :core never sees it.
 zxing = "3.5.4"
@@ -59,6 +67,7 @@ androidx-compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-
 androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigationCompose" }
 androidx-biometric = { group = "androidx.biometric", name = "biometric", version.ref = "biometric" }
 androidx-fragment-ktx = { group = "androidx.fragment", name = "fragment-ktx", version.ref = "fragmentKtx" }
+firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging", version.ref = "firebaseMessaging" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxTestExtJunit" }
 androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidxTestRunner" }
@@ -90,3 +99,4 @@ kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "ko
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 detekt = { id = "io.gitlab.arturbosch.detekt", version.ref = "detekt" }
 ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlintGradle" }
+google-services = { id = "com.google.gms.google-services", version.ref = "googleServices" }

@@ -15,6 +15,7 @@ class InMemoryMessageStore : MessageStore {
     private val conversations = LinkedHashMap<String, ConversationRow>()
     private val rows = LinkedHashMap<String, MessageRow>()
     private val outboxRows = HashMap<String, OutboxEntry>()
+    private val processed = HashMap<String, Processed>()
 
     /** Inserts or replaces [row] (tests seed conversations with it). */
     @Synchronized
@@ -43,7 +44,10 @@ class InMemoryMessageStore : MessageStore {
     override fun insertMessage(
         row: MessageRow,
         incoming: Boolean,
+        envelopeGuid: String?,
     ): Boolean {
+        // Synchronized, so the guid and the row land together: the in-memory counterpart of the SQL transaction.
+        envelopeGuid?.let { recordProcessed(it, row.receivedAt ?: row.sentAt, quarantined = false) }
         val duplicate =
             rows.values.any {
                 it.conversationId == row.conversationId &&
@@ -153,6 +157,34 @@ class InMemoryMessageStore : MessageStore {
     override fun removeOutbox(messageId: String) {
         outboxRows.remove(messageId)
     }
+
+    @Synchronized
+    override fun isProcessed(guid: String): Boolean = guid in processed
+
+    @Synchronized
+    override fun recordProcessed(
+        guid: String,
+        processedAt: Long,
+        quarantined: Boolean,
+    ) {
+        processed.putIfAbsent(guid, Processed(processedAt, quarantined))
+    }
+
+    @Synchronized
+    override fun isQuarantined(guid: String): Boolean = processed[guid]?.quarantined == true
+
+    @Synchronized
+    override fun pruneProcessedBefore(cutoff: Long): Int {
+        val old = processed.filterValues { it.at < cutoff }.keys
+        old.forEach { processed.remove(it) }
+        return old.size
+    }
+
+    /** One processed_envelopes row. */
+    private class Processed(
+        val at: Long,
+        val quarantined: Boolean,
+    )
 
     private companion object {
         /** Kinds that become the conversation's preview line. */

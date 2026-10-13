@@ -7,9 +7,19 @@
          prompt and no data access - it only lets the app ask the system to show its biometric/credential prompt.
          androidx.biometric also merges USE_FINGERPRINT (same kind, for API 26-27). Nothing else is added. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Live delivery (MSGR-3.7-ANDROID): a received text posts a notification while the app is in the background.
+         POST_NOTIFICATIONS is a runtime permission on API 33+ (the shell asks once); it only lets the app post its own
+         notifications. firebase-messaging (FCM wake) additionally merges: WAKE_LOCK and ACCESS_NETWORK_STATE (normal,
+         install-time), com.google.android.c2dm.permission.RECEIVE (receive pushes from Google Play services), and the
+         app-private app.msgr.android.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION (signature-level, held by nothing else).
+         Its components are FirebaseInitProvider and ComponentDiscoveryService (both exported=false) and Google's
+         FirebaseInstanceIdReceiver, exported but guarded by com.google.android.c2dm.permission.SEND, which only Google
+         Play services holds. Nothing here reads data on the device; the push itself carries no content. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- MsgrApp: process-wide triggers (the pre-key refresh on every app foreground, MSGR-3.4-ANDROID). Exposes
-         nothing: an Application subclass is not a component and adds no permission or exported entry point. -->
+    <!-- MsgrApp: process-wide triggers (the pre-key refresh, outbox and live delivery on every app foreground;
+         MSGR-3.4/3.6/3.7-ANDROID) and the "Messages" notification channel. An Application subclass is not a
+         component and adds no permission or exported entry point itself. -->
     <application
         android:name=".MsgrApp"
         android:allowBackup="false"
@@ -28,6 +38,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- FCM wake (MSGR-3.7-ANDROID): exported=false, so only Google Play services' delivery (via firebase-messaging's
+             permission-guarded receiver, inside this app) reaches it; no other app can start it. -->
+        <service
+            android:name=".push.MsgrMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
     </application>
 
 </manifest>

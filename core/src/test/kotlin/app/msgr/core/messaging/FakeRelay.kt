@@ -23,6 +23,11 @@ import java.util.UUID
  * checks — 409 when the batch misses or adds a device, 410 when a registration id is stale — delivering accepted
  * envelopes into per-device mailboxes. Every request is recorded with its caller, and PUT /messages answers can be
  * scripted for one-off failures. Synchronous: a test pumps mailboxes itself, so nothing ever waits.
+ *
+ * MSGR-3.7-ANDROID's pull path too: GET /messages serves the caller's mailbox oldest first in pages of
+ * [MAILBOX_PAGE] with `more`, without removing anything; DELETE /messages/{guid} removes one envelope (404 when it is
+ * not there); and [recordSocketAck] notes a socket ack frame WITHOUT removing the envelope, so a test can serve the
+ * same envelope over both paths.
  */
 // detekt ReturnCount: each route handler refuses with an early HTTP answer, as the server's handlers do.
 @Suppress("ReturnCount")
@@ -55,6 +60,27 @@ class FakeRelay {
 
     /** Every request, in order. */
     val calls = mutableListOf<Call>()
+
+    /** Every socket ack frame recorded by [recordSocketAck], as (aci.deviceId, frame text), in order. */
+    val socketAcks = mutableListOf<Pair<String, String>>()
+
+    /** Notes that device [deviceId] of [aci] sent socket frame [frame]; the mailbox keeps the envelope. */
+    fun recordSocketAck(
+        aci: String,
+        deviceId: Int,
+        frame: String,
+    ) {
+        socketAcks += "$aci.$deviceId" to frame
+    }
+
+    /** The envelopes waiting for device [deviceId] of [aci], oldest first, left in place. */
+    fun pending(
+        aci: String,
+        deviceId: Int,
+    ): List<IncomingEnvelope> = mailboxes[aci to deviceId]?.toList().orEmpty()
+
+    /** [envelope] as the JSON text the server sends as a socket frame and inside a GET /messages page. */
+    fun frameOf(envelope: IncomingEnvelope): String = MessagingJson.encodeToString(envelope.toWire())
 
     /** Adds (or re-registers) device [deviceId] of [aci] with [registrationId]. */
     fun register(
@@ -106,6 +132,9 @@ class FakeRelay {
         .filter { it.callerAci == callerAci && it.method == HttpMethod.PUT && it.path == "/messages/$destinationAci" }
         .map { MessagingJson.decodeFromString<SubmitMessagesRequest>(checkNotNull(it.request.jsonBody)) }
 
+    // detekt CyclomaticComplexMethod: one flat route table, the shape of the server's router; splitting it would hide
+    // which route answers what.
+    @Suppress("CyclomaticComplexMethod")
     private fun handle(
         callerAci: String,
         callerDevice: Int,
@@ -118,6 +147,9 @@ class FakeRelay {
             request.method == HttpMethod.GET && parts.size == 3 && parts[0] == "keys" -> bundles(parts[1], parts[2])
             request.method == HttpMethod.PUT && parts.size == 2 && parts[0] == "messages" ->
                 scriptedPuts.removeFirstOrNull()?.invoke() ?: submit(callerAci, callerDevice, parts[1], request)
+            request.method == HttpMethod.GET && request.path == "/messages" -> page(callerAci, callerDevice)
+            request.method == HttpMethod.DELETE && parts.size == 2 && parts[0] == "messages" ->
+                deleteEnvelope(callerAci, callerDevice, parts[1])
             else -> HttpResponse(404, """{"error":{"code":"NOT_FOUND"}}""")
         }
     }
@@ -196,8 +228,35 @@ class FakeRelay {
         return HttpResponse(200, "{}")
     }
 
+    private fun page(
+        aci: String,
+        deviceId: Int,
+    ): HttpResponse {
+        val box = mailboxes[aci to deviceId].orEmpty().toList()
+        val page = MailboxPage(box.take(MAILBOX_PAGE).map { it.toWire() }, more = box.size > MAILBOX_PAGE)
+        return HttpResponse(200, MessagingJson.encodeToString(page))
+    }
+
+    private fun deleteEnvelope(
+        aci: String,
+        deviceId: Int,
+        guid: String,
+    ): HttpResponse {
+        val box = mailboxes[aci to deviceId] ?: return HttpResponse(404, """{"error":{"code":"NOT_FOUND"}}""")
+        return if (box.removeAll { it.guid.equals(guid, ignoreCase = true) }) {
+            HttpResponse(200, "{}")
+        } else {
+            HttpResponse(404, """{"error":{"code":"NOT_FOUND"}}""")
+        }
+    }
+
+    private fun IncomingEnvelope.toWire() = WireEnvelope(guid, type, sourceAci, sourceDeviceId, timestamp, content)
+
     /** Reply builders shared with tests that script answers. */
     companion object {
+        /** Envelopes per GET /messages page, as MSGR-1.7-SERVER serves them. */
+        const val MAILBOX_PAGE = 100
+
         /** The 409 MSGR-1.6-SERVER sends, error envelope included. */
         fun mismatch(
             missing: List<Int>,

@@ -3,17 +3,25 @@ package app.msgr.android
 import android.app.Application
 import androidx.lifecycle.ProcessLifecycleOwner
 import app.msgr.android.keys.PreKeySync
+import app.msgr.android.messaging.LiveDelivery
 import app.msgr.android.messaging.OutboxRunner
+import app.msgr.android.notify.MessageNotifier
+import app.msgr.android.push.PushSync
 
 /**
  * The process-wide entry point, so process-level triggers live here rather than in MainActivity: the pre-key refresh
- * (MSGR-3.4-ANDROID) and the outbox runner (MSGR-3.6-ANDROID) on every app foreground. Both do nothing until a
- * device credential exists.
+ * (MSGR-3.4-ANDROID), the outbox runner (MSGR-3.6-ANDROID) and live delivery (MSGR-3.7-ANDROID: mailbox drain then
+ * WebSocket on every app foreground, closed 30 s after background) on every app foreground, plus the "Messages"
+ * notification channel and the FCM token check on every start. All of them do nothing until a valid device credential
+ * exists.
  */
 class MsgrApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        MessageNotifier.createChannel(this)
         ProcessLifecycleOwner.get().lifecycle.addObserver(PreKeySync.foregroundObserver(this))
         ProcessLifecycleOwner.get().lifecycle.addObserver(OutboxRunner.foregroundObserver(this))
+        ProcessLifecycleOwner.get().lifecycle.addObserver(LiveDelivery.foregroundObserver(this))
+        PushSync.launchSyncCurrent(this)
     }
 }

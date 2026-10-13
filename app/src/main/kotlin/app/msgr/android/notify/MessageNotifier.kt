@@ -1,0 +1,136 @@
+package app.msgr.android.notify
+
+import android.Manifest
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationChannelCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import app.msgr.android.MainActivity
+import app.msgr.android.R
+import app.msgr.android.db.MsgrDb
+import app.msgr.android.messaging.MessagingRuntime
+import app.msgr.core.live.IncomingNotice
+import app.msgr.core.messaging.EnvelopeOutcome
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+
+/**
+ * New-message notifications (MSGR-3.7-ANDROID) on the "Messages" channel: while the app is not in the foreground, a
+ * received text shows the conversation's title and the body decrypted on this device — or only "New message" when
+ * the app-lock setting is on (read from msgr.db, since an FCM-started process has no UI state). The lock-screen
+ * (public) version is always the generic one. Tapping opens the conversation. Nothing here is logged.
+ */
+object MessageNotifier {
+    /** The one channel, "Messages". */
+    const val CHANNEL_ID = "messages"
+
+    /** The MainActivity extra naming the conversation a tapped notification opens. */
+    const val EXTRA_CONVERSATION_ID = "app.msgr.android.extra.CONVERSATION_ID"
+
+    /** Creates (or updates) the "Messages" channel; idempotent, called on every app start. */
+    fun createChannel(context: Context) {
+        val channel =
+            NotificationChannelCompat
+                .Builder(CHANNEL_ID, NotificationManagerCompat.IMPORTANCE_HIGH)
+                .setName(context.getString(R.string.notification_channel_messages))
+                .build()
+        NotificationManagerCompat.from(context).createNotificationChannel(channel)
+    }
+
+    /** Posts a notification for [outcome] when [NotificationGate] says it is a text received in the background. */
+    // detekt ReturnCount: three guards (not a background text, row gone, not an incoming text) before posting.
+    @Suppress("ReturnCount")
+    suspend fun onOutcome(
+        context: Context,
+        runtime: MessagingRuntime,
+        outcome: EnvelopeOutcome,
+        foreground: Boolean,
+    ) {
+        val id = NotificationGate.candidate(outcome, foreground) ?: return
+        val row = withContext(MsgrDb.dispatcher) { runtime.dao.message(id) } ?: return
+        if (!NotificationGate.notifies(row, runtime.selfAci)) return
+        val title = withContext(MsgrDb.dispatcher) { runtime.conversations.conversationNow(row.conversationId)?.title }
+        val appLock = runtime.db.privacy.appLock.first()
+        val notice =
+            IncomingNotice.noticeFor(
+                appLock = appLock,
+                senderTitle = title ?: context.getString(R.string.notification_generic_title),
+                body = row.body.orEmpty(),
+            )
+        post(context, row.conversationId, notice)
+    }
+
+    private fun post(
+        context: Context,
+        conversationId: String,
+        notice: IncomingNotice,
+    ) {
+        // API 33+ needs the runtime POST_NOTIFICATIONS grant; the user can also turn notifications off entirely.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val manager = NotificationManagerCompat.from(context)
+        if (!manager.areNotificationsEnabled()) return
+        val generic =
+            builder(context, conversationId)
+                .setContentTitle(context.getString(R.string.notification_generic_title))
+                .setContentText(context.getString(R.string.notification_new_message))
+        val shown =
+            when (notice) {
+                IncomingNotice.Generic -> builder(context, conversationId)
+                    .setContentTitle(context.getString(R.string.notification_generic_title))
+                    .setContentText(context.getString(R.string.notification_new_message))
+                is IncomingNotice.Detailed -> builder(context, conversationId)
+                    .setContentTitle(notice.title)
+                    .setContentText(notice.text)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(notice.text))
+            }
+        val notification =
+            shown
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(generic.build())
+                .build()
+        // One notification per conversation: a newer message replaces the older one.
+        manager.notify(conversationId, NOTIFICATION_ID, notification)
+    }
+
+    private fun builder(
+        context: Context,
+        conversationId: String,
+    ): NotificationCompat.Builder = NotificationCompat
+        .Builder(context, CHANNEL_ID)
+        .setSmallIcon(R.drawable.ic_stat_message)
+        .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setAutoCancel(true)
+        .setContentIntent(openIntent(context, conversationId))
+
+    /** Opens MainActivity on [conversationId]; immutable, so no receiver can rewrite where it goes. */
+    private fun openIntent(
+        context: Context,
+        conversationId: String,
+    ): PendingIntent {
+        val intent =
+            Intent(context, MainActivity::class.java)
+                .putExtra(EXTRA_CONVERSATION_ID, conversationId)
+                .addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                )
+        return PendingIntent.getActivity(
+            context,
+            conversationId.hashCode(),
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+    }
+
+    private const val NOTIFICATION_ID = 1
+}

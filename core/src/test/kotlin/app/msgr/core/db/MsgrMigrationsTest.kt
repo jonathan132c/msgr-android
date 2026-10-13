@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class MsgrMigrationsTest {
-    /** Records statements only; migrations 0002..0004 need no reads. */
+    /** Records statements only; migrations 0002..0005 need no reads. */
     private class RecordingSql : SqlExecutor {
         val statements = mutableListOf<String>()
 
@@ -34,14 +34,29 @@ class MsgrMigrationsTest {
     }
 
     @Test
-    fun `0003 is settings and 0004 is messages, and ALL stays contiguous`() {
+    fun `0003 is settings, 0004 is messages, 0005 is processed envelopes, and ALL stays contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals(listOf(1, 2, 3, 4), versions, "shipped versions $versions")
+        assertEquals(listOf(1, 2, 3, 4, 5), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
+        assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
         val last = MsgrMigrations.ALL.last()
-        assertEquals(MsgrMigrations.MESSAGES, last, "last migration $last")
-        assertEquals(4, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        assertEquals(MsgrMigrations.PROCESSED_ENVELOPES, last, "last migration $last")
+        assertEquals(5, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+    }
+
+    @Test
+    fun `0005 creates processed_envelopes keyed by guid with its quarantine flag and the age index`() {
+        val statements = RecordingSql().also { MsgrMigrations.PROCESSED_ENVELOPES.apply(it) }.statements
+        val create = statements.single { it.startsWith("CREATE TABLE processed_envelopes") }
+
+        listOf("guid TEXT PRIMARY KEY", "processed_at INT NOT NULL", "quarantined INT NOT NULL DEFAULT 0")
+            .forEach { column -> assertTrue(create.contains(column), "processed_envelopes lacks '$column': $create") }
+        assertTrue(
+            "CREATE INDEX processed_envelopes_age ON processed_envelopes (processed_at)" in statements,
+            "no age index in $statements",
+        )
+        assertEquals(2, statements.size, "0005 ran $statements")
     }
 
     @Test

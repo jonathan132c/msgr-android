@@ -17,11 +17,15 @@ class OutboxBackoffTest {
     private val store = InMemoryMessageStore()
     private val attempts = mutableListOf<Pair<Long, Content.Text>>()
     private var answer: SendResult = SendFailure.NetworkUnavailable
+
+    /** How long each send takes on the test clock: 0 (the pinned default) or a slow relay. */
+    private var sendTakes = 0L
     private val outbox =
         Outbox(
             store,
             { _, content, _ ->
                 attempts += now to content as Content.Text
+                now += sendTakes
                 answer
             },
             SELF,
@@ -81,6 +85,22 @@ class OutboxBackoffTest {
         assertEquals(4, attempts.size, "attempts made")
         assertEquals(MessageStatus.Sending, store.message(row.id)?.status, "status after four failed attempts")
         assertEquals(OutboxEntry(row.id, 4, T0 + 16_000L), store.outbox(row.id), "outbox entry before the fifth")
+    }
+
+    /**
+     * MSGR-11.18-ANDROID: a send that hangs longer than the gap must not be retried the moment it fails — the next
+     * attempt is a full gap after the failure, so a hanging relay cannot turn five attempts into a burst.
+     */
+    @Test
+    fun `a slow failing send is retried a full gap after it failed, not at once`() {
+        sendTakes = 5_000L
+        val row = outbox.enqueue(conversation.id, "hello")
+        now = T0 + 1_000L
+
+        val next = outbox.runDue()
+
+        assertEquals(OutboxEntry(row.id, 1, T0 + 6_000L + 1_000L), store.outbox(row.id), "entry after a slow failure")
+        assertTrue(checkNotNull(next) > now, "the next attempt is due at $next, not after the failure at $now")
     }
 
     @Test

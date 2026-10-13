@@ -53,6 +53,37 @@ abstract class MessageStoreContractTest {
         }
     }
 
+    /** MSGR-11.18-ANDROID: the receiver looks a receipt's conversation up without ever creating one. */
+    @Test
+    open fun findDirectConversationIsALookupOnly() {
+        val store = newStore()
+
+        val before = store.findDirectConversation(PEER)
+        val again = store.findDirectConversation(PEER)
+        check(before == null) { "an unknown peer found conversation ${before?.id}" }
+        check(again == null) { "a lookup created conversation ${again?.id}" }
+
+        val created = store.directConversation(PEER, T0)
+        val found = store.findDirectConversation(PEER)
+        check(found?.id == created.id) { "lookup found ${found?.id}, created ${created.id}" }
+    }
+
+    /** MSGR-11.18-ANDROID: a conversation created as a request is one; an existing one is never turned into one. */
+    @Test
+    open fun aConversationCreatedAsARequestIsOneAndAnExistingOneIsUnchanged() {
+        val store = newStore()
+
+        val created = store.directConversation(PEER, T0, request = true)
+        val again = store.directConversation(PEER, T0 + 1, request = false)
+        val plain = store.directConversation(OTHER, T0)
+        val plainAgain = store.directConversation(OTHER, T0 + 1, request = true)
+
+        check(created.request) { "a conversation created as a request is not one" }
+        check(again.id == created.id && again.request) { "re-finding changed it: ${again.id} request=${again.request}" }
+        check(!plain.request) { "a default conversation is a request" }
+        check(!plainAgain.request) { "asking for a request turned an existing conversation into one" }
+    }
+
     @Test
     open fun aMessageRoundTripsEveryColumn() {
         val store = newStore()
@@ -120,6 +151,24 @@ abstract class MessageStoreContractTest {
         check(order == listOf(10L, 20L, 30L)) { "order is $order" }
     }
 
+    /** MSGR-11.18-ANDROID: the conversation screen's bounded window — the newest [limit] rows, still oldest first. */
+    @Test
+    open fun latestMessagesIsTheNewestWindowOldestFirst() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        val other = store.directConversation(OTHER, T0)
+        listOf(40L, 10L, 30L, 20L).forEach {
+            store.insertMessage(outgoing(conversation.id, T0 + it), incoming = false)
+        }
+        store.insertMessage(outgoing(other.id, T0 + 50).copy(id = "other"), incoming = false)
+
+        val window = store.latestMessages(conversation.id, 2).map { it.sentAt - T0 }
+        val wide = store.latestMessages(conversation.id, 10).map { it.sentAt - T0 }
+
+        check(window == listOf(30L, 40L)) { "window of 2 is $window" }
+        check(wide == listOf(10L, 20L, 30L, 40L)) { "window wider than the history is $wide" }
+    }
+
     @Test
     open fun aStatusNeverMovesBackwards() {
         val store = newStore()
@@ -154,6 +203,20 @@ abstract class MessageStoreContractTest {
         check(store.message("in-${T0 + 1}")?.status == MessageStatus.Delivered) {
             "the peer's own message moved to ${store.message("in-${T0 + 1}")?.status}"
         }
+    }
+
+    /** MSGR-11.18-ANDROID: a receipt naming no timestamps changes nothing (the SQL store must not build `IN ()`). */
+    @Test
+    open fun aReceiptNamingNoTimestampsChangesNothing() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        store.insertMessage(outgoing(conversation.id, T0, MessageStatus.Sent), incoming = false)
+
+        val changed = store.advanceStatus(conversation.id, SELF, emptyList(), MessageStatus.Delivered)
+
+        check(changed == 0) { "an empty receipt changed $changed rows" }
+        val status = store.message("out-$T0")?.status
+        check(status == MessageStatus.Sent) { "an empty receipt moved the row to $status" }
     }
 
     @Test
@@ -305,5 +368,6 @@ abstract class MessageStoreContractTest {
         const val WEEK_SECONDS = 604_800
         const val SELF = "00000000-0000-4000-8000-00000000000a"
         const val PEER = "00000000-0000-4000-8000-00000000000b"
+        const val OTHER = "00000000-0000-4000-8000-00000000000c"
     }
 }

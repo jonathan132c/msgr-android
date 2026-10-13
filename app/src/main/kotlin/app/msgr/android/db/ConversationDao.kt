@@ -103,23 +103,29 @@ class ConversationDao internal constructor(
         .query("$SELECT_CONVERSATIONS WHERE id = ?", arrayOf<Any?>(id))
         .use { if (it.moveToFirst()) it.toRow() else null }
 
-    /** The direct conversation with [peerAci], created at [now] when there is none. Call on [MsgrDb.dispatcher]. */
+    /** The direct conversation with [peerAci], or null; never creates one. Call on [MsgrDb.dispatcher]. */
+    internal fun findDirectNow(peerAci: String): ConversationRow? = sql
+        .query(
+            "$SELECT_CONVERSATIONS WHERE kind = ? AND peer_aci = ? LIMIT 1",
+            arrayOf<Any?>(ConversationKind.Direct.sql, peerAci),
+        ).use { if (it.moveToFirst()) it.toRow() else null }
+
+    /**
+     * The direct conversation with [peerAci], created at [now] when there is none — as a message request when
+     * [request] is set (MSGR-11.18-ANDROID). Call on [MsgrDb.dispatcher].
+     */
     internal fun directConversationNow(
         peerAci: String,
         now: Long,
+        request: Boolean = false,
     ): ConversationRow {
-        val existing =
-            sql
-                .query(
-                    "$SELECT_CONVERSATIONS WHERE kind = ? AND peer_aci = ? LIMIT 1",
-                    arrayOf<Any?>(ConversationKind.Direct.sql, peerAci),
-                ).use { if (it.moveToFirst()) it.toRow() else null }
+        val existing = findDirectNow(peerAci)
         if (existing != null) return existing
         val id = UUID.randomUUID().toString()
         sql.execSQL(
-            """INSERT INTO conversations (id, kind, peer_aci, title, last_message_at)
-                VALUES (?, ?, ?, ?, ?)""",
-            arrayOf<Any?>(id, ConversationKind.Direct.sql, peerAci, peerAci, now),
+            """INSERT INTO conversations (id, kind, peer_aci, title, last_message_at, request)
+                VALUES (?, ?, ?, ?, ?, ?)""",
+            arrayOf<Any?>(id, ConversationKind.Direct.sql, peerAci, peerAci, now, request.asInt()),
         )
         changed()
         return checkNotNull(conversationNow(id)) { "conversation vanished after insert" }

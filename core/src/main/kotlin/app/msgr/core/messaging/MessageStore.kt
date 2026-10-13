@@ -109,10 +109,21 @@ interface MessageStore {
     /** The conversation [id], or null when there is none. */
     fun conversation(id: String): ConversationRow?
 
-    /** The direct conversation with [peerAci], created (titled with the aci, at [now]) when there is none. */
+    /**
+     * The direct conversation with [peerAci], or null; never creates one. For content that can only refer to an
+     * existing conversation — a receipt names this device's own messages (MSGR-11.18-ANDROID).
+     */
+    fun findDirectConversation(peerAci: String): ConversationRow?
+
+    /**
+     * The direct conversation with [peerAci], created (titled with the aci, at [now]) when there is none. A created
+     * one is a message request when [request] is set — content no one asked for, kept out of the main chat list
+     * (MSGR-11.18-ANDROID); an existing conversation is returned as it is, whatever [request] says.
+     */
     fun directConversation(
         peerAci: String,
         now: Long,
+        request: Boolean = false,
     ): ConversationRow
 
     /**
@@ -154,6 +165,15 @@ interface MessageStore {
 
     /** Every message of [conversationId], oldest first. */
     fun messages(conversationId: String): List<MessageRow>
+
+    /**
+     * The newest [limit] messages of [conversationId], oldest first — the window the conversation screen shows, so a
+     * re-read after a write costs the window, not the whole history (MSGR-11.18-ANDROID). [limit] must be positive.
+     */
+    fun latestMessages(
+        conversationId: String,
+        limit: Int,
+    ): List<MessageRow>
 
     /** Moves message [id] towards [target] by [MessageStatus.advance]; returns the resulting status, or null. */
     fun advanceStatus(

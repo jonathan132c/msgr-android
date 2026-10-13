@@ -69,7 +69,14 @@ private val outgoingShape =
         bottomStart = MsgrDimens.bubbleCorner,
     )
 
-/** One row of the message list, by kind: timer change, text bubble, unsupported, or an attachment placeholder. */
+/**
+ * One row of the message list, by kind: timer change, text bubble, unsupported, or an attachment placeholder.
+ *
+ * Only a Text row can be replied to (swipe or the accessibility "Reply" action, MSGR-11.18-ANDROID): a quote carries
+ * the quoted message's body, and an Unsupported row has none while a voice placeholder's is its duration in ms — so
+ * replying to them would send the peer an empty or meaningless quote. Placeholders get reply back, with a proper
+ * quote, when attachments land (MSGR-5.4-ANDROID).
+ */
 @Composable
 internal fun MessageItem(
     message: MessageRow,
@@ -86,13 +93,27 @@ internal fun MessageItem(
         modifier = Modifier.fillMaxWidth().testTag(ConversationTags.message(message.id)),
         contentAlignment = if (outgoing) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
-        SwipeToReply(message, actions) {
-            when (message.kind) {
-                MessageKind.VoicePlaceholder -> VoicePlaceholder(message, outgoing)
-                MessageKind.ViewOncePlaceholder -> ViewOncePlaceholder(outgoing)
-                else -> TextBubble(message, outgoing, state, format, actions)
-            }
+        if (message.kind == MessageKind.Text) {
+            SwipeToReply(message, actions) { MessageContent(message, outgoing, state, format, actions) }
+        } else {
+            MessageContent(message, outgoing, state, format, actions)
         }
+    }
+}
+
+/** The bubble or placeholder a non-timer row renders as, with or without the swipe-to-reply wrapper. */
+@Composable
+private fun MessageContent(
+    message: MessageRow,
+    outgoing: Boolean,
+    state: ConversationUiState,
+    format: ConversationFormat,
+    actions: ConversationActions,
+) {
+    when (message.kind) {
+        MessageKind.VoicePlaceholder -> VoicePlaceholder(message, outgoing)
+        MessageKind.ViewOncePlaceholder -> ViewOncePlaceholder(outgoing)
+        else -> TextBubble(message, outgoing, state, format, actions)
     }
 }
 

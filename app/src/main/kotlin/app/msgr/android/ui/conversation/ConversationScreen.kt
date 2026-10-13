@@ -226,13 +226,14 @@ private fun MessageList(
     modifier: Modifier,
 ) {
     val listState = rememberLazyListState()
-    val loaded = state.messages.size
-    LaunchedEffect(listState, loaded) {
-        if (loaded == 0) return@LaunchedEffect
+    // The oldest loaded message is the last item of the reversed list. Matching its KEY (not just "last index is the
+    // final one") keeps a not-yet-measured layout — empty, or only the typing row — from reading as "oldest reached"
+    // the moment a page arrives, which would load a second page before the user has scrolled at all.
+    val oldestId = state.messages.firstOrNull()?.id
+    LaunchedEffect(listState, oldestId) {
+        if (oldestId == null) return@LaunchedEffect
         snapshotFlow {
-            val info = listState.layoutInfo
-            val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-            last >= info.totalItemsCount - 1
+            listState.layoutInfo.visibleItemsInfo.lastOrNull()?.key == oldestId
         }.distinctUntilChanged()
             .filter { it }
             .first()

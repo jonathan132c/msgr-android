@@ -266,7 +266,7 @@ class TwoPartyMessagingTest {
         durationMs: Long? = null,
         viewOnce: Boolean = false,
     ) = app.msgr.core.content.AttachmentPointer(
-        attachmentId = "att-$contentType-$viewOnce",
+        attachmentId = "att-${contentType.replace('/', '_')}-$viewOnce",
         key = ByteArray(32) { 1 },
         nonce = ByteArray(12) { 2 },
         digest = ByteArray(32) { 3 },

@@ -21,6 +21,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.io.FileInputStream
+import java.io.IOException
 
 /**
  * MSGR-5.4-ANDROID AC5: a received JPEG, downloaded and verified by the real AttachmentDownloader from a fake object
@@ -90,7 +91,20 @@ class EncryptedAttachmentStoreTest {
         assertEquals("staged ciphertext left behind", emptyList<String>(), store.tempDir.list()?.toList().orEmpty())
     }
 
+    /** Review fix: a sender-sized "voice note" past the cap is refused as an IOException, never read whole. */
+    @Test
+    fun readingMoreThanTheCapThrowsInsteadOfFillingTheHeap() {
+        val store = EncryptedAttachmentStore(targetContext())
+        val stored = ByteArray(CAP + 1) { it.toByte() }
+        store.open(MESSAGE_ID, 0).use { it.write(stored) }
+
+        assertArrayEquals("read at its exact size", stored, store.readPlaintext(MESSAGE_ID, 0, stored.size.toLong()))
+        val refused = runCatching { store.readPlaintext(MESSAGE_ID, 0, CAP.toLong()) }.exceptionOrNull()
+        assertTrue("over the cap: $refused", refused is IOException)
+    }
+
     private companion object {
         const val MESSAGE_ID = "m-encrypted-at-rest"
+        const val CAP = 200_000
     }
 }

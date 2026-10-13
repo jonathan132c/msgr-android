@@ -9,7 +9,9 @@ import android.content.Context
 import androidx.security.crypto.EncryptedFile
 import app.msgr.android.device.DeviceCredentialStore
 import app.msgr.core.attachments.AttachmentSink
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 
@@ -67,11 +69,27 @@ class EncryptedAttachmentStore(
         index: Int,
     ): InputStream = encrypted(file(messageId, index)).openFileInput()
 
-    /** All of attachment [index] of [messageId], decrypted into memory (a voice note, a photo for the screen). */
+    /**
+     * All of attachment [index] of [messageId], decrypted into memory (a voice note). The size is the sender's to
+     * choose, so more than [maxBytes] throws IOException instead of growing the buffer until the heap runs out.
+     */
     fun readPlaintext(
         messageId: String,
         index: Int,
-    ): ByteArray = openPlaintext(messageId, index).use { it.readBytes() }
+        maxBytes: Long,
+    ): ByteArray = openPlaintext(messageId, index).use { input ->
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(BUFFER_BYTES)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > maxBytes) throw IOException("attachment larger than $maxBytes bytes")
+            out.write(buffer, 0, read)
+        }
+        out.toByteArray()
+    }
 
     override fun delete(
         messageId: String,
@@ -102,5 +120,6 @@ class EncryptedAttachmentStore(
         const val ROOT = "attachments"
         const val OUTBOX = "outbox"
         const val TEMP = "attachments-download"
+        const val BUFFER_BYTES = 64 * 1024
     }
 }

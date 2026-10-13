@@ -172,11 +172,11 @@ class AttachmentUploader(
         }
     }
 
-    /** An https upload URL, an id, and — when the server names one — exactly our content-length. */
+    /** An https upload URL, an id that is one safe path segment, and (when the server names one) our content-length. */
     private fun UploadUrlResponse.fits(length: Long): Boolean {
         val declared = uploadHeaders.entries.firstOrNull { it.key.equals(CONTENT_LENGTH, ignoreCase = true) }?.value
         val lengthMatches = declared == null || declared == length.toString()
-        return uploadUrl.startsWith(HTTPS) && attachmentId.isNotBlank() && lengthMatches
+        return uploadUrl.startsWith(HTTPS) && AttachmentPointer.isSafeId(attachmentId) && lengthMatches
     }
 
     private sealed interface Local {

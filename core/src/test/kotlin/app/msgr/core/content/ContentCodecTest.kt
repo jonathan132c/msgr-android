@@ -193,6 +193,27 @@ class ContentCodecTest {
     }
 
     @Test
+    fun `an attachment id that is not a single safe path segment makes the document Unsupported`() {
+        val good = json(Content.Attachment(T0, listOf(pointer())))
+        val forged = listOf("../../keys/count?", "a/b", "id#frag", "id?x=1", "..", "", "x".repeat(129), "caf\u00e9")
+
+        forged.forEach { id ->
+            val document = good.replace("5b0e4c1a-2f3d-4e6a-9b8c-7d1e0f2a3b4c", id)
+            val decoded = ContentCodec.decodeJson(document)
+            assertEquals(Content.Unsupported("attachment"), decoded, "id '$id': $document decoded as $decoded")
+        }
+    }
+
+    @Test
+    fun `an audio pointer larger than the voice cap is not a voice note`() {
+        val voice = pointer(durationMs = 3_000).copy(contentType = AttachmentPointer.VOICE_CONTENT_TYPE)
+
+        assertTrue(voice.copy(size = AttachmentPointer.MAX_VOICE_BYTES).isVoice, "a voice note at the cap")
+        val oversized = voice.copy(size = AttachmentPointer.MAX_VOICE_BYTES + 1)
+        assertTrue(!oversized.isVoice, "a ${oversized.size}-byte voice note is played from memory")
+    }
+
+    @Test
     fun `an attachment and its pointer never print a key, nonce, digest or file name`() {
         val content = Content.Attachment(T0, listOf(pointer(fileName = "secret plans.pdf")))
         val key = java.util.Base64.getEncoder().encodeToString(ByteArray(32) { it.toByte() })

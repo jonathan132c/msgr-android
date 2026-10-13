@@ -50,7 +50,8 @@ internal object AttachmentJson {
     }
 
     private fun readPointer(pointer: JsonObject): AttachmentPointer? {
-        val id = pointer.string("attachmentId") ?: return null
+        // The id is interpolated into an authenticated request path on download: refuse anything but one segment.
+        val id = pointer.string("attachmentId")?.takeIf(AttachmentPointer::isSafeId) ?: return null
         val key = pointer.bytes("key", AttachmentCipher.KEY_BYTES) ?: return null
         val nonce = pointer.bytes("nonce", AttachmentCipher.NONCE_BYTES) ?: return null
         val digest = pointer.bytes("digest", AttachmentCipher.DIGEST_BYTES) ?: return null

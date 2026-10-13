@@ -1,5 +1,6 @@
 package app.msgr.core.attachments
 
+import app.msgr.core.content.AttachmentPointer
 import app.msgr.core.log.Logger
 import app.msgr.core.messaging.AttachmentState
 import app.msgr.core.messaging.MessageRow
@@ -123,6 +124,8 @@ class AttachmentDownloader(
     }
 
     private fun locate(attachmentId: String): Located = try {
+        // Defence in depth: AttachmentJson already refuses such an id, but a stored row must never forge a path.
+        require(AttachmentPointer.isSafeId(attachmentId)) { "attachment id is not one path segment" }
         val response =
             http.execute(HttpRequest(HttpMethod.GET, downloadUrlPath(attachmentId), null, authenticated = true))
         if (response.status in HTTP_OK) {

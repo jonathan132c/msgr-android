@@ -27,6 +27,7 @@ import app.msgr.android.log.MsgrLogger
 import app.msgr.android.messaging.AttachmentSendOutcome
 import app.msgr.android.messaging.MessagingRuntime
 import app.msgr.core.chatlist.ConversationRow
+import app.msgr.core.content.AttachmentPointer
 import app.msgr.core.messaging.MessageRow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -199,8 +200,12 @@ internal class AttachmentController(
         runtime()?.attachments?.closeViewOnce(id)
     }
 
-    /** The screen left: the microphone closes and the player stops. */
+    /**
+     * The screen left: an open view-once photo is consumed (a rotation or any teardown must not let it be reopened),
+     * the microphone closes and the player stops.
+     */
     fun release() {
+        closeViewOnce()
         recorder.cancel()
         player.release()
     }
@@ -211,11 +216,15 @@ internal class AttachmentController(
             val audio =
                 withContext(Dispatchers.IO) {
                     try {
-                        store.readPlaintext(messageId, 0)
+                        store.readPlaintext(messageId, 0, AttachmentPointer.MAX_VOICE_BYTES)
                     } catch (e: IOException) {
                         MsgrLogger.error(TAG, "voice_read_failed", e)
                         null
                     } catch (e: GeneralSecurityException) {
+                        MsgrLogger.error(TAG, "voice_read_failed", e)
+                        null
+                    } catch (e: OutOfMemoryError) {
+                        // Bounded above, so this is a heap already near its limit: skip playback, never crash.
                         MsgrLogger.error(TAG, "voice_read_failed", e)
                         null
                     }

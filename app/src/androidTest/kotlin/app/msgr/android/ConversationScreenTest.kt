@@ -216,6 +216,59 @@ class ConversationScreenTest {
         attachments = listOf(StoredAttachment(0, viewOncePointer(id), state)),
     )
 
+    /**
+     * Review fix: the press survives the recomposition recording itself causes. The route builds its actions object
+     * anew on every composition, as this test does, so a gesture keyed on it was cancelled once recording started and
+     * neither release nor cancel ever ran.
+     */
+    @Test
+    fun holdToRecordReleasesAfterTheRecompositionRecordingCauses() {
+        val events = mutableListOf<String>()
+        compose.setContent {
+            var composer by remember { mutableStateOf(ComposerState()) }
+            val actions =
+                object : ConversationActions {
+                    override fun onBack() = Unit
+
+                    override fun onComposerChange(text: String) = Unit
+
+                    override fun onSend() = Unit
+
+                    override fun onReply(message: MessageRow) = Unit
+
+                    override fun onCancelReply() = Unit
+
+                    override fun onRetry(message: MessageRow) = Unit
+
+                    override fun onVoiceStart() {
+                        events += "start"
+                        composer = composer.copy(recording = true)
+                    }
+
+                    override fun onVoiceRelease() {
+                        events += "release"
+                        composer = composer.copy(recording = false)
+                    }
+
+                    override fun onVoiceCancel() {
+                        events += "cancel"
+                        composer = composer.copy(recording = false)
+                    }
+                }
+            val state = seeded(emptyList()).copy(peerTyping = false)
+            MsgrTheme { ConversationScreen(state, composer, actions, ConversationFormat(ZoneOffset.UTC)) }
+        }
+
+        compose.onNodeWithContentDescription("Record voice message").performTouchInput { down(center) }
+        compose.awaitNode(hasText("Recording · release to send"))
+        compose.onNodeWithContentDescription("Record voice message").performTouchInput { up() }
+
+        // Bounded wait on the second event itself; a timeout falls through to the assertion, which names what ran.
+        runCatching { compose.waitUntil(ASYNC_TIMEOUT_MS) { events.size >= 2 } }
+        assertEquals("voice events for one hold", listOf("start", "release"), events)
+        compose.onNode(hasText("Recording · release to send")).assertDoesNotExist()
+    }
+
     @Test
     fun swipingABubbleRightQuotesIt() {
         show()

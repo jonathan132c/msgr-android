@@ -16,6 +16,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -130,6 +132,9 @@ private fun ComposerButton(
 @Composable
 private fun HoldToRecord(actions: ConversationActions) {
     val description = stringResource(R.string.conversation_record_voice)
+    // Keyed on Unit, reading the latest actions: starting to record recomposes the route, which builds a new actions
+    // object, and a pointerInput keyed on it would cancel the press mid-hold so neither release nor cancel ran.
+    val current by rememberUpdatedState(actions)
     Box(
         modifier =
         Modifier
@@ -139,11 +144,11 @@ private fun HoldToRecord(actions: ConversationActions) {
             .semantics {
                 contentDescription = description
                 role = Role.Button
-            }.pointerInput(actions) {
+            }.pointerInput(Unit) {
                 detectTapGestures(
                     onPress = {
-                        actions.onVoiceStart()
-                        if (tryAwaitRelease()) actions.onVoiceRelease() else actions.onVoiceCancel()
+                        current.onVoiceStart()
+                        if (tryAwaitRelease()) current.onVoiceRelease() else current.onVoiceCancel()
                     },
                 )
             },

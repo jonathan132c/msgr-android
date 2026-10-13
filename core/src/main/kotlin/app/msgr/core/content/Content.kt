@@ -121,8 +121,11 @@ data class AttachmentPointer(
     /** True for an image/\* attachment (a photo). */
     val isImage: Boolean get() = contentType.startsWith(IMAGE_PREFIX)
 
-    /** True for a voice note: audio/mp4 with a duration. */
-    val isVoice: Boolean get() = contentType == VOICE_CONTENT_TYPE && durationMs != null
+    /**
+     * True for a voice note: audio/mp4 with a duration, no larger than [MAX_VOICE_BYTES]. The sender's pointer alone
+     * claims a row is a voice note and playback holds it in memory, so an oversized one is shown as a file instead.
+     */
+    val isVoice: Boolean get() = contentType == VOICE_CONTENT_TYPE && durationMs != null && size <= MAX_VOICE_BYTES
 
     override fun equals(other: Any?): Boolean = other is AttachmentPointer &&
         attachmentId == other.attachmentId &&
@@ -151,10 +154,21 @@ data class AttachmentPointer(
     /** No key, nonce, digest or file name: a pointer opens the attachment, so none of it may reach a log line. */
     override fun toString(): String = "AttachmentPointer(size=$size, contentType=$contentType, viewOnce=$viewOnce)"
 
-    /** The content types the attachment rules name. */
+    /** The content types and limits the attachment rules name. */
     companion object {
         /** A voice note's content type (AAC in MPEG-4). */
         const val VOICE_CONTENT_TYPE = "audio/mp4"
+
+        /** The largest voice note played (16 MiB: hours of AAC voice); playback reads the whole note into memory. */
+        const val MAX_VOICE_BYTES = 16L * 1024 * 1024
+
+        /**
+         * True when [id] is one safe URL path segment (letters, digits, `-`, `_`; 1 to 128 characters). A received id
+         * is peer input that goes into an authenticated request path, so `/`, `.`, `?`, `#` and `%` are refused.
+         */
+        fun isSafeId(id: String): Boolean = SAFE_ID.matches(id)
+
+        private val SAFE_ID = Regex("[A-Za-z0-9_-]{1,128}")
 
         /** The content type every re-encoded photo is sent as. */
         const val JPEG_CONTENT_TYPE = "image/jpeg"

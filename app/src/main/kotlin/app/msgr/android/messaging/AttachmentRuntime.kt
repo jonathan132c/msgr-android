@@ -5,6 +5,7 @@ import android.net.Uri
 import app.msgr.android.attachments.EncryptedAttachmentStore
 import app.msgr.android.attachments.FileAttachmentSource
 import app.msgr.android.attachments.ImageSanitizer
+import app.msgr.android.attachments.ImageSignature
 import app.msgr.android.attachments.UriAttachmentSource
 import app.msgr.android.log.MsgrLogger
 import app.msgr.core.attachments.AttachmentDownloader
@@ -205,14 +206,19 @@ class AttachmentRuntime internal constructor(
         return StoredAttachment(index, uploaded.pointer, AttachmentState.Ready, uploaded.outboxFileName)
     }
 
+    /**
+     * A photo is re-encoded (metadata stripped) whether the provider calls it image/\* or the bytes say JPEG, PNG or
+     * WebP, so a mislabelled JPEG keeps no GPS EXIF. Known limit: videos and other files are sent as they are.
+     */
     private fun prepare(
         uri: Uri,
         viewOnce: Boolean,
     ): PreparedAttachment {
         val source = UriAttachmentSource(app, uri)
-        if (!source.contentType.startsWith(IMAGE)) return PreparedAttachment(source, AttachmentOptions())
-        val image = ImageSanitizer.sanitize(source::open)
-        return PreparedAttachment(image, AttachmentOptions(viewOnce, image.width, image.height))
+        val image = source.contentType.startsWith(IMAGE) || source.open().use(ImageSignature::matches)
+        if (!image) return PreparedAttachment(source, AttachmentOptions())
+        val sanitized = ImageSanitizer.sanitize(source::open)
+        return PreparedAttachment(sanitized, AttachmentOptions(viewOnce, sanitized.width, sanitized.height))
     }
 
     private companion object {

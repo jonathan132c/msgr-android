@@ -217,6 +217,19 @@ class AttachmentDownloaderTest {
         assertEquals(before, relay.calls.size, "requests made")
     }
 
+    @Test
+    fun `a pointer whose id is not a single safe path segment is Failed without any request`() {
+        val pointer = uploaded().copy(attachmentId = "../../keys/count?")
+        val row = received(pointer)
+        val before = relay.calls.size
+
+        val result = downloader().download(row)
+
+        assertEquals(mapOf(0 to AttachmentState.Failed), result, "download result for a forged id")
+        assertEquals(AttachmentState.Failed, state(), "stored state")
+        assertEquals(emptyList<String>(), relay.calls.drop(before), "requests made for a forged id")
+    }
+
     private companion object {
         const val PLAIN_SIZE = 1_048_576 + 4_000
         const val ALICE = "00000000-0000-4000-8000-0000000000a2"

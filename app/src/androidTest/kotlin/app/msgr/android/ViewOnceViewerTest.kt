@@ -102,6 +102,26 @@ class ViewOnceViewerTest {
         }
     }
 
+    /** Review fix: a teardown with the viewer open (here a rotation-style recreate) consumes the photo too. */
+    @Test
+    fun recreatingTheActivityWithTheViewerOpenConsumesThePhoto() {
+        receiveViewOncePhoto()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.awaitNode(chatRow("mara"))
+            compose.onNode(chatRow("mara")).performClick()
+            compose.awaitNode(hasText("View-once photo"))
+            compose.onNode(hasText("View-once photo")).performClick()
+            compose.awaitNode(hasContentDescription("Photo"))
+
+            scenario.recreate()
+
+            compose.waitUntil(ASYNC_TIMEOUT_MS) { attachmentFiles().isEmpty() }
+            assertEquals("files under filesDir/attachments", emptyList<String>(), attachmentFiles())
+            compose.awaitNode(hasText("Photo viewed"))
+            compose.onNode(hasText("View-once photo")).assertDoesNotExist()
+        }
+    }
+
     private companion object {
         const val MESSAGE_ID = "m-view-once"
     }

@@ -26,17 +26,22 @@ class InMemoryMessageStore : MessageStore {
     override fun conversation(id: String): ConversationRow? = conversations[id]
 
     @Synchronized
+    override fun findDirectConversation(peerAci: String): ConversationRow? = conversations.values
+        .firstOrNull { it.kind == ConversationKind.Direct && it.peerAci == peerAci }
+
+    @Synchronized
     override fun directConversation(
         peerAci: String,
         now: Long,
-    ): ConversationRow = conversations.values
-        .firstOrNull { it.kind == ConversationKind.Direct && it.peerAci == peerAci }
+        request: Boolean,
+    ): ConversationRow = findDirectConversation(peerAci)
         ?: ConversationRow(
             id = UUID.randomUUID().toString(),
             kind = ConversationKind.Direct,
             peerAci = peerAci,
             title = peerAci,
             lastMessageAt = now,
+            request = request,
         ).also { conversations[it.id] = it }
 
     @Synchronized
@@ -74,6 +79,15 @@ class InMemoryMessageStore : MessageStore {
     override fun messages(conversationId: String): List<MessageRow> = rows.values
         .filter { it.conversationId == conversationId }
         .sortedBy { it.sentAt }
+
+    @Synchronized
+    override fun latestMessages(
+        conversationId: String,
+        limit: Int,
+    ): List<MessageRow> {
+        require(limit > 0) { "limit must be positive, was $limit" }
+        return messages(conversationId).takeLast(limit)
+    }
 
     @Synchronized
     override fun advanceStatus(

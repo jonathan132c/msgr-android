@@ -55,4 +55,10 @@ interface ConversationActions {
 
     /** A failed message was tapped: retry it. */
     fun onRetry(message: MessageRow)
+
+    /**
+     * The oldest loaded message scrolled into view: load an older page if there is one (MSGR-11.18-ANDROID — the
+     * screen holds a bounded window of the history, not all of it). A no-op by default.
+     */
+    fun onReachedOldest() = Unit
 }

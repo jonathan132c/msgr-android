@@ -49,7 +49,10 @@ import kotlinx.coroutines.withContext
  * Threading, the one rule that keeps it correct: every operation that touches the protocol store or the outbox runs
  * on Dispatchers.IO under [PreKeySync.mutex] — the SAME lock the pre-key refresh holds — so a session or a one-time
  * pre-key is never used by two operations at once; each store call then hops onto MsgrDb.dispatcher (dbHopping), and
- * nothing here ever runs ON that dispatcher, which would deadlock the hop.
+ * nothing here ever runs ON that dispatcher, which would deadlock the hop. The one exception is enqueuing a typed
+ * message ([storeWork], MSGR-11.18-ANDROID): it writes only a messages row and an outbox row, never the protocol
+ * store, so it does not wait behind a network send that holds the lock — the bubble appears, and the text is on
+ * disk, at once. Outbox runs and tap-to-retry stay under the lock.
  */
 object Messaging {
     private const val TAG = "msgr.messaging"
@@ -161,6 +164,15 @@ object Messaging {
         withContext(Dispatchers.IO) { block() }
     }
 
+    /**
+     * Runs blocking message-store-only [block] on IO WITHOUT the protocol lock (MSGR-11.18-ANDROID). Only for work
+     * that never touches the protocol store: each store call is still serialized on MsgrDb.dispatcher by the
+     * dbHopping proxy, which is why this is IO rather than that dispatcher (running on it would deadlock the hop).
+     */
+    // detekt InjectDispatcher: the blocking leg belongs on IO; the store hops are the proxy's job, as in protocolWork.
+    @Suppress("InjectDispatcher")
+    internal suspend fun <T> storeWork(block: () -> T): T = withContext(Dispatchers.IO) { block() }
+
     /** Logs a background failure as an event; never rethrows anything but cancellation. */
     internal suspend fun <T> guarded(
         event: String,
@@ -181,7 +193,7 @@ object Messaging {
 
 /**
  * One device's messaging, built by [Messaging.get]. The suspend functions are safe to call from the main thread:
- * each moves its work to IO under the protocol lock ([Messaging.protocolWork]).
+ * each moves its work to IO under the protocol lock ([Messaging.protocolWork]), except [send]'s store-only enqueue.
  */
 // detekt LongParameterList: the runtime IS the wiring of these parts; [Messaging.get] is the only constructor call.
 @Suppress("LongParameterList")
@@ -205,20 +217,28 @@ class MessagingRuntime internal constructor(
     /** The conversations table's Flow side, for the conversation header. */
     val conversations: ConversationDao get() = db.conversations
 
-    /** Stores [body] as an outgoing message of [conversation] (status sending) and wakes the outbox to schedule it. */
+    /**
+     * Stores [body] as an outgoing message of [conversation] (status sending) and wakes the outbox to schedule it.
+     * The store write does not take the protocol lock ([Messaging.storeWork], MSGR-11.18-ANDROID), so it never waits
+     * behind a typing, receipt or outbox send that is still on the network.
+     */
     suspend fun send(
         context: Context,
         conversation: ConversationRow,
         body: String,
         quote: Quote?,
     ): MessageRow {
-        val row = Messaging.protocolWork { outbox.enqueue(conversation.id, body, quote) }
+        val row = Messaging.storeWork { outbox.enqueue(conversation.id, body, quote) }
         typingSender.onSent(conversation)
         OutboxRunner.start(context)
         return row
     }
 
-    /** Tap to retry: a failed message goes back into the outbox with its original sent_at. */
+    /**
+     * Tap to retry: a failed message goes back into the outbox with its original sent_at. Stays under the protocol
+     * lock: run concurrently with an outbox attempt that is failing the same row, its fresh outbox row could be
+     * deleted by that attempt, stranding the message as sending.
+     */
     suspend fun retry(
         context: Context,
         messageId: String,

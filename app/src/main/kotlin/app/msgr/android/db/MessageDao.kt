@@ -23,7 +23,8 @@ import kotlinx.coroutines.withContext
  * The [MessageStore] calls are BLOCKING and must run on [MsgrDb.dispatcher], the one writer — :app's Messaging wraps
  * this class so every call from the protocol code hops there. Conversation changes (preview, unread count, timer) go
  * through [conversations], which stays the only writer of that table and re-emits its own Flows. Every write here
- * bumps [version], so [observeMessages] re-queries; like ConversationDao, nothing else may write these tables.
+ * bumps [version], so [observeMessages] re-queries; a bulk status change (a receipt, marking read) is one transaction
+ * and one bump (MSGR-11.18-ANDROID). Like ConversationDao, nothing else may write these tables.
  */
 // detekt TooManyFunctions: it implements the MessageStore seam, which is one interface on purpose.
 @Suppress("TooManyFunctions")
@@ -33,17 +34,28 @@ class MessageDao internal constructor(
 ) : MessageStore {
     private val version = MutableStateFlow(0L)
 
-    /** [conversationId]'s messages, oldest first, re-emitted after every write (the conversation screen). */
-    fun observeMessages(conversationId: String): Flow<List<MessageRow>> = version.map {
-        withContext(MsgrDb.dispatcher) { messages(conversationId) }
+    /**
+     * The newest [limit] messages of [conversationId], oldest first, re-emitted after every write (the conversation
+     * screen). Bounded (MSGR-11.18-ANDROID): each re-query reads at most [limit] rows, never the whole history; the
+     * screen asks for a larger [limit] as the user scrolls back.
+     */
+    fun observeMessages(
+        conversationId: String,
+        limit: Int,
+    ): Flow<List<MessageRow>> {
+        require(limit > 0) { "limit must be positive, was $limit" }
+        return version.map { withContext(MsgrDb.dispatcher) { latestMessages(conversationId, limit) } }
     }
 
     override fun conversation(id: String): ConversationRow? = conversations.conversationNow(id)
 
+    override fun findDirectConversation(peerAci: String): ConversationRow? = conversations.findDirectNow(peerAci)
+
     override fun directConversation(
         peerAci: String,
         now: Long,
-    ): ConversationRow = conversations.directConversationNow(peerAci, now)
+        request: Boolean,
+    ): ConversationRow = conversations.directConversationNow(peerAci, now, request)
 
     override fun insertMessage(
         row: MessageRow,
@@ -93,6 +105,20 @@ class MessageDao internal constructor(
         .query("$SELECT_MESSAGES WHERE conversation_id = ? ORDER BY sent_at, rowid", arrayOf<Any?>(conversationId))
         .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toMessage()) } }
 
+    override fun latestMessages(
+        conversationId: String,
+        limit: Int,
+    ): List<MessageRow> {
+        require(limit > 0) { "limit must be positive, was $limit" }
+        // Newest first under LIMIT (messages_by_conversation serves it), then flipped back to oldest first.
+        return sql
+            .query(
+                "$SELECT_MESSAGES WHERE conversation_id = ? ORDER BY sent_at DESC, rowid DESC LIMIT ?",
+                arrayOf<Any?>(conversationId, limit),
+            ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toMessage()) } }
+            .asReversed()
+    }
+
     override fun advanceStatus(
         id: String,
         target: MessageStatus,
@@ -109,18 +135,26 @@ class MessageDao internal constructor(
         sentAts: Collection<Long>,
         target: MessageStatus,
     ): Int {
-        val named = sentAts.toSet()
-        var changed = 0
-        messages(conversationId)
-            .filter { it.senderAci == senderAci && it.sentAt in named }
-            .forEach { row ->
-                val next = row.status?.advance(target) ?: target
-                if (next != row.status) {
-                    setStatus(row.id, next)
-                    changed++
+        // Only the named rows are read (MSGR-11.18-ANDROID), not the whole conversation; messages_by_conversation
+        // serves the lookup. Chunked so a long receipt stays under SQLite's bound-parameter limit.
+        val named = sentAts.distinct()
+        if (named.isEmpty()) return 0
+        val moves =
+            named
+                .chunked(IN_CHUNK)
+                .flatMap { chunk ->
+                    val marks = chunk.joinToString(",") { "?" }
+                    sql
+                        .query(
+                            "$SELECT_MESSAGES WHERE conversation_id = ? AND sender_aci = ? AND sent_at IN ($marks)",
+                            (listOf<Any?>(conversationId, senderAci) + chunk).toTypedArray(),
+                        ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toMessage()) } }
+                }.mapNotNull { row ->
+                    val next = row.status?.advance(target) ?: target
+                    if (next != row.status) row.id to next else null
                 }
-            }
-        return changed
+        moves.groupBy({ it.second }, { it.first }).forEach { (status, ids) -> setStatuses(ids, status) }
+        return moves.size
     }
 
     override fun retryFailed(id: String): Boolean {
@@ -133,8 +167,15 @@ class MessageDao internal constructor(
         conversationId: String,
         peerAci: String,
     ): List<Long> {
-        val unread = messages(conversationId).filter { it.senderAci == peerAci && it.status == MessageStatus.Delivered }
-        unread.forEach { setStatus(it.id, MessageStatus.Read) }
+        // Only the unread rows are read, and they are marked in one transaction (MSGR-11.18-ANDROID).
+        val unread =
+            sql
+                .query(
+                    """$SELECT_MESSAGES WHERE conversation_id = ? AND sender_aci = ? AND status = ?
+                        ORDER BY sent_at, rowid""",
+                    arrayOf<Any?>(conversationId, peerAci, MessageStatus.Delivered.sql),
+                ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toMessage()) } }
+        setStatuses(unread.map { it.id }, MessageStatus.Read)
         conversations.clearUnreadNow(conversationId)
         return unread.map { it.sentAt }
     }
@@ -175,6 +216,25 @@ class MessageDao internal constructor(
         changed()
     }
 
+    /**
+     * Sets every message of [ids] to [status] in ONE transaction with ONE version bump (MSGR-11.18-ANDROID), so a
+     * receipt or a mark-read over N rows is one commit and one [observeMessages] re-query, not N. Empty: a no-op.
+     */
+    private fun setStatuses(
+        ids: Collection<String>,
+        status: MessageStatus,
+    ) {
+        if (ids.isEmpty()) return
+        sql.beginTransaction()
+        try {
+            ids.forEach { sql.execSQL("UPDATE messages SET status = ? WHERE id = ?", arrayOf<Any?>(status.sql, it)) }
+            sql.setTransactionSuccessful()
+        } finally {
+            sql.endTransaction()
+        }
+        changed()
+    }
+
     private fun changed() = version.update { it + 1 }
 
     private companion object {
@@ -182,6 +242,9 @@ class MessageDao internal constructor(
             """SELECT id, conversation_id, sender_aci, sent_at, received_at, body, status, quote_author_aci,
                 quote_sent_at, quote_text, edited_at, expire_at, kind FROM messages"""
         const val SELECT_OUTBOX = "SELECT message_id, attempts, next_attempt_at FROM outbox"
+
+        /** sent_at values bound per IN (...) query: well under SQLite's 999 bound-parameter floor. */
+        const val IN_CHUNK = 500
 
         fun Cursor.stringOrNull(index: Int): String? = if (isNull(index)) null else getString(index)
 

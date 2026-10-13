@@ -34,6 +34,7 @@ import app.msgr.android.ui.conversation.ConversationUiState
 import app.msgr.android.ui.conversation.PinnedBanner
 import app.msgr.android.ui.theme.MsgrTheme
 import app.msgr.core.conversation.ConversationFormat
+import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.MessageStatus
 import org.junit.Assert.assertEquals
@@ -155,6 +156,36 @@ class ConversationScreenTest {
         compose.onNodeWithText("Replying to Mara Okafor").assertIsDisplayed()
         compose.onNodeWithContentDescription("Cancel reply").performClick()
         compose.onNode(hasText("Replying to Mara Okafor")).assertDoesNotExist()
+    }
+
+    /**
+     * MSGR-11.18-ANDROID: only a text row can be replied to — a placeholder or Unsupported row has no text to quote,
+     * so swiping it starts no reply.
+     */
+    @Test
+    fun swipingAPlaceholderOrUnsupportedRowQuotesNothing() {
+        val placeholders =
+            ConversationFixture.messages("mara", self).filter {
+                it.kind == MessageKind.VoicePlaceholder || it.kind == MessageKind.ViewOncePlaceholder
+            }
+        val unsupported =
+            MessageRow(
+                id = "unsupported",
+                conversationId = "mara",
+                senderAci = ConversationFixture.MARA_ACI,
+                sentAt = ConversationFixture.at(14, 20),
+                status = MessageStatus.Delivered,
+                kind = MessageKind.Unsupported,
+            )
+        show(seeded(messages = placeholders + unsupported))
+
+        listOf("voice", "viewOnce", "unsupported").forEach {
+            compose.onNodeWithTag(ConversationTags.message(it)).performTouchInput { swipeRight() }
+        }
+
+        compose.waitForIdle()
+        assertEquals("reply targets", emptyList<String>(), replies)
+        compose.onNode(hasText("Replying to", substring = true)).assertDoesNotExist()
     }
 
     @Test

@@ -15,10 +15,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +38,9 @@ import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.conversation.ConversationFormat
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 
 /**
  * One conversation, as drawn on the Conversation artboard (MSGR-3.6-ANDROID): the header (back, initials, name with
@@ -208,7 +214,10 @@ private fun PinnedBannerRow(pinned: PinnedBanner) {
     }
 }
 
-/** Newest at the bottom (a reversed list), the typing row below the newest message. */
+/**
+ * Newest at the bottom (a reversed list), the typing row below the newest message. When the oldest loaded message
+ * scrolls into view it tells [actions] once per window, so the route can load an older page (MSGR-11.18-ANDROID).
+ */
 @Composable
 private fun MessageList(
     state: ConversationUiState,
@@ -216,8 +225,22 @@ private fun MessageList(
     actions: ConversationActions,
     modifier: Modifier,
 ) {
+    val listState = rememberLazyListState()
+    val loaded = state.messages.size
+    LaunchedEffect(listState, loaded) {
+        if (loaded == 0) return@LaunchedEffect
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            last >= info.totalItemsCount - 1
+        }.distinctUntilChanged()
+            .filter { it }
+            .first()
+        actions.onReachedOldest()
+    }
     LazyColumn(
         modifier = modifier.fillMaxWidth().testTag(ConversationTags.LIST),
+        state = listState,
         reverseLayout = true,
         verticalArrangement = Arrangement.spacedBy(MsgrDimens.messageGap),
         contentPadding =

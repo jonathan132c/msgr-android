@@ -14,6 +14,10 @@ import app.msgr.android.log.MsgrLogger
 import app.msgr.android.net.MsgrHttp
 import app.msgr.android.privacy.AppLockController
 import app.msgr.android.ui.nav.rememberPrivacySettings
+import app.msgr.core.discovery.DefaultDiscoveryClient
+import app.msgr.core.discovery.DiscoverabilityResult
+import app.msgr.core.discovery.DiscoverabilitySync
+import app.msgr.core.discovery.DiscoveryClient
 import app.msgr.core.registration.DefaultRegistrationLockClient
 import app.msgr.core.registration.RegistrationLockClient
 import app.msgr.core.registration.RegistrationLockResult
@@ -32,7 +36,9 @@ import kotlinx.coroutines.withContext
  * Settings → Privacy wired to msgr.db's [Settings] (MSGR-3.8-ANDROID). Each switch writes through Settings; App lock
  * flips only after a successful device prompt (a failed or cancelled one writes nothing); the Registration lock PIN
  * row calls PUT or DELETE /accounts/registration-lock on [io] and records On/Off only after a 2xx. The Username row
- * shows the locally recorded username (MSGR-3.9-ANDROID) and [onOpenUsername] opens its screen.
+ * shows the locally recorded username (MSGR-3.9-ANDROID) and [onOpenUsername] opens its screen. "Who can find me by
+ * number" (MSGR-2.8-ANDROID) calls PUT /accounts/discoverability {byNumber} through [discoveryClient] first and stores
+ * the choice only after the server accepted it, so the row never shows a value the server does not hold.
  */
 @Composable
 fun PrivacyRoute(
@@ -40,6 +46,7 @@ fun PrivacyRoute(
     onOpenUsername: () -> Unit,
     lockClient: RegistrationLockClient = remember { DefaultRegistrationLockClient(MsgrHttp) },
     io: CoroutineDispatcher = Dispatchers.IO,
+    discoveryClient: DiscoveryClient = remember { DefaultDiscoveryClient(MsgrHttp) },
 ) {
     val context = LocalContext.current
     val settings = rememberPrivacySettings()
@@ -69,6 +76,18 @@ fun PrivacyRoute(
         }
     }
 
+    val findByNumber: (FindByNumber) -> Unit = { value ->
+        val target = settings
+        if (target != null && !busy) {
+            busy = true
+            notice = null
+            scope.launch {
+                notice = changeDiscoverability(DiscoverabilitySync(discoveryClient, target, io), value)
+                busy = false
+            }
+        }
+    }
+
     val actions =
         object : PrivacyActions {
             override fun onBack() = onBack()
@@ -77,7 +96,7 @@ fun PrivacyRoute(
                 setNumberVisibility(value)
             }
 
-            override fun onFindByNumber(value: FindByNumber) = write(settings, scope) { setFindByNumber(value) }
+            override fun onFindByNumber(value: FindByNumber) = findByNumber(value)
 
             override fun onReadReceipts(on: Boolean) = write(settings, scope) { setReadReceipts(on) }
 
@@ -121,6 +140,16 @@ fun PrivacyRoute(
             onDismiss = { askingPin = false },
         )
     }
+}
+
+/** Applies find_by_number [value] on the server, then locally; the notice to show when that failed. */
+private suspend fun changeDiscoverability(
+    sync: DiscoverabilitySync,
+    value: FindByNumber,
+): Int? {
+    if (sync.change(value) !is DiscoverabilityResult.Failed) return null
+    MsgrLogger.warn(LOG_TAG, "discoverability_change_failed")
+    return R.string.privacy_find_by_number_failed
 }
 
 private fun write(

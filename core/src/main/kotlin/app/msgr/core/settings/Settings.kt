@@ -26,8 +26,17 @@ object SettingKeys {
     /** Whether the phone number goes into anything the app shares ([NumberVisibility]). */
     const val NUMBER_VISIBILITY = "number_visibility"
 
-    /** Who can find this account by its number ([FindByNumber]); local until the discoverability server flag. */
+    /**
+     * Who can find this account by its number ([FindByNumber]). Since MSGR-2.8-ANDROID it is written only after PUT
+     * /accounts/discoverability accepted it (app.msgr.core.discovery.DiscoverabilitySync).
+     */
     const val FIND_BY_NUMBER = "find_by_number"
+
+    /**
+     * The find_by_number value the server last accepted (MSGR-2.8-ANDROID), absent until the first PUT
+     * /accounts/discoverability; a difference from [FIND_BY_NUMBER] is pushed again at the next start.
+     */
+    const val FIND_BY_NUMBER_SYNCED = "find_by_number_synced"
 
     /** Route every call through the relay so the peer never learns this device's IP address. */
     const val ALWAYS_RELAY_CALLS = "always_relay_calls"
@@ -182,6 +191,10 @@ class Settings(
     /** username, the local record of the confirmed username (default none). */
     val username: Flow<String?> = field { it.username }
 
+    /** find_by_number_synced: the value the server last accepted, or null before the first sync (MSGR-2.8-ANDROID). */
+    val findByNumberSynced: Flow<FindByNumber?> =
+        storage.values.map { FindByNumber.fromStored(it[SettingKeys.FIND_BY_NUMBER_SYNCED]) }.distinctUntilChanged()
+
     /** Sets app_lock; the caller has already required a successful device authentication. */
     suspend fun setAppLock(on: Boolean) = storage.putBoolean(SettingKeys.APP_LOCK, on)
 
@@ -205,6 +218,11 @@ class Settings(
 
     /** Sets find_by_number. */
     suspend fun setFindByNumber(value: FindByNumber) = storage.put(SettingKeys.FIND_BY_NUMBER, value.stored)
+
+    /** Records that the server accepted find_by_number [value] (MSGR-2.8-ANDROID). */
+    suspend fun setFindByNumberSynced(value: FindByNumber) {
+        storage.put(SettingKeys.FIND_BY_NUMBER_SYNCED, value.stored)
+    }
 
     /** Sets always_relay_calls. */
     suspend fun setAlwaysRelayCalls(on: Boolean) = storage.putBoolean(SettingKeys.ALWAYS_RELAY_CALLS, on)

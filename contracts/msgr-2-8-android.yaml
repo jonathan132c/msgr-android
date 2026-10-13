@@ -1,0 +1,103 @@
+# MSGR-2.8-ANDROID — profiles and contact discovery: what this client sends and reads on the profile routes
+# (MSGR-2.2-SERVER, checked against msgr-server src/profiles/routes.ts), the discovery routes and the discoverability
+# flag (MSGR-2.3-SERVER, src/discovery/routes.ts and src/accounts/routes.ts), and the content document's new optional
+# `profileKey` field (shared byte for byte with iOS, MSGR-2.9-IOS). Field names are the wire's JSON keys
+# (core/.../profile/ProfileWire.kt, core/.../discovery/DiscoveryWire.kt, core/.../content/ContentCodec.kt).
+#
+# profile-put-request: PUT /v1/profile, authenticated. nameCiphertext / aboutCiphertext are standard padded base64 of the
+#   profile contract's ciphertexts (docs/content-schema.md "Profile encryption": HKDF field keys from the 32-byte
+#   profile key, 0x01 || nonce || AES-256-GCM || tag, AAD = field || 0x00 || owner aci; name padded to 128 bytes →
+#   157-byte ciphertext, about to 512 → 541). avatarKey is present only with an avatar. There is NO number field.
+# profile-get-response: GET /v1/profile/{aci} → ciphertext only; identityKey is read and ignored; avatarUrl must be
+#   https or the reply is refused. A 404 is "no profile". The aci must be a UUID before any request.
+# avatar-upload-url-request/response: POST /v1/profile/avatar/upload-url {contentLength = the encrypted avatar's exact
+#   length, 1..1 048 576} → {avatarKey, uploadUrl, uploadHeaders{content-length}}; the client accepts only
+#   avatarKey = avatars/<own aci>/<22 base64url>, an https uploadUrl and a content-length equal to the request's.
+# avatar-blob-put: PUT <uploadUrl> with the encrypted avatar, Content-Length as signed, NO Authorization, NO
+#   Content-Type (net/MsgrBlobs, as for attachments).
+# discovery-pepper-response: GET /v1/discovery/pepper → {pepper}: base64 of the HMAC key's bytes.
+# discovery-numbers-request/response: POST /v1/discovery/numbers {hashes: 1..1 000 number_hashes} → {matches:
+#   [{numberHash, aci}]}. number_hash = standard padded base64 of HMAC-SHA256(pepper bytes, UTF-8 E.164). Requests
+#   carry hashes only; 2,500 numbers are 3 requests, paced to 2 per sliding minute; a 429 body {error, retryAfter} is
+#   waited out once.
+# discoverability-request: PUT /v1/accounts/discoverability {byNumber} with byNumber a JSON boolean (false when "Who
+#   can find me by number" is Nobody); the setting is stored only after the 204.
+# content-profile-key: the optional `profileKey` (standard padded base64 of 32 bytes) written LAST in `text` and
+#   `attachment` documents, in the first document to each contact until one is delivered. A malformed value is
+#   dropped and the message still reads. Group state (not implemented on Android yet) will carry the same encoding.
+key: MSGR-2.8-ANDROID
+
+exposes:
+  - name: profile-put-request
+    type: mock
+    spec:
+      fields: [nameCiphertext, aboutCiphertext, avatarKey]
+      wire:
+        nameCiphertext: {name: nameCiphertext, nullable: false, optional: false}
+        aboutCiphertext: {name: aboutCiphertext, nullable: false, optional: false}
+        avatarKey: {name: avatarKey, nullable: false, optional: true}
+  - name: profile-get-response
+    type: mock
+    spec:
+      fields: [nameCiphertext, aboutCiphertext, identityKey, avatarUrl]
+      wire:
+        nameCiphertext: {name: nameCiphertext, nullable: false, optional: false}
+        aboutCiphertext: {name: aboutCiphertext, nullable: false, optional: false}
+        identityKey: {name: identityKey, nullable: false, optional: true}
+        avatarUrl: {name: avatarUrl, nullable: false, optional: true}
+  - name: avatar-upload-url-request
+    type: mock
+    spec:
+      fields: [contentLength]
+      wire:
+        contentLength: {name: contentLength, nullable: false, optional: false}
+  - name: avatar-upload-url-response
+    type: mock
+    spec:
+      fields: [avatarKey, uploadUrl, uploadHeaders]
+      wire:
+        avatarKey: {name: avatarKey, nullable: false, optional: false}
+        uploadUrl: {name: uploadUrl, nullable: false, optional: false}
+        uploadHeaders: {name: uploadHeaders, nullable: false, optional: false}
+        uploadHeaders.content-length: {name: content-length, nullable: false, optional: false}
+  - name: avatar-blob-put
+    type: mock
+    spec:
+      fields: [content-length]
+      wire:
+        content-length: {name: Content-Length, nullable: false, optional: false}
+  - name: discovery-pepper-response
+    type: mock
+    spec:
+      fields: [pepper]
+      wire:
+        pepper: {name: pepper, nullable: false, optional: false}
+  - name: discovery-numbers-request
+    type: mock
+    spec:
+      fields: [hashes]
+      wire:
+        hashes: {name: hashes, nullable: false, optional: false}
+  - name: discovery-numbers-response
+    type: mock
+    spec:
+      fields: [matches]
+      wire:
+        matches: {name: matches, nullable: false, optional: false}
+        matches.numberHash: {name: numberHash, nullable: false, optional: false}
+        matches.aci: {name: aci, nullable: false, optional: false}
+  - name: discoverability-request
+    type: mock
+    spec:
+      fields: [byNumber]
+      wire:
+        byNumber: {name: byNumber, nullable: false, optional: false}
+  - name: content-profile-key
+    type: mock
+    spec:
+      fields: [profileKey]
+      wire:
+        profileKey: {name: profileKey, nullable: false, optional: true}
+
+# MSGR-2.2-SERVER and MSGR-2.3-SERVER publish no contract record yet (shapes checked against msgr-server
+# src/profiles/routes.ts, src/discovery/routes.ts and src/accounts/routes.ts), so nothing is declared as a dependency.

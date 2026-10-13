@@ -71,7 +71,8 @@
     <string name="chat_list_new_message_label">Username or phone number</string>
     <string name="chat_list_new_message_label_debug">Username, phone number or ACI (debug)</string>
     <string name="chat_list_new_message_start">Start chat</string>
-    <string name="chat_list_new_message_unavailable">Finding people by number is not available yet</string>
+    <string name="chat_list_new_message_unavailable">To find people by number, use Find contacts</string>
+    <string name="chat_list_find_contacts">Find contacts</string>
     <!-- New-message username lookup (MSGR-3.9-ANDROID). -->
     <string name="chat_list_new_message_no_user">No one has that username</string>
     <string name="chat_list_new_message_lookup_failed">Could not look up that username. Check your connection and try again.</string>
@@ -134,7 +135,8 @@
     <string name="privacy_username_none">None</string>
     <string name="privacy_number_visibility">Who can see my number</string>
     <string name="privacy_find_by_number">Who can find me by number</string>
-    <string name="privacy_find_by_number_caption">Saved on this device; the server setting arrives with discoverability</string>
+    <string name="privacy_find_by_number_caption">People who have your number can find you in Find contacts</string>
+    <string name="privacy_find_by_number_failed">Could not change who can find you. Check your connection and try again.</string>
     <string name="privacy_nobody">Nobody</string>
     <string name="privacy_everyone">Everyone</string>
     <string name="privacy_read_receipts">Read receipts</string>
@@ -212,4 +214,33 @@
     <string name="notification_channel_messages">Messages</string>
     <string name="notification_generic_title">msgr</string>
     <string name="notification_new_message">New message</string>
+    <!-- Profile (MSGR-2.8-ANDROID): name, about and photo, encrypted so only contacts holding the key can read them. -->
+    <string name="settings_profile_row">Profile</string>
+    <string name="profile_title">Profile</string>
+    <string name="profile_back">Back to settings</string>
+    <string name="profile_intro">Only people you message can see your name and photo. Your phone number is never part of your profile.</string>
+    <string name="profile_name_label">Name</string>
+    <string name="profile_about_label">About</string>
+    <string name="profile_name_too_long">That name is too long</string>
+    <string name="profile_about_too_long">That is too long for About</string>
+    <string name="profile_photo">Profile photo</string>
+    <string name="profile_photo_choose">Choose photo</string>
+    <string name="profile_photo_remove">Remove photo</string>
+    <string name="profile_save">Save</string>
+    <string name="profile_saved">Profile saved</string>
+    <string name="profile_failed">Could not save your profile. Check your connection and try again.</string>
+    <string name="profile_photo_failed">Could not use that photo</string>
+    <!-- Find contacts (MSGR-2.8-ANDROID): READ_CONTACTS is asked for only here, when the user opens this screen. -->
+    <string name="find_contacts_title">Find contacts</string>
+    <string name="find_contacts_back">Back to chats</string>
+    <string name="find_contacts_intro">msgr checks which of your contacts use msgr. Only scrambled versions of their numbers leave your phone; names never do.</string>
+    <string name="find_contacts_asking">Waiting for access to your contacts…</string>
+    <string name="find_contacts_denied">Without access to your contacts, msgr cannot find people you know. You can still start chats by username.</string>
+    <string name="find_contacts_allow">Allow access</string>
+    <string name="find_contacts_running">Checking your contacts…</string>
+    <string name="find_contacts_progress">Progress: %1$d of %2$d</string>
+    <string name="find_contacts_none">None of your contacts use msgr yet</string>
+    <string name="find_contacts_partial">Some contacts could not be checked yet. Try again later.</string>
+    <string name="find_contacts_failed">Could not check your contacts. Check your connection and try again.</string>
+    <string name="find_contacts_retry">Try again</string>
 </resources>

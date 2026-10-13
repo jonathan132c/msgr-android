@@ -5,6 +5,7 @@ import app.msgr.core.content.Content
 import app.msgr.core.content.ContentCodec
 import app.msgr.core.content.ReceiptType
 import app.msgr.core.log.Logger
+import app.msgr.core.profile.ProfileKey
 import org.signal.libsignal.protocol.DuplicateMessageException
 import org.signal.libsignal.protocol.InvalidKeyException
 import org.signal.libsignal.protocol.InvalidKeyIdException
@@ -103,6 +104,8 @@ enum class DecryptFailure {
  *   conversation the row lands in a new conversation that is a message request, so content no one can read never
  *   adds a chat to the top of the main list (MSGR-11.18-ANDROID).
  *
+ * A stored text or attachment that carries the peer's `profileKey` (MSGR-2.8-ANDROID) hands it to onProfileKey.
+ *
  * Blocking and NOT thread-safe, like [MessageSender]. Logs event names only, never content.
  */
 // detekt LongParameterList: each collaborator is a distinct seam the tests replace; none is optional.
@@ -118,6 +121,11 @@ class MessageReceiver(
     private val clock: () -> Long,
     private val isOnScreen: (conversationId: String) -> Boolean = { false },
     private val logger: Logger? = null,
+    /**
+     * A peer shared its profile key in a stored text or attachment (MSGR-2.8-ANDROID); :app stores it and fetches the
+     * profile off the protocol lock. Never called for this account's own ACI.
+     */
+    private val onProfileKey: (sourceAci: String, key: ProfileKey) -> Unit = { _, _ -> },
 ) : EnvelopeReceiver {
     /**
      * Decrypts [envelope] and applies its content. Every row it stores records [IncomingEnvelope.guid] as processed
@@ -177,6 +185,7 @@ class MessageReceiver(
                 },
             )
         if (!messages.insertMessage(row, incoming = true, envelopeGuid = guid)) return ReceiveResult.Duplicate
+        shareKey(source, document.profileKey)
         typing.clear(source)
         sendReceipt(source, ReceiptType.Delivery, listOf(document.timestamp), now)
         if (isOnScreen(conversation.id)) markRead(conversation, now)
@@ -203,10 +212,18 @@ class MessageReceiver(
                 expireAt = text.expireTimerSeconds?.takeIf { it > 0 }?.let { now + it * MILLIS_PER_SECOND },
             )
         if (!messages.insertMessage(row, incoming = true, envelopeGuid = guid)) return ReceiveResult.Duplicate
+        shareKey(source, text.profileKey)
         typing.clear(source)
         sendReceipt(source, ReceiptType.Delivery, listOf(text.timestamp), now)
         if (isOnScreen(conversation.id)) markRead(conversation, now)
         return ReceiveResult.Stored(row.id)
+    }
+
+    private fun shareKey(
+        source: String,
+        key: ProfileKey?,
+    ) {
+        if (key != null && source != selfAci) onProfileKey(source, key)
     }
 
     /** The conversation is on screen: its unread messages are read, and the peer hears so when the setting allows. */

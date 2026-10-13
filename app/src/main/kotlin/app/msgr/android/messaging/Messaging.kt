@@ -12,12 +12,16 @@ import app.msgr.android.keys.dbHoppingStore
 import app.msgr.android.log.MsgrLogger
 import app.msgr.android.net.MsgrBlobs
 import app.msgr.android.net.MsgrHttp
+import app.msgr.android.profile.EncryptedAvatarStore
+import app.msgr.android.profile.ProfileRuntime
 import app.msgr.core.attachments.AttachmentDownloader
 import app.msgr.core.attachments.AttachmentUploader
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.content.Content
 import app.msgr.core.content.Quote
 import app.msgr.core.content.ReceiptType
+import app.msgr.core.discovery.DefaultDiscoveryClient
+import app.msgr.core.discovery.DiscoverabilitySync
 import app.msgr.core.messaging.EnvelopeOutcome
 import app.msgr.core.messaging.EnvelopeProcessor
 import app.msgr.core.messaging.IncomingEnvelope
@@ -32,6 +36,9 @@ import app.msgr.core.messaging.SendResult
 import app.msgr.core.messaging.SettingsMessagingPrefs
 import app.msgr.core.messaging.TypingSender
 import app.msgr.core.messaging.TypingState
+import app.msgr.core.profile.DefaultProfileClient
+import app.msgr.core.profile.ProfileStore
+import app.msgr.core.profile.StoreProfileKeyShare
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -131,6 +138,7 @@ object Messaging {
         val clock: () -> Long = System::currentTimeMillis
         val sender = MessageSender(protocol, MsgrHttp, MsgrLogger)
         val typing = TypingState(clock).also { it.onChange = { typingChanges.update { v -> v + 1 } } }
+        val profiles = profileRuntime(app, db, selfAci, clock)
         val receiver =
             MessageReceiver(
                 protocol,
@@ -142,6 +150,7 @@ object Messaging {
                 clock,
                 { it == visible.value },
                 MsgrLogger,
+                profiles::onProfileKey,
             )
         // MSGR-3.7-ANDROID: the one idempotent door for socket and mailbox envelopes. Guids older than 30 days are
         // pruned once per runtime (each process start, or a reopened database); a failure is logged, never thrown.
@@ -151,8 +160,11 @@ object Messaging {
         scope.launch { guarded("envelope_prune_failed") { protocolWork { processor.pruneOnStart() } } }
         // MSGR-5.4-ANDROID: encrypted uploads are deleted only once their message is sent (the outbox's callback).
         val store = EncryptedAttachmentStore(app)
-        val outbox = Outbox(messages, sender, selfAci, clock, store::deleteOutboxFile)
+        // MSGR-2.8-ANDROID: the first message to each contact carries this account's profile key.
+        val keyShare = StoreProfileKeyShare(profiles.store)
+        val outbox = Outbox(messages, sender, selfAci, clock, keyShare, store::deleteOutboxFile)
         val attachments = attachmentRuntime(app, messages, outbox, store).also { it.downloadPending() }
+        reconcileDiscoverability(db)
         return MessagingRuntime(
             db = db,
             selfAci = selfAci,
@@ -164,6 +176,7 @@ object Messaging {
             processor = processor,
             outbox = outbox,
             attachments = attachments,
+            profiles = profiles,
             typingSender =
             TypingSender(settings, clock) { peer, content ->
                 // Never on the caller's (main) thread: a typing send is HTTP plus protocol-store work.
@@ -201,6 +214,30 @@ object Messaging {
             store = store,
             scope = scope,
         )
+    }
+
+    /**
+     * MSGR-2.8-ANDROID: a find_by_number the server never accepted (chosen before discoverability existed, or a change
+     * that failed) is pushed once per runtime; a failure is logged and the next start retries.
+     */
+    private fun reconcileDiscoverability(db: MsgrDb) {
+        scope.launch {
+            guarded("discoverability_reconcile_failed") {
+                DiscoverabilitySync(DefaultDiscoveryClient(MsgrHttp), db.privacy).reconcile()
+            }
+        }
+    }
+
+    /** The profile runtime over ProfileDao behind the single-writer hop (MSGR-2.8-ANDROID). */
+    private fun profileRuntime(
+        app: Context,
+        db: MsgrDb,
+        selfAci: String,
+        clock: () -> Long,
+    ): ProfileRuntime {
+        val store = dbHopping(ProfileStore::class.java, db.profiles, MsgrDb.dispatcher)
+        val client = DefaultProfileClient(MsgrHttp, selfAci, MsgrLogger)
+        return ProfileRuntime(store, client, MsgrBlobs(), EncryptedAvatarStore(app), selfAci, scope, clock)
     }
 
     /** Runs blocking protocol/outbox [block] on IO under the one protocol lock. */
@@ -257,6 +294,8 @@ class MessagingRuntime internal constructor(
     private val outbox: Outbox,
     /** Photos, files, voice notes and view-once (MSGR-5.4-ANDROID). */
     val attachments: AttachmentRuntime,
+    /** This account's profile and contacts' profiles (MSGR-2.8-ANDROID). */
+    val profiles: ProfileRuntime,
     private val typingSender: TypingSender,
     private val typing: TypingState,
     private val clock: () -> Long,

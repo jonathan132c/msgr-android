@@ -1,0 +1,102 @@
+package app.msgr.android
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.msgr.android.db.MsgrDb
+import app.msgr.core.profile.ProfileKey
+import app.msgr.core.profile.SelfProfile
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+
+/**
+ * msgr.db's profile tables through ProfileDao (MSGR-2.8-ANDROID): migration 0007 applies on SQLCipher, the profile key
+ * is generated once at the first open and survives a reopen, and a contact's name, username or number retitles their
+ * direct conversation — which is what the chat list's initials are drawn from.
+ */
+@RunWith(AndroidJUnit4::class)
+class ProfileDaoTest {
+    @get:Rule
+    val rules: RuleChain = RuleChain.outerRule(SeededCredentialsRule()).around(FreshMsgrDbRule())
+
+    private fun db(): MsgrDb = runBlocking { withContext(MsgrDb.dispatcher) { MsgrDb.get(targetContext()) } }
+
+    /** Runs [block] on the single-writer dispatcher; the database is opened first, outside it, so nothing nests. */
+    private fun <T> onDb(block: (MsgrDb) -> T): T {
+        val db = db()
+        return runBlocking { withContext(MsgrDb.dispatcher) { block(db) } }
+    }
+
+    @Test
+    fun theProfileKeyIsGeneratedAtFirstOpenAndStableAcrossAReopen() {
+        val first = onDb { it.profiles.selfProfileKey() }
+
+        closeMsgrDb()
+        val again = onDb { it.profiles.selfProfileKey() }
+
+        assertEquals("profile key after reopen", first, again)
+        assertEquals("profile key size", ProfileKey.SIZE, first.bytes().size)
+    }
+
+    @Test
+    fun aContactsTitleFollowsNameThenUsernameThenNumberAndRetitlesTheConversation() = runBlocking {
+        val conversations = db().conversations
+        val id = conversations.createOrOpenDirect(PEER)
+        assertEquals("title before anything is known", PEER, conversations.conversation(id).first()?.title)
+
+        onDb { it.profiles.recordDiscovered(PEER, "+15555550100", 1L) }
+        assertEquals("title with a number", "+15555550100", conversations.conversation(id).first()?.title)
+        onDb { it.profiles.recordUsername(PEER, "ada.07") }
+        assertEquals("title with a username", "ada.07", conversations.conversation(id).first()?.title)
+        onDb { it.profiles.setContactProfile(PEER, "Ada Lovelace", null, null, 2L) }
+        assertEquals("title with a name", "Ada Lovelace", conversations.conversation(id).first()?.title)
+    }
+
+    @Test
+    fun aNewConversationWithAKnownContactStartsWithTheirTitle() = runBlocking {
+        db().profiles.recordUsernameAsync(PEER, "ada.07")
+
+        val id = db().conversations.createOrOpenDirect(PEER)
+
+        assertEquals("new conversation title", "ada.07", db().conversations.conversation(id).first()?.title)
+    }
+
+    @Test
+    fun keysAndKeySharesRoundTrip() {
+        val key = ProfileKey.generate()
+
+        val changed = onDb { it.profiles.setContactProfileKey(PEER, key) }
+        val unchanged = onDb { it.profiles.setContactProfileKey(PEER, key) }
+        val needsBefore = onDb { it.profiles.needsKeyShare(PEER) }
+        onDb { it.profiles.markKeyShared(PEER) }
+        closeMsgrDb()
+
+        assertTrue("first key store reported no change", changed)
+        assertFalse("same key reported a change", unchanged)
+        assertTrue("a new contact did not need the key", needsBefore)
+        assertFalse("key share forgotten after reopen", onDb { it.profiles.needsKeyShare(PEER) })
+        assertEquals("stored key", key, onDb { it.profiles.contact(PEER)?.profileKey })
+    }
+
+    @Test
+    fun theSelfProfileIsStoredAndReEmitted() = runBlocking {
+        val profile = SelfProfile("Ada", "Engines", "avatars/$SELF/AAAAAAAAAAAAAAAAAAAAAA", "x")
+
+        onDb { it.profiles.setSelfProfile(profile) }
+
+        assertEquals("self profile", profile, db().profiles.self.first())
+        assertNotNull("profile key after a profile write", onDb { it.profiles.selfProfileKey() })
+    }
+
+    private companion object {
+        const val PEER = "7c9e2b4d-1a3f-4e5b-8c6d-0f1e2a3b4c5d"
+        const val SELF = "2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f"
+    }
+}

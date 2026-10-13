@@ -1,5 +1,6 @@
 package app.msgr.core.content
 
+import app.msgr.core.profile.ProfileKey
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -80,6 +81,25 @@ class ContentSchemaVectorsTest {
                     ),
                     expireTimerSeconds = 604_800,
                 ),
+            "text-profile-key" to Content.Text(T0, "hi", profileKey = PROFILE_KEY),
+            "attachment-profile-key" to
+                Content.Attachment(
+                    T0,
+                    listOf(
+                        AttachmentPointer(
+                            attachmentId = "5b0e4c1a-2f3d-4e6a-9b8c-7d1e0f2a3b4c",
+                            key = filler(0x11, 32),
+                            nonce = filler(0x22, 12),
+                            digest = filler(0x33, 32),
+                            size = 48_213,
+                            contentType = "image/jpeg",
+                            width = 1600,
+                            height = 1200,
+                        ),
+                    ),
+                    expireTimerSeconds = 604_800,
+                    profileKey = PROFILE_KEY,
+                ),
             "unknown-kind" to Content.Unsupported("hologram"),
             "future-version" to Content.Unsupported("text"),
             "missing-body" to Content.Unsupported("text"),
@@ -134,6 +154,9 @@ class ContentSchemaVectorsTest {
             byte: Int,
             size: Int,
         ): ByteArray = ByteArray(size) { byte.toByte() }
+
+        /** MSGR-2.8-ANDROID's filler profile key: 32 bytes of 0x44. */
+        val PROFILE_KEY = checkNotNull(ProfileKey.of(filler(0x44, 32)))
 
         val FENCE = Regex("```json ([^\\n]*vector=[^\\n]*)\\n(.*?)\\n```", RegexOption.DOT_MATCHES_ALL)
         const val T0 = 1_700_000_000_000L

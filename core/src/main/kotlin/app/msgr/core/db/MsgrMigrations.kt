@@ -112,7 +112,25 @@ object MsgrMigrations {
             )
         }
 
+    /**
+     * 0007 (MSGR-2.8-ANDROID): profiles. `profile_self` is this account's one row — the 32-byte profile key (generated
+     * in code at the first open, never seeded here) and the profile as last published. `contacts` is one row per known
+     * account: the profile key they shared and the profile it opened, the username and the address-book number they
+     * were found by (local only, never uploaded), and `key_shared` once this device's own key reached them.
+     */
+    val PROFILES =
+        Migration(7) { db ->
+            listOf(
+                """CREATE TABLE profile_self (
+                    id INTEGER PRIMARY KEY CHECK(id = 1), profile_key BLOB NOT NULL, name TEXT, about TEXT,
+                    avatar_key TEXT, avatar_file TEXT, updated_at INT)""",
+                """CREATE TABLE contacts (
+                    aci TEXT PRIMARY KEY, profile_key BLOB, name TEXT, about TEXT, avatar_file TEXT, username TEXT,
+                    e164 TEXT, discovered_at INT, fetched_at INT, key_shared INT NOT NULL DEFAULT 0)""",
+            ).forEach { db.execSQL(it) }
+        }
+
     /** Every migration, in order; what the app's database opens with. */
     val ALL: List<Migration> =
-        listOf(PROTOCOL_STORES, CONVERSATIONS, SETTINGS, MESSAGES, PROCESSED_ENVELOPES, ATTACHMENTS)
+        listOf(PROTOCOL_STORES, CONVERSATIONS, SETTINGS, MESSAGES, PROCESSED_ENVELOPES, ATTACHMENTS, PROFILES)
 }

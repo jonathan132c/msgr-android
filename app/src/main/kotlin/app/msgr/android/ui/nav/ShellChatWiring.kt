@@ -22,13 +22,18 @@ import app.msgr.android.log.MsgrLogger
 import app.msgr.android.net.MsgrHttp
 import app.msgr.android.ui.chatlist.NewMessageSheet
 import app.msgr.android.ui.chatlist.rememberConversationDao
+import app.msgr.android.ui.contacts.FindContactsRoute
 import app.msgr.android.ui.privacy.NavRow
 import app.msgr.android.ui.privacy.PrivacyRoute
 import app.msgr.android.ui.privacy.PrivacyTags
+import app.msgr.android.ui.profile.ProfileRoute
+import app.msgr.android.ui.profile.ProfileTags
 import app.msgr.android.ui.username.UsernameRoute
 import app.msgr.core.settings.Settings
 import app.msgr.core.username.DefaultUsernameClient
 import app.msgr.core.username.UsernameClient
+import app.msgr.core.username.UsernameResult
+import app.msgr.core.username.UsernameRules
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -37,11 +42,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 // Shell pieces added by MSGR-3.5-ANDROID (the New-message flow, conversation routing), MSGR-3.8-ANDROID (the
-// privacy settings and the block_screenshots read they feed) and MSGR-3.9-ANDROID (the Settings → Username route).
+// privacy settings and the block_screenshots read they feed), MSGR-3.9-ANDROID (the Settings → Username route) and
+// MSGR-2.8-ANDROID (Settings → Profile, and Find contacts from the New-message sheet).
 
 /**
  * The New-message sheet wired to msgr.db and the username lookup (MSGR-3.9-ANDROID): a resolved username — or, in a
- * debug build, a raw aci — opens (or creates) its direct conversation. The lookup runs on [io].
+ * debug build, a raw aci — opens (or creates) its direct conversation. The lookup runs on [io]. A resolved username is
+ * recorded as the contact's fallback title (MSGR-2.8-ANDROID) before the conversation opens, and "Find contacts" opens
+ * address-book discovery.
  */
 @Composable
 internal fun NewConversation(
@@ -52,6 +60,7 @@ internal fun NewConversation(
 ) {
     val dao = rememberConversationDao()
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current.applicationContext
     NewMessageSheet(
         acceptAci = BuildConfig.DEBUG,
         onDismiss = onClose,
@@ -65,8 +74,49 @@ internal fun NewConversation(
                 navController.openConversation(id)
             }
         },
-        resolveUsername = { name -> withContext(io) { usernameClient.resolve(name) } },
+        resolveUsername = { name ->
+            withContext(io) { usernameClient.resolve(name) }.also { result ->
+                val aci = (result as? UsernameResult.Success)?.value
+                if (aci != null) recordUsername(context, aci, UsernameRules.canonical(name))
+            }
+        },
+        onFindContacts = {
+            onClose()
+            navController.navigate(MsgrRoutes.FIND_CONTACTS)
+        },
     )
+}
+
+/** Records [username] as [aci]'s fallback title; a failure only leaves the title as the aci, so it is logged. */
+private suspend fun recordUsername(
+    context: Context,
+    aci: String,
+    username: String,
+) {
+    try {
+        val db = withContext(MsgrDb.dispatcher) { MsgrDb.get(context) }
+        db.profiles.recordUsernameAsync(aci, username)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (
+        // detekt TooGenericExceptionCaught: any SQLCipher or Keystore failure is reported the same way.
+        @Suppress("TooGenericExceptionCaught") e: Exception,
+    ) {
+        MsgrLogger.error(SETTINGS_LOG_TAG, "username_record_failed", e)
+    }
+}
+
+/** Find contacts (MSGR-2.8-ANDROID), registered inside [MsgrShell]'s NavHost; a match opens its conversation. */
+internal fun NavGraphBuilder.contactsDestinations(navController: NavHostController) {
+    composable(MsgrRoutes.FIND_CONTACTS) {
+        FindContactsRoute(
+            onBack = { navController.popBackStack() },
+            onOpenConversation = { id ->
+                navController.popBackStack()
+                navController.openConversation(id)
+            },
+        )
+    }
 }
 
 /**
@@ -113,10 +163,15 @@ internal fun NavHostController.openConversation(id: String) {
     navigate(MsgrRoutes.CONVERSATION.replace("{${MsgrRoutes.CONVERSATION_ARG}}", Uri.encode(id)))
 }
 
-/** The Settings tab and its Settings → Privacy → Username destinations, registered inside [MsgrShell]'s NavHost. */
+/** The Settings tab and its Profile and Privacy → Username destinations, registered inside [MsgrShell]'s NavHost. */
 internal fun NavGraphBuilder.settingsDestinations(navController: NavHostController) {
     composable(MsgrRoutes.SETTINGS) {
         TabTitleScreen(TopLevelTab.Settings.label) {
+            NavRow(
+                label = stringResource(R.string.settings_profile_row),
+                onClick = { navController.navigate(MsgrRoutes.SETTINGS_PROFILE) },
+                modifier = Modifier.testTag(ProfileTags.SETTINGS_PROFILE_ROW),
+            )
             NavRow(
                 label = stringResource(R.string.settings_privacy_row),
                 onClick = { navController.navigate(MsgrRoutes.SETTINGS_PRIVACY) },
@@ -134,5 +189,9 @@ internal fun NavGraphBuilder.settingsDestinations(navController: NavHostControll
     // "Back to privacy" pops back to the Privacy screen, like the system Back.
     composable(MsgrRoutes.SETTINGS_USERNAME) {
         UsernameRoute(onBack = { navController.popBackStack() })
+    }
+    // "Back to settings" pops back to the Settings tab, like the system Back.
+    composable(MsgrRoutes.SETTINGS_PROFILE) {
+        ProfileRoute(onBack = { navController.popBackStack() })
     }
 }

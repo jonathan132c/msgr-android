@@ -1,5 +1,6 @@
 package app.msgr.core.content
 
+import app.msgr.core.profile.ProfileKey
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -222,6 +223,52 @@ class ContentCodecTest {
         printed.forEach {
             assertTrue("secret" !in it && key !in it && "[B@" !in it, "toString leaked pointer data: $it")
         }
+    }
+
+    @Test
+    fun `a profile key is written last as padded standard base64 and read back on text and attachment`() {
+        val key = checkNotNull(ProfileKey.of(ByteArray(32) { 0x44 }))
+        val text = Content.Text(T0, "hi", expireTimerSeconds = 60, profileKey = key)
+        val attachment = Content.Attachment(T0, listOf(pointer()), profileKey = key)
+
+        val written = json(text)
+        assertTrue(
+            written.endsWith(""","expireTimerSeconds":60,"profileKey":"${key.toBase64()}"}"""),
+            "profileKey is not the last field: $written",
+        )
+        listOf(text, attachment).forEach { content ->
+            val decoded = ContentCodec.decode(ContentCodec.encode(content))
+            assertEquals(content, decoded, "${content::class.simpleName} decoded as $decoded")
+        }
+    }
+
+    @Test
+    fun `a malformed profile key is dropped and the message still reads`() {
+        listOf("", "not base64!", "REREREREREREREREREREREREREREREREREREREREQ=", "AAAA").forEach { bad ->
+            val document = """{"v":1,"kind":"text","timestamp":$T0,"body":"hi","profileKey":"$bad"}"""
+
+            val decoded = ContentCodec.decodeJson(document)
+
+            assertEquals(Content.Text(T0, "hi"), decoded, "profileKey '$bad' decoded as $decoded")
+        }
+        val numeric = ContentCodec.decodeJson("""{"v":1,"kind":"text","timestamp":$T0,"body":"hi","profileKey":7}""")
+        assertEquals(Content.Text(T0, "hi"), numeric, "a numeric profileKey decoded as $numeric")
+    }
+
+    @Test
+    fun `a document without a profile key decodes exactly as before`() {
+        val decoded = ContentCodec.decodeJson("""{"v":1,"kind":"text","timestamp":$T0,"body":"hi"}""")
+
+        assertEquals(null, (decoded as? Content.Text)?.profileKey, "decoded $decoded")
+        assertEquals(Content.Text(T0, "hi"), decoded, "decoded $decoded")
+    }
+
+    @Test
+    fun `a document carrying a profile key never prints it`() {
+        val key = checkNotNull(ProfileKey.of(ByteArray(32) { 0x44 }))
+        val printed = listOf(Content.Text(T0, "hi", profileKey = key).toString(), key.toString())
+
+        printed.forEach { assertTrue(key.toBase64() !in it && "[B@" !in it, "toString leaked the profile key: $it") }
     }
 
     private companion object {

@@ -29,6 +29,12 @@ class ConversationDao internal constructor(
 ) {
     private val version = MutableStateFlow(0L)
 
+    /**
+     * The title a NEW direct conversation with an account starts with (MSGR-2.8-ANDROID: ProfileDao's ContactTitle
+     * result when the account is already known), else its aci. MsgrDb sets it once, right after construction.
+     */
+    internal var titleFor: (peerAci: String) -> String? = { null }
+
     /** Every conversation, pinned first and then most recent first; re-emitted after every write. */
     val conversations: Flow<List<ConversationRow>> = version.map { onDb { sql.queryConversations() } }
 
@@ -89,8 +95,8 @@ class ConversationDao internal constructor(
     suspend fun delete(id: String) = write { sql.execSQL("DELETE FROM conversations WHERE id = ?", arrayOf<Any?>(id)) }
 
     /**
-     * The id of the direct conversation with [peerAci], creating it (titled with the aci until a profile name
-     * exists) when there is none. One direct conversation per peer: a second call opens the first.
+     * The id of the direct conversation with [peerAci], creating it (titled by [titleFor], else the aci, until a
+     * profile name exists) when there is none. One direct conversation per peer: a second call opens the first.
      */
     suspend fun createOrOpenDirect(peerAci: String): String = write { directConversationNow(peerAci, clock()).id }
 
@@ -125,7 +131,7 @@ class ConversationDao internal constructor(
         sql.execSQL(
             """INSERT INTO conversations (id, kind, peer_aci, title, last_message_at, request)
                 VALUES (?, ?, ?, ?, ?, ?)""",
-            arrayOf<Any?>(id, ConversationKind.Direct.sql, peerAci, peerAci, now, request.asInt()),
+            arrayOf<Any?>(id, ConversationKind.Direct.sql, peerAci, titleFor(peerAci) ?: peerAci, now, request.asInt()),
         )
         changed()
         return checkNotNull(conversationNow(id)) { "conversation vanished after insert" }
@@ -171,6 +177,21 @@ class ConversationDao internal constructor(
         seconds: Int,
     ) {
         sql.execSQL("UPDATE conversations SET expire_timer_seconds = ? WHERE id = ?", arrayOf<Any?>(seconds, id))
+        changed()
+    }
+
+    /**
+     * Retitles the direct conversation with [peerAci] (MSGR-2.8-ANDROID: ProfileDao, when a contact's decrypted name,
+     * username or number changes); a no-op when there is none. Call on [MsgrDb.dispatcher].
+     */
+    internal fun retitleDirectNow(
+        peerAci: String,
+        title: String,
+    ) {
+        sql.execSQL(
+            "UPDATE conversations SET title = ? WHERE kind = ? AND peer_aci = ?",
+            arrayOf<Any?>(title, ConversationKind.Direct.sql, peerAci),
+        )
         changed()
     }
 

@@ -9,6 +9,8 @@ import app.msgr.core.keys.PreKeyUploadResult
 import app.msgr.core.keys.SignedKeyBody
 import app.msgr.core.keys.UploadKeysRequest
 import app.msgr.core.log.Logger
+import app.msgr.core.profile.ProfileKey
+import app.msgr.core.profile.ProfileKeyShare
 import app.msgr.core.registration.HttpMethod
 import app.msgr.core.registration.HttpRequest
 import app.msgr.core.registration.HttpResponse
@@ -405,6 +407,10 @@ class Party(
     identity: IdentityKeyPair = IdentityKeyPair.generate(),
     prefs: MessagingPrefs = object : MessagingPrefs {},
     val logger: RecordingLogger = RecordingLogger(),
+    /** MSGR-2.8-ANDROID: shares this device's profile key in first messages; none unless a test passes one. */
+    profileKeys: ProfileKeyShare? = null,
+    /** MSGR-2.8-ANDROID: a peer's shared profile key. */
+    onProfileKey: (String, ProfileKey) -> Unit = { _, _ -> },
 ) {
     val protocol = TofuInMemorySignalProtocolStore(identity, registrationId)
     val messages = InMemoryMessageStore()
@@ -416,8 +422,8 @@ class Party(
     /** Which conversation is on screen; none unless a test says so. */
     var onScreen: String? = null
     val receiver =
-        MessageReceiver(protocol, messages, sender, typing, prefs, aci, clock, { it == onScreen }, logger)
-    val outbox = Outbox(messages, sender, aci, clock)
+        MessageReceiver(protocol, messages, sender, typing, prefs, aci, clock, { it == onScreen }, logger, onProfileKey)
+    val outbox = Outbox(messages, sender, aci, clock, profileKeys = profileKeys)
 
     init {
         relay.register(aci, deviceId, registrationId)

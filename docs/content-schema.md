@@ -22,12 +22,19 @@ Implementation: `core/src/main/kotlin/app/msgr/core/content/` (`Content`, `Conte
 
 | kind | fields, in order |
 | --- | --- |
-| `text` | `timestamp`, `body`, optional `quote: {timestamp, authorAci, text}`, optional `expireTimerSeconds` |
+| `text` | `timestamp`, `body`, optional `quote: {timestamp, authorAci, text}`, optional `expireTimerSeconds`, optional `profileKey` |
 | `receipt` | `type` (`"delivery"` or `"read"`), `timestamps` (array of ms) |
 | `typing` | `action` (`"started"` or `"stopped"`), `timestamp` |
 | `timerUpdate` | `timestamp`, `expireTimerSeconds` (0 = off) |
 | `sentSync` | `destinationAci`, `timestamp`, `content` (the original document, verbatim, as a nested object) |
-| `attachment` | `timestamp`, `attachments` (non-empty array of pointers, below), optional `expireTimerSeconds` |
+| `attachment` | `timestamp`, `attachments` (non-empty array of pointers, below), optional `expireTimerSeconds`, optional `profileKey` |
+
+`profileKey` (MSGR-2.8-ANDROID; iOS MSGR-2.9-IOS reads and writes the same) is the sender's 32-byte profile key as
+**standard padded base64** (44 characters), written **last**. A sender puts it in the first `text` or `attachment`
+document it sends to each peer (and again on every retry until one is delivered). A reader ignores unknown keys, so an
+older client still renders the message; a `profileKey` that is not valid base64 of exactly 32 bytes is **dropped** and
+the message still reads normally (it never makes the document Unsupported). When group state lands it carries the
+sender's key in this same encoding; Android has no group state yet.
 
 An attachment pointer (MSGR-5.4-ANDROID; iOS MSGR-5.5-IOS reads and writes the same) is an object with, in order:
 `attachmentId` (the server-minted id), `key`, `nonce`, `digest`, `size`, `contentType`, optional `fileName`, optional
@@ -61,6 +68,37 @@ The same contract in MSGR-5.4-ANDROID, MSGR-5.5-IOS, MSGR-9.2-ANDROID and MSGR-9
 Test vector: key = 32 bytes of `0x44`, base nonce = 12 bytes of `0x55`, plaintext = 1 048 676 bytes where byte `n` =
 `n mod 251` → an output of **1 048 708** bytes whose SHA-256 is
 `2692b291c6c5b0079c360ea89925b29d1f16a6d56a636b93fd013b72dc0ddefa` (AttachmentCipherTest checks it).
+
+### Profile encryption
+
+The profile contract (MSGR-2.8-ANDROID, reproduced by MSGR-2.9-IOS;
+`core/src/main/kotlin/app/msgr/core/profile/ProfileCipher.kt`). The server stores and serves only these ciphertexts
+(`PUT /v1/profile`, `GET /v1/profile/{aci}`, base64 on the wire); the profile key travels only in `profileKey` above.
+The profile never contains a phone number.
+
+1. The **profile key** is 32 random bytes, generated once per account at registration and kept in msgr.db.
+2. Each field has its own key: `HKDF-SHA256(ikm = profile key, salt = none, info = UTF-8 "msgr-profile-v1:" + field,
+   length 32)` — libsignal's `HKDF.deriveSecrets(profileKey, info, 32)` — with field = `name`, `about` or `avatar`.
+3. A field's ciphertext is `0x01` (version) ‖ 12-byte random nonce ‖ AES-256-GCM ciphertext ‖ 16-byte tag.
+4. AAD = UTF-8 field name ‖ `0x00` ‖ the owner's ACI in **lower case**, so a field cannot be replayed as another field
+   or as another account's profile.
+5. `name` and `about` are UTF-8 **zero-padded** to fixed buckets — **128** bytes for `name`, **512** for `about` — so
+   the ciphertext length (157 / 541 bytes) never reveals the text length. Longer text, or text containing U+0000, is
+   refused before any request. A reader strips trailing `0x00` bytes and requires valid UTF-8.
+6. The avatar is the re-encoded JPEG (no location metadata), unpadded, in one GCM message; its ciphertext is at most
+   **1 048 576** bytes (msgr-server `AVATAR_MAX_BYTES`), uploaded through `POST /v1/profile/avatar/upload-url`.
+7. A wrong key, another owner, another field or a changed byte fails the tag: the reader shows the username or number
+   fallback and stores nothing.
+
+Test vector (ProfileCipherTest checks it): profile key = bytes `0x00 0x01 … 0x1f`, owner ACI
+`2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f`, nonce = 12 bytes of `0x77`.
+
+- Field keys: `name` `88f4861d8207fd4d28c0c89f615d7e43b22b8aa3beb91bac9a7626be8ee5ca73`, `about`
+  `7e5e25e0b452abde6b51fe74d787392c05fd213d75e8c8abc9a54d5eb67e8504`, `avatar`
+  `157b25146a807ffb75d67f3e66aa9b9b3728f2563cd42cc30ebdfc7bc69e7013`.
+- `name` = "Rowan" → 157 bytes, SHA-256 `28ff3f4004c862703c8204e9e2152c577a7da3fc56a532417ca48c785039b69c`.
+- `about` = "Coffee first." → 541 bytes, SHA-256 `6b6a2b193179f3d4666e66b3b4d0b5a65f8d677c06a8bc756a402accf55cf5b0`.
+- `avatar` = bytes `ff d8 ff d9` → `01777777777777777777777777967274a5b7a97a9012c8132c22c75cb40e9615a7` (33 bytes).
 
 ## Padding
 
@@ -184,6 +222,24 @@ A 3-second voice note (`audio/mp4` with `duration` in ms) in a chat with a 1-wee
 
 ```json vector=attachment-voice bytes=361 padded=480
 {"v":1,"kind":"attachment","timestamp":1700000000000,"attachments":[{"attachmentId":"9d3c2b1a-0f4e-4d5c-8b7a-6e5f4d3c2b1a","key":"ERERERERERERERERERERERERERERERERERERERERERE=","nonce":"IiIiIiIiIiIiIiIi","digest":"MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM=","size":12288,"contentType":"audio/mp4","duration":3000,"viewOnce":false}],"expireTimerSeconds":604800}
+```
+
+### `text-profile-key`
+
+A first message carrying the sender's profile key (MSGR-2.8-ANDROID; the key is fixed filler, 32 bytes of `0x44`), as
+the last field. 119 bytes of JSON, padded to 160 bytes.
+
+```json vector=text-profile-key bytes=119 padded=160
+{"v":1,"kind":"text","timestamp":1700000000000,"body":"hi","profileKey":"REREREREREREREREREREREREREREREREREREREREREQ="}
+```
+
+### `attachment-profile-key`
+
+The `attachment-photo` pointer as a first message in a chat with a 1-week timer: `profileKey` comes after
+`expireTimerSeconds`. 433 bytes of JSON, padded to 480 bytes.
+
+```json vector=attachment-profile-key bytes=433 padded=480
+{"v":1,"kind":"attachment","timestamp":1700000000000,"attachments":[{"attachmentId":"5b0e4c1a-2f3d-4e6a-9b8c-7d1e0f2a3b4c","key":"ERERERERERERERERERERERERERERERERERERERERERE=","nonce":"IiIiIiIiIiIiIiIi","digest":"MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM=","size":48213,"contentType":"image/jpeg","viewOnce":false,"width":1600,"height":1200}],"expireTimerSeconds":604800,"profileKey":"REREREREREREREREREREREREREREREREREREREREREQ="}
 ```
 
 ## Decode-only vectors

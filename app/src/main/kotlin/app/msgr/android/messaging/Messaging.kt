@@ -121,10 +121,10 @@ object Messaging {
         MsgrHttp.setAuthHeaderSupplier { credentials.load()?.basicAuthHeader() }
         // withStore adopts the identity into key_meta first; the store stays valid past the block (it wraps the
         // process-wide database), and the hopping proxy runs each later call back on the dispatcher.
-        val store = db.withStore { it }
-        val protocol = dbHoppingStore(store, MsgrDb.dispatcher)
+        val protocolStore = db.withStore { it }
+        val protocol = dbHoppingStore(protocolStore, MsgrDb.dispatcher)
         // MSGR-2.6-ANDROID: the per-account verified/flagged view of the same store, hopped the same way.
-        val identities = dbHopping(IdentityVerificationStore::class.java, store, MsgrDb.dispatcher)
+        val identities = dbHopping(IdentityVerificationStore::class.java, protocolStore, MsgrDb.dispatcher)
         val messages = dbHopping(MessageStore::class.java, db.messages, MsgrDb.dispatcher)
         // read_receipts / typing_indicators live in msgr.db's settings table (MSGR-3.8-ANDROID), written by the
         // Privacy screen; followed in a scope this runtime owns, so a replaced runtime stops following its database.

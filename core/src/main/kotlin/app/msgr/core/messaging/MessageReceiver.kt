@@ -150,10 +150,7 @@ class MessageReceiver(
         val now = clock()
         val guid = envelope.guid
         val content = ContentCodec.decode(plaintext)
-        val after = protocol.getIdentity(address)?.serialize()
-        if (before != null && after != null && !before.contentEquals(after)) {
-            onIdentityChanged(source, after, wasVerified, content.sentAt(envelope.timestamp, now), now)
-        }
+        checkIdentity(source, address, before, wasVerified, content.sentAt(envelope.timestamp, now), now)
         return when (content) {
             is Content.Text -> onText(source, content, now, guid)
             is Content.Receipt -> onReceipt(source, content)
@@ -165,6 +162,26 @@ class MessageReceiver(
             is Content.SentSync -> onSentSync(source, content, now, guid)
             is Content.Attachment -> onAttachment(source, content, now, guid)
             is Content.Unsupported -> onUnsupported(source, envelope.timestamp, now, guid)
+        }
+    }
+
+    /**
+     * Compares [address]'s identity key now with the one on record [before] the decrypt, and records a change
+     * ([onIdentityChanged]); kept out of [process] so the dispatch stays one flat `when`.
+     */
+    // detekt LongParameterList: the per-envelope facts process() already holds; bundling them adds a type for one call.
+    @Suppress("LongParameterList")
+    private fun checkIdentity(
+        source: String,
+        address: SignalProtocolAddress,
+        before: ByteArray?,
+        wasVerified: Boolean,
+        sentAt: Long,
+        now: Long,
+    ) {
+        val after = protocol.getIdentity(address)?.serialize()
+        if (before != null && after != null && !before.contentEquals(after)) {
+            onIdentityChanged(source, after, wasVerified, sentAt, now)
         }
     }
 

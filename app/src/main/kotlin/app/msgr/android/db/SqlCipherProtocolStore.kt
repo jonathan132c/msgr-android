@@ -32,7 +32,7 @@ import java.util.UUID
  * kyber_prekeys row with last_resort = 1 — columns Migration 0001 already created.
  *
  * Remote identities follow :core's [TofuTrustPolicy], the same policy the in-memory store uses — including the
- * verified flag of migration 0006 (MSGR-2.6-ANDROID, [IdentityVerificationStore]): every new-or-changed-key write goes
+ * verified flag of migration 0007 (MSGR-2.6-ANDROID, [IdentityVerificationStore]): every new-or-changed-key write goes
  * through writeIdentity, which sets verified by [TofuTrustPolicy.verifiedAfterWrite]. Production code
  * reaches this store only through [MsgrDb.withStore], i.e. on the single-writer dispatcher. No method logs: a
  * record or key has no path to the Logger (whose API takes event names only).

@@ -102,4 +102,9 @@ class MessagePreviewTest {
         assertEquals("Unsupported message", line(row(MessageKind.Unsupported)), "unsupported")
         assertNull(MessagePreview.of(row(MessageKind.TimerUpdate, body = "60"), null), "timer change")
     }
+
+    @Test
+    fun `a safety-number change notice has no preview`() {
+        assertNull(MessagePreview.of(row(MessageKind.SafetyNumberChange), "Mara"), "safety-number notice")
+    }
 }

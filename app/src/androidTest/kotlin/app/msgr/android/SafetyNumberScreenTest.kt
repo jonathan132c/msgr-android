@@ -36,11 +36,17 @@ import java.util.Base64
 class SafetyNumberScreenTest {
     private val compose = createAndroidComposeRule<ComponentActivity>()
 
+    // The database is reset BEFORE the credentials are seeded, never after. The previous test's runtime leaves
+    // background work (pre-key refresh, outbox, envelope prune) running; when the seeded identity sat in the
+    // preferences while the old msgr.db was still open, that work's withStore adopted it into the OLD database and
+    // removed it from the preferences, the reset then deleted that database, and this test's msgr.db opened with no
+    // identity in key_meta: safetyNumber failed and the digits never appeared (the AC2 flake). Seeded last, the
+    // identity can only be adopted into the database this test uses.
     @get:Rule
     val rules: RuleChain =
         RuleChain
-            .outerRule(SeededCredentialsRule())
-            .around(FreshMsgrDbRule())
+            .outerRule(FreshMsgrDbRule())
+            .around(SeededCredentialsRule())
             .around(FreshSettingsRule())
             .around(compose)
 
@@ -149,6 +155,24 @@ class SafetyNumberScreenTest {
 
         compose.awaitNode(hasTestTag(SafetyNumberTags.MISMATCH))
         assertTrue("a mismatching scan changed verified (was true)", isVerified())
+    }
+
+    @Test
+    fun cancelClosesTheViewfinderAndScanCanBeTappedAgain() {
+        show()
+
+        compose.onNodeWithTag(SafetyNumberTags.SCAN).performClick()
+        compose.awaitNode(hasTestTag(SafetyNumberTags.SCAN_CANCEL))
+        compose.onNodeWithTag(SafetyNumberTags.SCAN).assertDoesNotExist()
+
+        compose.onNodeWithTag(SafetyNumberTags.SCAN_CANCEL).performClick()
+        compose.awaitNode(hasTestTag(SafetyNumberTags.SCAN))
+        compose.onNodeWithTag(SafetyNumberTags.SCAN_CANCEL).assertDoesNotExist()
+        compose.onNodeWithTag(SafetyNumberTags.MATCH).assertDoesNotExist()
+        compose.onNodeWithTag(SafetyNumberTags.MISMATCH).assertDoesNotExist()
+
+        scan(marasCode)
+        compose.awaitNode(hasTestTag(SafetyNumberTags.MATCH))
     }
 
     @Test

@@ -17,8 +17,14 @@ object SafetyNumberTags {
     /** The camera viewfinder, while scanning. */
     const val SCANNER = "safety.scanner"
 
+    /** "Cancel" under the viewfinder, while scanning: back to the Scan button. */
+    const val SCAN_CANCEL = "safety.scanCancel"
+
     /** The explanation shown when the camera permission was refused. */
     const val CAMERA_DENIED = "safety.cameraDenied"
+
+    /** The error shown when the camera could not be started. */
+    const val CAMERA_FAILED = "safety.cameraFailed"
 
     /** The scan result rows. */
     const val MATCH = "safety.match"

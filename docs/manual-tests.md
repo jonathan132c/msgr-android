@@ -207,8 +207,8 @@ Actions:
 
 1. On both devices open the conversation with the other and tap the name in the header: "Verify safety number" opens.
 2. Read the 12 groups aloud: they are identical on both devices.
-3. On A tap **Scan**. Deny the camera prompt: A explains that comparing the 60 digits still works. Tap Scan again
-   (or grant from Settings) and allow it.
+3. On A tap **Scan**. Deny the camera prompt: A explains that comparing the 60 digits still works, with **Cancel**
+   under it. Tap Cancel, then Scan again and allow it (or grant from Settings and return: the viewfinder opens).
 4. Point A's camera at B's QR code. Then point it at A's own code on a screenshot-free second screen (or at any other QR
    code, e.g. a URL).
 5. On A switch **Mark as verified** on; go back: the check badge shows next to B's name in the header and in the chat

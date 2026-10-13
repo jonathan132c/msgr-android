@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -76,6 +77,9 @@ interface SafetyNumberActions {
     /** "Scan" (or "Scan again" after a result). */
     fun onScan()
 
+    /** "Cancel" under the viewfinder: closes it with no result, so "Scan" can be tapped again. */
+    fun onCancelScan()
+
     /** The "Mark as verified" switch moved to [verified]. */
     fun onVerifiedChange(verified: Boolean)
 }
@@ -113,7 +117,13 @@ fun SafetyNumberScreen(
             )
             if (state.groups.isNotEmpty()) Digits(state.groups)
             state.qrPayload?.let { SafetyNumberQrCard(it) }
-            if (state.scan == ScanState.Scanning) scanner() else ScanButton(state.qrPayload != null, actions::onScan)
+            if (state.scan == ScanState.Scanning) {
+                // The viewfinder may be a refusal rationale or a camera error; Cancel is always the way back to Scan.
+                scanner()
+                CancelScanButton(actions::onCancelScan)
+            } else {
+                ScanButton(state.qrPayload != null, actions::onScan)
+            }
             ScanResultRow(state.scan)
         }
         SwitchRow(
@@ -207,15 +217,32 @@ private fun ScanButton(
     }
 }
 
+@Composable
+private fun CancelScanButton(onCancel: () -> Unit) {
+    OutlinedButton(
+        onClick = onCancel,
+        shape = RoundedCornerShape(MsgrDimens.actionButtonCorner),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = MsgrColors.accent),
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = MinTouchTarget)
+            .testTag(SafetyNumberTags.SCAN_CANCEL),
+    ) {
+        Text(text = stringResource(R.string.safety_number_scan_cancel), style = MsgrTypography.bodyStrong)
+    }
+}
+
 /** The result of the last scan, announced politely; nothing before the first scan. */
 @Composable
 private fun ScanResultRow(scan: ScanState) {
-    val (text, tag, color) =
-        when (scan) {
-            ScanState.Match -> Triple(R.string.safety_number_match, SafetyNumberTags.MATCH, MsgrColors.accent)
-            ScanState.Mismatch -> Triple(R.string.safety_number_mismatch, SafetyNumberTags.MISMATCH, MsgrColors.warn)
-            else -> return
-        }
+    val match = scan == ScanState.Match
+    if (!match && scan != ScanState.Mismatch) return
+    val text = if (match) R.string.safety_number_match else R.string.safety_number_mismatch
+    val tag = if (match) SafetyNumberTags.MATCH else SafetyNumberTags.MISMATCH
+    val color = if (match) MsgrColors.accent else MsgrColors.warn
+    // A mismatch never shows the shield's check stroke: a cross says "do not match" without relying on color.
+    val icon = if (match) ConversationIcons.safetyNumber else ConversationIcons.safetyNumberMismatch
     Row(
         modifier =
         Modifier
@@ -225,7 +252,7 @@ private fun ScanResultRow(scan: ScanState) {
         horizontalArrangement = Arrangement.spacedBy(MsgrDimens.systemRowGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(imageVector = ConversationIcons.safetyNumber, contentDescription = null, tint = color)
+        Icon(imageVector = icon, contentDescription = null, tint = color)
         Text(text = stringResource(text), style = MsgrTypography.bodyStrong, color = color)
     }
 }

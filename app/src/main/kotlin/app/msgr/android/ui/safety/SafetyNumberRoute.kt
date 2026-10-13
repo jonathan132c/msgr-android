@@ -70,6 +70,10 @@ fun SafetyNumberRoute(
                 if (info != null) scan = ScanState.Scanning
             }
 
+            override fun onCancelScan() {
+                if (scan == ScanState.Scanning) scan = ScanState.Idle
+            }
+
             override fun onVerifiedChange(verified: Boolean) {
                 val ready = runtime
                 val aci = peer

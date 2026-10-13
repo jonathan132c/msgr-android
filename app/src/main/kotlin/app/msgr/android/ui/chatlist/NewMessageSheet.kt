@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -34,6 +35,9 @@ import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.core.chatlist.NewMessageInput
 import app.msgr.core.chatlist.NewMessageTarget
+import app.msgr.core.username.UsernameFailure
+import app.msgr.core.username.UsernameResult
+import kotlinx.coroutines.launch
 
 /** The accent "New message" FAB from the Main artboard (56dp, above the tab bar). */
 @Composable
@@ -50,9 +54,11 @@ fun NewMessageFab(onClick: () -> Unit) {
 }
 
 /**
- * The New-message sheet: one field taking a username or an E.164 number. Resolving either to an account needs the
- * server (MSGR-3.9-ANDROID), so until then they answer "not available yet"; when [acceptAci] is true — debug builds
- * only — a raw account id opens (or creates) the direct conversation through [onOpenAci].
+ * The New-message sheet: one field taking a username or an E.164 number. A username ("rowan.42") is looked up through
+ * [resolveUsername] (MSGR-3.9-ANDROID): a match opens (or creates) the direct conversation with that account through
+ * [onOpenAci], no match reads "No one has that username". Finding people by number needs server discoverability, so a
+ * number still answers "not available yet". When [acceptAci] is true — debug builds only — a raw account id opens its
+ * conversation directly.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,16 +66,26 @@ fun NewMessageSheet(
     acceptAci: Boolean,
     onDismiss: () -> Unit,
     onOpenAci: (String) -> Unit,
+    resolveUsername: suspend (String) -> UsernameResult<String?>,
 ) {
     // Not saveable: the field holds a person's number or name and stays out of the instance-state bundle.
     var input by remember { mutableStateOf("") }
-    var unavailable by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<Int?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val submit: () -> Unit = {
-        val target = NewMessageInput.parse(input)
-        if (acceptAci && target is NewMessageTarget.Aci) {
-            onOpenAci(target.aci)
-        } else {
-            unavailable = true
+        when (val target = NewMessageInput.parse(input)) {
+            is NewMessageTarget.Aci ->
+                if (acceptAci) onOpenAci(target.aci) else problem = R.string.chat_list_new_message_unavailable
+            is NewMessageTarget.Username -> {
+                busy = true
+                problem = null
+                scope.launch {
+                    problem = lookUp(target.username, resolveUsername, onOpenAci)
+                    busy = false
+                }
+            }
+            else -> problem = R.string.chat_list_new_message_unavailable
         }
     }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MsgrColors.surface) {
@@ -92,7 +108,7 @@ fun NewMessageSheet(
                 value = input,
                 onValueChange = {
                     input = it
-                    unavailable = false
+                    problem = null
                 },
                 label = { Text(stringResource(label)) },
                 singleLine = true,
@@ -100,16 +116,34 @@ fun NewMessageSheet(
                 textStyle = MsgrTypography.body,
                 modifier = Modifier.fillMaxWidth().testTag(ChatListTags.NEW_MESSAGE_FIELD),
             )
-            if (unavailable) {
-                Text(
-                    text = stringResource(R.string.chat_list_new_message_unavailable),
-                    style = MsgrTypography.caption,
-                    color = MsgrColors.warn,
-                )
-            }
-            StartButton(enabled = input.isNotBlank(), onClick = submit)
+            problem?.let { ProblemLine(it) }
+            StartButton(enabled = input.isNotBlank() && !busy, onClick = submit)
         }
     }
+}
+
+/** Resolves [username]: on a match opens its conversation and returns null, otherwise the problem to show. */
+private suspend fun lookUp(
+    username: String,
+    resolveUsername: suspend (String) -> UsernameResult<String?>,
+    onOpenAci: (String) -> Unit,
+): Int? = when (val result = resolveUsername(username)) {
+    is UsernameResult.Success -> {
+        val aci = result.value
+        if (aci != null) onOpenAci(aci)
+        if (aci != null) null else R.string.chat_list_new_message_no_user
+    }
+    is UsernameFailure -> R.string.chat_list_new_message_lookup_failed
+}
+
+@Composable
+private fun ProblemLine(problem: Int) {
+    Text(
+        text = stringResource(problem),
+        style = MsgrTypography.caption,
+        color = MsgrColors.warn,
+        modifier = Modifier.testTag(ChatListTags.NEW_MESSAGE_PROBLEM),
+    )
 }
 
 @Composable

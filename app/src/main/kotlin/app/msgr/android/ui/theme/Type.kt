@@ -145,6 +145,23 @@ object MsgrTypography {
             letterSpacing = 0.6.sp,
         )
 
+    /** The username field and its discriminator chip (MSGR-3.9-ANDROID): JetBrains Mono 500, 18sp. */
+    val monoField =
+        TextStyle(
+            fontFamily = JetBrainsMono,
+            fontWeight = FontWeight.Medium,
+            fontSize = 18.sp,
+        )
+
+    /** The warning card's text (MSGR-3.9-ANDROID): Hanken 400, 14sp, 1.4 line height. */
+    val warning =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.Normal,
+            fontSize = 14.sp,
+            lineHeight = 19.6.sp,
+        )
+
     /** Codes, safety numbers, usernames: JetBrains Mono 500, 14sp. */
     val mono =
         TextStyle(

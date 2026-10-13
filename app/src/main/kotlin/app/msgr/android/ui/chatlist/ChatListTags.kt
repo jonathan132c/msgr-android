@@ -6,6 +6,9 @@ object ChatListTags {
     const val LIST = "chatlist.list"
     const val NEW_MESSAGE_FIELD = "chatlist.newMessage.field"
 
+    /** The New-message sheet's inline problem line (not found, lookup failed, not available yet). */
+    const val NEW_MESSAGE_PROBLEM = "chatlist.newMessage.problem"
+
     /** The message-request banner card, so a test can measure it against its own text. */
     const val REQUEST_BANNER = "chatlist.requestBanner"
 

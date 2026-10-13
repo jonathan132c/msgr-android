@@ -18,6 +18,8 @@ class MsgrColorsTest {
             "accent" to (MsgrColors.accent to 0xFFC8F169),
             "onAccent" to (MsgrColors.onAccent to 0xFF111A00),
             "warn" to (MsgrColors.warn to 0xFFFFB199),
+            // The Username artboard's warning card (MSGR-3.9-ANDROID).
+            "warnSurface" to (MsgrColors.warnSurface to 0xFF2A1A14),
         )
 
     @Test
@@ -37,8 +39,8 @@ class MsgrColorsTest {
     }
 
     @Test
-    fun `all nine canvas colors are tokens`() {
-        assertEquals(9, expected.size, "palette entries: ${expected.keys}")
+    fun `all ten canvas colors are tokens`() {
+        assertEquals(10, expected.size, "palette entries: ${expected.keys}")
     }
 
     @Test

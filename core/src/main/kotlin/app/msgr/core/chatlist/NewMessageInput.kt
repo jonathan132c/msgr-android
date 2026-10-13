@@ -14,7 +14,10 @@ sealed interface NewMessageTarget {
         val e164: String,
     ) : NewMessageTarget
 
-    /** Anything else without spaces; username lookup is MSGR-3.9-ANDROID. */
+    /**
+     * Anything else without spaces; resolved to an account through UsernameClient.resolve (MSGR-3.9-ANDROID), which
+     * answers "nobody" for anything that is not a `nickname.NN` username.
+     */
     data class Username(
         val username: String,
     ) : NewMessageTarget

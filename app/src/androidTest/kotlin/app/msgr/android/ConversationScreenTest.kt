@@ -18,6 +18,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -110,8 +111,8 @@ class ConversationScreenTest {
         compose.onNodeWithText("Disappears after 1 week").assertIsDisplayed()
         compose.onNodeWithText("1 of 3", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Pinned: Meet at the east entrance, 6 pm").assertExists()
-        compose.onNodeWithText("You set disappearing messages to 1 week").assertIsDisplayed()
-        compose.onNodeWithText("Edited · 14:02 · Read").assertIsDisplayed()
+        compose.onNodeWithText("You set disappearing messages to 1 week").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Edited · 14:02 · Read").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Mara is typing").assertIsDisplayed()
         compose.onNodeWithText("Message").assertIsDisplayed()
         compose.onNodeWithContentDescription("Verified").assertIsDisplayed()
@@ -207,7 +208,7 @@ class ConversationRouteTest {
             compose.awaitNode(hasText("Disappears after 1 week"))
             compose.awaitNode(hasText("Call me when you're free"))
             compose.onNode(heading("Mara Okafor")).assertIsDisplayed()
-            compose.onNode(hasText("You set disappearing messages to 1 week")).assertIsDisplayed()
+            compose.onNode(hasText("You set disappearing messages to 1 week")).performScrollTo().assertIsDisplayed()
             var secure = false
             scenario.onActivity { secure = it.secure() }
             assertEquals("conversation: FLAG_SECURE", true, secure)

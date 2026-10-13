@@ -104,7 +104,7 @@ class UsernameFlowTest {
             )
 
             // Back to privacy: the row still reads the username, and the flag is released with the screen.
-            compose.onNode(hasContentDescription("Back to privacy")).performClick()
+            compose.onNode(hasContentDescription("Back to privacy")).performScrollTo().performClick()
             compose.awaitNode(heading("Privacy"))
             compose.awaitNode(hasTestTag(PrivacyTags.USERNAME) and hasText("rowan.42"))
             compose.waitUntil(ASYNC_TIMEOUT_MS) { !scenario.secure() }
@@ -128,7 +128,7 @@ class UsernameFlowTest {
             assertTrue("DELETE not authenticated", auth)
             assertEquals("stored username", null, runBlocking { privacySettings().username.first() })
 
-            compose.onNode(hasContentDescription("Back to privacy")).performClick()
+            compose.onNode(hasContentDescription("Back to privacy")).performScrollTo().performClick()
             compose.awaitNode(hasTestTag(PrivacyTags.USERNAME) and hasText("None"))
         }
     }

@@ -42,6 +42,7 @@ class SettingsTest {
                 findByNumber = FindByNumber.Everyone,
                 alwaysRelayCalls = false,
                 registrationLock = false,
+                username = null,
             )
         assertEquals(expected, privacy, "defaults $privacy")
         assertEquals(expected, PrivacySettings.DEFAULTS, "DEFAULTS ${PrivacySettings.DEFAULTS}")
@@ -54,6 +55,7 @@ class SettingsTest {
         assertEquals(FindByNumber.Everyone, settings.findByNumber.now(), "find_by_number default")
         assertEquals(false, settings.alwaysRelayCalls.now(), "always_relay_calls default")
         assertEquals(false, settings.registrationLock.now(), "registration_lock default")
+        assertEquals(null, settings.username.now(), "username default")
     }
 
     @Test
@@ -71,6 +73,7 @@ class SettingsTest {
             settings.setFindByNumber(FindByNumber.Nobody)
             settings.setAlwaysRelayCalls(true)
             settings.setRegistrationLock(true)
+            settings.setUsername("rowan.42")
         }
 
         val expectedRows =
@@ -84,6 +87,7 @@ class SettingsTest {
                 "find_by_number" to "nobody",
                 "always_relay_calls" to "true",
                 "registration_lock" to "true",
+                "username" to "rowan.42",
             )
         assertEquals(expectedRows, storage.rows.value, "stored rows ${storage.rows.value}")
         val privacy = settings.privacy.now()
@@ -98,6 +102,7 @@ class SettingsTest {
                 findByNumber = FindByNumber.Nobody,
                 alwaysRelayCalls = true,
                 registrationLock = true,
+                username = "rowan.42",
             ),
             privacy,
             "read back $privacy",
@@ -108,6 +113,20 @@ class SettingsTest {
         runBlocking { settings.setBlockScreenshots(false) }
         assertEquals("false", storage.rows.value["block_screenshots"], "after off: ${storage.rows.value}")
         assertEquals(false, settings.blockScreenshots.now(), "blockScreenshots flow after off")
+
+        runBlocking { settings.setUsername(null) }
+        assertEquals("", storage.rows.value["username"], "after delete: ${storage.rows.value}")
+        assertEquals(null, settings.username.now(), "username flow after delete")
+    }
+
+    @Test
+    fun `a blank or non-canonical stored username reads as none, and a bad one is refused on write`() {
+        listOf("", "rowan", "Rowan.42", "rowan.4", " rowan.42").forEach { stored ->
+            val username = Settings(MapStorage(mapOf("username" to stored))).username.now()
+            assertEquals(null, username, "stored '$stored' read as $username")
+        }
+        val settings = Settings(MapStorage())
+        assertThrows<IllegalArgumentException> { runBlocking { settings.setUsername("Rowan") } }
     }
 
     @Test
@@ -121,6 +140,7 @@ class SettingsTest {
                     "default_timer_s" to "-5",
                     "number_visibility" to "Everyone",
                     "find_by_number" to "",
+                    "username" to "",
                     "unknown_key" to "true",
                 ),
             )

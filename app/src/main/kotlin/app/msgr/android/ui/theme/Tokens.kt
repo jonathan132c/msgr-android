@@ -23,6 +23,9 @@ object MsgrColors {
     val onAccent = Color(0xFF111A00)
     val warn = Color(0xFFFFB199)
 
+    /** The warning card's background (Username artboard, MSGR-3.9-ANDROID), behind [warn] text. */
+    val warnSurface = Color(0xFF2A1A14)
+
     // Conversation (MSGR-3.6-ANDROID, Conversation artboard).
 
     /** The header's initials tile behind accent initials. */
@@ -275,6 +278,42 @@ object MsgrDimens {
     /** The app-lock view's stacked elements and its Unlock button's corners. */
     val lockViewSpacing = 16.dp
     val lockButtonCorner = 14.dp
+
+    // Username (MSGR-3.9-ANDROID, Username artboard).
+
+    /** The username field: 56dp tall, 16dp corners and side inset, a 1dp accent border; 6dp below its label. */
+    val usernameFieldHeight = 56.dp
+    val usernameFieldCorner = 16.dp
+    val usernameFieldPadding = 16.dp
+    val usernameFieldBorder = 1.dp
+    val fieldLabelGap = 6.dp
+
+    /** The QR card: 24dp corners, 20dp inset, 14dp between its tile, link and buttons. */
+    val qrCardCorner = 24.dp
+    val qrCardPadding = 20.dp
+    val qrCardGap = 14.dp
+
+    /** The QR tile: 168dp square with 16dp corners; the code's quiet zone sits inside it. */
+    val qrTileSize = 168.dp
+    val qrTileCorner = 16.dp
+    val qrTilePadding = 12.dp
+
+    /** The QR card's Share link / Copy buttons: 44dp tall, 14dp corners, 8dp apart, the outline 1dp. */
+    val qrButtonHeight = 44.dp
+    val qrButtonCorner = 14.dp
+    val qrButtonGap = 8.dp
+    val qrButtonBorder = 1.dp
+
+    /** The warning card: 14dp inset, 16dp corners, a 20dp triangle 12dp from the text. */
+    val warnCardPadding = 14.dp
+    val warnCardCorner = 16.dp
+    val warnIconGap = 12.dp
+    val warnIconSize = 20.dp
+
+    /** The bottom actions (Reset link and QR code, Delete username): 48dp tall, 16dp corners, 4dp apart. */
+    val actionButtonHeight = 48.dp
+    val actionButtonCorner = 16.dp
+    val actionButtonGap = 4.dp
 }
 
 /**

@@ -25,6 +25,9 @@ if (!googleServicesJson.exists()) {
 // MSGR_BASE_URL is enforced https:// by verifyMsgrBaseUrl below; MSGR_HOST_PIN, when set, adds a <pin-set> for
 // the base URL's host on top of the committed cleartext-blocking network_security_config.xml.
 val msgrBaseUrl: Provider<String> = providers.gradleProperty("MSGR_BASE_URL").orElse("")
+// MSGR_PUBLIC_BASE_URL (MSGR-3.9-ANDROID) is the web base of shareable links (<base>/u/<username>, also the QR code's
+// payload); verifyMsgrBaseUrl enforces https:// with a host, so a blank value can never bake "/u/..." into a share.
+val msgrPublicBaseUrl: Provider<String> = providers.gradleProperty("MSGR_PUBLIC_BASE_URL").orElse("")
 val msgrHostPin: Provider<String> = providers.gradleProperty("MSGR_HOST_PIN").orElse("")
 val msgrHostPins: List<String> = msgrHostPin.get().split(',').map { it.trim() }.filter { it.isNotEmpty() }
 
@@ -52,6 +55,7 @@ android {
         testInstrumentationRunner = "app.msgr.android.MsgrTestRunner"
 
         buildConfigField("String", "MSGR_BASE_URL", "\"${msgrBaseUrl.get()}\"")
+        buildConfigField("String", "MSGR_PUBLIC_BASE_URL", "\"${msgrPublicBaseUrl.get()}\"")
         buildConfigField("String", "MSGR_HOST_PIN", "\"${msgrHostPin.get()}\"")
         // Blank pin => the committed no-pin baseline; otherwise the generated config that adds the <pin-set>.
         manifestPlaceholders["networkSecurityConfig"] =
@@ -70,6 +74,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            enableUnitTestCoverage = true
+        }
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -177,8 +184,16 @@ tasks.withType<io.gitlab.arturbosch.detekt.Detekt>().configureEach {
 val verifyMsgrBaseUrl =
     tasks.register("verifyMsgrBaseUrl") {
         val baseUrl = msgrBaseUrl
+        val publicBaseUrl = msgrPublicBaseUrl
         val pinBlank = msgrHostPins.isEmpty()
         doLast {
+            val publicUrl = publicBaseUrl.get()
+            if (!publicUrl.startsWith("https://") || URI(publicUrl).host.isNullOrBlank()) {
+                throw GradleException(
+                    "MSGR_PUBLIC_BASE_URL must be https:// with a host (set in gradle.properties or " +
+                        "-PMSGR_PUBLIC_BASE_URL) — got '$publicUrl'",
+                )
+            }
             val url = baseUrl.get()
             if (!url.startsWith("https://")) {
                 throw GradleException(
@@ -314,6 +329,9 @@ dependencies {
     // and non-exported FirebaseInitProvider / ComponentDiscoveryService entries; it reads nothing on the device. The push
     // carries no content: MsgrMessagingService reads only data["wake"].
     implementation(libs.firebase.messaging)
+    // Username QR code (MSGR-3.9-ANDROID): ZXing core, the only dependency that ticket adds. Apache-2.0, pure Java,
+    // no native code, no manifest entries or permissions; it only encodes the shareable link into a module matrix.
+    implementation(libs.zxing.core)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     testImplementation(libs.junit.jupiter)

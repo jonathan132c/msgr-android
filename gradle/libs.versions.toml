@@ -1,4 +1,5 @@
 [versions]
+jacoco = "0.8.13"
 agp = "8.9.3"
 kotlin = "2.1.21"
 coreKtx = "1.16.0"
@@ -44,6 +45,9 @@ firebaseMessaging = "24.1.2"
 # com.google.gms.google-services (Apache-2.0, Google Maven): turns app/google-services.json into the Firebase string
 # resources at build time. 4.4.2 supports AGP 7.3+ and adds no runtime dependency.
 googleServices = "4.4.2"
+# ZXing core (MSGR-3.9-ANDROID): encodes the username QR code in :app and decodes it in the instrumented test.
+# Apache-2.0, pure Java (no native code), no manifest entries or permissions; :app only, :core never sees it.
+zxing = "3.5.4"
 androidxTestExtJunit = "1.2.1"
 androidxTestRunner = "1.6.2"
 # Static analysis in the gate. detekt 1.23.x embeds its own Kotlin compiler; ktlint is the engine version the
@@ -64,6 +68,7 @@ androidx-navigation-compose = { group = "androidx.navigation", name = "navigatio
 androidx-biometric = { group = "androidx.biometric", name = "biometric", version.ref = "biometric" }
 androidx-fragment-ktx = { group = "androidx.fragment", name = "fragment-ktx", version.ref = "fragmentKtx" }
 firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging", version.ref = "firebaseMessaging" }
+zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxTestExtJunit" }
 androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidxTestRunner" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }

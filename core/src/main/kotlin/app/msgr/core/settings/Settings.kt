@@ -1,5 +1,6 @@
 package app.msgr.core.settings
 
+import app.msgr.core.username.UsernameRules
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -36,6 +37,13 @@ object SettingKeys {
      * false after a 2xx from DELETE. The server has no read route, so this is what the Registration lock PIN row shows.
      */
     const val REGISTRATION_LOCK = "registration_lock"
+
+    /**
+     * The local record of this account's confirmed username (MSGR-3.9-ANDROID): set after a 2xx from PUT
+     * /accounts/username/confirm, cleared ("") after a 2xx from DELETE /accounts/username. The server has no read
+     * route for the current username, so this is what the Privacy screen's Username row and the Username screen show.
+     */
+    const val USERNAME = "username"
 }
 
 /** Who sees this account's phone number in what the app shares; stored as the lowercase name. */
@@ -90,13 +98,14 @@ data class PrivacySettings(
     val findByNumber: FindByNumber = FindByNumber.Everyone,
     val alwaysRelayCalls: Boolean = false,
     val registrationLock: Boolean = false,
+    val username: String? = null,
 ) {
     /** Defaults and parsing of the stored rows. */
     companion object {
         /**
          * The MSGR-3.8-ANDROID defaults: app_lock off, block_screenshots off, read_receipts on, typing_indicators on,
-         * default_timer_s 0, number_visibility nobody, find_by_number everyone, always_relay_calls off, and
-         * registration_lock off.
+         * default_timer_s 0, number_visibility nobody, find_by_number everyone, always_relay_calls off,
+         * registration_lock off, and (MSGR-3.9-ANDROID) no username.
          */
         val DEFAULTS = PrivacySettings()
 
@@ -113,6 +122,8 @@ data class PrivacySettings(
             findByNumber = FindByNumber.fromStored(rows[SettingKeys.FIND_BY_NUMBER]) ?: DEFAULTS.findByNumber,
             alwaysRelayCalls = rows.bool(SettingKeys.ALWAYS_RELAY_CALLS, DEFAULTS.alwaysRelayCalls),
             registrationLock = rows.bool(SettingKeys.REGISTRATION_LOCK, DEFAULTS.registrationLock),
+            // Blank means "none"; anything that is not a canonical nickname.NN is read as none rather than shown.
+            username = rows[SettingKeys.USERNAME]?.takeIf(UsernameRules::isUsername),
         )
 
         private fun Map<String, String?>.bool(
@@ -133,6 +144,8 @@ data class PrivacySettings(
  * The typed view of the settings table (MSGR-3.8-ANDROID): one Flow per setting, each starting from its default
  * when the row is absent, plus a suspend setter that writes through [storage]. :app builds one over msgr.db.
  */
+// detekt TooManyFunctions: one typed setter per settings key is the API's shape; splitting it would scatter the keys.
+@Suppress("TooManyFunctions")
 class Settings(
     private val storage: SettingsStorage,
 ) {
@@ -166,6 +179,9 @@ class Settings(
     /** registration_lock, the local record of the server state (default off). */
     val registrationLock: Flow<Boolean> = field { it.registrationLock }
 
+    /** username, the local record of the confirmed username (default none). */
+    val username: Flow<String?> = field { it.username }
+
     /** Sets app_lock; the caller has already required a successful device authentication. */
     suspend fun setAppLock(on: Boolean) = storage.putBoolean(SettingKeys.APP_LOCK, on)
 
@@ -195,6 +211,15 @@ class Settings(
 
     /** Records the server's registration lock state after a successful PUT (true) or DELETE (false). */
     suspend fun setRegistrationLock(on: Boolean) = storage.putBoolean(SettingKeys.REGISTRATION_LOCK, on)
+
+    /**
+     * Records the confirmed username after a 2xx confirm, or none (null) after a 2xx DELETE. Stored as "" for none,
+     * because a settings row always holds a value; a value that is not a canonical `nickname.NN` is refused.
+     */
+    suspend fun setUsername(value: String?) {
+        require(value == null || UsernameRules.isUsername(value)) { "username must be canonical nickname.NN" }
+        storage.put(SettingKeys.USERNAME, value.orEmpty())
+    }
 
     private fun <T> field(select: (PrivacySettings) -> T): Flow<T> = privacy.map(select).distinctUntilChanged()
 }

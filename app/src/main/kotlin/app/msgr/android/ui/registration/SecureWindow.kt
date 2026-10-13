@@ -17,9 +17,10 @@ import app.msgr.android.R
  *
  * The ALWAYS-SECURE list (MSGR-3.8-ANDROID): these screens call SecureWindow() themselves, whatever the
  * block_screenshots setting says — the registration screens (phone, code, registration-lock PIN), the app-lock view
- * (AppLockScreen), and, when their tickets land, MSGR-3.9-ANDROID's username QR view, MSGR-9.2-ANDROID's backup
- * recovery-key view and the view-once viewer. A Compose Dialog is a separate window this flag does not reach: a
- * sensitive dialog sets DialogProperties(securePolicy = SecureFlagPolicy.SecureOn) instead (RegistrationLockPinDialog).
+ * (AppLockScreen), MSGR-3.9-ANDROID's username screen with its QR code (UsernameRoute), and, when their tickets land,
+ * MSGR-9.2-ANDROID's backup recovery-key view and the view-once viewer. A Compose Dialog is a separate window this
+ * flag does not reach: a sensitive dialog sets DialogProperties(securePolicy = SecureFlagPolicy.SecureOn) instead
+ * (RegistrationLockPinDialog, UsernameDeleteDialog).
  */
 @Composable
 fun SecureWindow() {

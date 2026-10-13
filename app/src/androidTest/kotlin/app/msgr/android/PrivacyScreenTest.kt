@@ -74,6 +74,10 @@ class PrivacyScreenTest {
             override fun onRegistrationLock() {
                 calls += "registration_lock"
             }
+
+            override fun onUsername() {
+                calls += "username"
+            }
         }
 
     private val sections = listOf("How people reach you", "Messages", "This device", "Account")
@@ -148,6 +152,18 @@ class PrivacyScreenTest {
 
         val expected = listOf("receipts:false", "applock:true", "number:Everyone", "back")
         assertEquals("actions reported: $calls", expected, calls.toList())
+    }
+
+    /** MSGR-3.9-ANDROID: the Username row shows the confirmed username and opens the Username screen. */
+    @Test
+    fun theUsernameRowShowsTheUsernameAndOpensItsScreen() {
+        show(extras = PrivacyExtras(username = "rowan.42"))
+
+        compose.onNode(hasTestTag(PrivacyTags.USERNAME) and hasText("rowan.42")).assertHeightIsAtLeast(44.dp)
+        compose.onNode(hasTestTag(PrivacyTags.USERNAME)).performClick()
+        compose.waitForIdle()
+
+        assertEquals("actions reported: $calls", listOf("username"), calls.toList())
     }
 
     /**

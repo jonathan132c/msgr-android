@@ -15,6 +15,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onChildAt
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
@@ -104,7 +105,9 @@ class ChatListScreenTest {
                 .assertIsDisplayed()
                 .assertWidthIsAtLeast(44.dp)
                 .assertHeightIsAtLeast(44.dp)
-            listOf("Camera", "New folder", "More options").forEach {
+            // Folder chips scroll horizontally on compact emulator viewports.
+            compose.onNode(hasContentDescription("New folder")).performScrollTo().assertIsDisplayed()
+            listOf("Camera", "More options").forEach {
                 compose.onNode(hasContentDescription(it)).assertIsDisplayed()
             }
         }

@@ -31,11 +31,13 @@ import kotlinx.coroutines.withContext
 /**
  * Settings → Privacy wired to msgr.db's [Settings] (MSGR-3.8-ANDROID). Each switch writes through Settings; App lock
  * flips only after a successful device prompt (a failed or cancelled one writes nothing); the Registration lock PIN
- * row calls PUT or DELETE /accounts/registration-lock on [io] and records On/Off only after a 2xx.
+ * row calls PUT or DELETE /accounts/registration-lock on [io] and records On/Off only after a 2xx. The Username row
+ * shows the locally recorded username (MSGR-3.9-ANDROID) and [onOpenUsername] opens its screen.
  */
 @Composable
 fun PrivacyRoute(
     onBack: () -> Unit,
+    onOpenUsername: () -> Unit,
     lockClient: RegistrationLockClient = remember { DefaultRegistrationLockClient(MsgrHttp) },
     io: CoroutineDispatcher = Dispatchers.IO,
 ) {
@@ -101,11 +103,13 @@ fun PrivacyRoute(
             override fun onRegistrationLock() {
                 if (state.registrationLock) registrationLock(false, null) else askingPin = true
             }
+
+            override fun onUsername() = onOpenUsername()
         }
 
     PrivacyScreen(
         state = state,
-        extras = PrivacyExtras(notice = notice?.let { stringResource(it) }, busy = busy),
+        extras = PrivacyExtras(username = state.username, notice = notice?.let { stringResource(it) }, busy = busy),
         actions = actions,
     )
     if (askingPin) {

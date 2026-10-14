@@ -34,7 +34,7 @@ class OutboxBackoffTest {
             },
             SELF,
             { now },
-            { name -> deletedFiles += name },
+            deleteOutboxFile = { name -> deletedFiles += name },
         )
     private val conversation = ConversationRow(id = "c1", peerAci = PEER, title = "Mara Okafor")
 

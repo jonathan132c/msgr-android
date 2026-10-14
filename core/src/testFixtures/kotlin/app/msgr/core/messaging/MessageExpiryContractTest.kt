@@ -118,6 +118,34 @@ abstract class MessageExpiryContractTest {
         check(store.expiredMessages(T0 + 2_000, LIMIT).isEmpty()) { "still expired after delete" }
     }
 
+    /**
+     * An expired message takes its reactions, edit history and pin with it (MSGR-5.6-ANDROID's tables): nothing of a
+     * disappearing message outlives its row. A surviving message keeps its own.
+     */
+    @Test
+    open fun deleteTakesTheReactionsEditsAndPinOfTheExpiredRowOnly() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        val due = row(conversation.id, T0, expireAt = T0 + 1_000, timer = 1)
+        val kept = row(conversation.id, T0 + 1)
+        store.insertMessage(due, incoming = false)
+        store.insertMessage(kept, incoming = false)
+        listOf(due, kept).forEach { message ->
+            store.putReaction(message.id, PEER, "👍")
+            store.applyEdit(message.id, "edited ${message.id}", T0 + 2)
+            store.putPin(conversation.id, message.id, T0 + 3)
+        }
+
+        store.deleteMessages(store.expiredMessages(T0 + 2_000, LIMIT).map { it.id })
+
+        val reactions = store.reactions(listOf(due.id, kept.id))
+        check(reactions.keys == setOf(kept.id)) { "reactions left on ${reactions.keys}" }
+        check(store.edits(due.id).isEmpty()) { "edit history left ${store.edits(due.id)}" }
+        check(store.edits(kept.id).size == 1) { "kept row's edits ${store.edits(kept.id)}" }
+        val pinned = store.pins(conversation.id).map { it.messageId }
+        check(pinned == listOf(kept.id)) { "pins left $pinned" }
+    }
+
     @Test
     open fun setPreviewRewritesOrClearsThePreviewOnly() {
         val store = newStore()

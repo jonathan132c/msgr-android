@@ -35,6 +35,25 @@ sealed interface ReceiveResult {
     /** Valid but not for this device to act on (e.g. a sentSync from someone else); nothing stored. */
     data object Ignored : ReceiveResult
 
+    /**
+     * A reaction, edit or pin (MSGR-5.6-ANDROID) changed message [messageId] — its reactions, body or pinned state.
+     */
+    data class MessageChanged(
+        val messageId: String,
+    ) : ReceiveResult
+
+    /**
+     * A reaction, edit or pin that does not apply (MSGR-5.6-ANDROID): an unknown target, an edit from someone other
+     * than the author or past 24 h. Dropped — nothing stored, nothing queued for later — and logged as an event only.
+     */
+    data object Dropped : ReceiveResult
+
+    /**
+     * The sender is blocked (MSGR-5.6-ANDROID): the envelope was dropped BEFORE decryption — no session state moved,
+     * nothing was stored — and [EnvelopeProcessor] records the guid so it is acknowledged like any handled envelope.
+     */
+    data object Blocked : ReceiveResult
+
     /** libsignal could not decrypt it; nothing is stored here ([EnvelopeProcessor] records the guid quarantined). */
     data class DecryptFailed(
         val reason: DecryptFailure,

@@ -34,7 +34,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
@@ -297,7 +296,7 @@ class TimerRouteTest {
             compose.onNode(hasContentDescription("Back to conversation")).performClick()
 
             compose.awaitNode(hasText("Disappears after 1 week"))
-            compose.onNodeWithTag(ConversationTags.LIST).performScrollToNode(hasText("You set disappearing messages to 1 week"))
+            compose.scrollListToNode(ConversationTags.LIST, hasText("You set disappearing messages to 1 week"))
             compose.onNode(hasText("You set disappearing messages to 1 week")).assertIsDisplayed()
             val stored = storedConversations().single { it.id == "mara" }.expireTimerSeconds
             assertEquals("stored timer", 604_800, stored)

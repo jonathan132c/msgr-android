@@ -23,6 +23,10 @@ class InMemoryMessageStore(
     private val rows = LinkedHashMap<String, MessageRow>()
     private val outboxRows = HashMap<String, OutboxEntry>()
     private val processed = HashMap<String, Processed>()
+    private val reactionRows = LinkedHashMap<Pair<String, String>, String>()
+    private val editRows = mutableListOf<MessageEdit>()
+    private val pinRows = LinkedHashMap<Pair<String, String>, Long>()
+    private val reportRows = mutableListOf<Pair<String, Long>>()
 
     /** Inserts or replaces [row] (tests seed conversations with it). */
     @Synchronized
@@ -231,6 +235,10 @@ class InMemoryMessageStore(
     @Synchronized
     override fun deleteMessages(ids: Collection<String>): Int {
         val gone = ids.distinct().mapNotNull { id -> rows.remove(id)?.also { outboxRows.remove(id) } }
+        val goneIds = gone.map { it.id }.toSet()
+        reactionRows.keys.removeAll { it.first in goneIds }
+        editRows.removeAll { it.messageId in goneIds }
+        pinRows.keys.removeAll { it.second in goneIds }
         // MSGR-11.26-ANDROID: a reply's copy of a deleted message's text goes with it, as in MessageDao.
         gone.forEach { dead ->
             rows.values
@@ -282,6 +290,117 @@ class InMemoryMessageStore(
         old.forEach { processed.remove(it) }
         return old.size
     }
+
+    @Synchronized
+    override fun findMessage(
+        conversationId: String,
+        senderAci: String,
+        sentAt: Long,
+    ): MessageRow? = rows.values.firstOrNull {
+        it.conversationId == conversationId &&
+            it.senderAci == senderAci &&
+            it.sentAt == sentAt &&
+            it.kind in MessageActionStore.TARGET_KINDS
+    }
+
+    @Synchronized
+    override fun putReaction(
+        messageId: String,
+        authorAci: String,
+        emoji: String,
+    ) {
+        reactionRows[messageId to authorAci] = emoji
+    }
+
+    @Synchronized
+    override fun removeReaction(
+        messageId: String,
+        authorAci: String,
+    ): Boolean = reactionRows.remove(messageId to authorAci) != null
+
+    @Synchronized
+    override fun reactions(messageIds: Collection<String>): Map<String, List<StoredReaction>> = reactionRows.entries
+        .filter { it.key.first in messageIds }
+        .map { StoredReaction(it.key.first, it.key.second, it.value) }
+        .sortedBy { it.authorAci }
+        .groupBy { it.messageId }
+
+    @Synchronized
+    override fun applyEdit(
+        messageId: String,
+        body: String,
+        editedAt: Long,
+    ): Boolean {
+        val row = rows[messageId] ?: return false
+        editRows += MessageEdit(messageId, row.body, editedAt)
+        rows[messageId] = row.copy(body = body, editedAt = editedAt)
+        return true
+    }
+
+    @Synchronized
+    override fun edits(messageId: String): List<MessageEdit> = editRows
+        .filter { it.messageId == messageId }
+        .sortedBy { it.replacedAt }
+
+    @Synchronized
+    override fun putPin(
+        conversationId: String,
+        messageId: String,
+        pinnedAt: Long,
+    ) {
+        pinRows.putIfAbsent(conversationId to messageId, pinnedAt)
+    }
+
+    @Synchronized
+    override fun removePin(
+        conversationId: String,
+        messageId: String,
+    ): Boolean = pinRows.remove(conversationId to messageId) != null
+
+    @Synchronized
+    override fun pins(conversationId: String): List<StoredPin> = pinRows.entries
+        .filter { it.key.first == conversationId }
+        .map { StoredPin(conversationId, it.key.second, it.value) }
+        .sortedWith(compareBy({ it.pinnedAt }, { it.messageId }))
+
+    @Synchronized
+    override fun setRequest(
+        conversationId: String,
+        request: Boolean,
+    ) {
+        conversations[conversationId]?.let { conversations[conversationId] = it.copy(request = request) }
+    }
+
+    @Synchronized
+    override fun setBlocked(
+        peerAci: String,
+        blocked: Boolean,
+        now: Long,
+    ) {
+        val existing = findDirectConversation(peerAci)
+        if (existing == null && !blocked) return
+        val conversation = existing ?: directConversation(peerAci, now, request = true)
+        conversations[conversation.id] = conversation.copy(blocked = blocked)
+    }
+
+    @Synchronized
+    override fun blockedConversations(): List<ConversationRow> = conversations.values
+        .filter { it.blocked }
+        .sortedByDescending { it.lastMessageAt ?: 0L }
+
+    @Synchronized
+    override fun insertReport(
+        aci: String,
+        reportedAt: Long,
+    ) {
+        reportRows += aci to reportedAt
+    }
+
+    @Synchronized
+    override fun reports(aci: String): List<Long> = reportRows
+        .filter { it.first == aci }
+        .map { it.second }
+        .sortedDescending()
 
     /** One processed_envelopes row. */
     private class Processed(

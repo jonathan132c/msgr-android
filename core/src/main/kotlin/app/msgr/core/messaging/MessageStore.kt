@@ -158,13 +158,15 @@ data class OutboxEntry(
  * outbox stay pure JVM. [InMemoryMessageStore] backs the unit tests; :app's MessageDao implements it over msgr.db,
  * and the shared MessageStoreContractTest holds the two together.
  *
+ * Reactions, edits, pins, message requests and blocks (MSGR-5.6-ANDROID) are the inherited [MessageActionStore].
+ *
  * Blocking and not required to be thread-safe beyond each single call: callers serialize (:app runs every call on
  * msgr.db's single-writer dispatcher).
  */
 // detekt TooManyFunctions: one seam for the two tables the messaging rules touch together; splitting it would split
 // the contract test that keeps the in-memory and SQL stores equal.
 @Suppress("TooManyFunctions")
-interface MessageStore {
+interface MessageStore : MessageActionStore {
     /** The conversation [id], or null when there is none. */
     fun conversation(id: String): ConversationRow?
 
@@ -328,8 +330,10 @@ interface MessageStore {
     ): List<MessageRow>
 
     /**
-     * Deletes the messages [ids] with their attachments and outbox rows, in one transaction (MSGR-5.2-ANDROID). Neither
-     * the preview nor the unread count changes here: [setPreviews] rewrites the preview. Returns how many rows went.
+     * Deletes the messages [ids] with their attachments and outbox rows, in one transaction (MSGR-5.2-ANDROID), and
+     * with their reactions, edit history and pins (MSGR-5.6-ANDROID), so nothing of an expired message outlives it.
+     * Neither the preview nor the unread count changes here: [setPreviews] rewrites the preview. Returns how many rows
+     * went.
      *
      * A reply keeps its own copy of the text it quotes, so in the same transaction every reply in the same
      * conversation that quotes a deleted message (quote author = its sender, quote timestamp = its sentAt) loses that

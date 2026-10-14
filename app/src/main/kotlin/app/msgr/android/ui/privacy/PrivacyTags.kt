@@ -16,6 +16,13 @@ object PrivacyTags {
     const val REGISTRATION_LOCK = "privacy.row.registration_lock"
     const val LINKED_DEVICES = "privacy.row.linked_devices"
     const val SECURE_BACKUPS = "privacy.row.secure_backups"
+    const val BLOCKED_USERS = "privacy.row.blocked_users"
+    const val BLOCKED_ROOT = "privacy.blocked.root"
+    const val BLOCKED_BACK = "privacy.blocked.back"
+    const val BLOCKED_EMPTY = "privacy.blocked.empty"
+
+    /** The Unblock button of blocked conversation [id] (MSGR-5.6-ANDROID). */
+    fun blockedUnblock(id: String): String = "privacy.blocked.unblock.$id"
     const val NOTICE = "privacy.notice"
     const val PIN_FIRST = "privacy.pin.first"
     const val PIN_SECOND = "privacy.pin.second"

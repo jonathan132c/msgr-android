@@ -79,6 +79,10 @@ class PrivacyScreenTest {
                 calls += "username"
             }
 
+            override fun onBlockedUsers() {
+                calls += "blocked_users"
+            }
+
             override fun onDefaultTimer() {
                 calls += "default_timer"
             }
@@ -94,6 +98,7 @@ class PrivacyScreenTest {
             "Read receipts",
             "Typing indicators",
             "Default timer for new chats",
+            "Blocked users",
             "App lock",
             "Block screenshots",
             "Always relay calls",
@@ -168,6 +173,21 @@ class PrivacyScreenTest {
         compose.waitForIdle()
 
         assertEquals("actions reported: $calls", listOf("username"), calls.toList())
+    }
+
+    /** MSGR-5.6-ANDROID: "Blocked users" sits under Messages, shows how many are blocked, and opens their list. */
+    @Test
+    fun theBlockedUsersRowShowsTheCountAndOpensTheList() {
+        show(extras = PrivacyExtras(blockedCount = 2))
+
+        compose
+            .onNode(hasTestTag(PrivacyTags.BLOCKED_USERS) and hasText("Blocked users") and hasText("2"))
+            .performScrollTo()
+            .assertHeightIsAtLeast(44.dp)
+            .performClick()
+        compose.waitForIdle()
+
+        assertEquals("actions reported: $calls", listOf("blocked_users"), calls.toList())
     }
 
     /** MSGR-5.2-ANDROID: the Default timer row shows formatTimer's label and now opens the Timer screen. */

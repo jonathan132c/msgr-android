@@ -450,7 +450,7 @@ class ConversationRouteTest {
             compose.awaitNode(hasText("Disappears after 1 week"))
             compose.awaitNode(hasText("Call me when you're free"))
             compose.onNode(heading("Mara Okafor")).assertIsDisplayed()
-            compose.onNodeWithTag(ConversationTags.LIST).performScrollToNode(hasText("You set disappearing messages to 1 week"))
+            compose.scrollListToNode(ConversationTags.LIST, hasText("You set disappearing messages to 1 week"))
             compose.onNode(hasText("You set disappearing messages to 1 week")).assertIsDisplayed()
             var secure = false
             scenario.onActivity { secure = it.secure() }

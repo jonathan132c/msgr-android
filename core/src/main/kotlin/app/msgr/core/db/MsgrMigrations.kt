@@ -160,6 +160,31 @@ object MsgrMigrations {
             ).forEach { db.execSQL(it) }
         }
 
+    /**
+     * 0010 (MSGR-5.6-ANDROID): reactions (one per author per message — the primary key is the replace rule),
+     * message_edits (each body an edit replaced, with when), pins (per conversation; the 3-pin cap is enforced in code,
+     * oldest `pinned_at` first out), reports (a local record that the user reported an aci: no server route exists)
+     * and `conversations.blocked` as a NEW column, so 0002 stays as shipped. Delivery receipts held for a message
+     * request need no table: they name the request's incoming messages, which are already stored. Numbered after
+     * 0009 (message expiry), which shipped first.
+     */
+    val REACTIONS_EDITS_PINS_BLOCKS =
+        Migration(10) { db ->
+            listOf(
+                """CREATE TABLE reactions (
+                    message_id TEXT NOT NULL, author_aci TEXT NOT NULL, emoji TEXT NOT NULL,
+                    PRIMARY KEY (message_id, author_aci))""",
+                """CREATE TABLE message_edits (
+                    message_id TEXT NOT NULL, body TEXT, replaced_at INT NOT NULL)""",
+                "CREATE INDEX message_edits_by_message ON message_edits (message_id, replaced_at)",
+                """CREATE TABLE pins (
+                    conversation_id TEXT NOT NULL, message_id TEXT NOT NULL, pinned_at INT NOT NULL,
+                    PRIMARY KEY (conversation_id, message_id))""",
+                "CREATE TABLE reports (aci TEXT NOT NULL, reported_at INT NOT NULL)",
+                "ALTER TABLE conversations ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0",
+            ).forEach { db.execSQL(it) }
+        }
+
     /** Every migration, in order; what the app's database opens with. */
     val ALL: List<Migration> =
         listOf(
@@ -172,5 +197,6 @@ object MsgrMigrations {
             IDENTITY_VERIFIED,
             PROFILES,
             MESSAGE_EXPIRY,
+            REACTIONS_EDITS_PINS_BLOCKS,
         )
 }

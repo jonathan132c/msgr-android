@@ -3,6 +3,7 @@ package app.msgr.android.ui.conversation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +69,9 @@ internal val outgoingShape =
  * One row of the message list, by kind: timer change, text bubble, unsupported, or — MSGR-5.4-ANDROID — a voice note
  * ([VoiceBubble]), a view-once photo ([ViewOnceRow]) or photos and files ([AttachmentBubble]). Only dispatches.
  *
+ * Every bubble opens its long-press menu (MSGR-5.6-ANDROID: reactions, Reply, Edit, Pin, Copy — also offered to
+ * accessibility services as "Message options"), and its reactions sit under it as chips.
+ *
  * Only a Text row can be replied to (swipe or the accessibility "Reply" action, MSGR-11.18-ANDROID): a quote carries
  * the quoted message's body, and an Unsupported row has none, a voice note's is its duration in ms and a view-once or
  * attachment row has no text of its own — so replying to them would send the peer an empty or meaningless quote.
@@ -87,15 +92,33 @@ internal fun MessageItem(
         SafetyNumberNotice(message, state.title)
         return
     }
-    Box(
-        modifier = Modifier.fillMaxWidth().testTag(ConversationTags.message(message.id)),
-        contentAlignment = if (outgoing) Alignment.CenterEnd else Alignment.CenterStart,
+    val options = stringResource(R.string.conversation_message_options)
+    // Keyed on the message alone, reading the latest actions (as HoldToRecord does): the route rebuilds its actions
+    // object on every recomposition, and a pointerInput keyed on it would restart mid-press.
+    val current by rememberUpdatedState(actions)
+    Column(
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .testTag(ConversationTags.message(message.id))
+            .pointerInput(message.id) { detectTapGestures(onLongPress = { current.onMessageMenu(message) }) }
+            .semantics {
+                customActions =
+                    listOf(
+                        CustomAccessibilityAction(options) {
+                            current.onMessageMenu(message)
+                            true
+                        },
+                    )
+            },
+        horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start,
     ) {
         if (message.kind == MessageKind.Text) {
             SwipeToReply(message, actions) { MessageContent(message, outgoing, state, format, actions) }
         } else {
             MessageContent(message, outgoing, state, format, actions)
         }
+        ReactionChips(message.id, state.reactions[message.id].orEmpty(), outgoing)
     }
 }
 
@@ -264,7 +287,7 @@ private fun TextBubble(
             message.quote?.let { QuoteBlock(it.authorAci, it.text, state, onAccent = false) }
             Text(text = body, style = MsgrTypography.body, color = MsgrColors.text)
             Text(
-                text = format.time(message.sentAt),
+                text = format.incomingMeta(message),
                 style = MsgrTypography.meta,
                 color = MsgrColors.muted,
                 modifier = Modifier.align(Alignment.End),

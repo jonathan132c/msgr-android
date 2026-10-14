@@ -28,6 +28,9 @@ Implementation: `core/src/main/kotlin/app/msgr/core/content/` (`Content`, `Conte
 | `timerUpdate` | `timestamp`, `expireTimerSeconds` (0 = off) |
 | `sentSync` | `destinationAci`, `timestamp`, `content` (the original document, verbatim, as a nested object) |
 | `attachment` | `timestamp`, `attachments` (non-empty array of pointers, below), optional `expireTimerSeconds`, optional `profileKey` |
+| `reaction` | `targetTimestamp`, `targetAuthorAci`, `emoji`, `remove` (always written, `true` or `false`) |
+| `edit` | `targetTimestamp`, `body` |
+| `pin` | `targetTimestamp`, `targetAuthorAci`, `unpin` (always written, `true` or `false`) |
 
 `profileKey` (MSGR-2.8-ANDROID; iOS MSGR-2.9-IOS reads and writes the same) is the sender's 32-byte profile key as
 **standard padded base64** (44 characters), written **last**. A sender puts it in the first `text` or `attachment`
@@ -35,6 +38,14 @@ document it sends to each peer (and again on every retry until one is delivered)
 older client still renders the message; a `profileKey` that is not valid base64 of exactly 32 bytes is **dropped** and
 the message still reads normally (it never makes the document Unsupported). When group state lands it carries the
 sender's key in this same encoding; Android has no group state yet.
+
+`reaction`, `edit` and `pin` (MSGR-5.6-ANDROID) name the message they act on by **`targetTimestamp`** — the target's
+content timestamp, never a `timestamp` field of their own — plus, for `reaction` and `pin`, the target's author
+`targetAuthorAci`. The actor is the envelope's sender. `edit` names no author: only the target's author may edit it,
+within 24 h of its `sent_at`; a receiver drops any other edit, and drops a reaction or pin whose target it does not
+hold. A reaction replaces the reactor's previous one on that message; `remove: true` deletes it (its `emoji` is the
+one being removed). `emoji` is a non-empty string; `remove` and `unpin` are JSON booleans (a string or a number makes
+the document Unsupported).
 
 An attachment pointer (MSGR-5.4-ANDROID; iOS MSGR-5.5-IOS reads and writes the same) is an object with, in order:
 `attachmentId` (the server-minted id), `key`, `nonce`, `digest`, `size`, `contentType`, optional `fileName`, optional
@@ -242,6 +253,50 @@ The `attachment-photo` pointer as a first message in a chat with a 1-week timer:
 {"v":1,"kind":"attachment","timestamp":1700000000000,"attachments":[{"attachmentId":"5b0e4c1a-2f3d-4e6a-9b8c-7d1e0f2a3b4c","key":"ERERERERERERERERERERERERERERERERERERERERERE=","nonce":"IiIiIiIiIiIiIiIi","digest":"MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM=","size":48213,"contentType":"image/jpeg","viewOnce":false,"width":1600,"height":1200}],"expireTimerSeconds":604800,"profileKey":"REREREREREREREREREREREREREREREREREREREREREQ="}
 ```
 
+### `reaction`
+
+A 👍 on the message `2a1f6c0e-…` sent at 1700000000000 (`targetTimestamp`, then `targetAuthorAci`, `emoji`,
+`remove`). 144 bytes of JSON, padded to 160 bytes (16 zero bytes; 320 hex characters).
+
+```json vector=reaction bytes=144 padded=160
+{"v":1,"kind":"reaction","targetTimestamp":1700000000000,"targetAuthorAci":"2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f","emoji":"👍","remove":false}
+```
+
+### `reaction-remove`
+
+Removing the reactor's ❤ (U+2764, three UTF-8 bytes) from the same message. 142 bytes of JSON, padded to 160 bytes
+(18 zero bytes; 320 hex characters).
+
+```json vector=reaction-remove bytes=142 padded=160
+{"v":1,"kind":"reaction","targetTimestamp":1700000000000,"targetAuthorAci":"2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f","emoji":"❤","remove":true}
+```
+
+### `edit`
+
+The sender's own message sent at 1700000000000, re-worded. 82 bytes of JSON, padded to 160 bytes (78 zero bytes;
+320 hex characters).
+
+```json vector=edit bytes=82 padded=160
+{"v":1,"kind":"edit","targetTimestamp":1700000000000,"body":"Meet at 6 pm, not 5"}
+```
+
+### `pin`
+
+Pinning the message `2a1f6c0e-…` sent at 1700000000000. 123 bytes of JSON, padded to 160 bytes (37 zero bytes; 320
+hex characters).
+
+```json vector=pin bytes=123 padded=160
+{"v":1,"kind":"pin","targetTimestamp":1700000000000,"targetAuthorAci":"2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f","unpin":false}
+```
+
+### `pin-unpin`
+
+Unpinning the same message. 122 bytes of JSON, padded to 160 bytes (38 zero bytes; 320 hex characters).
+
+```json vector=pin-unpin bytes=122 padded=160
+{"v":1,"kind":"pin","targetTimestamp":1700000000000,"targetAuthorAci":"2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f","unpin":true}
+```
+
 ## Decode-only vectors
 
 These must read as **Unsupported** (with the `kind` shown, or none), never as an error.
@@ -268,4 +323,13 @@ A text without its required `body`.
 
 ```json vector=missing-body decode=unsupported kind=text
 {"v":1,"kind":"text","timestamp":1700000000000}
+```
+
+### `reaction-without-target-timestamp`
+
+A reaction that names its target by `timestamp` instead of `targetTimestamp` (MSGR-5.6-ANDROID): not a reaction this
+build can apply.
+
+```json vector=reaction-without-target-timestamp decode=unsupported kind=reaction
+{"v":1,"kind":"reaction","timestamp":1700000000000,"targetAuthorAci":"2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f","emoji":"👍","remove":false}
 ```

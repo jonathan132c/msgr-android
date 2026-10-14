@@ -15,6 +15,11 @@ object ChatListTags {
     /** The message-request banner card, so a test can measure it against its own text. */
     const val REQUEST_BANNER = "chatlist.requestBanner"
 
+    /** The message-request list the banner opens (MSGR-5.6-ANDROID), and one request in it by conversation id. */
+    const val REQUESTS = "chatlist.requests"
+
+    fun request(id: String): String = "chatlist.request.$id"
+
     /** The conversation destination (a stub until the conversation screen lands): proof a navigation settled. */
     const val CONVERSATION = "chatlist.conversation"
 

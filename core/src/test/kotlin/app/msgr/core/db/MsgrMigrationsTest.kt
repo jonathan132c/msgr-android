@@ -34,10 +34,10 @@ class MsgrMigrationsTest {
     }
 
     @Test
-    fun `0003 settings through 0009 message expiry, contiguous`() {
+    fun `0003 settings through 0010 reactions-edits-pins-blocks, contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 8, 9), versions, "shipped versions $versions")
+        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
         val fifth = MsgrMigrations.ALL[4]
@@ -49,8 +49,49 @@ class MsgrMigrationsTest {
         val eighth = MsgrMigrations.ALL[7]
         assertEquals(MsgrMigrations.PROFILES, eighth, "eighth migration $eighth")
         val last = MsgrMigrations.ALL.last()
-        assertEquals(MsgrMigrations.MESSAGE_EXPIRY, last, "last migration $last")
-        assertEquals(9, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        val ninth = MsgrMigrations.ALL[8]
+        assertEquals(MsgrMigrations.MESSAGE_EXPIRY, ninth, "ninth migration $ninth")
+        assertEquals(MsgrMigrations.REACTIONS_EDITS_PINS_BLOCKS, last, "last migration $last")
+        assertEquals(10, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+    }
+
+    @Test
+    fun `0010 creates reactions, message_edits, pins, reports and conversations blocked, editing nothing older`() {
+        val statements = RecordingSql().also { MsgrMigrations.REACTIONS_EDITS_PINS_BLOCKS.apply(it) }.statements
+        fun table(name: String) = statements.single { it.startsWith("CREATE TABLE $name ") }
+        val expected =
+            mapOf(
+                "reactions" to
+                    listOf(
+                        "message_id TEXT NOT NULL",
+                        "author_aci TEXT NOT NULL",
+                        "emoji TEXT NOT NULL",
+                        "PRIMARY KEY (message_id, author_aci)",
+                    ),
+                "message_edits" to listOf("message_id TEXT NOT NULL", "body TEXT", "replaced_at INT NOT NULL"),
+                "pins" to
+                    listOf(
+                        "conversation_id TEXT NOT NULL",
+                        "message_id TEXT NOT NULL",
+                        "pinned_at INT NOT NULL",
+                        "PRIMARY KEY (conversation_id, message_id)",
+                    ),
+                "reports" to listOf("aci TEXT NOT NULL", "reported_at INT NOT NULL"),
+            )
+
+        expected.forEach { (name, columns) ->
+            val created = table(name)
+            columns.forEach { assertTrue(created.contains(it), "$name lacks '$it': $created") }
+        }
+        assertTrue(
+            "ALTER TABLE conversations ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0" in statements,
+            "0010 ran $statements",
+        )
+        assertTrue(statements.none { it.startsWith("INSERT") }, "0010 seeds rows: $statements")
+        val older =
+            MsgrMigrations.ALL.dropLast(1).flatMap { m -> RecordingSql().also { m.apply(it) }.statements }
+        val names = listOf("reactions", "message_edits", "pins", "reports", "blocked")
+        assertTrue(older.none { statement -> names.any { it in statement } }, "an older migration was edited")
     }
 
     @Test

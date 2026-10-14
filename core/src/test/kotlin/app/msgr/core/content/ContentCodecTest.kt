@@ -271,6 +271,57 @@ class ContentCodecTest {
         printed.forEach { assertTrue(key.toBase64() !in it && "[B@" !in it, "toString leaked the profile key: $it") }
     }
 
+    @Test
+    fun `reaction, edit and pin round-trip and are written in table order`() {
+        val reaction = Content.Reaction(T0, ACI, "\uD83D\uDC4D", remove = false)
+        val edit = Content.Edit(T0, "fixed")
+        val pin = Content.Pin(T0, ACI, unpin = true)
+
+        listOf(reaction, edit, pin).forEach { content ->
+            val decoded = ContentCodec.decode(ContentCodec.encode(content))
+            assertEquals(content, decoded, "${content::class.simpleName} decoded as $decoded")
+        }
+        assertEquals(
+            """{"v":1,"kind":"edit","targetTimestamp":$T0,"body":"fixed"}""",
+            json(edit),
+            "edit document",
+        )
+        assertEquals(
+            """{"v":1,"kind":"pin","targetTimestamp":$T0,"targetAuthorAci":"$ACI","unpin":true}""",
+            json(pin),
+            "pin document",
+        )
+    }
+
+    @Test
+    fun `a reaction, edit or pin with a missing or mistyped field reads as Unsupported of its kind`() {
+        val reaction = """{"v":1,"kind":"reaction","targetTimestamp":$T0,"targetAuthorAci":"$ACI""""
+        val pin = """{"v":1,"kind":"pin","targetTimestamp":$T0"""
+        val bad =
+            mapOf(
+                """$reaction,"emoji":"x"}""" to "reaction",
+                """$reaction,"emoji":"","remove":false}""" to "reaction",
+                """$reaction,"emoji":"x","remove":"no"}""" to "reaction",
+                """{"v":1,"kind":"edit","timestamp":$T0,"body":"x"}""" to "edit",
+                """{"v":1,"kind":"edit","targetTimestamp":$T0}""" to "edit",
+                """$pin,"targetAuthorAci":"$ACI","unpin":1}""" to "pin",
+                """$pin,"unpin":false}""" to "pin",
+            )
+
+        bad.forEach { (document, kind) ->
+            val decoded = ContentCodec.decodeJson(document)
+            assertEquals(Content.Unsupported(kind), decoded, "$document decoded as $decoded")
+        }
+    }
+
+    @Test
+    fun `a reaction or edit never prints its emoji or body`() {
+        val printed =
+            listOf(Content.Reaction(T0, ACI, "\uD83D\uDC4D").toString(), Content.Edit(T0, "secret").toString())
+
+        printed.forEach { assertTrue("\uD83D\uDC4D" !in it && "secret" !in it, "toString leaked content: $it") }
+    }
+
     private companion object {
         const val T0 = 1_700_000_000_000L
         const val ACI = "2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f"

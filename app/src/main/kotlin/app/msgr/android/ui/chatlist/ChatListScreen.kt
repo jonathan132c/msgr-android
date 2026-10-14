@@ -116,7 +116,7 @@ fun ChatListScreen(
             val requests = ChatListFilter.requestCount(rows)
             if (requests > 0) RequestBanner(requests, onClick = actions::onOpenRequests)
             val visible = ChatListFilter.visible(rows, ui.filter, ui.query)
-            val hasChats = rows.any { !it.request }
+            val hasChats = rows.any { !it.request && !it.blocked }
             if (hasChats) {
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().weight(1f).testTag(ChatListTags.LIST),

@@ -16,7 +16,8 @@ const val TYPING_WINDOW_MS = 10_000L
  * request conversation. Runs on the injected [clock]; nothing here sleeps. [send] delivers one typing content to a
  * peer (in :app, through MessageSender off the main thread).
  *
- * [blocked] parameters are false until a blocking ticket adds the state to the conversation.
+ * A blocked conversation is [ConversationRow.blocked] (MSGR-5.6-ANDROID); the [blocked] parameters add a caller's own
+ * knowledge of a block on top of it.
  */
 class TypingSender(
     private val prefs: MessagingPrefs,
@@ -71,6 +72,7 @@ class TypingSender(
                 conversation.kind == ConversationKind.Direct &&
                 !conversation.muted &&
                 !conversation.request &&
+                !conversation.blocked &&
                 !blocked
         return conversation.peerAci?.takeIf { allowed }
     }

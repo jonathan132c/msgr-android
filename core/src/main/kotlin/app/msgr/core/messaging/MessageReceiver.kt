@@ -30,7 +30,9 @@ import java.util.UUID
  *
  * - text → stored, and a delivery receipt sent at once; when the conversation is on screen ([isOnScreen]) and
  *   read_receipts allows it, a read receipt too, and the row is marked read. A timed one keeps its timer but no
- *   expire_at until it is first read ([ExpiryRules], MSGR-5.2-ANDROID);
+ *   expire_at until it is first read ([ExpiryRules], MSGR-5.2-ANDROID). The first text or attachment from an
+ *   account with no conversation opens one as a message REQUEST (MSGR-5.6-ANDROID): while it is one, no delivery
+ *   or read receipt is sent; [MessageRequests.accept] sends the held delivery receipts as one;
  * - receipt → this device's named messages move forward, never backwards ([MessageStatus.advance]); it never
  *   creates a conversation — one from an account with no conversation names nothing and changes nothing
  *   (MSGR-11.18-ANDROID), rather than adding an empty chat to the list;
@@ -42,9 +44,14 @@ import java.util.UUID
  *   its sent_at like any outgoing row;
  * - attachment (MSGR-5.4-ANDROID) → a Voice, ViewOnce or Attachment row with its pointers Pending, stored like a text
  *   (same guid transaction, delivery receipt, read when on screen); the download runs later, outside the protocol lock;
+ * - reaction / edit / pin (MSGR-5.6-ANDROID) → [MessageMutations] / [Pins] against a message of the sender's
+ *   conversation; an unknown target or a refused edit is [ReceiveResult.Dropped], never stored or queued;
  * - anything unreadable → an "Unsupported message" row; the envelope is never dropped. From an account with no
  *   conversation the row lands in a new conversation that is a message request, so content no one can read never
  *   adds a chat to the top of the main list (MSGR-11.18-ANDROID).
+ *
+ * A sender the user blocked (MSGR-5.6-ANDROID) is checked BEFORE decryption: its envelope is [ReceiveResult.Blocked]
+ * — SessionCipher.decrypt never runs, nothing is stored — and [EnvelopeProcessor] acknowledges it like any other.
  *
  * A stored text or attachment that carries the peer's `profileKey` (MSGR-2.8-ANDROID) hands it to onProfileKey.
  *
@@ -82,10 +89,15 @@ class MessageReceiver(
      * Decrypts [envelope] and applies its content. Every row it stores records [IncomingEnvelope.guid] as processed
      * in the same transaction (MSGR-3.7-ANDROID), so a replay of the envelope is never decrypted again.
      */
-    // detekt ReturnCount: two guard clauses (no sender, no plaintext), each a typed result, then the dispatch.
+    // detekt ReturnCount: three guard clauses (no sender, a blocked sender, no plaintext), each a typed result, then
+    // the dispatch.
     @Suppress("ReturnCount")
     override fun process(envelope: IncomingEnvelope): ReceiveResult {
         val source = envelope.sourceAci ?: return ReceiveResult.DecryptFailed(DecryptFailure.Malformed)
+        if (messages.findDirectConversation(source)?.blocked == true) {
+            logger?.info(TAG, "envelope_from_blocked_dropped")
+            return ReceiveResult.Blocked
+        }
         val address = SignalProtocolAddress(source, envelope.sourceDeviceId ?: PRIMARY_DEVICE_ID)
         val before = keyOnRecord(source, address)
         val wasVerified = identities.isVerified(source)
@@ -111,7 +123,38 @@ class MessageReceiver(
             is Content.TimerUpdate -> onTimer(source, content, now, guid)
             is Content.SentSync -> onSentSync(source, content, now, guid)
             is Content.Attachment -> onAttachment(source, content, now, guid)
+            is Content.Reaction, is Content.Edit, is Content.Pin -> mutation(source, content)
             is Content.Unsupported -> onUnsupported(source, envelope.timestamp, now, guid)
+        }
+    }
+
+    private val mutations = MessageMutations(messages, clock, logger)
+    private val pins = Pins(messages, clock, logger)
+
+    /**
+     * A reaction, edit or pin from [source]: applied in [source]'s conversation only, never one it would create —
+     * with no conversation there is no target, so it is dropped like any unknown target.
+     */
+    private fun mutation(
+        source: String,
+        content: Content,
+    ): ReceiveResult {
+        val conversation = messages.findDirectConversation(source)
+        val result =
+            when {
+                conversation == null -> {
+                    logger?.warn(TAG, DropReason.UnknownTarget.event)
+                    MutationResult.Dropped(DropReason.UnknownTarget)
+                }
+                content is Content.Reaction -> mutations.applyReaction(conversation.id, source, content)
+                content is Content.Edit -> mutations.applyEdit(conversation.id, source, content)
+                content is Content.Pin -> pins.apply(conversation.id, content)
+                else -> MutationResult.Dropped(DropReason.UnknownTarget)
+            }
+        return if (result is MutationResult.Applied) {
+            ReceiveResult.MessageChanged(result.messageId)
+        } else {
+            ReceiveResult.Dropped
         }
     }
 
@@ -191,7 +234,7 @@ class MessageReceiver(
         now: Long,
         guid: String,
     ): ReceiveResult {
-        val conversation = messages.directConversation(source, now)
+        val conversation = messages.directConversation(source, now, request = true)
         val kind = attachmentKind(document)
         val row =
             MessageRow(
@@ -210,9 +253,8 @@ class MessageReceiver(
             ).let { ExpiryRules.incoming(it, document.expireTimerSeconds) }
         if (!messages.insertMessage(row, incoming = true, envelopeGuid = guid)) return ReceiveResult.Duplicate
         shareKey(source, document.profileKey)
-        typing.clear(source)
-        sendReceipt(source, ReceiptType.Delivery, listOf(document.timestamp), now)
-        return ReceiveResult.Stored(row.id, startedCountdown = readOnArrival(conversation, row, now))
+        val startedCountdown = acknowledge(source, conversation, row, now)
+        return ReceiveResult.Stored(row.id, startedCountdown = startedCountdown)
     }
 
     private fun onText(
@@ -221,7 +263,7 @@ class MessageReceiver(
         now: Long,
         guid: String,
     ): ReceiveResult {
-        val conversation = messages.directConversation(source, now)
+        val conversation = messages.directConversation(source, now, request = true)
         val row =
             MessageRow(
                 id = UUID.randomUUID().toString(),
@@ -235,9 +277,25 @@ class MessageReceiver(
             ).let { ExpiryRules.incoming(it, text.expireTimerSeconds) }
         if (!messages.insertMessage(row, incoming = true, envelopeGuid = guid)) return ReceiveResult.Duplicate
         shareKey(source, text.profileKey)
+        val startedCountdown = acknowledge(source, conversation, row, now)
+        return ReceiveResult.Stored(row.id, startedCountdown = startedCountdown)
+    }
+
+    /**
+     * A message [row] from [source] was stored: its typing ends, and it gets a delivery receipt (and is read when on
+     * screen, as [readOnArrival]) — unless [conversation] is a message request, whose receipts are held until Accept.
+     * True when that read started [row]'s countdown (MSGR-11.26-ANDROID).
+     */
+    private fun acknowledge(
+        source: String,
+        conversation: ConversationRow,
+        row: MessageRow,
+        now: Long,
+    ): Boolean {
         typing.clear(source)
-        sendReceipt(source, ReceiptType.Delivery, listOf(text.timestamp), now)
-        return ReceiveResult.Stored(row.id, startedCountdown = readOnArrival(conversation, row, now))
+        if (conversation.request) return false
+        sendReceipt(source, ReceiptType.Delivery, listOf(row.sentAt), now)
+        return readOnArrival(conversation, row, now)
     }
 
     private fun shareKey(
@@ -446,5 +504,8 @@ private fun Content.sentAt(
     is Content.Attachment -> timestamp
     is Content.Typing -> now
     is Content.Receipt -> now
+    is Content.Reaction -> now
+    is Content.Edit -> now
+    is Content.Pin -> now
     is Content.Unsupported -> envelopeTimestamp
 }

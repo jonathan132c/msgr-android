@@ -3,6 +3,8 @@ package app.msgr.core.content
 import app.msgr.core.profile.ProfileKey
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.File
 
@@ -100,9 +102,15 @@ class ContentSchemaVectorsTest {
                     expireTimerSeconds = 604_800,
                     profileKey = PROFILE_KEY,
                 ),
+            "reaction" to Content.Reaction(T0, A, "\uD83D\uDC4D", remove = false),
+            "reaction-remove" to Content.Reaction(T0, A, "\u2764", remove = true),
+            "edit" to Content.Edit(T0, "Meet at 6 pm, not 5"),
+            "pin" to Content.Pin(T0, A, unpin = false),
+            "pin-unpin" to Content.Pin(T0, A, unpin = true),
             "unknown-kind" to Content.Unsupported("hologram"),
             "future-version" to Content.Unsupported("text"),
             "missing-body" to Content.Unsupported("text"),
+            "reaction-without-target-timestamp" to Content.Unsupported("reaction"),
         )
 
     @Test
@@ -141,11 +149,24 @@ class ContentSchemaVectorsTest {
     fun `decode-only vectors read as Unsupported with their kind`() {
         val decodeOnly = vectors.filter { it.attributes["decode"] == "unsupported" }
 
-        assertEquals(3, decodeOnly.size, "decode-only vectors: ${decodeOnly.map { it.name }}")
+        assertEquals(4, decodeOnly.size, "decode-only vectors: ${decodeOnly.map { it.name }}")
         decodeOnly.forEach { vector ->
             val decoded = ContentCodec.decode(ContentCodec.pad(vector.json.toByteArray(Charsets.UTF_8)))
             assertEquals(Content.Unsupported(vector.attributes["kind"]), decoded, "${vector.name} decoded as $decoded")
             assertEquals(expected[vector.name], decoded, "${vector.name} expectation")
+        }
+    }
+
+    /** MSGR-5.6-ANDROID: the three new kinds name their target by `targetTimestamp`, and never write `timestamp`. */
+    @Test
+    fun `reaction, edit and pin vectors name their target by targetTimestamp only`() {
+        val names = listOf("reaction", "reaction-remove", "edit", "pin", "pin-unpin")
+        val targeted = vectors.filter { it.name in names }
+
+        assertEquals(names.sorted(), targeted.map { it.name }.sorted(), "targeted vectors in the doc")
+        targeted.forEach { vector ->
+            assertTrue("\"targetTimestamp\":$T0" in vector.json, "${vector.name} lacks targetTimestamp: ${vector.json}")
+            assertFalse("\"timestamp\"" in vector.json, "${vector.name} carries a bare timestamp: ${vector.json}")
         }
     }
 

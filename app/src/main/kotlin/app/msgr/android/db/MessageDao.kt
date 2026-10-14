@@ -8,11 +8,14 @@ import app.msgr.core.chatlist.MessagePreviewLine
 import app.msgr.core.content.Quote
 import app.msgr.core.messaging.AttachmentState
 import app.msgr.core.messaging.ExpiryRules
+import app.msgr.core.messaging.MessageActionStore
+import app.msgr.core.messaging.MessageEdit
 import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.MessageStatus
 import app.msgr.core.messaging.MessageStore
 import app.msgr.core.messaging.OutboxEntry
+import app.msgr.core.messaging.StoredPin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -21,11 +24,11 @@ import kotlinx.coroutines.withContext
 
 /**
  * msgr.db's messages and outbox tables (migration 0004, MSGR-3.6-ANDROID), processed_envelopes (0005,
- * MSGR-3.7-ANDROID), attachments (0006, MSGR-5.4-ANDROID, through [AttachmentRows]) and the disappearing-message
- * columns (0009, MSGR-5.2-ANDROID: read_at, the per-row timer, backup_excluded) as :core's [MessageStore], so the
- * sender, receiver, outbox and expiry rules run unchanged over SQLCipher; held equal to the in-memory store by
- * MessageStoreContractTest and MessageExpiryContractTest (androidTest SqlMessageStoreContractTest,
- * SqlMessageExpiryContractTest).
+ * MSGR-3.7-ANDROID), attachments (0006, MSGR-5.4-ANDROID, through [AttachmentRows]), the disappearing-message
+ * columns (0009, MSGR-5.2-ANDROID: read_at, the per-row timer, backup_excluded) and reactions, edits, pins and
+ * reports (0010, MSGR-5.6-ANDROID, through [ActionRows]) as :core's [MessageStore], so the sender, receiver, outbox
+ * and expiry rules run unchanged over SQLCipher; held equal to the in-memory store by MessageStoreContractTest and
+ * MessageExpiryContractTest (androidTest SqlMessageStoreContractTest, SqlMessageExpiryContractTest).
  *
  * The [MessageStore] calls are BLOCKING and must run on [MsgrDb.dispatcher], the one writer — :app's Messaging wraps
  * this class so every call from the protocol code hops there. Conversation changes (preview, unread count, timer) go
@@ -41,6 +44,7 @@ class MessageDao internal constructor(
 ) : MessageStore {
     private val version = MutableStateFlow(0L)
     private val attachments = AttachmentRows(sql)
+    private val actions = ActionRows(sql)
 
     /**
      * The newest [limit] messages of [conversationId], oldest first, re-emitted after every write (the conversation
@@ -53,6 +57,24 @@ class MessageDao internal constructor(
     ): Flow<List<MessageRow>> {
         require(limit > 0) { "limit must be positive, was $limit" }
         return version.map { withContext(MsgrDb.dispatcher) { latestMessages(conversationId, limit) } }
+    }
+
+    /**
+     * The reactions on the newest [limit] messages of [conversationId] and its pins with their messages
+     * (MSGR-5.6-ANDROID), re-emitted after every write, like [observeMessages].
+     */
+    fun observeExtras(
+        conversationId: String,
+        limit: Int,
+    ): Flow<ConversationExtras> {
+        require(limit > 0) { "limit must be positive, was $limit" }
+        return version.map {
+            withContext(MsgrDb.dispatcher) {
+                val ids = latestMessages(conversationId, limit).map { row -> row.id }
+                val pins = pins(conversationId)
+                ConversationExtras(reactions(ids), pins, pins.mapNotNull { pin -> message(pin.messageId) })
+            }
+        }
     }
 
     override fun conversation(id: String): ConversationRow? = conversations.conversationNow(id)
@@ -374,6 +396,94 @@ class MessageDao internal constructor(
         sql.execSQL("DELETE FROM outbox WHERE message_id = ?", arrayOf<Any?>(messageId))
     }
 
+    override fun findMessage(
+        conversationId: String,
+        senderAci: String,
+        sentAt: Long,
+    ): MessageRow? {
+        val args = (listOf<Any?>(conversationId, senderAci, sentAt) + TARGET_KINDS).toTypedArray()
+        return sql
+            .query(FIND_TARGET, args)
+            .use { if (it.moveToFirst()) it.toMessage() else null }
+            ?.let { it.copy(attachments = attachments.of(it.id)) }
+    }
+
+    override fun putReaction(
+        messageId: String,
+        authorAci: String,
+        emoji: String,
+    ) {
+        actions.putReaction(messageId, authorAci, emoji)
+        changed()
+    }
+
+    override fun removeReaction(
+        messageId: String,
+        authorAci: String,
+    ): Boolean = actions.removeReaction(messageId, authorAci).also { if (it) changed() }
+
+    override fun reactions(messageIds: Collection<String>) = actions.reactions(messageIds)
+
+    override fun applyEdit(
+        messageId: String,
+        body: String,
+        editedAt: Long,
+    ): Boolean {
+        val row = message(messageId) ?: return false
+        // The old body and the new one commit together: an edit is never applied without its history.
+        sql.beginTransaction()
+        try {
+            actions.archiveBody(messageId, row.body, editedAt)
+            sql.execSQL(
+                "UPDATE messages SET body = ?, edited_at = ? WHERE id = ?",
+                arrayOf<Any?>(body, editedAt, messageId),
+            )
+            sql.setTransactionSuccessful()
+        } finally {
+            sql.endTransaction()
+        }
+        changed()
+        return true
+    }
+
+    override fun edits(messageId: String): List<MessageEdit> = actions.edits(messageId)
+
+    override fun putPin(
+        conversationId: String,
+        messageId: String,
+        pinnedAt: Long,
+    ) {
+        actions.putPin(conversationId, messageId, pinnedAt)
+        changed()
+    }
+
+    override fun removePin(
+        conversationId: String,
+        messageId: String,
+    ): Boolean = actions.removePin(conversationId, messageId).also { if (it) changed() }
+
+    override fun pins(conversationId: String): List<StoredPin> = actions.pins(conversationId)
+
+    override fun setRequest(
+        conversationId: String,
+        request: Boolean,
+    ) = conversations.setRequestNow(conversationId, request)
+
+    override fun setBlocked(
+        peerAci: String,
+        blocked: Boolean,
+        now: Long,
+    ) = conversations.setBlockedNow(peerAci, blocked, now)
+
+    override fun blockedConversations(): List<ConversationRow> = conversations.blockedNow()
+
+    override fun insertReport(
+        aci: String,
+        reportedAt: Long,
+    ) = actions.insertReport(aci, reportedAt)
+
+    override fun reports(aci: String): List<Long> = actions.reports(aci)
+
     private fun setStatus(
         id: String,
         status: MessageStatus,
@@ -416,10 +526,17 @@ class MessageDao internal constructor(
                 FROM messages"""
         const val SELECT_OUTBOX = "SELECT message_id, attempts, next_attempt_at FROM outbox"
 
+        /** The kinds a reaction, edit or pin may name (MSGR-5.6-ANDROID), as bound arguments of [FIND_TARGET]. */
+        val TARGET_KINDS: List<String> = MessageActionStore.TARGET_KINDS.map { it.sql }
+        val FIND_TARGET =
+            "$SELECT_MESSAGES WHERE conversation_id = ? AND sender_aci = ? AND sent_at = ? AND kind IN (" +
+                TARGET_KINDS.joinToString(",") { "?" } + ") LIMIT 1"
+
         /**
          * What deleting one message ?1 takes, in order (MSGR-11.26-ANDROID): the quoted-text copy in every reply of the
          * same conversation that quotes it (author + timestamp, read from the row before it goes), its attachment and
-         * outbox rows, then the row itself — the last step's count is the rows deleted.
+         * outbox rows, its reactions, edits and pins (MSGR-5.6-ANDROID: nothing of an expired message outlives it),
+         * then the row itself — the last step's count is the rows deleted.
          */
         val DELETE_STEPS =
             listOf(
@@ -430,6 +547,9 @@ class MessageDao internal constructor(
                     AND quote_text IS NOT NULL""",
                 "DELETE FROM attachments WHERE message_id = ?1",
                 "DELETE FROM outbox WHERE message_id = ?1",
+                "DELETE FROM reactions WHERE message_id = ?1",
+                "DELETE FROM message_edits WHERE message_id = ?1",
+                "DELETE FROM pins WHERE message_id = ?1",
                 "DELETE FROM messages WHERE id = ?1",
             )
 

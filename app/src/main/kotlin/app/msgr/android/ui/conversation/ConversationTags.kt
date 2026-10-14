@@ -37,6 +37,28 @@ object ConversationTags {
     /** The picked photo's preview sheet. */
     const val PICKED_SHEET = "conversation.pickedSheet"
 
+    /** The bar that replaces the composer in a message request (MSGR-5.6-ANDROID), and its three buttons. */
+    const val REQUEST_BAR = "conversation.requestBar"
+    const val REQUEST_ACCEPT = "conversation.requestAccept"
+    const val REQUEST_BLOCK = "conversation.requestBlock"
+    const val REQUEST_REPORT = "conversation.requestReport"
+
+    /** The line that replaces the composer once the peer is blocked. */
+    const val BLOCKED_BAR = "conversation.blockedBar"
+
+    /** The long-press message menu and its full emoji picker. */
+    const val MESSAGE_MENU = "conversation.messageMenu"
+    const val EMOJI_PICKER = "conversation.emojiPicker"
+
+    /** The pinned banner. */
+    const val PINNED_BANNER = "conversation.pinnedBanner"
+
+    /** The "Editing message" chip above the composer. */
+    const val EDITING_CHIP = "conversation.editingChip"
+
+    /** The reaction chips under message [id]. */
+    fun reactions(id: String): String = "conversation.reactions.$id"
+
     /** A message row's tag: its id, so a test can find the row it seeded. */
     fun message(id: String): String = "conversation.message.$id"
 }

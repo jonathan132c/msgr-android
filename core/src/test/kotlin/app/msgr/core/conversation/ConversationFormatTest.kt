@@ -34,6 +34,15 @@ class ConversationFormatTest {
         assertEquals("Not sent · tap to retry", format.outgoingMeta(outgoing(MessageStatus.Failed)), "failed")
     }
 
+    /** MSGR-5.6-ANDROID: an incoming bubble the sender edited says so before its time. */
+    @Test
+    fun `the incoming meta line is the time, prefixed Edited once edited`() {
+        val incoming = outgoing(MessageStatus.Delivered).copy(senderAci = "peer")
+
+        assertEquals("14:02", format.incomingMeta(incoming), "unedited")
+        assertEquals("Edited · 14:02", format.incomingMeta(incoming.copy(editedAt = at1402 + 1)), "edited")
+    }
+
     @Test
     fun `times are HH mm in the injected zone`() {
         assertEquals("14:02", format.time(at1402), "London")

@@ -3,14 +3,60 @@ package app.msgr.android.ui.conversation
 import androidx.compose.ui.graphics.ImageBitmap
 import app.msgr.core.conversation.VoiceSpeed
 import app.msgr.core.messaging.MessageRow
+import app.msgr.core.messaging.PinnedBannerModel
+import app.msgr.core.messaging.StoredReaction
 
-/** The pinned banner: "Pinned: [text]" and "[position] of [count]". Rendering only until MSGR-5.6-ANDROID. */
+/**
+ * The pinned banner: "Pinned: [text]" and "[position] of [count]" (MSGR-5.6-ANDROID: from :core's PinnedBannerModel).
+ * Tapping it shows the next pin and scrolls to [messageId].
+ */
 data class PinnedBanner(
     val text: String,
     val position: Int,
     val count: Int,
+    val messageId: String? = null,
 ) {
     override fun toString(): String = "PinnedBanner($position of $count)"
+
+    /** Building one from :core's model. */
+    companion object {
+        /** The banner [model] describes. */
+        fun of(model: PinnedBannerModel): PinnedBanner {
+            val current = model.current
+            return PinnedBanner(current.text, model.position, model.count, current.messageId)
+        }
+    }
+}
+
+/**
+ * The long-press menu of [message] (MSGR-5.6-ANDROID): the six quick reactions and the full picker ([pickerOpen]),
+ * Reply, Edit when [canEdit] (this account's own text inside 24 h), Pin or Unpin by [pinned], and Copy.
+ */
+data class MessageMenuState(
+    val message: MessageRow,
+    val canEdit: Boolean,
+    val pinned: Boolean,
+    val pickerOpen: Boolean = false,
+    /** This account's current reaction on [message], or null; picking it again removes it. */
+    val ownReaction: String? = null,
+)
+
+/**
+ * A message request or a block (MSGR-5.6-ANDROID). [Request]: the messages sit above Accept / Block / Report and
+ * there is no composer. [Blocked]: neither — just the line saying so ("Reported on this device and blocked" when
+ * [Blocked.reported]).
+ */
+sealed interface RequestState {
+    /** An ordinary conversation: the composer. */
+    data object None : RequestState
+
+    /** A message request not yet accepted. */
+    data object Request : RequestState
+
+    /** The peer is blocked; [reported] when the user reported them from this screen. */
+    data class Blocked(
+        val reported: Boolean = false,
+    ) : RequestState
 }
 
 /**
@@ -36,6 +82,16 @@ data class ConversationUiState(
     val viewOnceOpen: String? = null,
     /** Decrypts stored photos for display; the route backs it with the encrypted attachment store. */
     val images: AttachmentImages = AttachmentImages.None,
+    /** Whether this is a message request or a blocked chat, which replace the composer (MSGR-5.6-ANDROID). */
+    val requestState: RequestState = RequestState.None,
+    /** Every reaction on the shown messages, by message id (MSGR-5.6-ANDROID). */
+    val reactions: Map<String, List<StoredReaction>> = emptyMap(),
+    /** The open long-press menu, or null. */
+    val menu: MessageMenuState? = null,
+    /** Bumped with the message to scroll to each time the pinned banner is tapped; null before the first tap. */
+    val scrollTo: Pair<String, Int>? = null,
+    /** A one-line notice under the list ("Couldn't reach the server…"); null when there is none. */
+    val notice: String? = null,
 ) {
     /** A count only: the title and messages must not reach a log line by accident. */
     override fun toString(): String = "ConversationUiState(messages=${messages.size})"
@@ -82,8 +138,13 @@ data class ComposerState(
     val attachMenuOpen: Boolean = false,
     val picked: PickedPhoto? = null,
     val recording: Boolean = false,
+    /** This account's own message being edited (MSGR-5.6-ANDROID): Send saves the field as its new text. */
+    val editing: MessageRow? = null,
 ) {
-    override fun toString(): String = "ComposerState(replying=${replyTo != null}, recording=$recording)"
+    override fun toString(): String {
+        val editingNow = editing != null
+        return "ComposerState(replying=${replyTo != null}, editing=$editingNow, recording=$recording)"
+    }
 }
 
 /** The screen's events; the route turns them into Messaging calls and navigation. */
@@ -164,4 +225,48 @@ interface ConversationActions {
 
     /** "Accept new safety number" on the gate: trust the peer's new key so sending works again. A no-op by default. */
     fun onAcceptSafetyNumber() = Unit
+
+    // MSGR-5.6-ANDROID: reactions, edits, pins, message requests. Defaulted like the attachment events.
+
+    /** A bubble was long-pressed (or its "Message options" accessibility action used): open its menu. */
+    fun onMessageMenu(message: MessageRow) = Unit
+
+    /** The menu was dismissed (scrim tap, Back, or "Close menu"). */
+    fun onDismissMenu() = Unit
+
+    /** A reaction was picked for [message]; null removes this account's reaction. */
+    fun onReact(
+        message: MessageRow,
+        emoji: String?,
+    ) = Unit
+
+    /** "More reactions": open the full emoji picker in the menu. */
+    fun onOpenEmojiPicker() = Unit
+
+    /** "Edit" on this account's own message: the composer takes its text. */
+    fun onEdit(message: MessageRow) = Unit
+
+    /** The editing chip's cancel. */
+    fun onCancelEdit() = Unit
+
+    /** "Pin" or "Unpin" ([unpin]) on [message]. */
+    fun onPin(
+        message: MessageRow,
+        unpin: Boolean,
+    ) = Unit
+
+    /** "Copy": the message text onto the clipboard, marked sensitive. */
+    fun onCopy(message: MessageRow) = Unit
+
+    /** The pinned banner was tapped: show the next pin and scroll to it. */
+    fun onPinnedBannerTap() = Unit
+
+    /** The request bar's "Accept". */
+    fun onAcceptRequest() = Unit
+
+    /** The request bar's "Block". */
+    fun onBlockRequest() = Unit
+
+    /** The request bar's "Report": block plus a local report. */
+    fun onReportRequest() = Unit
 }

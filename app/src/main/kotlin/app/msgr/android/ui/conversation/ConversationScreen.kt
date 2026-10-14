@@ -51,7 +51,9 @@ import kotlinx.coroutines.flow.first
  * the verified tick, the disappearing-message subtitle, and the call buttons — disabled until MSGR-8.2-ANDROID), the
  * pinned banner when there is one, the message list newest at the bottom, and the composer — or, while a verified
  * contact's safety number changed unaccepted, the accept gate (MSGR-2.6-ANDROID) — and, over all of it, the
- * view-once viewer while one is open (MSGR-5.4-ANDROID). Stateless: everything
+ * view-once viewer while one is open (MSGR-5.4-ANDROID). MSGR-5.6-ANDROID: a message request shows its messages above
+ * Accept / Block / Report and NO composer, a blocked chat shows only a line saying so, the pinned banner cycles and
+ * scrolls on tap, and a long-pressed bubble's menu covers the screen. Stateless: everything
  * it shows is [state] and [composer], every event goes to [actions]; [format] pins the times in tests.
  */
 @Composable
@@ -72,20 +74,27 @@ fun ConversationScreen(
                 .testTag(ConversationTags.ROOT),
         ) {
             ConversationHeader(state, actions)
-            state.pinned?.let { PinnedBannerRow(it) }
+            state.pinned?.let { PinnedBannerRow(it, actions) }
             MessageList(state, format, actions, Modifier.weight(1f))
-            // MSGR-2.6-ANDROID: a verified contact's new key blocks sending until the user accepts it.
-            // MSGR-6.2-ANDROID: a group's composer gives way to its reason when this account may not send.
+            state.notice?.let { Notice(it) }
             val group = state.group
-            if (state.safetyNumberChanged) {
-                SafetyNumberGate(state.title, actions)
-            } else if (group != null && group.composer != GroupComposerMode.Open) {
-                GroupComposerNotice(group.composer)
-            } else {
-                group?.let { MentionPicker(composer, it, actions) }
-                Composer(composer, state, actions)
+            when {
+                // MSGR-5.6-ANDROID: a request has no composer until Accept; a blocked chat has none at all.
+                state.requestState is RequestState.Blocked ->
+                    BlockedBar(state.title, (state.requestState as RequestState.Blocked).reported)
+                state.requestState == RequestState.Request -> RequestBar(state.title, actions)
+                // MSGR-2.6-ANDROID: a verified contact's new key blocks sending until the user accepts it.
+                state.safetyNumberChanged -> SafetyNumberGate(state.title, actions)
+                // MSGR-6.2-ANDROID: a group's composer gives way to its reason when this account may not send.
+                group != null && group.composer != GroupComposerMode.Open -> GroupComposerNotice(group.composer)
+                else -> {
+                    group?.let { MentionPicker(composer, it, actions) }
+                    Composer(composer, state, actions)
+                }
             }
         }
+        // MSGR-5.6-ANDROID: the long-press menu over everything but the viewer.
+        state.menu?.let { MessageMenu(it, actions) }
         // MSGR-5.4-ANDROID: the view-once viewer covers the whole screen, in this same window.
         state.viewOnceOpen?.let { ViewOnceViewer(it, state.images, actions) }
     }
@@ -230,9 +239,15 @@ private fun HeaderButton(
     }
 }
 
-/** "Pinned: <text>" ellipsized, then "N of M" — rendering only until pinning lands (MSGR-5.6-ANDROID). */
+/**
+ * "Pinned: <text>" ellipsized, then "N of M" (MSGR-5.6-ANDROID); a tap shows the next pin and scrolls to its message.
+ */
 @Composable
-private fun PinnedBannerRow(pinned: PinnedBanner) {
+private fun PinnedBannerRow(
+    pinned: PinnedBanner,
+    actions: ConversationActions,
+) {
+    val next = stringResource(R.string.conversation_pinned_open)
     Row(
         modifier =
         Modifier
@@ -241,6 +256,8 @@ private fun PinnedBannerRow(pinned: PinnedBanner) {
             .height(MsgrDimens.pinnedBannerHeight)
             .clip(RoundedCornerShape(MsgrDimens.pinnedBannerCorner))
             .background(MsgrColors.surface)
+            .clickable(onClickLabel = next, role = Role.Button, onClick = actions::onPinnedBannerTap)
+            .testTag(ConversationTags.PINNED_BANNER)
             .padding(horizontal = MsgrDimens.pinnedBannerPadding),
         horizontalArrangement = Arrangement.spacedBy(MsgrDimens.pinnedBannerGap),
         verticalAlignment = Alignment.CenterVertically,
@@ -274,6 +291,12 @@ private fun MessageList(
     modifier: Modifier,
 ) {
     val listState = rememberLazyListState()
+    // MSGR-5.6-ANDROID: each banner tap names a message (and bumps a counter, so the same one scrolls again).
+    LaunchedEffect(state.scrollTo) {
+        val id = state.scrollTo?.first ?: return@LaunchedEffect
+        val index = state.messages.asReversed().indexOfFirst { it.id == id }
+        if (index >= 0) listState.animateScrollToItem(index + if (state.peerTyping) 1 else 0)
+    }
     // The oldest loaded message is the last item of the reversed list. Matching its KEY (not just "last index is the
     // final one") keeps a not-yet-measured layout — empty, or only the typing row — from reading as "oldest reached"
     // the moment a page arrives, which would load a second page before the user has scrolled at all.
@@ -305,6 +328,17 @@ private fun MessageList(
             MessageItem(message, state, format, actions)
         }
     }
+}
+
+/** A one-line notice above the composer (a block or report that could not reach the server). */
+@Composable
+private fun Notice(text: String) {
+    Text(
+        text = text,
+        style = MsgrTypography.caption,
+        color = MsgrColors.warn,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = MsgrDimens.composerHorizontalPadding),
+    )
 }
 
 private const val TYPING_KEY = "typing"

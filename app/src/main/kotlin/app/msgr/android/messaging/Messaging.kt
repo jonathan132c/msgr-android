@@ -26,6 +26,7 @@ import app.msgr.core.messaging.EnvelopeOutcome
 import app.msgr.core.messaging.EnvelopeProcessor
 import app.msgr.core.messaging.IncomingEnvelope
 import app.msgr.core.messaging.MessageReceiver
+import app.msgr.core.messaging.MessageRequests
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.MessageSender
 import app.msgr.core.messaging.MessageStore
@@ -118,7 +119,9 @@ object Messaging {
     }
 
     // detekt InjectDispatcher: the settings follower is a runtime-lifetime scope, like [scope]; its reads hop onto
-    // MsgrDb.dispatcher inside SettingsDao. LongMethod: the one place every messaging part is wired to the others.
+    // MsgrDb.dispatcher inside SettingsDao. LongMethod: the runtime's one wiring point — each line is one collaborator
+    // (MSGR-5.2's disappearing runtime, MSGR-5.6's actions runtime and MSGR-6.2's group runtime among them), already
+    // built by its own helper.
     @Suppress("InjectDispatcher", "LongMethod")
     private suspend fun build(
         app: Context,
@@ -141,7 +144,7 @@ object Messaging {
         val settingsScope = settingsScope()
         val settings = SettingsMessagingPrefs.follow(db.privacy, settingsScope)
         val clock: () -> Long = System::currentTimeMillis
-        val sender = MessageSender(protocol, MsgrHttp, MsgrLogger)
+        val sender = MessageSender(protocol, MsgrHttp, MsgrLogger, blockedPeers(messages))
         val typing = TypingState(clock).also { it.onChange = { typingChanges.update { v -> v + 1 } } }
         val profiles = profileRuntime(app, db, selfAci, clock)
         val groups = groupRuntime(app, db, protocol, messages, sender, selfAci, clock)
@@ -189,6 +192,7 @@ object Messaging {
             attachments = attachments,
             profiles = profiles,
             groups = groups,
+            actions = ConversationActionsRuntime.build(messages, sender, selfAci, clock),
             typingSender =
             TypingSender(settings, clock) { peer, content ->
                 // Never on the caller's (main) thread: a typing send is HTTP plus protocol-store work.
@@ -324,6 +328,8 @@ class MessagingRuntime internal constructor(
     val profiles: ProfileRuntime,
     /** Groups: create, Group info actions, invite links and group sends (MSGR-6.2-ANDROID). */
     val groups: GroupRuntime,
+    /** Reactions, edits, pins, message requests and blocking (MSGR-5.6-ANDROID). */
+    val actions: ConversationActionsRuntime,
     private val typingSender: TypingSender,
     private val typing: TypingState,
     private val clock: () -> Long,
@@ -383,6 +389,8 @@ class MessagingRuntime internal constructor(
      * read receipt naming them.
      */
     suspend fun markDisplayed(conversation: ConversationRow) {
+        // MSGR-5.6-ANDROID: a request or blocked conversation hears nothing back, read state included.
+        if (MessageRequests.isSilenced(conversation)) return
         val peer = conversation.peerAci ?: return
         Messaging.protocolWork {
             // MSGR-5.2-ANDROID: first display starts each timed row's countdown (read_at + its timer).
@@ -492,4 +500,9 @@ class MessagingRuntime internal constructor(
         const val TAG = "msgr.messaging"
         const val PRIMARY_DEVICE_ID = 1
     }
+}
+
+/** MSGR-5.6-ANDROID: whether the user blocked a peer, so MessageSender encrypts and posts nothing to them. */
+private fun blockedPeers(messages: MessageStore): (String) -> Boolean = { peer ->
+    messages.findDirectConversation(peer)?.blocked == true
 }

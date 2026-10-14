@@ -132,6 +132,30 @@
     <string name="conversation_attachment_too_large">Files over 100 MB can\'t be sent</string>
     <string name="conversation_attachment_send_failed">Couldn\'t send the attachment</string>
     <string name="conversation_recording">Recording · release to send</string>
+    <!-- MSGR-5.6-ANDROID: reactions, edits, pins, message requests and blocking. -->
+    <string name="conversation_message_options">Message options</string>
+    <string name="conversation_react_with">React with %1$s</string>
+    <string name="conversation_more_emoji">More reactions</string>
+    <string name="conversation_remove_reaction">Remove reaction</string>
+    <string name="conversation_edit">Edit</string>
+    <string name="conversation_pin">Pin</string>
+    <string name="conversation_unpin">Unpin</string>
+    <string name="conversation_copy">Copy</string>
+    <string name="conversation_copy_label">Message</string>
+    <string name="conversation_close_menu">Close menu</string>
+    <string name="conversation_editing">Editing message</string>
+    <string name="conversation_cancel_edit">Cancel edit</string>
+    <string name="conversation_save_edit">Save edit</string>
+    <string name="conversation_edit_refused">This message can no longer be edited</string>
+    <string name="conversation_reaction_count">%1$s %2$d</string>
+    <string name="conversation_pinned_open">Show next pinned message</string>
+    <string name="request_prompt">%1$s wants to message you. They won\'t know you\'ve seen their messages until you accept.</string>
+    <string name="request_accept">Accept</string>
+    <string name="request_block">Block</string>
+    <string name="request_report">Report</string>
+    <string name="request_reported">Reported on this device and blocked</string>
+    <string name="request_blocked">You blocked %1$s</string>
+    <string name="request_action_failed">Couldn\'t reach the server. Try again.</string>
     <string name="conversation_mic_denied">Allow microphone access to record voice messages</string>
 
     <!-- Disappearing messages (MSGR-5.2-ANDROID), copy as drawn on the Timer artboard. The option labels ("Off",
@@ -189,6 +213,11 @@
     <string name="privacy_linked_devices">Linked devices</string>
     <string name="privacy_linked_devices_value">%1$d of %2$d</string>
     <string name="privacy_secure_backups">Secure backups</string>
+    <string name="privacy_blocked_users">Blocked users</string>
+    <string name="blocked_back">Back to privacy</string>
+    <string name="blocked_empty">No one is blocked</string>
+    <string name="blocked_unblock">Unblock</string>
+    <string name="blocked_unblock_named">Unblock %1$s</string>
     <string name="privacy_app_lock_prompt">Confirm it is you</string>
     <string name="privacy_auth_unavailable">Set a screen lock in your device settings to use app lock</string>
     <string name="privacy_registration_lock_failed">Could not change the registration lock. Check your connection and try again.</string>

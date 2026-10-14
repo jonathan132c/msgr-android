@@ -1,0 +1,71 @@
+# MSGR-5.6-ANDROID — reactions, edits, pins, message requests and blocking: what this client sends to and reads from
+# msgr-server's block-list routes (MSGR-2.5-SERVER, checked against src/accounts/block-routes.ts) and the content
+# document's three new kinds (shared byte for byte with iOS; vectors in docs/content-schema.md). Implementations:
+# core/.../blocks/BlocksClient.kt (BlockListResponse) and core/.../content/ContentCodec.kt.
+#
+# block-put: PUT /v1/accounts/blocks/{aci}, authenticated, NO body; the aci is a UUID (refused before any request
+#   otherwise) and sent lowercase. 204 = blocked (idempotent); 409 BLOCK_LIMIT_REACHED; 400 for this account's own aci.
+#   The local conversations.blocked flag is set only after a 2xx.
+# block-delete: DELETE /v1/accounts/blocks/{aci}, authenticated, NO body; 204 (idempotent). blocked = 0 only after it.
+# block-list-response: GET /v1/accounts/blocks → {blocks: [aci, …]} (lowercase, oldest block first), fetched on every
+#   app foreground; the local flags are reconciled to it both ways. An entry that is not a UUID makes the reply invalid.
+# There is no report route: Report = block-put plus a local reports row.
+#
+# content-document-reaction / -edit / -pin: name their target by `targetTimestamp` (the target's content timestamp),
+#   never a `timestamp` of their own; the actor is the envelope's sender. `remove` and `unpin` are always written
+#   (JSON booleans); `emoji` is a non-empty string. An edit is honoured only from the target's author within 24 h of
+#   its sent_at; a reaction, edit or pin whose target the receiver does not hold is dropped, never queued.
+key: MSGR-5.6-ANDROID
+
+exposes:
+  - name: block-put
+    type: mock
+    spec:
+      fields: [aci]
+      wire:
+        aci: {name: aci, nullable: false, optional: false}
+  - name: block-delete
+    type: mock
+    spec:
+      fields: [aci]
+      wire:
+        aci: {name: aci, nullable: false, optional: false}
+  - name: block-list-response
+    type: mock
+    spec:
+      fields: [blocks]
+      wire:
+        blocks: {name: blocks, nullable: false, optional: false}
+  - name: content-document-reaction
+    type: mock
+    spec:
+      fields: [v, kind, targetTimestamp, targetAuthorAci, emoji, remove]
+      wire:
+        v: {name: v, nullable: false, optional: false}
+        kind: {name: kind, nullable: false, optional: false}
+        targetTimestamp: {name: targetTimestamp, nullable: false, optional: false}
+        targetAuthorAci: {name: targetAuthorAci, nullable: false, optional: false}
+        emoji: {name: emoji, nullable: false, optional: false}
+        remove: {name: remove, nullable: false, optional: false}
+  - name: content-document-edit
+    type: mock
+    spec:
+      fields: [v, kind, targetTimestamp, body]
+      wire:
+        v: {name: v, nullable: false, optional: false}
+        kind: {name: kind, nullable: false, optional: false}
+        targetTimestamp: {name: targetTimestamp, nullable: false, optional: false}
+        body: {name: body, nullable: false, optional: false}
+  - name: content-document-pin
+    type: mock
+    spec:
+      fields: [v, kind, targetTimestamp, targetAuthorAci, unpin]
+      wire:
+        v: {name: v, nullable: false, optional: false}
+        kind: {name: kind, nullable: false, optional: false}
+        targetTimestamp: {name: targetTimestamp, nullable: false, optional: false}
+        targetAuthorAci: {name: targetAuthorAci, nullable: false, optional: false}
+        unpin: {name: unpin, nullable: false, optional: false}
+
+# MSGR-2.5-SERVER publishes no contract record yet (shapes checked against msgr-server src/accounts/block-routes.ts),
+# so nothing is declared as a dependency.

@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import app.msgr.android.db.ConversationExtras
 import app.msgr.android.db.MessageDao
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.log.MsgrLogger
@@ -30,6 +31,7 @@ import app.msgr.core.content.Quote
 import app.msgr.core.conversation.ConversationFormat
 import app.msgr.core.groups.MemberRowState
 import app.msgr.core.messaging.MessageRow
+import app.msgr.core.messaging.PinnedBannerModel
 import app.msgr.core.messaging.TYPING_WINDOW_MS
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -51,10 +53,15 @@ import kotlinx.coroutines.withContext
  * unaccepted the composer is replaced by the accept gate and sending is refused here as well as in the runtime. The
  * header's timer subtitle opens [onOpenTimer] (MSGR-5.2-ANDROID); the subtitle re-reads the conversation row, so a
  * timer picked there shows on return.
+ *
+ * Reactions, edits, pins and message requests (MSGR-5.6-ANDROID) run through [MessageActionsController]: the
+ * conversation's reactions and pins are re-read with its messages ([MessageDao.observeExtras]).
  */
 // flatMapLatest is the window's switch to a wider query; it is stable in practice but still marked experimental.
 // detekt LongParameterList: the destination's wiring; format and clock are defaulted test seams.
-// LongMethod: the one object implementing every Conversation-artboard control (1:1 and, MSGR-6.2-ANDROID, group).
+// LongMethod: the body is one ConversationActions object literal over the destination's state (1:1 and,
+// MSGR-6.2-ANDROID, group); its attachment and MSGR-5.6 halves already live in AttachmentController and
+// MessageActionsController.
 @Suppress("LongParameterList", "LongMethod")
 @OptIn(ExperimentalCoroutinesApi::class)
 @Composable
@@ -84,6 +91,9 @@ fun ConversationRoute(
     val messages by remember(messageDao, conversationId) {
         messageDao?.let { dao -> window.flatMapLatest { dao.observeMessages(conversationId, it) } } ?: emptyFlow()
     }.collectAsState(initial = emptyList())
+    val extras by remember(messageDao, conversationId) {
+        messageDao?.let { dao -> window.flatMapLatest { dao.observeExtras(conversationId, it) } } ?: emptyFlow()
+    }.collectAsState(initial = ConversationExtras())
     val resumed = rememberResumed(lifecycle, conversationId)
     val peerTyping = rememberPeerTyping(runtime, conversation?.peerAci, clock)
     var composer by remember(conversationId) { mutableStateOf(ComposerState()) }
@@ -111,9 +121,17 @@ fun ConversationRoute(
     val group = rememberGroupConversation(runtime, conversation, names::get)
     val openGroupInfo = onOpenGroupInfo
     val openGroupTimer = onOpenGroupTimer
+    val messageActions = rememberMessageActionsController({ runtime }, { conversation }, clock)
+    val banner =
+        PinnedBannerModel.of(
+            extras.pins,
+            { id -> extras.pinnedRows.firstOrNull { it.id == id } },
+            messageActions.bannerMessageId,
+        )
 
     // On screen and something new (or unread) arrived: mark it read, sending the read receipt the setting allows.
-    LaunchedEffect(runtime, conversation?.unreadCount, resumed) {
+    // Keyed on the request flag too: Accepting a request (MSGR-5.6-ANDROID) is when its messages may be read.
+    LaunchedEffect(runtime, conversation?.unreadCount, conversation?.request, resumed) {
         val row = conversation ?: return@LaunchedEffect
         val ready = runtime ?: return@LaunchedEffect
         if (resumed && row.unreadCount > 0) markOnScreen(ready, row, conversationDao)
@@ -131,12 +149,17 @@ fun ConversationRoute(
 
             override fun onSend() {
                 val row = conversation
-                val ready = runtime
+                // Nor while the peer's safety number changed unaccepted (MSGR-2.6-ANDROID).
+                val ready = runtime?.takeUnless { safetyNumberChanged }
                 val body = composer.text.trim()
-                // Before the runtime or the row has loaded there is nothing to send with; the text stays put. Nor while
-                // the peer's safety number changed unaccepted (MSGR-2.6-ANDROID).
+                // Before the runtime or the row has loaded there is nothing to send with; the text stays put.
                 if (row == null || ready == null || body.isEmpty()) return
-                if (safetyNumberChanged) return
+                // MSGR-5.6-ANDROID: Send while editing saves the edit instead of sending a new message.
+                composer.editing?.let { target ->
+                    composer = ComposerState()
+                    messageActions.saveEdit(target, body)
+                    return
+                }
                 val draft = composer
                 composer = ComposerState()
                 // MSGR-6.2-ANDROID: a group message is a sender-key send carrying the mentions still in the text.
@@ -149,7 +172,8 @@ fun ConversationRoute(
             }
 
             override fun onReply(message: MessageRow) {
-                composer = composer.copy(replyTo = message)
+                messageActions.dismiss()
+                composer = composer.copy(replyTo = message, editing = null)
             }
 
             override fun onCancelReply() {
@@ -195,6 +219,42 @@ fun ConversationRoute(
 
             override fun onOpenSafetyNumber() = openSafetyNumber()
 
+            // MSGR-5.6-ANDROID: reactions, edits, pins and message requests, all in the MessageActionsController.
+            override fun onMessageMenu(message: MessageRow) = messageActions.open(message, extras)
+
+            override fun onDismissMenu() = messageActions.dismiss()
+
+            override fun onReact(
+                message: MessageRow,
+                emoji: String?,
+            ) = messageActions.react(message, emoji)
+
+            override fun onOpenEmojiPicker() = messageActions.openPicker()
+
+            override fun onEdit(message: MessageRow) {
+                messageActions.dismiss()
+                composer = ComposerState(text = message.body.orEmpty(), editing = message)
+            }
+
+            override fun onCancelEdit() {
+                composer = ComposerState()
+            }
+
+            override fun onPin(
+                message: MessageRow,
+                unpin: Boolean,
+            ) = messageActions.pin(message, unpin)
+
+            override fun onCopy(message: MessageRow) = messageActions.copy(message)
+
+            override fun onPinnedBannerTap() = messageActions.bannerTap(banner)
+
+            override fun onAcceptRequest() = messageActions.accept()
+
+            override fun onBlockRequest() = messageActions.block()
+
+            override fun onReportRequest() = messageActions.report()
+
             override fun onOpenTimer() = if (group != null) openGroupTimer() else openTimer()
 
             override fun onOpenGroupInfo() = openGroupInfo()
@@ -224,6 +284,12 @@ fun ConversationRoute(
             viewOnceOpen = attachments.viewOnceOpen,
             images = attachments.images,
             group = group,
+            pinned = banner?.let(PinnedBanner::of),
+            requestState = requestState(conversation, messageActions.reported),
+            reactions = extras.reactions,
+            menu = messageActions.menu,
+            scrollTo = messageActions.scrollTo,
+            notice = messageActions.notice,
         ),
         composer =
         composer.copy(
@@ -281,11 +347,20 @@ private fun uiState(
     verified = conversation?.verified == true,
     safetyNumberChanged = safetyNumberChanged,
     timerSeconds = conversation?.expireTimerSeconds ?: 0,
-    // Pinning arrives with MSGR-5.6-ANDROID; until then there is never a banner to show.
-    pinned = null,
     messages = messages,
     peerTyping = peerTyping,
 )
+
+/** Request, blocked or neither (MSGR-5.6-ANDROID), from the conversation row and whether the user just reported. */
+private fun requestState(
+    conversation: ConversationRow?,
+    reported: Boolean,
+): RequestState = when {
+    conversation == null -> RequestState.None
+    conversation.blocked -> RequestState.Blocked(reported)
+    conversation.request -> RequestState.Request
+    else -> RequestState.None
+}
 
 /**
  * True while [lifecycle] is RESUMED; also tells Messaging which conversation is on screen, so a message arriving

@@ -33,10 +33,11 @@ sealed class ChatFilter(
 
 /**
  * The chat list's local, in-memory filtering (MSGR-3.5-ANDROID): no network is involved, so search only ever sees
- * what is on this device. Message requests are never in the main list — they surface as the request banner.
+ * what is on this device. Message requests are never in the main list — they surface as the request banner — and a
+ * blocked conversation (MSGR-5.6-ANDROID) is in neither: it is listed only under Privacy → Blocked users.
  */
 object ChatListFilter {
-    /** Accepted (non-request) conversations matching [filter] and [query], keeping the input order. */
+    /** Accepted (non-request), unblocked conversations matching [filter] and [query], keeping the input order. */
     fun visible(
         rows: List<ConversationRow>,
         filter: ChatFilter,
@@ -45,14 +46,14 @@ object ChatListFilter {
         val needle = query.trim().lowercase(Locale.ROOT)
         return rows
             .asSequence()
-            .filter { !it.request }
+            .filter { !it.request && !it.blocked }
             .filter { matches(it, filter) }
             .filter { needle.isEmpty() || searchText(it).contains(needle) }
             .toList()
     }
 
-    /** How many message requests are waiting (the banner's N). */
-    fun requestCount(rows: List<ConversationRow>): Int = rows.count { it.request }
+    /** How many message requests are waiting (the banner's N); a blocked one is not waiting for anything. */
+    fun requestCount(rows: List<ConversationRow>): Int = rows.count { it.request && !it.blocked }
 
     private fun matches(
         row: ConversationRow,

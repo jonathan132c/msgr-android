@@ -161,16 +161,41 @@ object MsgrMigrations {
         }
 
     /**
-     * 0010 (MSGR-6.2-ANDROID): groups. `groups` is one row per group this device knows: the relay's revision,
+     * 0010 (MSGR-5.6-ANDROID): reactions (one per author per message — the primary key is the replace rule),
+     * message_edits (each body an edit replaced, with when), pins (per conversation; the 3-pin cap is enforced in code,
+     * oldest `pinned_at` first out), reports (a local record that the user reported an aci: no server route exists)
+     * and `conversations.blocked` as a NEW column, so 0002 stays as shipped. Delivery receipts held for a message
+     * request need no table: they name the request's incoming messages, which are already stored. Numbered after
+     * 0009 (message expiry), which shipped first.
+     */
+    val REACTIONS_EDITS_PINS_BLOCKS =
+        Migration(10) { db ->
+            listOf(
+                """CREATE TABLE reactions (
+                    message_id TEXT NOT NULL, author_aci TEXT NOT NULL, emoji TEXT NOT NULL,
+                    PRIMARY KEY (message_id, author_aci))""",
+                """CREATE TABLE message_edits (
+                    message_id TEXT NOT NULL, body TEXT, replaced_at INT NOT NULL)""",
+                "CREATE INDEX message_edits_by_message ON message_edits (message_id, replaced_at)",
+                """CREATE TABLE pins (
+                    conversation_id TEXT NOT NULL, message_id TEXT NOT NULL, pinned_at INT NOT NULL,
+                    PRIMARY KEY (conversation_id, message_id))""",
+                "CREATE TABLE reports (aci TEXT NOT NULL, reported_at INT NOT NULL)",
+                "ALTER TABLE conversations ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0",
+            ).forEach { db.execSQL(it) }
+        }
+
+    /**
+     * 0011 (MSGR-6.2-ANDROID): groups. `groups` is one row per group this device knows: the relay's revision,
      * permissions (admins|members each) and invite-link approval; the decrypted state (name, description, avatar id,
      * timer — `has_state` 0 until the group key arrived); the 32-byte group key; this device's sender-key
      * `distribution_id` and the ACIs already sent it (`sender_key_sent_to`, newline-separated); `status`
      * active|pending|left; the last minted invite link id. `group_members` is the roster in relay order. The group's
      * conversation is the conversations row whose id is the group id (kind 'group', allowed since 0002), and sender
-     * keys live in 0001's sender_keys. Numbered after 0009 (message expiry), which shipped first.
+     * keys live in 0001's sender_keys. Numbered after 0010 (reactions, edits, pins, blocks), which shipped first.
      */
     val GROUPS =
-        Migration(10) { db ->
+        Migration(11) { db ->
             listOf(
                 """CREATE TABLE groups (
                     id TEXT PRIMARY KEY, revision INT NOT NULL, add_members TEXT NOT NULL, send_messages TEXT NOT NULL,
@@ -197,6 +222,7 @@ object MsgrMigrations {
             IDENTITY_VERIFIED,
             PROFILES,
             MESSAGE_EXPIRY,
+            REACTIONS_EDITS_PINS_BLOCKS,
             GROUPS,
         )
 }

@@ -16,7 +16,8 @@ import java.util.UUID
 
 /**
  * The chat list's view of msgr.db (MSGR-3.5-ANDROID): the conversations and folders tables of migration 0002 (plus
- * 0004's disappearing-message timer, seeded from the settings table's default_timer_s since MSGR-5.2-ANDROID).
+ * 0004's disappearing-message timer, seeded from the settings table's default_timer_s since MSGR-5.2-ANDROID, and
+ * 0010's `blocked`, MSGR-5.6-ANDROID).
  *
  * There is no Room here, so change notification is explicit: every write goes through this class, runs on
  * [MsgrDb.dispatcher] (the one writer) and then bumps [version]; [conversations] and [folders] re-query on each bump.
@@ -53,8 +54,9 @@ class ConversationDao internal constructor(
     suspend fun upsert(row: ConversationRow) = write {
         sql.execSQL(
             """INSERT OR REPLACE INTO conversations (id, kind, peer_aci, title, pinned, folder, muted, request,
-                unread_count, preview_kind, preview_text, preview_meta, last_message_at, draft, expire_timer_seconds)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                unread_count, preview_kind, preview_text, preview_meta, last_message_at, draft, expire_timer_seconds,
+                blocked)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             arrayOf<Any?>(
                 row.id,
                 row.kind.sql,
@@ -71,6 +73,7 @@ class ConversationDao internal constructor(
                 row.lastMessageAt,
                 row.draft,
                 row.expireTimerSeconds,
+                row.blocked.asInt(),
             ),
         )
     }
@@ -272,6 +275,36 @@ class ConversationDao internal constructor(
         changed()
     }
 
+    /** Sets whether [id] is a message request (MSGR-5.6-ANDROID: Accept clears it). Call on [MsgrDb.dispatcher]. */
+    internal fun setRequestNow(
+        id: String,
+        request: Boolean,
+    ) {
+        sql.execSQL("UPDATE conversations SET request = ? WHERE id = ?", arrayOf<Any?>(request.asInt(), id))
+        changed()
+    }
+
+    /**
+     * Sets conversations.blocked for the direct conversation with [peerAci] (MSGR-5.6-ANDROID); blocking an aci with
+     * no conversation creates one at [now] as a request to hold the flag, unblocking one is a no-op. Call on
+     * [MsgrDb.dispatcher].
+     */
+    internal fun setBlockedNow(
+        peerAci: String,
+        blocked: Boolean,
+        now: Long,
+    ) {
+        if (!blocked && findDirectNow(peerAci) == null) return
+        val id = directConversationNow(peerAci, now, request = true).id
+        sql.execSQL("UPDATE conversations SET blocked = ? WHERE id = ?", arrayOf<Any?>(blocked.asInt(), id))
+        changed()
+    }
+
+    /** Every blocked direct conversation, most recent first. Call on [MsgrDb.dispatcher]. */
+    internal fun blockedNow(): List<ConversationRow> = sql
+        .query("$SELECT_CONVERSATIONS WHERE blocked = 1 ORDER BY last_message_at DESC")
+        .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toRow()) } }
+
     /**
      * Retitles the direct conversation with [peerAci] (MSGR-2.8-ANDROID: ProfileDao, when a contact's decrypted name,
      * username or number changes); a no-op when there is none. Call on [MsgrDb.dispatcher].
@@ -324,7 +357,7 @@ class ConversationDao internal constructor(
         // them verified — the same rule as SqlCipherProtocolStore.isVerified. Groups and Note to Self never are.
         const val SELECT_CONVERSATIONS =
             """SELECT id, kind, peer_aci, title, pinned, folder, muted, request, unread_count, preview_kind,
-                preview_text, preview_meta, last_message_at, draft, expire_timer_seconds,
+                preview_text, preview_meta, last_message_at, draft, expire_timer_seconds, blocked,
                 (kind = 'direct'
                     AND EXISTS (SELECT 1 FROM identities i WHERE i.address = conversations.peer_aci)
                     AND NOT EXISTS (
@@ -367,6 +400,7 @@ class ConversationDao internal constructor(
             draft = stringOrNull(Col.DRAFT),
             expireTimerSeconds = getInt(Col.EXPIRE_TIMER),
             verified = getInt(Col.VERIFIED) != 0,
+            blocked = getInt(Col.BLOCKED) != 0,
         )
     }
 
@@ -387,6 +421,7 @@ class ConversationDao internal constructor(
         const val LAST_MESSAGE_AT = 12
         const val DRAFT = 13
         const val EXPIRE_TIMER = 14
-        const val VERIFIED = 15
+        const val BLOCKED = 15
+        const val VERIFIED = 16
     }
 }

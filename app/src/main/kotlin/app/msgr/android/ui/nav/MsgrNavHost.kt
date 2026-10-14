@@ -48,6 +48,7 @@ import app.msgr.android.registration.RegistrationFlowState
 import app.msgr.android.registration.RegistrationStep
 import app.msgr.android.registration.defaultRegistrationDependencies
 import app.msgr.android.ui.chatlist.ChatListRoute
+import app.msgr.android.ui.chatlist.MessageRequestsRoute
 import app.msgr.android.ui.chatlist.NewMessageFab
 import app.msgr.android.ui.privacy.AppLockGate
 import app.msgr.android.ui.registration.CodeScreen
@@ -101,7 +102,7 @@ object MsgrRoutes {
     /** A group's disappearing-message timer (MSGR-6.2-ANDROID), from Group info; the value lives in the group state. */
     const val GROUP_TIMER = "chats/{conversationId}/group/timer"
 
-    /** The message-request list the chat list's request banner opens (stub until the request screen lands). */
+    /** The message-request list the chat list's request banner opens (MSGR-5.6-ANDROID). */
     const val MESSAGE_REQUESTS = "chats/requests"
 
     /**
@@ -112,6 +113,9 @@ object MsgrRoutes {
 
     /** Settings → Privacy → Username (MSGR-3.9-ANDROID); also under "settings/" so the Settings tab stays selected. */
     const val SETTINGS_USERNAME = "settings/privacy/username"
+
+    /** Settings → Privacy → Blocked users (MSGR-5.6-ANDROID); under "settings/" so the Settings tab stays selected. */
+    const val SETTINGS_BLOCKED = "settings/privacy/blocked"
 
     /** Settings → Privacy → Default timer for new chats (MSGR-5.2-ANDROID): the Timer screen over default_timer_s. */
     const val SETTINGS_DEFAULT_TIMER = "settings/privacy/default-timer"
@@ -301,8 +305,10 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
             contactsDestinations(navController)
             conversationDestinations(navController)
             groupDestinations(navController)
-            // Stub: registered now so deep links and later screens have a home; it renders nothing yet.
-            composable(MsgrRoutes.MESSAGE_REQUESTS) { StubScreen() }
+            // MSGR-5.6-ANDROID: the requests behind the banner; each opens its conversation (Accept / Block / Report).
+            composable(MsgrRoutes.MESSAGE_REQUESTS) {
+                MessageRequestsRoute(onOpenConversation = { id -> navController.openConversation(id) })
+            }
         }
     }
     if (composing) NewConversation(navController, onClose = { composing = false })
@@ -373,11 +379,6 @@ internal fun TabTitleScreen(
         }
         content()
     }
-}
-
-@Composable
-private fun StubScreen(modifier: Modifier = Modifier) {
-    Box(modifier = modifier.fillMaxSize())
 }
 
 /** True when this destination is [tab] itself or one of its nested routes (e.g. chats/{conversationId}). */

@@ -38,6 +38,12 @@ fun interface ContentSender {
 sealed interface SendResult {
     /** Every current device of the peer got its ciphertext (the server answered 2xx). */
     data object Sent : SendResult
+
+    /**
+     * The peer is blocked (MSGR-5.6-ANDROID): refused before encrypting or any HTTP call. Not a [SendFailure] — the
+     * outbox does not retry it; the message fails at once.
+     */
+    data object Blocked : SendResult
 }
 
 /** Why a send did not go through; the outbox retries every one of them. */
@@ -68,6 +74,8 @@ sealed interface SendFailure : SendResult {
  *   extraDevices; a 410 archives the sessions of staleDevices and fetches theirs again. Either is retried ONCE; a
  *   second failure of any kind is a [SendFailure].
  *
+ * A peer the user blocked (MSGR-5.6-ANDROID) gets nothing: [SendResult.Blocked] before any encrypt or request.
+ *
  * All cryptography is libsignal's. Blocking and NOT thread-safe — callers serialize every use of [store] (:app holds
  * one protocol mutex). Logs event names only, never content.
  */
@@ -77,12 +85,18 @@ class MessageSender(
     private val store: SignalProtocolStore,
     private val http: HttpTransport,
     private val logger: Logger? = null,
+    /** True when the user blocked [peerAci] (MSGR-5.6-ANDROID): nothing is encrypted or posted to a blocked peer. */
+    private val isBlocked: (peerAci: String) -> Boolean = { false },
 ) : ContentSender {
     override fun send(
         peerAci: String,
         content: Content,
         timestamp: Long,
     ): SendResult {
+        if (isBlocked(peerAci)) {
+            logger?.warn(TAG, "send_refused_blocked")
+            return SendResult.Blocked
+        }
         val plaintext = ContentCodec.encode(content)
         if (devices(peerAci).isEmpty()) fetchBundles(peerAci, ALL_DEVICES)?.let { return fail(it) }
         var result: SendResult = SendFailure.InvalidResponse

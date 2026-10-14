@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
@@ -18,10 +19,10 @@ import java.util.Base64
 
 /**
  * The content document's ONE byte form (MSGR-3.6-ANDROID; the rules and test vectors are docs/content-schema.md,
- * which iOS reproduces byte for byte): UTF-8 JSON with `v` first, then `kind`, then the fields in the spec table's
- * order, absent optional fields omitted, no whitespace, non-ASCII as raw UTF-8 and `/` unescaped; zero-padded to
- * the next multiple of [PADDING_BLOCK] bytes before SessionCipher.encrypt (a document that is already a multiple
- * gets no padding).
+ * which iOS reproduces byte for byte; `reaction`, `edit` and `pin` since MSGR-5.6-ANDROID): UTF-8 JSON with `v`
+ * first, then `kind`, then the fields in the spec table's order, absent optional fields omitted, no whitespace,
+ * non-ASCII as raw UTF-8 and `/` unescaped; zero-padded to the next multiple of [PADDING_BLOCK] bytes before
+ * SessionCipher.encrypt (a document that is already a multiple gets no padding).
  *
  * [decode] never throws: whatever it cannot read becomes [Content.Unsupported], so an envelope is never dropped.
  * Nothing here logs — a body never leaves this object except as the value it returns.
@@ -46,6 +47,9 @@ object ContentCodec {
     const val KIND_ATTACHMENT = "attachment"
     const val KIND_GROUP_KEY = "groupKey"
     const val KIND_SENDER_KEY_DISTRIBUTION = "senderKeyDistribution"
+    const val KIND_REACTION = "reaction"
+    const val KIND_EDIT = "edit"
+    const val KIND_PIN = "pin"
 
     /** A group key is exactly this many bytes (AES-256). */
     const val GROUP_KEY_BYTES = 32
@@ -92,6 +96,10 @@ object ContentCodec {
 
     /** The optional key a `text` document lists the ACIs it mentions under, just before [PROFILE_KEY]. */
     private const val MENTIONS = "mentions"
+
+    /** The fields `reaction`, `edit` and `pin` name their target message by (MSGR-5.6-ANDROID; never `timestamp`). */
+    private const val TARGET_TIMESTAMP = "targetTimestamp"
+    private const val TARGET_AUTHOR = "targetAuthorAci"
 
     private fun toJson(content: Content): JsonObject = buildJsonObject {
         put("v", VERSION)
@@ -142,7 +150,36 @@ object ContentCodec {
                 content.profileKey?.let { put(PROFILE_KEY, it.toBase64()) }
             }
             is Content.GroupKey, is Content.SenderKeyDistribution -> putGroupDocument(content)
-            is Content.Unsupported -> throw IllegalArgumentException("an Unsupported document cannot be encoded")
+            // The MSGR-5.6-ANDROID kinds, and Unsupported (which throws), in one helper to keep this dispatch flat.
+            is Content.Reaction, is Content.Edit, is Content.Pin, is Content.Unsupported -> putTargeted(content)
+        }
+    }
+
+    /**
+     * The MSGR-5.6-ANDROID kinds, each naming its target message by `targetTimestamp` first. Throws
+     * IllegalArgumentException for [Content.Unsupported], which has no byte form.
+     */
+    private fun JsonObjectBuilder.putTargeted(content: Content) {
+        when (content) {
+            is Content.Reaction -> {
+                put("kind", KIND_REACTION)
+                put(TARGET_TIMESTAMP, content.targetTimestamp)
+                put(TARGET_AUTHOR, content.targetAuthorAci)
+                put("emoji", content.emoji)
+                put("remove", content.remove)
+            }
+            is Content.Edit -> {
+                put("kind", KIND_EDIT)
+                put(TARGET_TIMESTAMP, content.targetTimestamp)
+                put("body", content.body)
+            }
+            is Content.Pin -> {
+                put("kind", KIND_PIN)
+                put(TARGET_TIMESTAMP, content.targetTimestamp)
+                put(TARGET_AUTHOR, content.targetAuthorAci)
+                put("unpin", content.unpin)
+            }
+            else -> throw IllegalArgumentException("an Unsupported document cannot be encoded")
         }
     }
 
@@ -182,6 +219,9 @@ object ContentCodec {
         KIND_ATTACHMENT -> readAttachment(document)
         KIND_GROUP_KEY -> readGroupKey(document)
         KIND_SENDER_KEY_DISTRIBUTION -> readSenderKeyDistribution(document)
+        KIND_REACTION -> readReaction(document)
+        KIND_EDIT -> readEdit(document)
+        KIND_PIN -> readPin(document)
         else -> null
     }
 
@@ -263,6 +303,27 @@ object ContentCodec {
         return Content.Attachment(timestamp, pointers, timer, profileKey(document))
     }
 
+    private fun readReaction(document: JsonObject): Content? {
+        val timestamp = document.long(TARGET_TIMESTAMP) ?: return null
+        val author = document.string(TARGET_AUTHOR) ?: return null
+        val emoji = document.string("emoji")?.takeIf { it.isNotEmpty() } ?: return null
+        val remove = document.boolean("remove") ?: return null
+        return Content.Reaction(timestamp, author, emoji, remove)
+    }
+
+    private fun readEdit(document: JsonObject): Content? {
+        val timestamp = document.long(TARGET_TIMESTAMP) ?: return null
+        val body = document.string("body") ?: return null
+        return Content.Edit(timestamp, body)
+    }
+
+    private fun readPin(document: JsonObject): Content? {
+        val timestamp = document.long(TARGET_TIMESTAMP) ?: return null
+        val author = document.string(TARGET_AUTHOR) ?: return null
+        val unpin = document.boolean("unpin") ?: return null
+        return Content.Pin(timestamp, author, unpin)
+    }
+
     /**
      * The optional `profileKey` (MSGR-2.8-ANDROID): standard base64 of exactly 32 bytes. Anything else is dropped and
      * the message still reads — a bad key must never turn a readable message into an Unsupported one.
@@ -296,6 +357,9 @@ object ContentCodec {
     private fun JsonObject.long(name: String): Long? = number(this[name])?.longOrNull
 
     private fun JsonObject.int(name: String): Int? = number(this[name])?.intOrNull
+
+    /** A JSON boolean field; null when absent, a string, or not `true`/`false`. */
+    private fun JsonObject.boolean(name: String): Boolean? = number(this[name])?.booleanOrNull
 
     private fun number(element: JsonElement?): JsonPrimitive? = (element as? JsonPrimitive)?.takeUnless { it.isString }
 }

@@ -15,7 +15,7 @@ import java.util.UUID
 
 /**
  * :core's reactions/edits/pins/requests/blocks store contract (MSGR-5.6-ANDROID) against MessageDao over SQLCipher,
- * each store on its own throwaway database opened with MsgrDb's exact recipe (so migration 0009 is what is
+ * each store on its own throwaway database opened with MsgrDb's exact recipe (so migration 0010 is what is
  * exercised). Each override re-annotates the inherited contract method for JUnit 4, which is what devices run.
  */
 @RunWith(AndroidJUnit4::class)

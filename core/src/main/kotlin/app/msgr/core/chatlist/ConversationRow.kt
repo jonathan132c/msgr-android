@@ -64,7 +64,7 @@ data class ConversationRow(
      */
     val verified: Boolean = false,
     /**
-     * The user blocked the peer (migration 0009, MSGR-5.6-ANDROID): the row is hidden from the chat list and the
+     * The user blocked the peer (migration 0010, MSGR-5.6-ANDROID): the row is hidden from the chat list and the
      * request banner, sending to the peer is refused, and its envelopes are acknowledged and dropped undecrypted.
      */
     val blocked: Boolean = false,

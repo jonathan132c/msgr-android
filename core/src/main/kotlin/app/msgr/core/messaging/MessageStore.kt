@@ -313,8 +313,10 @@ interface MessageStore : MessageActionStore {
     fun expiredMessages(now: Long): List<MessageRow>
 
     /**
-     * Deletes the messages [ids] with their attachments and outbox rows, in one transaction (MSGR-5.2-ANDROID). Neither
-     * the preview nor the unread count changes here: [setPreview] rewrites the preview. Returns how many rows went.
+     * Deletes the messages [ids] with their attachments and outbox rows, in one transaction (MSGR-5.2-ANDROID), and
+     * with their reactions, edit history and pins (MSGR-5.6-ANDROID), so nothing of an expired message outlives it.
+     * Neither the preview nor the unread count changes here: [setPreview] rewrites the preview. Returns how many rows
+     * went.
      */
     fun deleteMessages(ids: Collection<String>): Int
 

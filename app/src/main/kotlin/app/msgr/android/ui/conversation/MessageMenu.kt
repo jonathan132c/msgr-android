@@ -1,5 +1,6 @@
 package app.msgr.android.ui.conversation
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,7 +41,8 @@ import app.msgr.core.messaging.StoredReaction
 /**
  * The long-press menu over the conversation (MSGR-5.6-ANDROID): a scrim that closes it, and a bottom sheet with the
  * reaction bar (six quick emoji and "More reactions", which opens the full picker), then Reply (texts only), Edit
- * (this account's own text inside 24 h), Pin / Unpin and Copy (texts only). Every target is at least 44dp.
+ * (this account's own text inside 24 h), Pin / Unpin and Copy (texts only). Every target is at least 44dp. It is an
+ * overlay in the conversation's window, so it holds Back itself: Back closes the menu, never the conversation.
  */
 @Composable
 internal fun MessageMenu(
@@ -49,6 +51,7 @@ internal fun MessageMenu(
 ) {
     val message = menu.message
     val isText = message.kind == MessageKind.Text
+    BackHandler(onBack = actions::onDismissMenu)
     Box(modifier = Modifier.fillMaxSize()) {
         val close = stringResource(R.string.conversation_close_menu)
         Box(

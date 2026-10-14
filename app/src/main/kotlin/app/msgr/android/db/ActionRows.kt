@@ -6,7 +6,7 @@ import app.msgr.core.messaging.StoredPin
 import app.msgr.core.messaging.StoredReaction
 
 /**
- * msgr.db's reactions, message_edits, pins and reports tables (migration 0009, MSGR-5.6-ANDROID) for MessageDao. Every
+ * msgr.db's reactions, message_edits, pins and reports tables (migration 0010, MSGR-5.6-ANDROID) for MessageDao. Every
  * call runs on the caller's thread, which is MessageDao's — msgr.db's single writer — and MessageDao bumps its own
  * change version after a write. The rules (who may react or edit, the 3-pin cap) live in :core; this is storage.
  */

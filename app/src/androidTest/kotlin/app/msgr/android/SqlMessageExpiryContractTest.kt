@@ -60,6 +60,9 @@ class SqlMessageExpiryContractTest : MessageExpiryContractTest() {
     override fun expiredMessagesAreThoseDueAndDeleteTakesTheirAttachmentsAndOutboxRows() = super.expiredMessagesAreThoseDueAndDeleteTakesTheirAttachmentsAndOutboxRows()
 
     @Test
+    override fun deleteTakesTheReactionsEditsAndPinOfTheExpiredRowOnly() = super.deleteTakesTheReactionsEditsAndPinOfTheExpiredRowOnly()
+
+    @Test
     override fun setPreviewRewritesOrClearsThePreviewOnly() = super.setPreviewRewritesOrClearsThePreviewOnly()
 
     @Test

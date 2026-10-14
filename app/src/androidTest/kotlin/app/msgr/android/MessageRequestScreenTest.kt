@@ -1,5 +1,7 @@
 package app.msgr.android
 
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +48,7 @@ class MessageRequestScreenTest {
     private val self = "00000000-0000-4000-8000-0000000000a1"
     private val events = CopyOnWriteArrayList<String>()
     private val messages = ConversationFixture.messages("mara", self)
+    private var backDispatcher: OnBackPressedDispatcher? = null
 
     private fun state(requestState: RequestState) = ConversationUiState(
         title = "Mara Okafor",
@@ -58,6 +61,7 @@ class MessageRequestScreenTest {
     private fun show(initial: ConversationUiState) {
         compose.setContent {
             var state by remember { mutableStateOf(initial) }
+            backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
             val actions =
                 object : ConversationActions {
                     override fun onBack() = Unit
@@ -96,6 +100,11 @@ class MessageRequestScreenTest {
 
                     override fun onPinnedBannerTap() {
                         events += "banner"
+                    }
+
+                    override fun onDismissMenu() {
+                        events += "dismiss"
+                        state = state.copy(menu = null)
                     }
                 }
             MsgrTheme { ConversationScreen(state, ComposerState(), actions, ConversationFormat(ZoneOffset.UTC)) }
@@ -169,6 +178,22 @@ class MessageRequestScreenTest {
         compose.waitForIdle()
 
         assertEquals("events: $events", listOf("pin:call:true", "reply:call"), events.toList())
+    }
+
+    /** The menu is an overlay in the conversation's window: system Back closes it and leaves the conversation open. */
+    @Test
+    fun backClosesTheMessageMenuNotTheConversation() {
+        val target = messages.single { it.id == "call" }
+        show(state(RequestState.None).copy(menu = MessageMenuState(target, canEdit = false, pinned = false)))
+        compose.onNodeWithTag(ConversationTags.MESSAGE_MENU).assertIsDisplayed()
+
+        val dispatcher = checkNotNull(backDispatcher) { "no OnBackPressedDispatcher in the test activity" }
+        compose.runOnUiThread { dispatcher.onBackPressed() }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag(ConversationTags.MESSAGE_MENU).assertDoesNotExist()
+        compose.onNodeWithTag(ConversationTags.LIST).assertIsDisplayed()
+        assertEquals("events: $events", listOf("dismiss"), events.toList())
     }
 
     private companion object {

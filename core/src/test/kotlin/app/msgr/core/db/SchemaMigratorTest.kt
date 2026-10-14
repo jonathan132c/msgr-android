@@ -114,6 +114,6 @@ class SchemaMigratorTest {
                 listOf("attachments") +
                 listOf("profile_self", "contacts") +
                 listOf("reactions", "message_edits", "pins", "reports")
-        assertEquals(expected, tables, "migrations 0001..0009 created $tables")
+        assertEquals(expected, tables, "migrations 0001..0010 created $tables")
     }
 }

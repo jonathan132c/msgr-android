@@ -2,7 +2,7 @@ package app.msgr.core.messaging
 
 import app.msgr.core.chatlist.ConversationRow
 
-/** One reactions row (migration 0009, MSGR-5.6-ANDROID): [authorAci]'s one reaction on message [messageId]. */
+/** One reactions row (migration 0010, MSGR-5.6-ANDROID): [authorAci]'s one reaction on message [messageId]. */
 data class StoredReaction(
     val messageId: String,
     val authorAci: String,

@@ -216,6 +216,10 @@ class InMemoryMessageStore(
     @Synchronized
     override fun deleteMessages(ids: Collection<String>): Int {
         val gone = ids.distinct().mapNotNull { id -> rows.remove(id)?.also { outboxRows.remove(id) } }
+        val goneIds = gone.map { it.id }.toSet()
+        reactionRows.keys.removeAll { it.first in goneIds }
+        editRows.removeAll { it.messageId in goneIds }
+        pinRows.keys.removeAll { it.second in goneIds }
         return gone.size
     }
 

@@ -32,8 +32,12 @@ class DisappearingMessagesTest {
         sendQueued(bob)
         mara.pump()
         bob.pump()
+        val maraChat = checkNotNull(mara.messages.findDirectConversation(BOB)).id
+        // "hi" opened a message request at Mara's (MSGR-5.6-ANDROID); she accepts it, so what arrives next is read
+        // on screen like any chat's — a request never is.
+        mara.messages.setRequest(maraChat, false)
         // Mara has seen "hi", so only what a test sends next is unread.
-        mara.messages.markIncomingRead(checkNotNull(mara.messages.findDirectConversation(BOB)).id, BOB, now)
+        mara.messages.markIncomingRead(maraChat, BOB, now)
         return conversation.id
     }
 

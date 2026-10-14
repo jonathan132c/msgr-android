@@ -16,6 +16,10 @@ import java.io.InputStream
  * Bitmap.compress(JPEG, 85) into memory — which writes pixels only, so ALL metadata, GPS included, is gone. The result
  * is then read back with ExifInterface and refused if any location tag survived, so a regression fails loudly instead
  * of leaking a location. The re-encoded photo never touches disk: it is handed on as an in-memory [Sanitized] source.
+ *
+ * A rotated photo briefly needs two full-size bitmaps (Bitmap.createBitmap reads the source while it writes the copy),
+ * so the source is recycled the moment the copy exists, and an OutOfMemoryError retries once at [RETRY_MAX_EDGE]
+ * before the photo fails like any other unreadable attachment — an IOException, never a crash (MSGR-11.22-ANDROID).
  */
 object ImageSanitizer {
     /** JPEG quality of every sent photo (the ticket's 85). */
@@ -23,6 +27,9 @@ object ImageSanitizer {
 
     /** The longest edge a sent photo keeps, at most; larger photos are downsampled by a power of two. */
     const val MAX_EDGE = 4096
+
+    /** The longest edge of the one retry after an OutOfMemoryError: a quarter of the pixels of [MAX_EDGE]. */
+    const val RETRY_MAX_EDGE = MAX_EDGE / 2
 
     /** Every tag that can locate a photo: the GPS IFD, plus the original capture time AC3 names. */
     val LOCATION_TAGS: List<String> =
@@ -56,17 +63,45 @@ object ImageSanitizer {
         override fun toString(): String = "Sanitized(${width}x$height)"
     }
 
-    /** Re-encodes the image [open] reads (it is opened three times); throws IOException when it cannot. */
+    /**
+     * Re-encodes the image [open] reads (it is opened three times, five on the retry); throws IOException when it
+     * cannot, including when the photo does not fit in memory even at [RETRY_MAX_EDGE].
+     */
     fun sanitize(open: () -> InputStream): Sanitized {
         val rotation = open().use { ExifInterface(it).rotationDegrees }
-        val decoded = AttachmentBitmaps.decode(MAX_EDGE, open) ?: throw IOException("decode failed")
-        val upright = rotate(decoded, rotation)
-        val out = ByteArrayOutputStream()
-        val written = upright.compress(Bitmap.CompressFormat.JPEG, QUALITY, out)
+        // Catching OutOfMemoryError is deliberate (MSGR-11.22-ANDROID): the bitmaps that failed to allocate are this
+        // call's own and are released on the way out, so the heap is usable again and one smaller try is safe.
+        return try {
+            encode(MAX_EDGE, rotation, open)
+        } catch (_: OutOfMemoryError) {
+            try {
+                encode(RETRY_MAX_EDGE, rotation, open)
+            } catch (e: OutOfMemoryError) {
+                throw IOException("photo too large to re-encode", e)
+            }
+        }
+    }
+
+    /**
+     * Decodes at [maxEdge], turns upright, compresses and checks no location survived; holds at most two bitmaps, and
+     * both only while Bitmap.createBitmap copies one into the other.
+     */
+    private fun encode(
+        maxEdge: Int,
+        rotation: Int,
+        open: () -> InputStream,
+    ): Sanitized {
+        val decoded = AttachmentBitmaps.decode(maxEdge, open) ?: throw IOException("decode failed")
+        val upright = turnUpright(decoded, rotation)
         val width = upright.width
         val height = upright.height
-        upright.recycle()
-        if (decoded !== upright) decoded.recycle()
+        val out = ByteArrayOutputStream()
+        val written =
+            try {
+                upright.compress(Bitmap.CompressFormat.JPEG, QUALITY, out)
+            } finally {
+                upright.recycle()
+            }
         if (!written) throw IOException("JPEG encode failed")
         val bytes = out.toByteArray()
         requireNoLocation(bytes)
@@ -80,12 +115,23 @@ object ImageSanitizer {
         if (left.isNotEmpty()) throw IOException("location metadata survived re-encoding")
     }
 
-    private fun rotate(
+    /**
+     * [bitmap] turned by [degrees]. A rotated copy recycles [bitmap] as soon as it exists — or when the copy fails to
+     * allocate — so the two full-size bitmaps never outlive Bitmap.createBitmap (MSGR-11.22-ANDROID).
+     */
+    private fun turnUpright(
         bitmap: Bitmap,
         degrees: Int,
     ): Bitmap {
         if (degrees == 0) return bitmap
         val matrix = Matrix().apply { postRotate(degrees.toFloat()) }
-        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+        var turned: Bitmap? = null
+        try {
+            turned = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+            return turned
+        } finally {
+            // createBitmap may hand back its source when nothing changes; only a separate source is released.
+            if (turned !== bitmap) bitmap.recycle()
+        }
     }
 }

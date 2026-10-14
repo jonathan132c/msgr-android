@@ -1,6 +1,7 @@
 package app.msgr.core.messaging
 
 import app.msgr.core.chatlist.ConversationRow
+import app.msgr.core.content.AttachmentPointer
 import app.msgr.core.content.Content
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -15,7 +16,10 @@ import org.junit.jupiter.api.Test
 class OutboxBackoffTest {
     private var now = T0
     private val store = InMemoryMessageStore()
-    private val attempts = mutableListOf<Pair<Long, Content.Text>>()
+    private val attempts = mutableListOf<Pair<Long, Content>>()
+
+    /** Every outbox file name the outbox asked :app to delete (MSGR-11.22-ANDROID). */
+    private val deletedFiles = mutableListOf<String>()
     private var answer: SendResult = SendFailure.NetworkUnavailable
 
     /** How long each send takes on the test clock: 0 (the pinned default) or a slow relay. */
@@ -24,12 +28,13 @@ class OutboxBackoffTest {
         Outbox(
             store,
             { _, content, _ ->
-                attempts += now to content as Content.Text
+                attempts += now to content
                 now += sendTakes
                 answer
             },
             SELF,
             { now },
+            { name -> deletedFiles += name },
         )
     private val conversation = ConversationRow(id = "c1", peerAci = PEER, title = "Mara Okafor")
 
@@ -117,7 +122,7 @@ class OutboxBackoffTest {
         now += 1_000L
         outbox.runDue()
 
-        val last = attempts.last().second
+        val last = attempts.last().second as Content.Text
         assertEquals(T0, last.timestamp, "the retried content timestamp")
         assertEquals("hello", last.body, "the retried body")
         val stored = checkNotNull(store.message(row.id))
@@ -143,12 +148,68 @@ class OutboxBackoffTest {
         now += 1_000L
         outbox.runDue()
 
-        assertEquals(604_800, attempts.single().second.expireTimerSeconds, "expireTimerSeconds sent")
+        val sent = attempts.single().second as Content.Text
+        assertEquals(604_800, sent.expireTimerSeconds, "expireTimerSeconds sent")
     }
+
+    /**
+     * MSGR-11.22-ANDROID: a send that ends Failed no longer leaves its encrypted outbox files behind. A retry sends
+     * only the pointer (the ciphertext is already in the object store), so nothing reads them again.
+     */
+    @Test
+    fun `an attachment message that fails five times has its outbox files deleted`() {
+        val row = enqueuePhotos()
+
+        runUntilEmpty()
+
+        assertEquals(MessageStatus.Failed, store.message(row.id)?.status, "status after five failed attempts")
+        assertEquals(listOf("out-0", "out-1"), deletedFiles, "outbox files deleted after the last failure")
+    }
+
+    @Test
+    fun `an attachment message whose conversation lost its peer has its outbox files deleted`() {
+        val row = enqueuePhotos()
+        store.putConversation(conversation.copy(peerAci = null))
+        now += 1_000L
+
+        outbox.runDue()
+
+        assertEquals(0, attempts.size, "an attempt was sent with no peer")
+        assertEquals(MessageStatus.Failed, store.message(row.id)?.status, "status with no peer")
+        assertEquals(listOf("out-0", "out-1"), deletedFiles, "outbox files deleted when the peer is gone")
+    }
+
+    @Test
+    fun `a failure before the last attempt keeps the outbox files`() {
+        enqueuePhotos()
+        now += 1_000L
+
+        outbox.runDue()
+
+        assertEquals(emptyList<String>(), deletedFiles, "outbox files deleted while attempts remain")
+    }
+
+    private fun enqueuePhotos(): MessageRow = outbox.enqueueAttachment(
+        conversation.id,
+        MessageKind.Attachment,
+        List(2) { i -> StoredAttachment(i, pointer(i), AttachmentState.Ready, "out-$i") },
+    )
+
+    private fun pointer(index: Int) = AttachmentPointer(
+        attachmentId = "a$index",
+        key = ByteArray(KEY_BYTES),
+        nonce = ByteArray(NONCE_BYTES),
+        digest = ByteArray(DIGEST_BYTES),
+        size = 10L,
+        contentType = "image/jpeg",
+    )
 
     private companion object {
         const val T0 = 1_700_000_000_000L
         const val SELF = "00000000-0000-4000-8000-0000000000a1"
         const val PEER = "00000000-0000-4000-8000-0000000000b0"
+        const val KEY_BYTES = 32
+        const val NONCE_BYTES = 12
+        const val DIGEST_BYTES = 32
     }
 }

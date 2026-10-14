@@ -23,6 +23,8 @@ import app.msgr.core.messaging.StoredAttachment
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -48,7 +50,8 @@ class PreparedAttachment(
  *   attachment keeps a local copy in the [store] (an EncryptedFile) so the sender can open it; a view-once original
  *   is never kept at all.
  * - receive: each stored attachment row is downloaded off the lock, store writes hopped onto msgr.db's writer by
- *   [messages] (the dbHopping proxy); [downloadPending] picks up whatever an earlier process left Pending.
+ *   [messages] (the dbHopping proxy); [downloadPending] picks up whatever an earlier process left Pending. At most
+ *   [MAX_PARALLEL_DOWNLOADS] run at once; the rest wait their turn (MSGR-11.22-ANDROID).
  * - view-once: [closeViewOnce] deletes the EncryptedFile and marks the attachment Viewed ("Photo viewed").
  */
 // detekt LongParameterList: the runtime IS the wiring of these parts; Messaging.build is the only constructor call.
@@ -64,6 +67,12 @@ class AttachmentRuntime internal constructor(
     private val scope: CoroutineScope,
 ) {
     private val inFlight = HashSet<String>()
+
+    /**
+     * Bounds the blocking downloads (MSGR-11.22-ANDROID): [downloadPending] after a long offline spell would otherwise
+     * launch one per message at once, each holding an IO thread, a socket and a staged ciphertext file.
+     */
+    private val downloads = Semaphore(MAX_PARALLEL_DOWNLOADS)
 
     /** Prepares and sends [uris] picked in [conversation]; [viewOnce] applies to a single photo only. */
     // detekt InjectDispatcher: file reads, image decoding and the upload belong on IO.
@@ -100,14 +109,19 @@ class AttachmentRuntime internal constructor(
         recording.delete()
     }
 
-    /** Downloads every Pending attachment of [messageId] in the background; a second call while one runs is a no-op. */
+    /**
+     * Downloads every Pending attachment of [messageId] in the background; a second call while one runs or waits is a
+     * no-op. Waits for one of the [MAX_PARALLEL_DOWNLOADS] slots first.
+     */
     fun download(messageId: String) {
         if (!synchronized(inFlight) { inFlight.add(messageId) }) return
         scope.launch {
             try {
-                Messaging.guarded("attachment_download_failed") {
-                    val row = messages.message(messageId) ?: return@guarded
-                    downloader.download(row)
+                downloads.withPermit {
+                    Messaging.guarded("attachment_download_failed") {
+                        val row = messages.message(messageId) ?: return@guarded
+                        downloader.download(row)
+                    }
                 }
             } finally {
                 synchronized(inFlight) { inFlight.remove(messageId) }
@@ -172,19 +186,36 @@ class AttachmentRuntime internal constructor(
 
     /**
      * Uploads every attachment and keeps the local copies; null when one failed, empty when one was too large. A
-     * partial batch is rolled back: its outbox files and local copies are deleted.
+     * partial batch is rolled back: its outbox files and local copies are deleted. A local copy that fails after its
+     * upload (MSGR-11.22-ANDROID) gets the same rollback, including that upload's own outbox file, and then rethrows
+     * so the send still reports failed.
      */
     private fun uploadAll(
         messageId: String,
         prepared: List<PreparedAttachment>,
     ): List<StoredAttachment>? {
         val done = mutableListOf<StoredAttachment>()
+        // Deletes a batch that will not be sent: the given outbox files and every local copy kept for messageId.
+        val rollBack = { outboxFiles: List<String> ->
+            outboxFiles.forEach(store::deleteOutboxFile)
+            store.deleteMessage(messageId)
+        }
         prepared.forEachIndexed { index, attachment ->
             when (val result = uploader.upload(attachment.source, attachment.options)) {
-                is AttachmentUploadResult.Uploaded -> done += keepLocalCopy(messageId, index, attachment, result)
+                is AttachmentUploadResult.Uploaded ->
+                    done +=
+                        try {
+                            keepLocalCopy(messageId, index, attachment, result)
+                        } catch (
+                            // detekt TooGenericExceptionCaught: whatever the copy throws (IOException, a Keystore or
+                            // EncryptedFile failure), the rollback is the same; the throwable is rethrown untouched.
+                            @Suppress("TooGenericExceptionCaught") e: Exception,
+                        ) {
+                            rollBack(done.mapNotNull { it.outboxFile } + result.outboxFileName)
+                            throw e
+                        }
                 else -> {
-                    done.forEach { it.outboxFile?.let(store::deleteOutboxFile) }
-                    store.deleteMessage(messageId)
+                    rollBack(done.mapNotNull { it.outboxFile })
                     MsgrLogger.warn(TAG, "attachment_send_refused")
                     return if (result == AttachmentUploadResult.TooLarge) emptyList() else null
                 }
@@ -224,5 +255,8 @@ class AttachmentRuntime internal constructor(
     private companion object {
         const val TAG = "msgr.attachments"
         const val IMAGE = "image/"
+
+        /** Enough to keep a chat's photos coming in while staying a small, fixed share of IO threads and sockets. */
+        const val MAX_PARALLEL_DOWNLOADS = 3
     }
 }

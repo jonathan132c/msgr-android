@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 /**
- * msgr.db's profile tables (migration 0007, MSGR-2.8-ANDROID) as :core's [ProfileStore]: this account's profile key and
+ * msgr.db's profile tables (migration 0008, MSGR-2.8-ANDROID) as :core's [ProfileStore]: this account's profile key and
  * published profile (profile_self) and what is known about each contact (contacts). Decrypted names, about text and
  * address-book numbers live only here, inside SQLCipher.
  *

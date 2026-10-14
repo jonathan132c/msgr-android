@@ -60,34 +60,20 @@ fun PrivacyRoute(
     val scope = rememberCoroutineScope()
     val promptTitle = stringResource(R.string.privacy_app_lock_prompt)
 
-    val registrationLock: (on: Boolean, pin: String?) -> Unit = { on, pin ->
+    // One server round trip at a time: [change] runs against the loaded settings and returns the notice to show.
+    val serverChange: (suspend (Settings) -> Int?) -> Unit = { change ->
         val target = settings
         if (target != null && !busy) {
             busy = true
             notice = null
             scope.launch {
-                val result = withContext(io) { if (pin != null) lockClient.setPin(pin) else lockClient.clear() }
-                if (result == RegistrationLockResult.Success) {
-                    target.setRegistrationLock(on)
-                } else {
-                    MsgrLogger.warn(LOG_TAG, "registration_lock_change_failed")
-                    notice = R.string.privacy_registration_lock_failed
-                }
+                notice = change(target)
                 busy = false
             }
         }
     }
-
-    val findByNumber: (FindByNumber) -> Unit = { value ->
-        val target = settings
-        if (target != null && !busy) {
-            busy = true
-            notice = null
-            scope.launch {
-                notice = changeDiscoverability(DiscoverabilitySync(discoveryClient, target, io), value)
-                busy = false
-            }
-        }
+    val registrationLock: (on: Boolean, pin: String?) -> Unit = { on, pin ->
+        serverChange { changeRegistrationLock(lockClient, io, it, on, pin) }
     }
 
     val actions =
@@ -98,7 +84,9 @@ fun PrivacyRoute(
                 setNumberVisibility(value)
             }
 
-            override fun onFindByNumber(value: FindByNumber) = findByNumber(value)
+            override fun onFindByNumber(value: FindByNumber) = serverChange {
+                changeDiscoverability(DiscoverabilitySync(discoveryClient, it, io), value)
+            }
 
             override fun onReadReceipts(on: Boolean) = write(settings, scope) { setReadReceipts(on) }
 
@@ -148,6 +136,23 @@ fun PrivacyRoute(
             onDismiss = { askingPin = false },
         )
     }
+}
+
+/** Applies registration lock [on] (with [pin] when turning it on) on the server, then locally; the failure notice. */
+private suspend fun changeRegistrationLock(
+    client: RegistrationLockClient,
+    io: CoroutineDispatcher,
+    settings: Settings,
+    on: Boolean,
+    pin: String?,
+): Int? {
+    val result = withContext(io) { if (pin != null) client.setPin(pin) else client.clear() }
+    if (result == RegistrationLockResult.Success) {
+        settings.setRegistrationLock(on)
+        return null
+    }
+    MsgrLogger.warn(LOG_TAG, "registration_lock_change_failed")
+    return R.string.privacy_registration_lock_failed
 }
 
 /** Applies find_by_number [value] on the server, then locally; the notice to show when that failed. */

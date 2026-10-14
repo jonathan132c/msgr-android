@@ -34,7 +34,7 @@ data class ContactProfile(
 }
 
 /**
- * The profile tables (MSGR-2.8-ANDROID; migration 0007: profile_self, contacts) as a blocking seam, so the profile
+ * The profile tables (MSGR-2.8-ANDROID; migration 0008: profile_self, contacts) as a blocking seam, so the profile
  * and discovery rules unit-test on the JVM ([InMemoryProfileStore]) while :app keeps them in SQLCipher (ProfileDao).
  * Callers run it off the main thread; :app hops every call onto msgr.db's single-writer dispatcher.
  */

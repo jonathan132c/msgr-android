@@ -137,11 +137,7 @@ object Messaging {
         // Privacy screen; followed in a scope this runtime owns, so a replaced runtime stops following its database.
         // A failed re-query (msgr.db closed under the follower) is logged, never thrown at the process: the follower
         // stops and the last read values stay. A failed FIRST read still throws out of follow(), to the guarded caller.
-        val settingsScope =
-            CoroutineScope(
-                SupervisorJob() + Dispatchers.IO +
-                    CoroutineExceptionHandler { _, e -> MsgrLogger.error(TAG, "settings_follow_failed", e) },
-            )
+        val settingsScope = settingsScope()
         val settings = SettingsMessagingPrefs.follow(db.privacy, settingsScope)
         val clock: () -> Long = System::currentTimeMillis
         val sender = MessageSender(protocol, MsgrHttp, MsgrLogger)
@@ -238,6 +234,14 @@ object Messaging {
             }
         }
     }
+
+    /** The scope msgr.db's settings are followed in: IO, and a failure is logged rather than thrown at the process. */
+    // detekt InjectDispatcher: following msgr.db's settings is blocking database work, which belongs on IO.
+    @Suppress("InjectDispatcher")
+    private fun settingsScope(): CoroutineScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO +
+            CoroutineExceptionHandler { _, e -> MsgrLogger.error(TAG, "settings_follow_failed", e) },
+    )
 
     /** The profile runtime over ProfileDao behind the single-writer hop (MSGR-2.8-ANDROID). */
     private fun profileRuntime(

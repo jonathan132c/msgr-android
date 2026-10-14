@@ -145,7 +145,13 @@ object MsgrMigrations {
     /** Every migration, in order; what the app's database opens with. */
     val ALL: List<Migration> =
         listOf(
-            PROTOCOL_STORES, CONVERSATIONS, SETTINGS, MESSAGES, PROCESSED_ENVELOPES, ATTACHMENTS, IDENTITY_VERIFIED,
+            PROTOCOL_STORES,
+            CONVERSATIONS,
+            SETTINGS,
+            MESSAGES,
+            PROCESSED_ENVELOPES,
+            ATTACHMENTS,
+            IDENTITY_VERIFIED,
             PROFILES,
         )
 }

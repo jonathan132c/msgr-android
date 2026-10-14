@@ -17,7 +17,7 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 
 /**
- * msgr.db's profile tables through ProfileDao (MSGR-2.8-ANDROID): migration 0007 applies on SQLCipher, the profile key
+ * msgr.db's profile tables through ProfileDao (MSGR-2.8-ANDROID): migration 0008 applies on SQLCipher, the profile key
  * is generated once at the first open and survives a reopen, and a contact's name, username or number retitles their
  * direct conversation — which is what the chat list's initials are drawn from.
  */

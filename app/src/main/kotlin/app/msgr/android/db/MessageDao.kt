@@ -535,8 +535,8 @@ class MessageDao internal constructor(
         /**
          * What deleting one message ?1 takes, in order (MSGR-11.26-ANDROID): the quoted-text copy in every reply of the
          * same conversation that quotes it (author + timestamp, read from the row before it goes), its attachment and
-         * outbox rows, its reactions, edits and pins (MSGR-5.6-ANDROID: nothing of an expired message outlives it), then
-         * the row itself — the last step's count is the rows deleted.
+         * outbox rows, its reactions, edits and pins (MSGR-5.6-ANDROID: nothing of an expired message outlives it),
+         * then the row itself — the last step's count is the rows deleted.
          */
         val DELETE_STEPS =
             listOf(

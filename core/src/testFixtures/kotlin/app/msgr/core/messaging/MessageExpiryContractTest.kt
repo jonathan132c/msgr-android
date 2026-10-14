@@ -136,7 +136,7 @@ abstract class MessageExpiryContractTest {
             store.putPin(conversation.id, message.id, T0 + 3)
         }
 
-        store.deleteMessages(store.expiredMessages(T0 + 2_000).map { it.id })
+        store.deleteMessages(store.expiredMessages(T0 + 2_000, LIMIT).map { it.id })
 
         val reactions = store.reactions(listOf(due.id, kept.id))
         check(reactions.keys == setOf(kept.id)) { "reactions left on ${reactions.keys}" }

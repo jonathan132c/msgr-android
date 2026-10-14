@@ -23,6 +23,10 @@ import java.util.UUID
  * Nothing reads them after the upload: a tap-to-retry re-sends only the pointer, whose ciphertext is already in the
  * object store. Known limit: a message row deleted while queued takes its file names with it, so those files stay.
  *
+ * Disappearing messages (MSGR-5.2-ANDROID): every queued row is stamped with its conversation's timer at enqueue, so
+ * its countdown starts at its sent_at ([ExpiryRules.outgoing]); [changeTimer] queues the one timerUpdate a timer change
+ * sends, on the same schedule and retries as a text.
+ *
  * Runs on the injected [clock]; nothing here sleeps — [runDue] returns when the next attempt is due and :app's
  * runner waits for that. A failed attempt's next try is a full gap after the failure, not after [runDue] started,
  * so a slow relay cannot collapse the schedule (MSGR-11.18-ANDROID).
@@ -68,8 +72,42 @@ class Outbox(
                 status = MessageStatus.Sending,
                 quote = quote,
             )
+        return queue(ExpiryRules.outgoing(row, timerOf(conversationId)))
+    }
+
+    /**
+     * The user changed [conversationId]'s disappearing-message timer to [seconds] (0 = off, at most
+     * [ExpiryRules.MAX_TIMER_SECONDS]) on this device (MSGR-5.2-ANDROID): the conversation's timer changes at once,
+     * one outgoing [MessageKind.TimerUpdate] row records it ("You set disappearing messages to …"), and that row is
+     * queued so exactly one timerUpdate document reaches the peer, retried like a text. Returns the row.
+     */
+    fun changeTimer(
+        conversationId: String,
+        seconds: Int,
+    ): MessageRow {
+        require(seconds in 0..ExpiryRules.MAX_TIMER_SECONDS) { "timer out of range: $seconds" }
+        val now = clock()
+        messages.setExpireTimer(conversationId, seconds)
+        val row =
+            MessageRow(
+                id = UUID.randomUUID().toString(),
+                conversationId = conversationId,
+                senderAci = selfAci,
+                sentAt = now,
+                body = seconds.toString(),
+                status = MessageStatus.Sending,
+                kind = MessageKind.TimerUpdate,
+            )
+        return queue(row)
+    }
+
+    /** The timer [conversationId] has now (0 when it is gone). */
+    private fun timerOf(conversationId: String): Int = messages.conversation(conversationId)?.expireTimerSeconds ?: 0
+
+    /** Stores [row] and makes its first attempt due at +[ATTEMPT_AT_MS][0] after its sent_at. */
+    private fun queue(row: MessageRow): MessageRow {
         messages.insertMessage(row, incoming = false)
-        messages.putOutbox(OutboxEntry(row.id, attempts = 0, nextAttemptAt = now + ATTEMPT_AT_MS.first()))
+        messages.putOutbox(OutboxEntry(row.id, attempts = 0, nextAttemptAt = row.sentAt + ATTEMPT_AT_MS.first()))
         return row
     }
 
@@ -88,21 +126,18 @@ class Outbox(
     ): MessageRow {
         require(kind in ATTACHMENT_KINDS) { "not an attachment kind: $kind" }
         require(attachments.isNotEmpty()) { "an attachment message needs an attachment" }
-        val now = clock()
         val row =
             MessageRow(
                 id = id,
                 conversationId = conversationId,
                 senderAci = selfAci,
-                sentAt = now,
+                sentAt = clock(),
                 body = body,
                 status = MessageStatus.Sending,
                 kind = kind,
                 attachments = attachments,
             )
-        messages.insertMessage(row, incoming = false)
-        messages.putOutbox(OutboxEntry(row.id, attempts = 0, nextAttemptAt = now + ATTEMPT_AT_MS.first()))
-        return row
+        return queue(ExpiryRules.outgoing(row, timerOf(conversationId)))
     }
 
     /**
@@ -136,14 +171,19 @@ class Outbox(
             row?.let(::deleteOutboxFiles)
             return
         }
-        val timer = conversation.expireTimerSeconds.takeIf { it > 0 }
-        val profileKey = profileKeys?.keyFor(peer)
+        // The timer the row was queued under (MSGR-5.2-ANDROID) — the chat's at enqueue — so the peer counts down by
+        // the same timer as this device's own copy, even when the chat's timer changed while the row waited.
+        val timer = row.expireTimerSeconds.takeIf { it > 0 }
+        // A timer change carries no profile key: the key travels with the first text or attachment.
+        val profileKey = if (row.kind == MessageKind.TimerUpdate) null else profileKeys?.keyFor(peer)
         val content =
-            if (row.kind in ATTACHMENT_KINDS) {
-                val pointers = row.attachments.sortedBy { it.index }.map { it.pointer }
-                Content.Attachment(row.sentAt, pointers, timer, profileKey)
-            } else {
-                Content.Text(row.sentAt, row.body.orEmpty(), row.quote, timer, profileKey)
+            when (row.kind) {
+                in ATTACHMENT_KINDS -> {
+                    val pointers = row.attachments.sortedBy { it.index }.map { it.pointer }
+                    Content.Attachment(row.sentAt, pointers, timer, profileKey)
+                }
+                MessageKind.TimerUpdate -> Content.TimerUpdate(row.sentAt, row.body?.toIntOrNull() ?: 0)
+                else -> Content.Text(row.sentAt, row.body.orEmpty(), row.quote, timer, profileKey)
             }
         if (sender.send(peer, content, row.sentAt) == SendResult.Sent) {
             if (profileKey != null) profileKeys?.shared(peer)

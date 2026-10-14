@@ -290,8 +290,8 @@ abstract class MessageStoreContractTest {
         store.insertMessage(incoming(conversation.id, T0 + 1), incoming = true)
         store.insertMessage(outgoing(conversation.id, T0 + 3), incoming = false)
 
-        val first = store.markIncomingRead(conversation.id, PEER)
-        val second = store.markIncomingRead(conversation.id, PEER)
+        val first = store.markIncomingRead(conversation.id, PEER, T0 + 10)
+        val second = store.markIncomingRead(conversation.id, PEER, T0 + 10)
 
         check(first == listOf(T0 + 1, T0 + 2)) { "first markIncomingRead returned $first" }
         check(second.isEmpty()) { "second markIncomingRead returned $second" }

@@ -162,6 +162,24 @@ object MsgrTypography {
             lineHeight = 19.6.sp,
         )
 
+    /** The Timer screen's explanation card text (MSGR-5.2-ANDROID): Hanken 400, 14sp, 1.4 line height. */
+    val note =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.Normal,
+            fontSize = 14.sp,
+            lineHeight = 19.6.sp,
+        )
+
+    /** The explanation card's "For you" / "For them" / "Backups" labels: Hanken 600, 14sp, 1.4 line height. */
+    val noteLabel =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 14.sp,
+            lineHeight = 19.6.sp,
+        )
+
     /** Codes, safety numbers, usernames: JetBrains Mono 500, 14sp. */
     val mono =
         TextStyle(

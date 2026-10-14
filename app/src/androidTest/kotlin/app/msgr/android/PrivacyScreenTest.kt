@@ -78,6 +78,10 @@ class PrivacyScreenTest {
             override fun onUsername() {
                 calls += "username"
             }
+
+            override fun onDefaultTimer() {
+                calls += "default_timer"
+            }
         }
 
     private val sections = listOf("How people reach you", "Messages", "This device", "Account")
@@ -164,6 +168,32 @@ class PrivacyScreenTest {
         compose.waitForIdle()
 
         assertEquals("actions reported: $calls", listOf("username"), calls.toList())
+    }
+
+    /** MSGR-5.2-ANDROID: the Default timer row shows formatTimer's label and now opens the Timer screen. */
+    @Test
+    fun theDefaultTimerRowShowsTheTimerAndOpensTheTimerScreen() {
+        show(state = PrivacySettings.DEFAULTS.copy(defaultTimerSeconds = 604_800L))
+
+        compose
+            .onNode(hasTestTag(PrivacyTags.DEFAULT_TIMER) and hasText("1 week") and hasClickAction())
+            .performScrollTo()
+            .assertHeightIsAtLeast(44.dp)
+            .performClick()
+        compose.waitForIdle()
+
+        assertEquals("actions reported: $calls", listOf("default_timer"), calls.toList())
+    }
+
+    /** MSGR-5.2-ANDROID: until msgr.db's settings have loaded, the Default timer row is disabled like the others. */
+    @Test
+    fun theDefaultTimerRowIsDisabledUntilTheSettingsLoad() {
+        show(extras = PrivacyExtras(ready = false))
+
+        compose.onNode(hasTestTag(PrivacyTags.DEFAULT_TIMER)).performScrollTo().assertIsNotEnabled().performClick()
+        compose.waitForIdle()
+
+        assertEquals("actions reported before load: $calls", emptyList<String>(), calls.toList())
     }
 
     /**

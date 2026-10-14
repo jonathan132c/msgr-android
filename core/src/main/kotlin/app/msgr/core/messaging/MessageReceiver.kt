@@ -23,82 +23,22 @@ import org.signal.libsignal.protocol.state.SignalProtocolStore
 import java.util.Base64
 import java.util.UUID
 
-/** What [MessageReceiver.process] did with one envelope; a value, never an exception, carrying no content. */
-sealed interface ReceiveResult {
-    /** A text or attachment message was stored as message [messageId]. */
-    data class Stored(
-        val messageId: String,
-    ) : ReceiveResult
-
-    /** The envelope repeated a message already stored; nothing changed. */
-    data object Duplicate : ReceiveResult
-
-    /** A receipt moved [rows] of this device's own messages forward. */
-    data class StatusAdvanced(
-        val rows: Int,
-    ) : ReceiveResult
-
-    /** The peer's typing flag was set or cleared. */
-    data object TypingUpdated : ReceiveResult
-
-    /** The conversation's disappearing-message timer changed (and a timer row was stored). */
-    data object TimerUpdated : ReceiveResult
-
-    /** An unreadable document was stored as "Unsupported message" row [messageId]. */
-    data class Unsupported(
-        val messageId: String,
-    ) : ReceiveResult
-
-    /** Valid but not for this device to act on (e.g. a sentSync from someone else); nothing stored. */
-    data object Ignored : ReceiveResult
-
-    /** libsignal could not decrypt it; nothing is stored here ([EnvelopeProcessor] records the guid quarantined). */
-    data class DecryptFailed(
-        val reason: DecryptFailure,
-    ) : ReceiveResult
-}
-
-/**
- * Decrypts and applies one envelope (MSGR-3.7-ANDROID): the seam [EnvelopeProcessor] calls, which [MessageReceiver]
- * implements and tests replace to count decrypts.
- */
-fun interface EnvelopeReceiver {
-    /** Decrypts [envelope] and applies its content; never returns before the effect is stored. */
-    fun process(envelope: IncomingEnvelope): ReceiveResult
-}
-
-/** Why an envelope did not decrypt. */
-enum class DecryptFailure {
-    /** No sender (sealed sender is not supported), not base64, or not a libsignal message. */
-    Malformed,
-
-    /** The ratchet already consumed this message's key: a replay. */
-    Duplicate,
-
-    /** The sender's identity key changed and is not trusted. */
-    UntrustedIdentity,
-
-    /** A SignalMessage for a session this device does not have. */
-    NoSession,
-
-    /** Any other libsignal refusal (bad MAC, unknown pre-key id, invalid key). */
-    Invalid,
-}
-
 /**
  * Decrypts and applies one incoming envelope (MSGR-3.6-ANDROID). A [EnvelopeType.PREKEY] envelope is a
  * PreKeySignalMessage; every other type is a SignalMessage (iOS tags everything it sends as ciphertext). Then, by
  * content kind:
  *
  * - text → stored, and a delivery receipt sent at once; when the conversation is on screen ([isOnScreen]) and
- *   read_receipts allows it, a read receipt too, and the row is marked read;
+ *   read_receipts allows it, a read receipt too, and the row is marked read. A timed one keeps its timer but no
+ *   expire_at until it is first read ([ExpiryRules], MSGR-5.2-ANDROID);
  * - receipt → this device's named messages move forward, never backwards ([MessageStatus.advance]); it never
  *   creates a conversation — one from an account with no conversation names nothing and changes nothing
  *   (MSGR-11.18-ANDROID), rather than adding an empty chat to the list;
  * - typing → the peer's flag in [typing] (auto-clearing after [TYPING_WINDOW_MS] on [clock]);
  * - timerUpdate → the conversation's timer, plus a timer row; like a receipt it never creates a conversation — from
  *   an account with no conversation there is no timer to set, so it is [ReceiveResult.Ignored] (MSGR-11.18-ANDROID);
- * - sentSync (only from this account's own devices) → the text as an outgoing row, status sent;
+ * - sentSync (only from this account's own devices) → the text as an outgoing row, status sent, counting down from
+ *   its sent_at like any outgoing row;
  * - attachment (MSGR-5.4-ANDROID) → a Voice, ViewOnce or Attachment row with its pointers Pending, stored like a text
  *   (same guid transaction, delivery receipt, read when on screen); the download runs later, outside the protocol lock;
  * - anything unreadable → an "Unsupported message" row; the envelope is never dropped. From an account with no
@@ -261,13 +201,12 @@ class MessageReceiver(
                 receivedAt = now,
                 body = if (kind == MessageKind.Voice) document.attachments.single().durationMs.toString() else null,
                 status = MessageStatus.Delivered,
-                expireAt = document.expireTimerSeconds?.takeIf { it > 0 }?.let { now + it * MILLIS_PER_SECOND },
                 kind = kind,
                 attachments =
                 document.attachments.mapIndexed { index, pointer ->
                     StoredAttachment(index, pointer, AttachmentState.Pending)
                 },
-            )
+            ).let { ExpiryRules.incoming(it, document.expireTimerSeconds) }
         if (!messages.insertMessage(row, incoming = true, envelopeGuid = guid)) return ReceiveResult.Duplicate
         shareKey(source, document.profileKey)
         typing.clear(source)
@@ -293,8 +232,7 @@ class MessageReceiver(
                 body = text.body,
                 status = MessageStatus.Delivered,
                 quote = text.quote,
-                expireAt = text.expireTimerSeconds?.takeIf { it > 0 }?.let { now + it * MILLIS_PER_SECOND },
-            )
+            ).let { ExpiryRules.incoming(it, text.expireTimerSeconds) }
         if (!messages.insertMessage(row, incoming = true, envelopeGuid = guid)) return ReceiveResult.Duplicate
         shareKey(source, text.profileKey)
         typing.clear(source)
@@ -316,7 +254,7 @@ class MessageReceiver(
         now: Long,
     ) {
         val peer = conversation.peerAci ?: return
-        val read = messages.markIncomingRead(conversation.id, peer)
+        val read = messages.markIncomingRead(conversation.id, peer, now)
         if (read.isNotEmpty() && prefs.readReceipts()) sendReceipt(peer, ReceiptType.Read, read, now)
     }
 
@@ -375,7 +313,7 @@ class MessageReceiver(
                 body = inner.body,
                 status = MessageStatus.Sent,
                 quote = inner.quote,
-            )
+            ).let { ExpiryRules.outgoing(it, inner.expireTimerSeconds) }
         val stored = messages.insertMessage(row, incoming = false, envelopeGuid = guid)
         return if (stored) ReceiveResult.Stored(row.id) else ReceiveResult.Duplicate
     }
@@ -475,7 +413,6 @@ class MessageReceiver(
     private companion object {
         const val TAG = "msgr.receive"
         const val PRIMARY_DEVICE_ID = 1
-        const val MILLIS_PER_SECOND = 1000L
     }
 }
 

@@ -38,12 +38,16 @@ import kotlinx.coroutines.withContext
  * row calls PUT or DELETE /accounts/registration-lock on [io] and records On/Off only after a 2xx. The Username row
  * shows the locally recorded username (MSGR-3.9-ANDROID) and [onOpenUsername] opens its screen. "Who can find me by
  * number" (MSGR-2.8-ANDROID) calls PUT /accounts/discoverability {byNumber} through [discoveryClient] first and stores
- * the choice only after the server accepted it, so the row never shows a value the server does not hold.
+ * the choice only after the server accepted it, so the row never shows a value the server does not hold. The Default
+ * timer row opens [onOpenDefaultTimer] (MSGR-5.2-ANDROID), the Timer screen over default_timer_s.
  */
+// detekt LongParameterList: the destination's navigation callbacks plus defaulted test seams (clients, dispatcher).
+@Suppress("LongParameterList")
 @Composable
 fun PrivacyRoute(
     onBack: () -> Unit,
     onOpenUsername: () -> Unit,
+    onOpenDefaultTimer: () -> Unit = {},
     lockClient: RegistrationLockClient = remember { DefaultRegistrationLockClient(MsgrHttp) },
     io: CoroutineDispatcher = Dispatchers.IO,
     discoveryClient: DiscoveryClient = remember { DefaultDiscoveryClient(MsgrHttp) },
@@ -114,6 +118,8 @@ fun PrivacyRoute(
             }
 
             override fun onUsername() = onOpenUsername()
+
+            override fun onDefaultTimer() = onOpenDefaultTimer()
         }
 
     PrivacyScreen(

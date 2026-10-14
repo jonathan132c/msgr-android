@@ -1,0 +1,174 @@
+package app.msgr.core.messaging
+
+import app.msgr.core.chatlist.MessagePreviewLine
+import app.msgr.core.chatlist.PreviewKind
+import app.msgr.core.content.AttachmentPointer
+import org.junit.jupiter.api.Test
+
+/**
+ * The disappearing-message half of the message-store CONTRACT (MSGR-5.2-ANDROID): the per-row timer columns of
+ * migration 0009, the countdown mark-read starts, the expiry reads and deletes ExpiryWorker runs on, the preview
+ * rewrite, and default_timer_s seeding a new conversation. Shaped exactly like [MessageStoreContractTest] (kept apart
+ * so neither file outgrows the size gate): :core runs it against [InMemoryMessageStore], :app's androidTest against
+ * MessageDao over SQLCipher from a JUnit 4 subclass that must re-annotate every method here.
+ */
+abstract class MessageExpiryContractTest {
+    /** A fresh, empty store whose new conversations start with [defaultTimerSeconds] (default_timer_s). */
+    protected abstract fun newStore(defaultTimerSeconds: Int = 0): MessageStore
+
+    private fun row(
+        conversationId: String,
+        sentAt: Long,
+        senderAci: String = SELF,
+        expireAt: Long? = null,
+        timer: Int = 0,
+        status: MessageStatus = MessageStatus.Sent,
+    ) = MessageRow(
+        id = "m-$sentAt",
+        conversationId = conversationId,
+        senderAci = senderAci,
+        sentAt = sentAt,
+        receivedAt = if (senderAci == SELF) null else sentAt + 1,
+        body = "body $sentAt",
+        status = status,
+        expireAt = expireAt,
+        expireTimerSeconds = timer,
+    )
+
+    @Test
+    open fun theExpiryColumnsRoundTrip() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        val written =
+            row(conversation.id, T0, senderAci = PEER, expireAt = T0 + 3_600_000, timer = HOUR_SECONDS)
+                .copy(readAt = T0 + 50, backupExcluded = true, status = MessageStatus.Read)
+
+        check(store.insertMessage(written, incoming = true)) { "insert refused a new row" }
+
+        val read = store.message(written.id)
+        check(read == written) {
+            "stored readAt=${written.readAt} timer=${written.expireTimerSeconds} excluded=${written.backupExcluded}, " +
+                "read back readAt=${read?.readAt} timer=${read?.expireTimerSeconds} excluded=${read?.backupExcluded}"
+        }
+    }
+
+    /** An incoming row's countdown starts when it is first displayed: read_at + its own timer. */
+    @Test
+    open fun markIncomingReadStartsTheCountdownOfATimedRowOnly() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        val timed = row(conversation.id, T0 + 1, senderAci = PEER, timer = 30, status = MessageStatus.Delivered)
+        val untimed = row(conversation.id, T0 + 2, senderAci = PEER, status = MessageStatus.Delivered)
+        store.insertMessage(timed, incoming = true)
+        store.insertMessage(untimed, incoming = true)
+        check(store.message(timed.id)?.expireAt == null) { "unread expire_at ${store.message(timed.id)?.expireAt}" }
+
+        store.markIncomingRead(conversation.id, PEER, T0 + 500)
+
+        val readTimed = checkNotNull(store.message(timed.id))
+        val readUntimed = checkNotNull(store.message(untimed.id))
+        check(readTimed.readAt == T0 + 500) { "timed read_at ${readTimed.readAt}" }
+        check(readTimed.expireAt == T0 + 500 + 30_000) { "timed expire_at ${readTimed.expireAt}" }
+        check(readUntimed.readAt == T0 + 500) { "untimed read_at ${readUntimed.readAt}" }
+        check(readUntimed.expireAt == null) { "untimed expire_at ${readUntimed.expireAt}" }
+    }
+
+    /** A delivery or read receipt for an outgoing row never moves its expire_at. */
+    @Test
+    open fun aReceiptLeavesAnOutgoingExpireAtAlone() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        val sent = row(conversation.id, T0, expireAt = T0 + 30_000, timer = 30)
+        store.insertMessage(sent, incoming = false)
+
+        store.advanceStatus(conversation.id, SELF, listOf(T0), MessageStatus.Read)
+
+        val after = checkNotNull(store.message(sent.id))
+        check(after.status == MessageStatus.Read) { "status ${after.status}" }
+        check(after.expireAt == T0 + 30_000) { "expire_at after a read receipt ${after.expireAt}" }
+    }
+
+    @Test
+    open fun expiredMessagesAreThoseDueAndDeleteTakesTheirAttachmentsAndOutboxRows() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        val attachment = StoredAttachment(0, pointer(), AttachmentState.Ready, outboxFile = "out-1")
+        val due = row(conversation.id, T0 + 1, expireAt = T0 + 1_000, timer = 1).copy(attachments = listOf(attachment))
+        val later = row(conversation.id, T0 + 2, expireAt = T0 + 10_000, timer = 10)
+        val never = row(conversation.id, T0 + 3)
+        listOf(due, later, never).forEach { store.insertMessage(it, incoming = false) }
+        store.putOutbox(OutboxEntry(due.id, attempts = 0, nextAttemptAt = T0 + 1))
+
+        val earliest = store.earliestExpireAt()
+        val expired = store.expiredMessages(T0 + 2_000)
+        check(earliest == T0 + 1_000) { "earliest expire_at $earliest" }
+        check(expired.map { it.id } == listOf(due.id)) { "expired ${expired.map { it.id }}" }
+        check(expired.single().attachments == listOf(attachment)) { "attachments ${expired.single().attachments}" }
+
+        val deleted = store.deleteMessages(expired.map { it.id })
+
+        check(deleted == 1) { "deleted $deleted" }
+        check(store.message(due.id) == null) { "the expired row is still stored" }
+        check(store.outbox(due.id) == null) { "the expired row's outbox row is still stored" }
+        val left = store.messages(conversation.id).map { it.id }
+        check(left == listOf(later.id, never.id)) { "rows left $left" }
+        check(store.earliestExpireAt() == T0 + 10_000) { "earliest after delete ${store.earliestExpireAt()}" }
+        check(store.expiredMessages(T0 + 2_000).isEmpty()) { "still expired after delete" }
+    }
+
+    @Test
+    open fun setPreviewRewritesOrClearsThePreviewOnly() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        store.insertMessage(row(conversation.id, T0 + 5, senderAci = PEER, status = MessageStatus.Delivered), true)
+        val before = checkNotNull(store.conversation(conversation.id))
+
+        store.setPreview(conversation.id, MessagePreviewLine(PreviewKind.Text, "older"))
+        val rewritten = checkNotNull(store.conversation(conversation.id))
+        store.setPreview(conversation.id, null)
+        val cleared = checkNotNull(store.conversation(conversation.id))
+
+        check(rewritten.previewText == "older" && rewritten.previewKind == PreviewKind.Text.sql) {
+            "rewritten preview ${rewritten.previewKind} '${rewritten.previewText}'"
+        }
+        check(cleared.previewText == null && cleared.previewKind == null) {
+            "cleared preview ${cleared.previewKind} '${cleared.previewText}'"
+        }
+        check(cleared.unreadCount == before.unreadCount && cleared.lastMessageAt == before.lastMessageAt) {
+            "unread ${before.unreadCount}->${cleared.unreadCount}, " +
+                "last ${before.lastMessageAt}->${cleared.lastMessageAt}"
+        }
+    }
+
+    /** default_timer_s seeds a NEW conversation; an existing one keeps its own timer. */
+    @Test
+    open fun aNewConversationStartsWithTheDefaultTimer() {
+        val store = newStore(defaultTimerSeconds = WEEK_SECONDS)
+
+        val created = store.directConversation(PEER, T0)
+        store.setExpireTimer(created.id, HOUR_SECONDS)
+        val again = store.directConversation(PEER, T0 + 1)
+
+        check(created.expireTimerSeconds == WEEK_SECONDS) { "new conversation's timer ${created.expireTimerSeconds}" }
+        check(again.expireTimerSeconds == HOUR_SECONDS) { "existing conversation's timer ${again.expireTimerSeconds}" }
+    }
+
+    private fun pointer() = AttachmentPointer(
+        attachmentId = "att-expiry",
+        key = ByteArray(32) { it.toByte() },
+        nonce = ByteArray(12) { it.toByte() },
+        digest = ByteArray(32) { (-it).toByte() },
+        size = 1_000L,
+        contentType = "image/jpeg",
+        width = 640,
+        height = 480,
+    )
+
+    private companion object {
+        const val T0 = 1_700_000_000_000L
+        const val HOUR_SECONDS = 3_600
+        const val WEEK_SECONDS = 604_800
+        const val SELF = "00000000-0000-4000-8000-00000000000a"
+        const val PEER = "00000000-0000-4000-8000-00000000000b"
+    }
+}

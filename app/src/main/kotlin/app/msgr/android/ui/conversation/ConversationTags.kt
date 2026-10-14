@@ -16,6 +16,9 @@ object ConversationTags {
     /** The header's name, which opens the safety-number screen (MSGR-2.6-ANDROID). */
     const val OPEN_SAFETY_NUMBER = "conversation.openSafetyNumber"
 
+    /** The header's timer subtitle, which opens the Timer screen (MSGR-5.2-ANDROID). */
+    const val OPEN_TIMER = "conversation.openTimer"
+
     /** The accept gate that replaces the composer while a verified contact's key changed (MSGR-2.6-ANDROID). */
     const val SAFETY_NUMBER_GATE = "conversation.safetyNumberGate"
 

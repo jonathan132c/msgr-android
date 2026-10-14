@@ -102,6 +102,7 @@ private fun ConversationHeader(
         val openLabel = stringResource(R.string.safety_number_open)
         TitleColumn(
             state,
+            actions::onOpenTimer,
             Modifier
                 .weight(1f)
                 .clickable(onClickLabel = openLabel, role = Role.Button, onClick = actions::onOpenSafetyNumber)
@@ -132,10 +133,15 @@ private fun InitialsTile(title: String) {
     }
 }
 
-/** The name (a heading) with the verified tick when verified, over "Disappears after …" when a timer is set. */
+/**
+ * The name (a heading) with the verified tick when verified, over the timer subtitle — "Disappears after …", or
+ * "Disappearing messages off" — which opens the Timer screen ([onOpenTimer], MSGR-5.2-ANDROID), as the artboard
+ * links it.
+ */
 @Composable
 private fun TitleColumn(
     state: ConversationUiState,
+    onOpenTimer: () -> Unit,
     modifier: Modifier,
 ) {
     Column(
@@ -162,22 +168,29 @@ private fun TitleColumn(
                 )
             }
         }
-        if (state.timerSeconds > 0) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(MsgrDimens.timerGlyphGap),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(imageVector = ConversationIcons.timer, contentDescription = null, tint = MsgrColors.muted)
-                Text(
-                    text =
+        val openTimer = stringResource(R.string.conversation_open_timer)
+        Row(
+            modifier =
+            Modifier
+                .clickable(onClickLabel = openTimer, role = Role.Button, onClick = onOpenTimer)
+                .testTag(ConversationTags.OPEN_TIMER),
+            horizontalArrangement = Arrangement.spacedBy(MsgrDimens.timerGlyphGap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(imageVector = ConversationIcons.timer, contentDescription = null, tint = MsgrColors.muted)
+            Text(
+                text =
+                if (state.timerSeconds > 0) {
                     stringResource(
                         R.string.conversation_disappears_after,
                         ConversationFormat.timerLabel(state.timerSeconds),
-                    ),
-                    style = MsgrTypography.caption,
-                    color = MsgrColors.muted,
-                )
-            }
+                    )
+                } else {
+                    stringResource(R.string.conversation_disappearing_off)
+                },
+                style = MsgrTypography.caption,
+                color = MsgrColors.muted,
+            )
         }
     }
 }

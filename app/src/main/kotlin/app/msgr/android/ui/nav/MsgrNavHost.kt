@@ -61,8 +61,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-/** Destinations drawn without the tab bar: a conversation and its safety-number screen. */
-private val FULL_SCREEN_ROUTES = setOf(MsgrRoutes.CONVERSATION, MsgrRoutes.SAFETY_NUMBER)
+/** Destinations drawn without the tab bar: a conversation, its safety-number screen and its Timer screen. */
+private val FULL_SCREEN_ROUTES = setOf(MsgrRoutes.CONVERSATION, MsgrRoutes.SAFETY_NUMBER, MsgrRoutes.TIMER)
 
 /** Route strings for every destination; later tickets fill the stubs without touching [MsgrNavHost]. */
 object MsgrRoutes {
@@ -78,6 +78,9 @@ object MsgrRoutes {
     /** "Verify safety number" for a conversation's peer (MSGR-2.6-ANDROID), opened from the conversation header. */
     const val SAFETY_NUMBER = "chats/{conversationId}/safety-number"
 
+    /** "Disappearing messages" for a conversation (MSGR-5.2-ANDROID), opened from the header's timer subtitle. */
+    const val TIMER = "chats/{conversationId}/timer"
+
     /** The message-request list the chat list's request banner opens (stub until the request screen lands). */
     const val MESSAGE_REQUESTS = "chats/requests"
 
@@ -89,6 +92,9 @@ object MsgrRoutes {
 
     /** Settings → Privacy → Username (MSGR-3.9-ANDROID); also under "settings/" so the Settings tab stays selected. */
     const val SETTINGS_USERNAME = "settings/privacy/username"
+
+    /** Settings → Privacy → Default timer for new chats (MSGR-5.2-ANDROID): the Timer screen over default_timer_s. */
+    const val SETTINGS_DEFAULT_TIMER = "settings/privacy/default-timer"
 
     /** Settings → Profile (MSGR-2.8-ANDROID): name, about and photo. */
     const val SETTINGS_PROFILE = "settings/profile"

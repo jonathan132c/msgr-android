@@ -21,6 +21,7 @@ import app.msgr.android.db.MsgrDb
 import app.msgr.android.log.MsgrLogger
 import app.msgr.android.net.MsgrHttp
 import app.msgr.android.ui.chatlist.NewMessageSheet
+import app.msgr.android.ui.chatlist.openDao
 import app.msgr.android.ui.chatlist.rememberConversationDao
 import app.msgr.android.ui.conversation.ConversationRoute
 import app.msgr.android.ui.privacy.NavRow
@@ -53,15 +54,18 @@ internal fun NewConversation(
     io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     val dao = rememberConversationDao()
+    val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     NewMessageSheet(
         acceptAci = BuildConfig.DEBUG,
         onDismiss = onClose,
         onOpenAci = { aci ->
-            val conversations = dao ?: return@NewMessageSheet
             // Main.immediate: the DAO write resumes on its own dispatcher otherwise, and NavController must only be
             // touched on the main thread (off it, the new entry never leaves INITIALIZED and teardown crashes).
             scope.launch(Dispatchers.Main.immediate) {
+                // The sheet's DAO handle opens asynchronously; a tap that lands before it arrives opens it here
+                // rather than being silently dropped (MSGR-11.22-ANDROID: the debug-aci instrumented test flaked).
+                val conversations = dao ?: openDao(context) ?: return@launch
                 val id = conversations.createOrOpenDirect(aci)
                 onClose()
                 navController.openConversation(id)

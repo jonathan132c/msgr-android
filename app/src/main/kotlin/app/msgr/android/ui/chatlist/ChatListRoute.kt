@@ -130,7 +130,8 @@ fun rememberConversationDao(): ConversationDao? {
     return dao
 }
 
-private suspend fun openDao(context: Context): ConversationDao? = try {
+/** Opens msgr.db's [ConversationDao] on the single-writer dispatcher; null (logged) when it cannot be opened. */
+internal suspend fun openDao(context: Context): ConversationDao? = try {
     withContext(MsgrDb.dispatcher) { MsgrDb.get(context).conversations }
 } catch (e: CancellationException) {
     throw e

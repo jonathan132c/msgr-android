@@ -112,6 +112,24 @@ class DisappearingMessagesTest {
     }
 
     @Test
+    fun `a received timer update over 4 weeks is ignored and leaves the chat timer as it was`() {
+        settle()
+        val bobAtMara = checkNotNull(bob.messages.findDirectConversation(MARA))
+        bob.messages.setExpireTimer(bobAtMara.id, 3_600)
+
+        mara.sender.send(BOB, Content.TimerUpdate(now, ExpiryRules.MAX_TIMER_SECONDS + 1), now)
+        val results = bob.pump()
+
+        assertEquals(listOf(ReceiveResult.Ignored), results, "bob processed the timer update as $results")
+        val conversation = checkNotNull(bob.messages.conversation(bobAtMara.id))
+        assertEquals(3_600, conversation.expireTimerSeconds, "expire_timer_s")
+        assertTrue(
+            bob.messages.messages(conversation.id).none { it.kind == MessageKind.TimerUpdate },
+            "no timer row",
+        )
+    }
+
+    @Test
     fun `turning the timer off sends exactly one timerUpdate of 0 and reads as You turned off disappearing messages`() {
         val bobChat = settle()
         bob.messages.setExpireTimer(bobChat, 604_800)

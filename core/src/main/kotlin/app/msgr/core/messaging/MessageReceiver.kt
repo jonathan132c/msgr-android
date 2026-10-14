@@ -36,7 +36,8 @@ import java.util.UUID
  *   (MSGR-11.18-ANDROID), rather than adding an empty chat to the list;
  * - typing → the peer's flag in [typing] (auto-clearing after [TYPING_WINDOW_MS] on [clock]);
  * - timerUpdate → the conversation's timer, plus a timer row; like a receipt it never creates a conversation — from
- *   an account with no conversation there is no timer to set, so it is [ReceiveResult.Ignored] (MSGR-11.18-ANDROID);
+ *   an account with no conversation there is no timer to set, so it is [ReceiveResult.Ignored] (MSGR-11.18-ANDROID),
+ *   and so is a timer over [ExpiryRules.MAX_TIMER_SECONDS] (MSGR-5.2-ANDROID);
  * - sentSync (only from this account's own devices) → the text as an outgoing row, status sent, counting down from
  *   its sent_at like any outgoing row;
  * - attachment (MSGR-5.4-ANDROID) → a Voice, ViewOnce or Attachment row with its pointers Pending, stored like a text
@@ -277,7 +278,12 @@ class MessageReceiver(
         guid: String,
     ): ReceiveResult {
         // A timer is a setting of an existing conversation; with none there is nothing to set (MSGR-11.18-ANDROID).
-        val conversation = messages.findDirectConversation(source) ?: return ReceiveResult.Ignored
+        // The peer's value obeys the same 0..4 weeks bound as a local change (Outbox.changeTimer); the codec already
+        // refuses a negative one, so only an over-long timer reaches here, and it is refused, not stored.
+        val conversation = messages.findDirectConversation(source)
+        if (conversation == null || timer.expireTimerSeconds !in 0..ExpiryRules.MAX_TIMER_SECONDS) {
+            return ReceiveResult.Ignored
+        }
         messages.setExpireTimer(conversation.id, timer.expireTimerSeconds)
         val row =
             MessageRow(

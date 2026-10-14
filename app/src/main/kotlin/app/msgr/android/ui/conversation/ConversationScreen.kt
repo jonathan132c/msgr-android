@@ -10,9 +10,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -33,6 +35,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import app.msgr.android.R
+import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
@@ -172,6 +175,11 @@ private fun TitleColumn(
         Row(
             modifier =
             Modifier
+                // A plain clickable gets no minimum interactive size, so the way into the timer is held at 44dp itself.
+                // The 56dp header leaves the subtitle ~34dp under the name, which would clamp heightIn, so the target
+                // measures unbounded and overhangs its slot, centred on the subtitle.
+                .wrapContentHeight(unbounded = true)
+                .heightIn(min = MinTouchTarget)
                 .clickable(onClickLabel = openTimer, role = Role.Button, onClick = onOpenTimer)
                 .testTag(ConversationTags.OPEN_TIMER),
             horizontalArrangement = Arrangement.spacedBy(MsgrDimens.timerGlyphGap),

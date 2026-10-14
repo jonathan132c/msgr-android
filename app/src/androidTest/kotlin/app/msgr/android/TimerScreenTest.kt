@@ -152,7 +152,7 @@ class TimerScreenTest {
      * timer it still shows, as "Disappearing messages off", so the screen can be reached to turn one on.
      */
     @Test
-    fun theConversationHeadersTimerSubtitleOpensItAndReadsOffWithNoTimer() {
+    fun theConversationHeadersTimerSubtitleIsAtLeast44dpOpensItAndReadsOffWithNoTimer() {
         val opened = CopyOnWriteArrayList<String>()
         val header =
             object : ConversationActions {
@@ -183,7 +183,7 @@ class TimerScreenTest {
 
         compose.onNodeWithText("Disappearing messages off").assertIsDisplayed()
         compose.onAllNodesWithText("Disappears after", substring = true).assertCountEquals(0)
-        compose.onNodeWithTag(ConversationTags.OPEN_TIMER).performClick()
+        compose.onNodeWithTag(ConversationTags.OPEN_TIMER).assertHeightIsAtLeast(44.dp).performClick()
         compose.waitForIdle()
 
         assertEquals("header taps", listOf("timer"), opened.toList())

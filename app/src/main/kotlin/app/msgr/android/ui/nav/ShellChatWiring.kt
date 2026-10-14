@@ -89,6 +89,10 @@ internal fun NewConversation(
             onClose()
             navController.navigate(MsgrRoutes.FIND_CONTACTS)
         },
+        onNewGroup = {
+            onClose()
+            navController.navigate(MsgrRoutes.CREATE_GROUP)
+        },
     )
 }
 
@@ -185,6 +189,8 @@ internal fun NavGraphBuilder.conversationDestinations(navController: NavHostCont
             onOpenTimer = {
                 navController.navigate(MsgrRoutes.TIMER.replace("{${MsgrRoutes.CONVERSATION_ARG}}", Uri.encode(id)))
             },
+            onOpenGroupInfo = { navController.openGroup(MsgrRoutes.GROUP_INFO, id) },
+            onOpenGroupTimer = { navController.openGroup(MsgrRoutes.GROUP_TIMER, id) },
         )
     }
     // "Back to conversation" pops back to it, like the system Back; its header re-reads the timer.

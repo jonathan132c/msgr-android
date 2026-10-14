@@ -2,6 +2,7 @@ package app.msgr.android.ui.conversation
 
 import androidx.compose.ui.graphics.ImageBitmap
 import app.msgr.core.conversation.VoiceSpeed
+import app.msgr.core.groups.MemberRowState
 import app.msgr.core.messaging.MessageRow
 
 /** The pinned banner: "Pinned: [text]" and "[position] of [count]". Rendering only until MSGR-5.6-ANDROID. */
@@ -36,6 +37,8 @@ data class ConversationUiState(
     val viewOnceOpen: String? = null,
     /** Decrypts stored photos for display; the route backs it with the encrypted attachment store. */
     val images: AttachmentImages = AttachmentImages.None,
+    /** A group conversation's composer mode and "@" candidates (MSGR-6.2-ANDROID); null for a direct one. */
+    val group: GroupConversation? = null,
 ) {
     /** A count only: the title and messages must not reach a log line by accident. */
     override fun toString(): String = "ConversationUiState(messages=${messages.size})"
@@ -82,6 +85,8 @@ data class ComposerState(
     val attachMenuOpen: Boolean = false,
     val picked: PickedPhoto? = null,
     val recording: Boolean = false,
+    /** The ACIs picked in the "@" picker for this draft (MSGR-6.2-ANDROID), in pick order. */
+    val mentions: List<String> = emptyList(),
 ) {
     override fun toString(): String = "ComposerState(replying=${replyTo != null}, recording=$recording)"
 }
@@ -164,4 +169,10 @@ interface ConversationActions {
 
     /** "Accept new safety number" on the gate: trust the peer's new key so sending works again. A no-op by default. */
     fun onAcceptSafetyNumber() = Unit
+
+    /** A group's header was tapped: open Group info (MSGR-6.2-ANDROID). A no-op by default. */
+    fun onOpenGroupInfo() = Unit
+
+    /** A member was picked in the "@" picker: complete the mention (MSGR-6.2-ANDROID). A no-op by default. */
+    fun onMention(member: MemberRowState) = Unit
 }

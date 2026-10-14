@@ -295,3 +295,36 @@ Expected observation:
   row is unchanged), and B's new run **no longer lists A**.
 
 Record: date, both device models + Android versions, app commit, and the msgr-server commit in the PR or release notes.
+
+## MSGR-6.2-ANDROID — a group across three devices, an invite link with approval
+
+Why manual: three registered devices on a live msgr-server (MSGR-6.1-SERVER's group routes), an App Link opened from
+another app and the host's `/.well-known/assetlinks.json` cannot be driven by the JVM tests (which pin the rules:
+`GroupMessagingTest`, `GroupPatchRetryTest`, `GroupPermissionsStateTest`, `GroupLinkJoinTest`) or by the instrumented
+`GroupInfoScreenTest`.
+
+Preconditions:
+
+- Three devices A, B and C with debug builds (`./gradlew :app:installDebug`), each registered against the same
+  msgr-server with MSGR-6.1-SERVER deployed; A has a direct chat with B. For the App Link, the server publishes
+  assetlinks.json for MSGR_PUBLIC_BASE_URL's host (otherwise use the `msgr://g/<id>` form).
+
+Actions:
+
+1. On A, **New message** → **New group**, name it "Tenants Union", pick B, tap **Create**; send "hello".
+2. On A, open the group's header → Group info; under **Invite link** turn **Admin approval** on, tap **Create link**,
+   then **Copy**, and send the link to C by any other means.
+3. On C, open the link (or `adb shell am start -a android.intent.action.VIEW -d "msgr://g/<linkId>"`).
+4. On A, reopen Group info; tap **1 request** → **Approve**. Send "welcome".
+5. On B, open Group info and check the Permissions rows are disabled (a member); on A set **Send messages** → **Admins only**.
+6. On A, long-press C → **Remove**; send "after".
+
+Expected observation:
+
+- At step 1 B shows the group row with initials "TU" and "hello"; the relay's stored state never shows the name.
+- At step 3 C shows the group as "Group" with **Waiting for an admin to approve** and no composer.
+- At step 4 A sees C under requests; after Approve, C sees the name "Tenants Union" and receives "welcome".
+- At step 5 B's composer is replaced by **Only admins can send messages**.
+- At step 6 B receives "after" and C does not.
+
+Record: date, the three device models + Android versions, app commit, and the msgr-server commit.

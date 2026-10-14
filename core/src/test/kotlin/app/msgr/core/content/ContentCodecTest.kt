@@ -271,7 +271,52 @@ class ContentCodecTest {
         printed.forEach { assertTrue(key.toBase64() !in it && "[B@" !in it, "toString leaked the profile key: $it") }
     }
 
+    /** MSGR-6.2-ANDROID: the two group documents and the text's mentions. */
+    @Test
+    fun `groupKey, senderKeyDistribution and mentions round-trip, and print no key or message bytes`() {
+        val key = ByteArray(32) { 0x55 }
+        val documents =
+            listOf(
+                Content.GroupKey(GROUP, key, 3),
+                Content.SenderKeyDistribution(GROUP, ByteArray(48) { 0x77 }),
+                Content.Text(T0, "@Ines hi", mentions = listOf(ACI)),
+            )
+
+        documents.forEach { content ->
+            assertEquals(content, ContentCodec.decode(ContentCodec.encode(content)), "${content::class.simpleName}")
+            assertTrue("VVVV" !in content.toString() && "[B@" !in content.toString(), "toString leaked: $content")
+        }
+        assertEquals(Content.GroupKey(GROUP, key.copyOf(), 3), documents[0], "byte equality")
+        assertEquals(documents[0].hashCode(), Content.GroupKey(GROUP, key.copyOf(), 3).hashCode(), "byte hash")
+    }
+
+    @Test
+    fun `a group key that is not 32 bytes of base64, or a negative revision, is Unsupported`() {
+        val key = "A".repeat(43) + "="
+        listOf(
+            """{"v":1,"kind":"groupKey","groupId":"$GROUP","key":"AAAA","revision":1}""",
+            """{"v":1,"kind":"groupKey","groupId":"$GROUP","key":"not base64!","revision":1}""",
+            """{"v":1,"kind":"groupKey","groupId":"$GROUP","key":"$key","revision":-1}""",
+            """{"v":1,"kind":"groupKey","key":"$key","revision":1}""",
+            """{"v":1,"kind":"senderKeyDistribution","groupId":"$GROUP","distributionMessage":""}""",
+            """{"v":1,"kind":"senderKeyDistribution","groupId":"$GROUP"}""",
+        ).forEach { document ->
+            val decoded = ContentCodec.decodeJson(document)
+            assertTrue(decoded is Content.Unsupported, "$document decoded as $decoded")
+        }
+    }
+
+    @Test
+    fun `a mentions value that is not an array of strings is dropped and the text still reads`() {
+        listOf("\"mentions\":\"$ACI\"", "\"mentions\":[1]", "\"mentions\":[null]").forEach { bad ->
+            val decoded = ContentCodec.decodeJson("""{"v":1,"kind":"text","timestamp":$T0,"body":"hi",$bad}""")
+
+            assertEquals(Content.Text(T0, "hi"), decoded, "mentions $bad decoded as $decoded")
+        }
+    }
+
     private companion object {
+        const val GROUP = "5e1b8a3c-0d2f-4b6a-9c7e-1f2a3b4c5d6e"
         const val T0 = 1_700_000_000_000L
         const val ACI = "2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f"
     }

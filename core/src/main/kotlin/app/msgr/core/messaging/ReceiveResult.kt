@@ -1,5 +1,7 @@
 package app.msgr.core.messaging
 
+import app.msgr.core.content.Content
+
 /** What [MessageReceiver.process] did with one envelope; a value, never an exception, carrying no content. */
 sealed interface ReceiveResult {
     /**
@@ -26,6 +28,12 @@ sealed interface ReceiveResult {
 
     /** The conversation's disappearing-message timer changed (and a timer row was stored). */
     data object TimerUpdated : ReceiveResult
+
+    /**
+     * A group's key, roster or sender key was applied (MSGR-6.2-ANDROID: a groupKey or senderKeyDistribution
+     * document); no message row was stored.
+     */
+    data object GroupUpdated : ReceiveResult
 
     /** An unreadable document was stored as "Unsupported message" row [messageId]. */
     data class Unsupported(
@@ -66,4 +74,27 @@ enum class DecryptFailure {
 
     /** Any other libsignal refusal (bad MAC, unknown pre-key id, invalid key). */
     Invalid,
+}
+
+/**
+ * The group half of receiving (MSGR-6.2-ANDROID), implemented by app.msgr.core.groups.GroupReceiver: [MessageReceiver]
+ * hands it every envelope tagged with a group id (a sender-key message) and the two group documents that arrive 1:1.
+ * A seam so the 1:1 receiver stays the one dispatch and the group rules live in their own package.
+ */
+interface GroupInbound {
+    /** Decrypts a group-tagged [envelope] with the sender's sender key and stores what it says. */
+    fun onGroupEnvelope(envelope: IncomingEnvelope): ReceiveResult
+
+    /** [sourceAci] sent a group's key and revision 1:1. */
+    fun onGroupKey(
+        sourceAci: String,
+        document: Content.GroupKey,
+    ): ReceiveResult
+
+    /** Device [sourceDeviceId] of [sourceAci] sent its sender key for a group 1:1. */
+    fun onSenderKeyDistribution(
+        sourceAci: String,
+        sourceDeviceId: Int,
+        document: Content.SenderKeyDistribution,
+    ): ReceiveResult
 }

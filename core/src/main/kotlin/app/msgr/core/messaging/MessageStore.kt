@@ -106,6 +106,11 @@ data class MessageRow(
     val expireTimerSeconds: Int = 0,
     /** True when the row's timer is under one day: MSGR-9.2-ANDROID's backups never include it (MSGR-5.2-ANDROID). */
     val backupExcluded: Boolean = false,
+    /**
+     * True when this incoming group message mentions this account (MSGR-6.2-ANDROID). Read by the preview rule as it
+     * is inserted — `mention: true` in preview_meta draws the chat-list "@" badge — and not a stored column.
+     */
+    val mentionsSelf: Boolean = false,
 ) {
     /** Id and status only: a row carries a body and a quote, neither of which may reach a log line. */
     override fun toString(): String = "MessageRow(id=$id, status=$status)"

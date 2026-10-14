@@ -34,10 +34,10 @@ class MsgrMigrationsTest {
     }
 
     @Test
-    fun `0003 settings through 0009 message expiry, contiguous`() {
+    fun `0003 settings through 0010 groups, contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 8, 9), versions, "shipped versions $versions")
+        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
         val fifth = MsgrMigrations.ALL[4]
@@ -48,9 +48,37 @@ class MsgrMigrationsTest {
         assertEquals(MsgrMigrations.IDENTITY_VERIFIED, seventh, "seventh migration $seventh")
         val eighth = MsgrMigrations.ALL[7]
         assertEquals(MsgrMigrations.PROFILES, eighth, "eighth migration $eighth")
+        val ninth = MsgrMigrations.ALL[8]
+        assertEquals(MsgrMigrations.MESSAGE_EXPIRY, ninth, "ninth migration $ninth")
         val last = MsgrMigrations.ALL.last()
-        assertEquals(MsgrMigrations.MESSAGE_EXPIRY, last, "last migration $last")
-        assertEquals(9, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        assertEquals(MsgrMigrations.GROUPS, last, "last migration $last")
+        assertEquals(10, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+    }
+
+    /** MSGR-6.2-ANDROID: the groups and roster tables, with the status and role checks, and no older edit. */
+    @Test
+    fun `0010 creates groups and group_members with their checks without touching an older migration`() {
+        val statements = RecordingSql().also { MsgrMigrations.GROUPS.apply(it) }.statements
+
+        assertEquals(2, statements.size, "0010 ran $statements")
+        val groups = statements.single { it.startsWith("CREATE TABLE groups") }
+        listOf(
+            "id TEXT PRIMARY KEY",
+            "revision INT NOT NULL",
+            "group_key BLOB",
+            "distribution_id TEXT NOT NULL",
+            "CHECK(status IN ('active','pending','left'))",
+            "sender_key_sent_to TEXT",
+        ).forEach { assertTrue(it in groups, "groups lacks '$it': $groups") }
+        val members = statements.single { it.startsWith("CREATE TABLE group_members") }
+        assertTrue("CHECK(role IN ('admin','member','pending'))" in members, "role check: $members")
+        assertTrue("PRIMARY KEY (group_id, aci)" in members, "roster key: $members")
+        assertEquals(10, MsgrMigrations.GROUPS.version, "0010's version")
+        val older =
+            MsgrMigrations.ALL.takeWhile { it != MsgrMigrations.GROUPS }.flatMap { m ->
+                RecordingSql().also { m.apply(it) }.statements
+            }
+        assertTrue(older.none { "group_members" in it || "CREATE TABLE groups" in it }, "an older migration was edited")
     }
 
     @Test

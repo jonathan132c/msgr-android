@@ -22,19 +22,26 @@ Implementation: `core/src/main/kotlin/app/msgr/core/content/` (`Content`, `Conte
 
 | kind | fields, in order |
 | --- | --- |
-| `text` | `timestamp`, `body`, optional `quote: {timestamp, authorAci, text}`, optional `expireTimerSeconds`, optional `profileKey` |
+| `text` | `timestamp`, `body`, optional `quote: {timestamp, authorAci, text}`, optional `expireTimerSeconds`, optional `mentions`, optional `profileKey` |
 | `receipt` | `type` (`"delivery"` or `"read"`), `timestamps` (array of ms) |
 | `typing` | `action` (`"started"` or `"stopped"`), `timestamp` |
 | `timerUpdate` | `timestamp`, `expireTimerSeconds` (0 = off) |
 | `sentSync` | `destinationAci`, `timestamp`, `content` (the original document, verbatim, as a nested object) |
 | `attachment` | `timestamp`, `attachments` (non-empty array of pointers, below), optional `expireTimerSeconds`, optional `profileKey` |
+| `groupKey` | `groupId`, `key` (32 bytes, standard padded base64), `revision` (integer ≥ 0) |
+| `senderKeyDistribution` | `groupId`, `distributionMessage` (libsignal `SenderKeyDistributionMessage.serialize()`, standard padded base64, non-empty) |
 
 `profileKey` (MSGR-2.8-ANDROID; iOS MSGR-2.9-IOS reads and writes the same) is the sender's 32-byte profile key as
 **standard padded base64** (44 characters), written **last**. A sender puts it in the first `text` or `attachment`
 document it sends to each peer (and again on every retry until one is delivered). A reader ignores unknown keys, so an
 older client still renders the message; a `profileKey` that is not valid base64 of exactly 32 bytes is **dropped** and
-the message still reads normally (it never makes the document Unsupported). When group state lands it carries the
-sender's key in this same encoding; Android has no group state yet.
+the message still reads normally (it never makes the document Unsupported).
+
+`mentions` (MSGR-6.2-ANDROID; iOS MSGR-6.3-IOS reads and writes the same) is the array of ACIs a group text mentions,
+in the order they were picked, written after `expireTimerSeconds` and before `profileKey`, and omitted when empty. The
+body carries the display text (`@Ines …`); `mentions` is what a reader matches against its own ACI to show the chat
+list's "@" badge and the `@you: ` preview. A `mentions` that is not an array of strings is dropped and the message still
+reads.
 
 An attachment pointer (MSGR-5.4-ANDROID; iOS MSGR-5.5-IOS reads and writes the same) is an object with, in order:
 `attachmentId` (the server-minted id), `key`, `nonce`, `digest`, `size`, `contentType`, optional `fileName`, optional
@@ -99,6 +106,35 @@ Test vector (ProfileCipherTest checks it): profile key = bytes `0x00 0x01 … 0x
 - `name` = "Rowan" → 157 bytes, SHA-256 `28ff3f4004c862703c8204e9e2152c577a7da3fc56a532417ca48c785039b69c`.
 - `about` = "Coffee first." → 541 bytes, SHA-256 `6b6a2b193179f3d4666e66b3b4d0b5a65f8d677c06a8bc756a402accf55cf5b0`.
 - `avatar` = bytes `ff d8 ff d9` → `01777777777777777777777777967274a5b7a97a9012c8132c22c75cb40e9615a7` (33 bytes).
+
+### Group state (MSGR-6.2-ANDROID; iOS MSGR-6.3-IOS)
+
+A group's name, description, avatar pointer and disappearing-message timer are never readable by the relay. They are
+the **state JSON** — `{"name","description","avatarAttachmentId"?,"timerSeconds"}` in that order, canonical form as
+above, `avatarAttachmentId` omitted when absent, `timerSeconds` 0 = off — sealed with **AES-256-GCM** under the
+group's random 32-byte **group key** with a random 12-byte nonce, no AAD, as `nonce (12) ‖ ciphertext ‖ tag (16)`
+(CryptoKit's `AES.GCM.SealedBox.combined`). The relay stores the result as `stateCiphertext`; a client refuses to send
+one over **64 KiB** (65 536 bytes) before any request. Implementation: `core/.../groups/GroupStateCipher.kt`.
+
+- The group key and the revision it was issued at travel only 1:1, inside a `groupKey` document, to each member.
+  Removing a member replaces the key (the state is resealed) and the remaining members get the new one.
+- Sender keys: each member device's libsignal sender key travels 1:1 in a `senderKeyDistribution` document. A group's
+  first **distributionId** is its group id (the relay mints a UUID; both clients use `UUID(groupId)`); removing a member
+  moves the remover — and each remaining member once it sees the roster without that member — to a fresh random UUID,
+  so the removed member's sender keys open nothing new. The id travels inside every distribution and sender-key
+  message, so a reader never derives it.
+- Group messages are the padded content document `GroupCipher.encrypt`-ed once and posted with
+  `PUT /groups/{id}/messages` as one envelope per member device, envelope type `ciphertext`; the relay tags each
+  delivered copy with `groupId`.
+
+Vector (checked by `GroupStateCipherTest`): the state `{"name":"Tenants Union","description":"Building updates and
+meeting notes","timerSeconds":2419200}` (98 bytes) under the key 32 × `0x55` with the nonce 12 × `0x66` seals to
+
+```
+666666666666666666666666449fd03318790b73e23d756bc6c68a110f61053b521a836445effa1743bd1664416d12fedb1d
+b8e5658809a9dd8f3c5f3d99b53b959f8ba1cf796c9646a13ef7cad6f4cfaecff617d315fba63590233c0f1199dbf60a
+189e17cf20b3335249af5d5b0afff32c61b6281ba14cedd537270643
+```
 
 ## Padding
 
@@ -240,6 +276,32 @@ The `attachment-photo` pointer as a first message in a chat with a 1-week timer:
 
 ```json vector=attachment-profile-key bytes=433 padded=480
 {"v":1,"kind":"attachment","timestamp":1700000000000,"attachments":[{"attachmentId":"5b0e4c1a-2f3d-4e6a-9b8c-7d1e0f2a3b4c","key":"ERERERERERERERERERERERERERERERERERERERERERE=","nonce":"IiIiIiIiIiIiIiIi","digest":"MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM=","size":48213,"contentType":"image/jpeg","viewOnce":false,"width":1600,"height":1200}],"expireTimerSeconds":604800,"profileKey":"REREREREREREREREREREREREREREREREREREREREREQ="}
+```
+
+### `text-mentions`
+
+A group text mentioning one member (MSGR-6.2-ANDROID): `mentions` after `body` (and after `expireTimerSeconds` when
+present, before `profileKey`). 141 bytes of JSON, padded to 160 bytes.
+
+```json vector=text-mentions bytes=141 padded=160
+{"v":1,"kind":"text","timestamp":1700000000000,"body":"@Ines can you bring the minutes?","mentions":["7c9e2b4d-1a3f-4e5b-8c6d-0f1e2a3b4c5d"]}
+```
+
+### `group-key`
+
+A group key (fixed filler, 32 bytes of `0x55`) at revision 3. 140 bytes of JSON, padded to 160 bytes.
+
+```json vector=group-key bytes=140 padded=160
+{"v":1,"kind":"groupKey","groupId":"5e1b8a3c-0d2f-4b6a-9c7e-1f2a3b4c5d6e","key":"VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVU=","revision":3}
+```
+
+### `sender-key-distribution`
+
+A sender-key distribution (the message bytes are fixed filler, 48 bytes of `0x77`; a real one is libsignal's
+serialized SenderKeyDistributionMessage). 176 bytes of JSON, padded to 320 bytes.
+
+```json vector=sender-key-distribution bytes=176 padded=320
+{"v":1,"kind":"senderKeyDistribution","groupId":"5e1b8a3c-0d2f-4b6a-9c7e-1f2a3b4c5d6e","distributionMessage":"d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3"}
 ```
 
 ## Decode-only vectors

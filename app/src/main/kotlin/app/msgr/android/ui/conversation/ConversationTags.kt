@@ -37,6 +37,12 @@ object ConversationTags {
     /** The picked photo's preview sheet. */
     const val PICKED_SHEET = "conversation.pickedSheet"
 
+    /** A group's composer replacement: "Only admins can send messages" / "Waiting for an admin to approve". */
+    const val GROUP_NOTICE = "conversation.groupNotice"
+
+    /** The "@" member picker above a group's composer (MSGR-6.2-ANDROID). */
+    const val MENTION_PICKER = "conversation.mentionPicker"
+
     /** A message row's tag: its id, so a test can find the row it seeded. */
     fun message(id: String): String = "conversation.message.$id"
 }

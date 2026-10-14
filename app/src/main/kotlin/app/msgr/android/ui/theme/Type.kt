@@ -136,6 +136,14 @@ object MsgrTypography {
             letterSpacing = (-0.3).sp,
         )
 
+    /** The Group info avatar's initials (MSGR-6.2-ANDROID, "TU"): Bricolage 700, 24sp. */
+    val groupInitials =
+        TextStyle(
+            fontFamily = BricolageGrotesque,
+            fontWeight = FontWeight.Bold,
+            fontSize = 24.sp,
+        )
+
     /** A settings section header (drawn uppercase): Hanken 600, 13sp, 0.6sp tracking. */
     val sectionHeader =
         TextStyle(

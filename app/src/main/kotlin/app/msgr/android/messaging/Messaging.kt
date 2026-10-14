@@ -118,8 +118,8 @@ object Messaging {
     }
 
     // detekt InjectDispatcher: the settings follower is a runtime-lifetime scope, like [scope]; its reads hop onto
-    // MsgrDb.dispatcher inside SettingsDao.
-    @Suppress("InjectDispatcher")
+    // MsgrDb.dispatcher inside SettingsDao. LongMethod: the one place every messaging part is wired to the others.
+    @Suppress("InjectDispatcher", "LongMethod")
     private suspend fun build(
         app: Context,
         db: MsgrDb,
@@ -144,6 +144,7 @@ object Messaging {
         val sender = MessageSender(protocol, MsgrHttp, MsgrLogger)
         val typing = TypingState(clock).also { it.onChange = { typingChanges.update { v -> v + 1 } } }
         val profiles = profileRuntime(app, db, selfAci, clock)
+        val groups = groupRuntime(app, db, protocol, messages, sender, selfAci, clock)
         val receiver =
             MessageReceiver(
                 protocol,
@@ -157,6 +158,7 @@ object Messaging {
                 { it == visible.value },
                 MsgrLogger,
                 profiles::onProfileKey,
+                groups.inbound,
             )
         // MSGR-3.7-ANDROID: the one idempotent door for socket and mailbox envelopes. Guids older than 30 days are
         // pruned once per runtime (each process start, or a reopened database); a failure is logged, never thrown.
@@ -186,6 +188,7 @@ object Messaging {
             disappearing = disappearingRuntime(app, messages, identities, outbox, store, selfAci, clock),
             attachments = attachments,
             profiles = profiles,
+            groups = groups,
             typingSender =
             TypingSender(settings, clock) { peer, content ->
                 // Never on the caller's (main) thread: a typing send is HTTP plus protocol-store work.
@@ -319,6 +322,8 @@ class MessagingRuntime internal constructor(
     val attachments: AttachmentRuntime,
     /** This account's profile and contacts' profiles (MSGR-2.8-ANDROID). */
     val profiles: ProfileRuntime,
+    /** Groups: create, Group info actions, invite links and group sends (MSGR-6.2-ANDROID). */
+    val groups: GroupRuntime,
     private val typingSender: TypingSender,
     private val typing: TypingState,
     private val clock: () -> Long,

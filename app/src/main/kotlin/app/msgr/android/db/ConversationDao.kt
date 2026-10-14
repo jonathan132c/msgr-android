@@ -152,6 +152,35 @@ class ConversationDao internal constructor(
     }
 
     /**
+     * The conversation of group [groupId] (MSGR-6.2-ANDROID): its id IS the group id, kind 'group', no peer. Created at
+     * [now] when there is none; an existing one is retitled and re-timed only when [title] or [timerSeconds] differ, so
+     * a group message never bumps the chat list for nothing. Call on [MsgrDb.dispatcher].
+     */
+    internal fun groupConversationNow(
+        groupId: String,
+        title: String,
+        timerSeconds: Int,
+        now: Long,
+    ): ConversationRow {
+        val existing = conversationNow(groupId)
+        if (existing != null && existing.title == title && existing.expireTimerSeconds == timerSeconds) return existing
+        if (existing == null) {
+            sql.execSQL(
+                """INSERT INTO conversations (id, kind, title, last_message_at, expire_timer_seconds)
+                    VALUES (?, ?, ?, ?, ?)""",
+                arrayOf<Any?>(groupId, ConversationKind.Group.sql, title, now, timerSeconds),
+            )
+        } else {
+            sql.execSQL(
+                "UPDATE conversations SET title = ?, expire_timer_seconds = ? WHERE id = ?",
+                arrayOf<Any?>(title, timerSeconds, groupId),
+            )
+        }
+        changed()
+        return checkNotNull(conversationNow(groupId)) { "group conversation vanished after write" }
+    }
+
+    /**
      * A message landed in [id]: [preview] (MSGR-5.4-ANDROID: kind, text and meta, from :core's MessagePreview) becomes
      * its preview, last_message_at moves forward to [sentAt], and an [incoming] one counts as unread. Call on
      * [MsgrDb.dispatcher].

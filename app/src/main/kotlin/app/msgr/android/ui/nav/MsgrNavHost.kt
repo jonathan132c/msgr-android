@@ -61,8 +61,19 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-/** Destinations drawn without the tab bar: a conversation, its safety-number screen and its Timer screen. */
-private val FULL_SCREEN_ROUTES = setOf(MsgrRoutes.CONVERSATION, MsgrRoutes.SAFETY_NUMBER, MsgrRoutes.TIMER)
+/**
+ * Destinations drawn without the tab bar: a conversation, its safety-number screen and its Timer screen, and the group
+ * screens (MSGR-6.2-ANDROID: New group, Group info and the group's timer).
+ */
+private val FULL_SCREEN_ROUTES =
+    setOf(
+        MsgrRoutes.CONVERSATION,
+        MsgrRoutes.SAFETY_NUMBER,
+        MsgrRoutes.TIMER,
+        MsgrRoutes.CREATE_GROUP,
+        MsgrRoutes.GROUP_INFO,
+        MsgrRoutes.GROUP_TIMER,
+    )
 
 /** Route strings for every destination; later tickets fill the stubs without touching [MsgrNavHost]. */
 object MsgrRoutes {
@@ -80,6 +91,15 @@ object MsgrRoutes {
 
     /** "Disappearing messages" for a conversation (MSGR-5.2-ANDROID), opened from the header's timer subtitle. */
     const val TIMER = "chats/{conversationId}/timer"
+
+    /** New group (MSGR-6.2-ANDROID), from the New-message sheet; under "chats/" so the Chats tab stays selected. */
+    const val CREATE_GROUP = "chats/new-group"
+
+    /** Group info for a group conversation (MSGR-6.2-ANDROID), opened from its header; the id is the group id. */
+    const val GROUP_INFO = "chats/{conversationId}/group"
+
+    /** A group's disappearing-message timer (MSGR-6.2-ANDROID), from Group info; the value lives in the group state. */
+    const val GROUP_TIMER = "chats/{conversationId}/group/timer"
 
     /** The message-request list the chat list's request banner opens (stub until the request screen lands). */
     const val MESSAGE_REQUESTS = "chats/requests"
@@ -280,12 +300,14 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
             settingsDestinations(navController)
             contactsDestinations(navController)
             conversationDestinations(navController)
+            groupDestinations(navController)
             // Stub: registered now so deep links and later screens have a home; it renders nothing yet.
             composable(MsgrRoutes.MESSAGE_REQUESTS) { StubScreen() }
         }
     }
     if (composing) NewConversation(navController, onClose = { composing = false })
     NotificationEffects(navController)
+    GroupJoinEffects(navController)
 }
 
 @Composable

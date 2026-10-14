@@ -46,6 +46,9 @@ import java.util.UUID
  *   conversation the row lands in a new conversation that is a message request, so content no one can read never
  *   adds a chat to the top of the main list (MSGR-11.18-ANDROID).
  *
+ * Groups (MSGR-6.2-ANDROID): an envelope tagged with a group id is a sender-key message and goes to [GroupInbound]
+ * undecrypted; the groupKey and senderKeyDistribution documents, which arrive 1:1, are decrypted here and handed over.
+ *
  * A stored text or attachment that carries the peer's `profileKey` (MSGR-2.8-ANDROID) hands it to onProfileKey.
  *
  * Identity-key changes (MSGR-2.6-ANDROID): the sender's key is read before and after each successful decrypt. When
@@ -77,6 +80,8 @@ class MessageReceiver(
      * profile off the protocol lock. Never called for this account's own ACI.
      */
     private val onProfileKey: (sourceAci: String, key: ProfileKey) -> Unit = { _, _ -> },
+    /** Groups (MSGR-6.2-ANDROID): group-tagged envelopes and the groupKey / senderKeyDistribution documents. */
+    private val groups: GroupInbound? = null,
 ) : EnvelopeReceiver {
     /**
      * Decrypts [envelope] and applies its content. Every row it stores records [IncomingEnvelope.guid] as processed
@@ -86,6 +91,7 @@ class MessageReceiver(
     @Suppress("ReturnCount")
     override fun process(envelope: IncomingEnvelope): ReceiveResult {
         val source = envelope.sourceAci ?: return ReceiveResult.DecryptFailed(DecryptFailure.Malformed)
+        if (envelope.groupId != null) return onGroupEnvelope(envelope)
         val address = SignalProtocolAddress(source, envelope.sourceDeviceId ?: PRIMARY_DEVICE_ID)
         val before = keyOnRecord(source, address)
         val wasVerified = identities.isVerified(source)
@@ -111,6 +117,7 @@ class MessageReceiver(
             is Content.TimerUpdate -> onTimer(source, content, now, guid)
             is Content.SentSync -> onSentSync(source, content, now, guid)
             is Content.Attachment -> onAttachment(source, content, now, guid)
+            is Content.GroupKey, is Content.SenderKeyDistribution -> onGroupDocument(source, address.deviceId, content)
             is Content.Unsupported -> onUnsupported(source, envelope.timestamp, now, guid)
         }
     }
@@ -183,6 +190,26 @@ class MessageReceiver(
                 kind = MessageKind.SafetyNumberChange,
             )
         messages.insertMessage(notice, incoming = false)
+    }
+
+    /** A sender-key message: the group half decrypts it; without one (no groups wired) it is ignored. */
+    private fun onGroupEnvelope(envelope: IncomingEnvelope): ReceiveResult {
+        val inbound = groups ?: return ReceiveResult.Ignored
+        return inbound.onGroupEnvelope(envelope)
+    }
+
+    /** A groupKey or senderKeyDistribution document, handed to the group half. */
+    private fun onGroupDocument(
+        source: String,
+        deviceId: Int,
+        content: Content,
+    ): ReceiveResult {
+        val inbound = groups ?: return ReceiveResult.Ignored
+        return when (content) {
+            is Content.GroupKey -> inbound.onGroupKey(source, content)
+            is Content.SenderKeyDistribution -> inbound.onSenderKeyDistribution(source, deviceId, content)
+            else -> ReceiveResult.Ignored
+        }
     }
 
     private fun onAttachment(
@@ -446,5 +473,7 @@ private fun Content.sentAt(
     is Content.Attachment -> timestamp
     is Content.Typing -> now
     is Content.Receipt -> now
+    is Content.GroupKey -> now
+    is Content.SenderKeyDistribution -> now
     is Content.Unsupported -> envelopeTimestamp
 }

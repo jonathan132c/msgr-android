@@ -58,6 +58,18 @@ class MessagePreviewTest {
         return ChatListFormat.preview(conversation).text
     }
 
+    /** MSGR-6.2-ANDROID: a group text that mentions this account. */
+    @Test
+    fun `a message mentioning you previews as @you and sets the mention badge`() {
+        val mention = row(MessageKind.Text, body = "can you bring the minutes?").copy(mentionsSelf = true)
+        val preview = checkNotNull(MessagePreview.of(mention, "Ines"))
+        val conversation = ConversationRow(id = "c", previewMeta = preview.metaJson)
+
+        assertEquals("@you: can you bring the minutes?", line(mention, "Ines"), "mention preview")
+        assertEquals(true, ChatListFormat.hasMention(conversation), "the @ badge")
+        assertEquals(false, ChatListFormat.hasMention(ConversationRow(id = "c")), "no badge without a mention")
+    }
+
     @Test
     fun `a 3-second voice note previews as Voice message 0 03`() {
         val voice = row(MessageKind.Voice, pointer("audio/mp4", durationMs = 3_000), body = "3000")

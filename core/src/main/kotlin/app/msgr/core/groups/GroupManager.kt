@@ -1,0 +1,391 @@
+package app.msgr.core.groups
+
+import app.msgr.core.content.Content
+import app.msgr.core.content.Quote
+import app.msgr.core.log.Logger
+import app.msgr.core.messaging.ContentSender
+import app.msgr.core.messaging.ExpiryRules
+import app.msgr.core.messaging.MessageRow
+import app.msgr.core.messaging.MessageStatus
+import app.msgr.core.messaging.MessageStore
+import app.msgr.core.messaging.SendFailure
+import app.msgr.core.messaging.SendResult
+import java.security.SecureRandom
+import java.util.UUID
+
+/**
+ * Every group action this device takes (MSGR-6.2-ANDROID), over the relay's routes ([GroupClient]), the sender-key
+ * machinery ([GroupSender]) and 1:1 sends ([ContentSender]):
+ *
+ * - [create]: a random 32-byte group key seals the state; POST /groups; then the key and revision go 1:1 to every
+ *   member as a [Content.GroupKey], and this device's sender key as a [Content.SenderKeyDistribution];
+ * - roster, permission and state changes are PATCH /groups/{id} at the revision this device last saw (the 409 rule is
+ *   [GroupClient.patch]'s). Each is refused with [GroupFailure.NotAllowed] BEFORE any request when the caller's role
+ *   does not satisfy it: changing a permission, the invite-link approval, a role, or a pending request is admins'
+ *   only; editing info and the timer follow editInfo; adding members follows addMembers;
+ * - [remove] rotates BOTH the group key (the state is resealed) and this device's distributionId, so the removed
+ *   member can read neither the new state nor any later message; [leave] is the self-removing PATCH;
+ * - [joinByLink]: POST /groups/join/{linkId}; a pending reply opens the conversation in
+ *   [GroupStatus.PendingApproval], where [send] is NotAllowed with no request at all;
+ * - [refresh] re-reads the relay's view (GET /groups/{id}); a member gone from the roster rotates this device's own
+ *   sender key the same way [remove] does.
+ *
+ * Blocking and NOT thread-safe: :app runs every call under the protocol lock, like the 1:1 sender.
+ */
+// detekt TooManyFunctions: one function per group action on the Group info screen, plus their shared steps.
+// LongParameterList: each collaborator is a distinct seam the tests replace. ReturnCount: guard-clause actions.
+@Suppress("TooManyFunctions", "LongParameterList", "ReturnCount")
+class GroupManager(
+    private val store: GroupStore,
+    private val messages: MessageStore,
+    private val client: GroupClient,
+    private val sender: GroupSender,
+    private val oneToOne: ContentSender,
+    private val selfAci: String,
+    private val clock: () -> Long,
+    private val random: SecureRandom = SecureRandom(),
+    private val logger: Logger? = null,
+) {
+    /** Creates a group named [name] with [memberAcis] (this account becomes its admin) and shares its keys. */
+    fun create(
+        name: String,
+        description: String,
+        memberAcis: List<String>,
+        permissions: GroupPermissions = GroupPermissions(),
+        inviteLinkApproval: Boolean = false,
+    ): GroupOutcome {
+        val key = GroupStateCipher.newKey(random)
+        val state = GroupState(name.trim(), description.trim())
+        val sealed = GroupStateCipher.seal(state, key, random)
+        val members = memberAcis.distinct().filter { it != selfAci }.map { GroupMember(it, GroupRole.Member) }
+        val created = client.create(members, sealed, permissions, inviteLinkApproval)
+        if (created !is GroupOutcome.Created) return created
+        val record =
+            GroupRecord(
+                id = created.groupId,
+                revision = created.revision,
+                members = listOf(GroupMember(selfAci, GroupRole.Admin)) + members,
+                permissions = permissions,
+                state = state,
+                inviteLinkApproval = inviteLinkApproval,
+                key = key,
+            )
+        save(record)
+        logger?.info(TAG, "group_created")
+        return shareKeys(record, record.activeMembers.map { it.aci }) ?: created
+    }
+
+    /** Sets [permission] to [level] (admins only). */
+    fun setPermission(
+        groupId: String,
+        permission: GroupPermission,
+        level: PermissionLevel,
+    ): GroupOutcome = change(groupId, admin = true) { record ->
+        val permissions = record.permissions.with(permission, level)
+        GroupChange(permissions = permissions) to record.copy(permissions = permissions)
+    }
+
+    /** Turns invite-link admin approval on or off (admins only). */
+    fun setInviteLinkApproval(
+        groupId: String,
+        on: Boolean,
+    ): GroupOutcome = change(groupId, admin = true) { record ->
+        GroupChange(inviteLinkApproval = on) to record.copy(inviteLinkApproval = on)
+    }
+
+    /** Renames the group and/or changes its description (editInfo). */
+    fun editInfo(
+        groupId: String,
+        name: String,
+        description: String,
+    ): GroupOutcome = changeState(groupId) { it.copy(name = name.trim(), description = description.trim()) }
+
+    /** Sets the group's disappearing-message timer (editInfo); the value lives in the encrypted state. */
+    fun setTimer(
+        groupId: String,
+        seconds: Int,
+    ): GroupOutcome {
+        if (seconds !in 0..ExpiryRules.MAX_TIMER_SECONDS) return GroupFailure.NotAllowed
+        return changeState(groupId) { it.copy(timerSeconds = seconds) }
+    }
+
+    /** Adds [acis] as members (addMembers), then shares the group key and this device's sender key with them. */
+    fun addMembers(
+        groupId: String,
+        acis: List<String>,
+    ): GroupOutcome {
+        val record = store.group(groupId) ?: return GroupFailure.NotFound
+        if (!mayAct(record, GroupPermission.AddMembers)) return GroupFailure.NotAllowed
+        val added = acis.distinct().filter { record.roleOf(it) == null }.map { GroupMember(it, GroupRole.Member) }
+        if (added.isEmpty()) return GroupOutcome.Done
+        val outcome = patch(record, record.copy(members = record.members + added)) { GroupChange(members = it.members) }
+        return if (outcome is GroupOutcome.Patched) shareAfter(groupId, added.map { it.aci }) ?: outcome else outcome
+    }
+
+    /** Makes member [aci] an admin (admins only). */
+    fun makeAdmin(
+        groupId: String,
+        aci: String,
+    ): GroupOutcome = change(groupId, admin = true) { record ->
+        val members = record.members.map { if (it.aci == aci) it.copy(role = GroupRole.Admin) else it }
+        GroupChange(members = members) to record.copy(members = members)
+    }
+
+    /** Approves pending join [aci] (admins only): it becomes a member and is sent the keys. */
+    fun approve(
+        groupId: String,
+        aci: String,
+    ): GroupOutcome {
+        val outcome =
+            change(groupId, admin = true) { record ->
+                val members =
+                    record.members.map { member ->
+                        val promote = member.aci == aci && member.role == GroupRole.Pending
+                        if (promote) member.copy(role = GroupRole.Member) else member
+                    }
+                GroupChange(members = members) to record.copy(members = members)
+            }
+        return if (outcome is GroupOutcome.Patched) shareAfter(groupId, listOf(aci)) ?: outcome else outcome
+    }
+
+    /** Rejects pending join [aci] (admins only): its row is dropped from the roster. */
+    fun reject(
+        groupId: String,
+        aci: String,
+    ): GroupOutcome = change(groupId, admin = true) { record ->
+        val members = record.members.filterNot { it.aci == aci && it.role == GroupRole.Pending }
+        GroupChange(members = members) to record.copy(members = members)
+    }
+
+    /**
+     * Removes member [aci] (admins only). The group key is replaced and the state resealed under it, and this device's
+     * distributionId rotates, so [aci] can open neither the new state nor any later message; the remaining members get
+     * the new key and sender key.
+     */
+    fun remove(
+        groupId: String,
+        aci: String,
+    ): GroupOutcome {
+        val record = store.group(groupId) ?: return GroupFailure.NotFound
+        if (!isAdmin(record) || aci == selfAci) return GroupFailure.NotAllowed
+        val key = GroupStateCipher.newKey(random)
+        val target =
+            record.copy(
+                members = record.members.filterNot { it.aci == aci },
+                key = key,
+                distributionId = GroupDistribution.rotated(),
+                senderKeySentTo = emptySet(),
+            )
+        val sealed = record.state?.let { GroupStateCipher.seal(it, key, random) }
+        val outcome = patch(record, target) { GroupChange(members = it.members, stateCiphertext = sealed) }
+        if (outcome !is GroupOutcome.Patched) return outcome
+        logger?.info(TAG, "group_member_removed")
+        return shareAfter(groupId, target.activeMembers.map { it.aci }) ?: outcome
+    }
+
+    /** Leaves the group: the PATCH that removes this account. The conversation stays, read-only. */
+    fun leave(groupId: String): GroupOutcome {
+        val record = store.group(groupId) ?: return GroupFailure.NotFound
+        if (record.status != GroupStatus.Active) return GroupFailure.NotAllowed
+        val target = record.copy(members = record.members.filterNot { it.aci == selfAci }, status = GroupStatus.Left)
+        return patch(record, target) { GroupChange(members = it.members) }
+    }
+
+    /** Mints a new invite link (admins only) and remembers its id. */
+    fun createInviteLink(groupId: String): GroupOutcome {
+        val record = store.group(groupId) ?: return GroupFailure.NotFound
+        if (!isAdmin(record)) return GroupFailure.NotAllowed
+        val minted = client.mintInviteLink(groupId)
+        if (minted is GroupOutcome.InviteLink) store.putGroup(record.copy(inviteLinkId = minted.linkId))
+        return minted
+    }
+
+    /**
+     * Joins by invite link [linkId]. A pending reply opens the conversation waiting for approval (no composer, and
+     * [send] refuses); otherwise the relay's view is read and this device's sender key goes to every member.
+     */
+    fun joinByLink(linkId: String): GroupOutcome {
+        val joined = client.join(linkId)
+        if (joined !is GroupOutcome.Joined) return joined
+        val existing = store.group(joined.groupId)
+        val role = if (joined.pending) GroupRole.Pending else GroupRole.Member
+        val record =
+            (existing ?: GroupRecord(joined.groupId, revision = 0, members = emptyList())).copy(
+                members = (existing?.members.orEmpty().filterNot { it.aci == selfAci }) + GroupMember(selfAci, role),
+                status = if (joined.pending) GroupStatus.PendingApproval else GroupStatus.Active,
+            )
+        save(record)
+        logger?.info(TAG, if (joined.pending) "group_join_pending" else "group_joined")
+        if (!joined.pending) {
+            val fresh = refresh(joined.groupId) ?: return joined
+            sender.distribute(fresh, clock()).second?.let { return it }
+        }
+        return joined
+    }
+
+    /**
+     * Re-reads group [groupId] from the relay and stores it (with [key] when a new group key arrived); null when the
+     * relay could not be read. A 403/404 marks the group [GroupStatus.Left].
+     */
+    fun refresh(
+        groupId: String,
+        key: ByteArray? = null,
+    ): GroupRecord? = when (val fetched = client.fetch(groupId)) {
+        is GroupOutcome.Fetched -> adopt(fetched.snapshot, key)
+        GroupFailure.NotAllowed, GroupFailure.NotFound ->
+            store.group(groupId)?.copy(status = GroupStatus.Left)?.also(::save)
+        else -> null
+    }
+
+    /**
+     * Sends [body] (mentioning [mentions]) to group [groupId] and stores it as an outgoing row: Sent when the relay
+     * took it, Failed otherwise. Refused with [GroupFailure.NotAllowed] — nothing stored, no request — while this
+     * device is pending approval or has left, or when sendMessages is admins and this account is a member.
+     */
+    fun send(
+        groupId: String,
+        body: String,
+        mentions: List<String> = emptyList(),
+        quote: Quote? = null,
+    ): GroupOutcome {
+        val record = store.group(groupId) ?: return GroupFailure.NotFound
+        if (!sender.canSend(record)) return GroupFailure.NotAllowed
+        val now = clock()
+        val timer = record.state?.timerSeconds ?: 0
+        val row =
+            MessageRow(
+                id = UUID.randomUUID().toString(),
+                conversationId = groupId,
+                senderAci = selfAci,
+                sentAt = now,
+                receivedAt = now,
+                body = body,
+                status = MessageStatus.Sending,
+                quote = quote,
+            ).let { ExpiryRules.outgoing(it, timer.takeIf { t -> t > 0 }) }
+        messages.insertMessage(row, incoming = false)
+        val content = Content.Text(now, body, quote, timer.takeIf { it > 0 }, mentions = mentions)
+        val outcome = sender.send(groupId, content, now)
+        messages.advanceStatus(row.id, if (outcome == GroupOutcome.Done) MessageStatus.Sent else MessageStatus.Failed)
+        return outcome
+    }
+
+    /** Stores [snapshot] as this device's view, opening the state with [key] (or the key on record). */
+    internal fun adopt(
+        snapshot: GroupSnapshot,
+        key: ByteArray?,
+    ): GroupRecord {
+        val existing = store.group(snapshot.id)
+        val groupKey = key ?: existing?.key
+        val state = groupKey?.let { GroupStateCipher.open(snapshot.stateCiphertext, it) } ?: existing?.state
+        val active = snapshot.members.filter { it.role.isActive }.map { it.aci }.toSet()
+        val removed = existing?.activeMembers.orEmpty().any { it.aci !in active }
+        val status =
+            when (snapshot.members.firstOrNull { it.aci == selfAci }?.role) {
+                null -> GroupStatus.Left
+                GroupRole.Pending -> GroupStatus.PendingApproval
+                else -> GroupStatus.Active
+            }
+        val base = existing ?: GroupRecord(snapshot.id, snapshot.revision, snapshot.members)
+        val record =
+            base.copy(
+                revision = snapshot.revision,
+                members = snapshot.members,
+                permissions = snapshot.permissions,
+                state = state,
+                inviteLinkApproval = snapshot.inviteLinkApproval,
+                key = groupKey,
+                status = status,
+                distributionId = if (removed) GroupDistribution.rotated() else base.distributionId,
+                senderKeySentTo = if (removed) emptySet() else base.senderKeySentTo.intersect(active),
+            )
+        save(record)
+        if (removed) logger?.info(TAG, "group_sender_key_rotated")
+        return record
+    }
+
+    /** A PATCH that needs only [build]'s change, checked against admin or editInfo, then stored. */
+    private fun change(
+        groupId: String,
+        admin: Boolean,
+        build: (GroupRecord) -> Pair<GroupChange, GroupRecord>,
+    ): GroupOutcome {
+        val record = store.group(groupId) ?: return GroupFailure.NotFound
+        val allowed = if (admin) isAdmin(record) else mayAct(record, GroupPermission.EditInfo)
+        if (!allowed) return GroupFailure.NotAllowed
+        val (change, target) = build(record)
+        return patch(record, target) { change }
+    }
+
+    /** A state change (editInfo): resealed under the current key and PATCHed. */
+    private fun changeState(
+        groupId: String,
+        update: (GroupState) -> GroupState,
+    ): GroupOutcome {
+        val record = store.group(groupId) ?: return GroupFailure.NotFound
+        if (!mayAct(record, GroupPermission.EditInfo)) return GroupFailure.NotAllowed
+        val key = record.key ?: return GroupFailure.NotAllowed
+        val state = update(record.state ?: GroupState(GroupRecord.UNTITLED))
+        val sealed = GroupStateCipher.seal(state, key, random)
+        return patch(record, record.copy(state = state)) { GroupChange(stateCiphertext = sealed) }
+    }
+
+    /** PATCHes [record] towards [target] and stores [target] at the relay's new revision when it went through. */
+    private fun patch(
+        record: GroupRecord,
+        target: GroupRecord,
+        change: (GroupRecord) -> GroupChange,
+    ): GroupOutcome {
+        val outcome = client.patch(record.id, record.revision, change(target))
+        if (outcome is GroupOutcome.Patched) save(target.copy(revision = outcome.revision))
+        return outcome
+    }
+
+    /** After a roster change: the current key to [acis] and this device's sender key to whoever lacks it. */
+    private fun shareAfter(
+        groupId: String,
+        acis: List<String>,
+    ): GroupFailure? {
+        val record = store.group(groupId) ?: return GroupFailure.NotFound
+        return shareKeys(record, acis)
+    }
+
+    /** Sends the group key at its revision 1:1 to each of [acis] (never to this account), then distributes. */
+    private fun shareKeys(
+        record: GroupRecord,
+        acis: List<String>,
+    ): GroupFailure? {
+        val key = record.key
+        val now = clock()
+        var failure: GroupFailure? = null
+        if (key != null) {
+            val document = Content.GroupKey(record.id, key, record.revision)
+            acis.filter { it != selfAci }.forEach { aci ->
+                val result = oneToOne.send(aci, document, now)
+                if (result != SendResult.Sent && failure == null) {
+                    failure = GroupFailure.Undelivered(result as? SendFailure ?: SendFailure.InvalidResponse)
+                }
+            }
+        }
+        return failure ?: sender.distribute(record, now).second
+    }
+
+    private fun save(record: GroupRecord) {
+        store.putGroup(record)
+        store.groupConversation(record.id, record.title, record.state?.timerSeconds ?: 0, clock())
+    }
+
+    private fun isAdmin(record: GroupRecord): Boolean {
+        val role = record.roleOf(selfAci)
+        return record.status == GroupStatus.Active && role == GroupRole.Admin
+    }
+
+    private fun mayAct(
+        record: GroupRecord,
+        permission: GroupPermission,
+    ): Boolean = record.status == GroupStatus.Active && record.permissions.allows(permission, record.roleOf(selfAci))
+
+    private companion object {
+        const val TAG = "msgr.groups"
+    }
+}

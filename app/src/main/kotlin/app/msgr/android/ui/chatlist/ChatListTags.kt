@@ -9,6 +9,9 @@ object ChatListTags {
     /** The New-message sheet's "Find contacts" row (MSGR-2.8-ANDROID). */
     const val FIND_CONTACTS = "chatlist.newMessage.findContacts"
 
+    /** The New-message sheet's "New group" row (MSGR-6.2-ANDROID). */
+    const val NEW_GROUP = "chatlist.newGroup"
+
     /** The New-message sheet's inline problem line (not found, lookup failed, not available yet). */
     const val NEW_MESSAGE_PROBLEM = "chatlist.newMessage.problem"
 

@@ -6,6 +6,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
@@ -13,6 +14,7 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import java.util.Base64
 
 /**
  * The content document's ONE byte form (MSGR-3.6-ANDROID; the rules and test vectors are docs/content-schema.md,
@@ -26,7 +28,8 @@ import kotlinx.serialization.json.putJsonObject
  */
 // detekt TooManyFunctions / ReturnCount: one object owns the whole byte contract, and its readers are guard-clause
 // parsers — each missing or mistyped field returns early, which is what turns a bad document into Unsupported.
-@Suppress("TooManyFunctions", "ReturnCount")
+// CyclomaticComplexMethod: toJson is one `when` over every kind, which is the byte contract's table in code.
+@Suppress("TooManyFunctions", "ReturnCount", "CyclomaticComplexMethod")
 object ContentCodec {
     /** The only document version this build writes and reads. */
     const val VERSION = 1
@@ -41,6 +44,11 @@ object ContentCodec {
     const val KIND_TIMER_UPDATE = "timerUpdate"
     const val KIND_SENT_SYNC = "sentSync"
     const val KIND_ATTACHMENT = "attachment"
+    const val KIND_GROUP_KEY = "groupKey"
+    const val KIND_SENDER_KEY_DISTRIBUTION = "senderKeyDistribution"
+
+    /** A group key is exactly this many bytes (AES-256). */
+    const val GROUP_KEY_BYTES = 32
 
     /** [content] as padded bytes, ready for SessionCipher.encrypt. Throws for [Content.Unsupported]. */
     fun encode(content: Content): ByteArray = pad(encodeJson(content).toByteArray(Charsets.UTF_8))
@@ -82,6 +90,9 @@ object ContentCodec {
     /** The optional key `text` and `attachment` documents share the sender's profile key in, written last. */
     private const val PROFILE_KEY = "profileKey"
 
+    /** The optional key a `text` document lists the ACIs it mentions under, just before [PROFILE_KEY]. */
+    private const val MENTIONS = "mentions"
+
     private fun toJson(content: Content): JsonObject = buildJsonObject {
         put("v", VERSION)
         when (content) {
@@ -97,6 +108,9 @@ object ContentCodec {
                     }
                 }
                 content.expireTimerSeconds?.let { put("expireTimerSeconds", it) }
+                if (content.mentions.isNotEmpty()) {
+                    putJsonArray(MENTIONS) { content.mentions.forEach { add(JsonPrimitive(it)) } }
+                }
                 content.profileKey?.let { put(PROFILE_KEY, it.toBase64()) }
             }
             is Content.Receipt -> {
@@ -127,7 +141,26 @@ object ContentCodec {
                 content.expireTimerSeconds?.let { put("expireTimerSeconds", it) }
                 content.profileKey?.let { put(PROFILE_KEY, it.toBase64()) }
             }
+            is Content.GroupKey, is Content.SenderKeyDistribution -> putGroupDocument(content)
             is Content.Unsupported -> throw IllegalArgumentException("an Unsupported document cannot be encoded")
+        }
+    }
+
+    /** The two group kinds' fields (MSGR-6.2-ANDROID), after `v`. */
+    private fun JsonObjectBuilder.putGroupDocument(content: Content) {
+        when (content) {
+            is Content.GroupKey -> {
+                put("kind", KIND_GROUP_KEY)
+                put("groupId", content.groupId)
+                put("key", b64(content.key))
+                put("revision", content.revision)
+            }
+            is Content.SenderKeyDistribution -> {
+                put("kind", KIND_SENDER_KEY_DISTRIBUTION)
+                put("groupId", content.groupId)
+                put("distributionMessage", b64(content.distributionMessage))
+            }
+            else -> throw IllegalArgumentException("not a group document")
         }
     }
 
@@ -147,6 +180,8 @@ object ContentCodec {
         KIND_TIMER_UPDATE -> readTimer(document)
         KIND_SENT_SYNC -> readSentSync(document)
         KIND_ATTACHMENT -> readAttachment(document)
+        KIND_GROUP_KEY -> readGroupKey(document)
+        KIND_SENDER_KEY_DISTRIBUTION -> readSenderKeyDistribution(document)
         else -> null
     }
 
@@ -185,7 +220,39 @@ object ContentCodec {
             }
         val timer =
             if (document.containsKey("expireTimerSeconds")) document.int("expireTimerSeconds") ?: return null else null
-        return Content.Text(timestamp, body, quote, timer, profileKey(document))
+        return Content.Text(timestamp, body, quote, timer, profileKey(document), mentions(document))
+    }
+
+    /**
+     * The optional `mentions` (MSGR-6.2-ANDROID): an array of ACI strings. Anything else is dropped and the message
+     * still reads, as with `profileKey` — a bad mention list must never hide a message.
+     */
+    private fun mentions(document: JsonObject): List<String> {
+        val array = document[MENTIONS] as? JsonArray ?: return emptyList()
+        val acis = array.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+        return if (acis.all { it != null }) acis.filterNotNull() else emptyList()
+    }
+
+    private fun readGroupKey(document: JsonObject): Content? {
+        val groupId = document.string("groupId") ?: return null
+        val key = document.string("key")?.let(::unb64)?.takeIf { it.size == GROUP_KEY_BYTES } ?: return null
+        val revision = document.int("revision")?.takeIf { it >= 0 } ?: return null
+        return Content.GroupKey(groupId, key, revision)
+    }
+
+    private fun readSenderKeyDistribution(document: JsonObject): Content? {
+        val groupId = document.string("groupId") ?: return null
+        val message = document.string("distributionMessage")?.let(::unb64)?.takeIf { it.isNotEmpty() } ?: return null
+        return Content.SenderKeyDistribution(groupId, message)
+    }
+
+    private fun b64(bytes: ByteArray): String = Base64.getEncoder().encodeToString(bytes)
+
+    /** Standard padded base64, or null when [text] is not that. */
+    private fun unb64(text: String): ByteArray? = try {
+        Base64.getDecoder().decode(text)
+    } catch (_: IllegalArgumentException) {
+        null
     }
 
     private fun readAttachment(document: JsonObject): Content? {

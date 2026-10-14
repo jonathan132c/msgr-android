@@ -7,6 +7,7 @@ import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.chatlist.MessagePreviewLine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
@@ -28,6 +29,9 @@ class ConversationDao internal constructor(
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val version = MutableStateFlow(0L)
+
+    /** How many writes this DAO has announced; tests pin that a batch announces once (MSGR-11.24-ANDROID). */
+    internal val writes: StateFlow<Long> get() = version
 
     /**
      * The title a NEW direct conversation with an account starts with (MSGR-2.8-ANDROID: ProfileDao's ContactTitle
@@ -224,6 +228,22 @@ class ConversationDao internal constructor(
             "UPDATE conversations SET title = ? WHERE kind = ? AND peer_aci = ?",
             arrayOf<Any?>(title, ConversationKind.Direct.sql, peerAci),
         )
+        changed()
+    }
+
+    /**
+     * [retitleDirectNow] for many peers at once (MSGR-11.24-ANDROID: a whole discovery run), with ONE [version] bump so
+     * the chat list re-reads once rather than once per match. Call on [MsgrDb.dispatcher], inside the caller's
+     * transaction so the titles commit with the rows they derive from.
+     */
+    internal fun retitleDirectsNow(titles: Map<String, String>) {
+        if (titles.isEmpty()) return
+        titles.forEach { (peerAci, title) ->
+            sql.execSQL(
+                "UPDATE conversations SET title = ? WHERE kind = ? AND peer_aci = ?",
+                arrayOf<Any?>(title, ConversationKind.Direct.sql, peerAci),
+            )
+        }
         changed()
     }
 

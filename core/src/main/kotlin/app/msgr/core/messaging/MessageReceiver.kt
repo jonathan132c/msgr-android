@@ -57,7 +57,8 @@ import java.util.UUID
  * and the new key is accepted for sending at once — unless the user had VERIFIED the old one, in which case it stays
  * flagged ([IdentityVerificationStore.isFlagged]) and sending is refused until the user accepts it. The comparison is
  * NOT saveIdentity's REPLACED_EXISTING: isTrustedIdentity(RECEIVING) has already rewritten the row by then, so
- * libsignal's own saveIdentity reports NEW_OR_UNCHANGED.
+ * libsignal's own saveIdentity reports NEW_OR_UNCHANGED. A device id with no row yet is compared against the
+ * account's primary-device key (MSGR-11.23-ANDROID), so a new device carrying a different key is not invisible.
  *
  * Blocking and NOT thread-safe, like [MessageSender]. Logs event names only, never content.
  */
@@ -95,7 +96,7 @@ class MessageReceiver(
             return ReceiveResult.Blocked
         }
         val address = SignalProtocolAddress(source, envelope.sourceDeviceId ?: PRIMARY_DEVICE_ID)
-        val before = protocol.getIdentity(address)?.serialize()
+        val before = keyOnRecord(source, address)
         val wasVerified = identities.isVerified(source)
         val plaintext =
             when (val decrypted = decrypt(address, envelope)) {
@@ -152,6 +153,27 @@ class MessageReceiver(
         } else {
             ReceiveResult.Dropped
         }
+    }
+
+    /**
+     * The key on record for [address], read BEFORE the decrypt; when that exact device has no row yet, the key on
+     * record for [source]'s primary device (MSGR-11.23-ANDROID). Rows are per device but the account has one
+     * identity key, so a verified contact appearing on a new device id with a different key is a change — while a
+     * contact with no key on record at all is still trusted on first use, silently.
+     */
+    private fun keyOnRecord(
+        source: String,
+        address: SignalProtocolAddress,
+    ): ByteArray? {
+        // A primary-device envelope with no row (every first contact) has no other row to fall back to.
+        val key =
+            protocol.getIdentity(address)
+                ?: if (address.deviceId == PRIMARY_DEVICE_ID) {
+                    null
+                } else {
+                    protocol.getIdentity(SignalProtocolAddress(source, PRIMARY_DEVICE_ID))
+                }
+        return key?.serialize()
     }
 
     /**

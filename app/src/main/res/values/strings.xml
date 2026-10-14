@@ -266,6 +266,8 @@
     <string name="profile_saved">Profile saved</string>
     <string name="profile_failed">Could not save your profile. Check your connection and try again.</string>
     <string name="profile_photo_failed">Could not use that photo</string>
+    <string name="profile_loading">Loading your profile…</string>
+    <string name="profile_load_failed">Could not load your profile. Go back and open it again.</string>
     <!-- Find contacts (MSGR-2.8-ANDROID): READ_CONTACTS is asked for only here, when the user opens this screen. -->
     <string name="find_contacts_title">Find contacts</string>
     <string name="find_contacts_back">Back to chats</string>
@@ -273,10 +275,12 @@
     <string name="find_contacts_asking">Waiting for access to your contacts…</string>
     <string name="find_contacts_denied">Without access to your contacts, msgr cannot find people you know. You can still start chats by username.</string>
     <string name="find_contacts_allow">Allow access</string>
+    <string name="find_contacts_denied_settings">To find contacts, allow Contacts for msgr in Settings.</string>
+    <string name="find_contacts_open_settings">Open settings</string>
     <string name="find_contacts_running">Checking your contacts…</string>
     <string name="find_contacts_progress">Progress: %1$d of %2$d</string>
     <string name="find_contacts_none">None of your contacts use msgr yet</string>
-    <string name="find_contacts_partial">Some contacts could not be checked yet. Try again later.</string>
+    <string name="find_contacts_partial">Some contacts could not be checked yet.</string>
     <string name="find_contacts_failed">Could not check your contacts. Check your connection and try again.</string>
     <string name="find_contacts_retry">Try again</string>
     <!-- Safety numbers (MSGR-2.6-ANDROID). msgr branding only. -->
@@ -284,6 +288,8 @@
     <string name="safety_number_back">Back to chat</string>
     <string name="safety_number_open">Verify safety number</string>
     <string name="safety_number_intro">Compare these numbers with %1$s, in person or on a call, or scan their code. If they match, no one is between you.</string>
+    <string name="safety_number_loading">Computing safety number</string>
+    <string name="safety_number_unavailable">No safety number yet. Exchange a message with this person first, then compare.</string>
     <string name="safety_number_qr">Your safety number code</string>
     <string name="safety_number_scan">Scan</string>
     <string name="safety_number_scan_cancel">Cancel</string>

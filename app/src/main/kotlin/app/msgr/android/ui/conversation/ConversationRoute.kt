@@ -95,15 +95,17 @@ fun ConversationRoute(
     // Bumped after an accept, so the gate re-reads at once rather than on the next message.
     var identityVersion by remember(conversationId) { mutableIntStateOf(0) }
     val peerAci = conversation?.peerAci
-    // Re-read whenever a message or the conversation changes: the change notice arriving is what raises the gate.
-    val safetyNumberChanged by produceState(false, runtime, peerAci, messages, conversation, identityVersion) {
+    // Re-read whenever a message or the conversation changes: the change notice arriving is what raises the gate. The
+    // flagged key is captured HERE, with the gate (MSGR-11.23-ANDROID), so Accept names the key the user was shown.
+    val gate by produceState(SafetyGate.CLEAR, runtime, peerAci, messages, conversation, identityVersion) {
         val ready = runtime
         value = if (ready != null && peerAci != null) {
-            Messaging.guarded("safety_number_state_failed") { ready.isSafetyNumberChanged(peerAci) } == true
+            Messaging.guarded("safety_number_state_failed") { safetyGate(ready, peerAci) } ?: SafetyGate.CLEAR
         } else {
-            false
+            SafetyGate.CLEAR
         }
     }
+    val safetyNumberChanged = gate.changed
     val attachments = rememberAttachmentController({ runtime }, { conversation })
     val messageActions = rememberMessageActionsController({ runtime }, { conversation }, clock)
     val banner =
@@ -234,14 +236,15 @@ fun ConversationRoute(
             override fun onReportRequest() = messageActions.report()
 
             override fun onAcceptSafetyNumber() {
-                val ready = runtime ?: return
-                val peer = peerAci ?: return
+                val ready = runtime
+                val peer = peerAci
+                // The key captured when the gate was raised — not re-read at tap time — so a key that changed yet
+                // again in between is refused by acceptIdentity rather than silently accepted (MSGR-11.23-ANDROID).
+                val shownKey = gate.key
+                if (ready == null || peer == null || shownKey == null) return
                 scope.launch {
-                    Messaging.guarded("accept_safety_number_failed") {
-                        // The key on record now is the one the notice is about; accept names it, so a key that
-                        // changed yet again in between is refused rather than silently accepted.
-                        ready.safetyNumber(peer)?.let { ready.acceptNewSafetyNumber(peer, it.peerKey) }
-                    }
+                    Messaging.guarded("accept_safety_number_failed") { ready.acceptNewSafetyNumber(peer, shownKey) }
+                    // Accepted or refused, re-read: a refusal raises the gate again over the newer key.
                     identityVersion++
                 }
             }
@@ -269,6 +272,38 @@ fun ConversationRoute(
         format = format,
     )
 }
+
+/**
+ * The accept gate's state (MSGR-11.23-ANDROID): whether the peer's key changed unaccepted, and the key on record
+ * when that was read — what Accept names. Equal by content, so an unchanged re-read does not recompose; never
+ * prints the key.
+ */
+private class SafetyGate(
+    val changed: Boolean,
+    val key: ByteArray?,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (other !is SafetyGate) return false
+        return changed == other.changed && key.contentEquals(other.key)
+    }
+
+    override fun hashCode(): Int = 31 * changed.hashCode() + key.contentHashCode()
+
+    override fun toString(): String = "SafetyGate(changed=$changed)"
+
+    companion object {
+        val CLEAR = SafetyGate(changed = false, key = null)
+    }
+}
+
+/**
+ * Reads the flag and the key on record in one store read ([MessagingRuntime.pendingKeyChange]), so the key is the one
+ * the gate was raised for — never the 5200-iteration safety number.
+ */
+private suspend fun safetyGate(
+    runtime: MessagingRuntime,
+    peerAci: String,
+): SafetyGate = runtime.pendingKeyChange(peerAci)?.let { SafetyGate(changed = true, key = it.key) } ?: SafetyGate.CLEAR
 
 private fun uiState(
     conversation: ConversationRow?,

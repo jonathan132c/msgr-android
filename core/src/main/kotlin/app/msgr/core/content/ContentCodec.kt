@@ -1,5 +1,6 @@
 package app.msgr.core.content
 
+import app.msgr.core.profile.ProfileKey
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -78,6 +79,9 @@ object ContentCodec {
 
     private const val ZERO: Byte = 0
 
+    /** The optional key `text` and `attachment` documents share the sender's profile key in, written last. */
+    private const val PROFILE_KEY = "profileKey"
+
     private fun toJson(content: Content): JsonObject = buildJsonObject {
         put("v", VERSION)
         when (content) {
@@ -93,6 +97,7 @@ object ContentCodec {
                     }
                 }
                 content.expireTimerSeconds?.let { put("expireTimerSeconds", it) }
+                content.profileKey?.let { put(PROFILE_KEY, it.toBase64()) }
             }
             is Content.Receipt -> {
                 put("kind", KIND_RECEIPT)
@@ -120,6 +125,7 @@ object ContentCodec {
                 put("timestamp", content.timestamp)
                 put("attachments", AttachmentJson.write(content.attachments))
                 content.expireTimerSeconds?.let { put("expireTimerSeconds", it) }
+                content.profileKey?.let { put(PROFILE_KEY, it.toBase64()) }
             }
             is Content.Unsupported -> throw IllegalArgumentException("an Unsupported document cannot be encoded")
         }
@@ -179,7 +185,7 @@ object ContentCodec {
             }
         val timer =
             if (document.containsKey("expireTimerSeconds")) document.int("expireTimerSeconds") ?: return null else null
-        return Content.Text(timestamp, body, quote, timer)
+        return Content.Text(timestamp, body, quote, timer, profileKey(document))
     }
 
     private fun readAttachment(document: JsonObject): Content? {
@@ -187,7 +193,16 @@ object ContentCodec {
         val pointers = AttachmentJson.read(document["attachments"]) ?: return null
         val timer =
             if (document.containsKey("expireTimerSeconds")) document.int("expireTimerSeconds") ?: return null else null
-        return Content.Attachment(timestamp, pointers, timer)
+        return Content.Attachment(timestamp, pointers, timer, profileKey(document))
+    }
+
+    /**
+     * The optional `profileKey` (MSGR-2.8-ANDROID): standard base64 of exactly 32 bytes. Anything else is dropped and
+     * the message still reads — a bad key must never turn a readable message into an Unsupported one.
+     */
+    private fun profileKey(document: JsonObject): ProfileKey? {
+        val value = document.string(PROFILE_KEY) ?: return null
+        return ProfileKey.fromBase64(value)
     }
 
     private fun readQuote(quote: JsonObject): Quote? {

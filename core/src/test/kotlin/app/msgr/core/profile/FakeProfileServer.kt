@@ -1,0 +1,106 @@
+package app.msgr.core.profile
+
+import app.msgr.core.attachments.BlobTransport
+import app.msgr.core.registration.HttpMethod
+import app.msgr.core.registration.HttpRequest
+import app.msgr.core.registration.HttpResponse
+import app.msgr.core.registration.HttpTransport
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import kotlinx.serialization.json.put
+import java.io.InputStream
+import java.io.OutputStream
+
+/**
+ * msgr-server's profile routes in memory (MSGR-2.2-SERVER's shapes): PUT /profile stores the caller's body verbatim,
+ * GET /profile/{aci} serves it back with a presigned avatar URL, upload-url mints `avatars/<caller>/<22>`, and the
+ * object store keeps what is PUT. Every request is recorded with its caller, so tests read the exact wire.
+ */
+class FakeProfileServer {
+    /** One recorded request and who sent it. */
+    data class Call(
+        val callerAci: String,
+        val request: HttpRequest,
+    )
+
+    val calls = mutableListOf<Call>()
+    val profiles = mutableMapOf<String, String>()
+    val objects = mutableMapOf<String, ByteArray>()
+    private var minted = 0
+
+    /** The msgr API as account [callerAci] sees it. */
+    fun transport(callerAci: String): HttpTransport = object : HttpTransport {
+        override fun execute(request: HttpRequest): HttpResponse {
+            calls += Call(callerAci, request)
+            return handle(callerAci, request)
+        }
+    }
+
+    /** The object store (presigned URLs, no credential). */
+    fun blobs(): BlobTransport = object : BlobTransport {
+        override fun put(
+            url: String,
+            headers: Map<String, String>,
+            contentLength: Long,
+            open: () -> InputStream,
+        ): Int {
+            val body = open().use { it.readBytes() }
+            if (body.size.toLong() != contentLength || headers["content-length"] != contentLength.toString()) return 403
+            objects[url.removePrefix(BLOB_BASE)] = body
+            return 200
+        }
+
+        override fun get(
+            url: String,
+            sink: OutputStream,
+        ): Int {
+            val body = objects[url.removePrefix(BLOB_BASE)] ?: return 404
+            sink.write(body)
+            return 200
+        }
+    }
+
+    private fun handle(
+        caller: String,
+        request: HttpRequest,
+    ): HttpResponse = when {
+        request.method == HttpMethod.PUT && request.path == "/profile" -> {
+            profiles[caller] = checkNotNull(request.jsonBody)
+            HttpResponse(204, "")
+        }
+        request.method == HttpMethod.GET && request.path.startsWith("/profile/") -> {
+            val body = profiles[request.path.removePrefix("/profile/")]
+            body?.let { HttpResponse(200, served(it)) } ?: HttpResponse(404, """{"error":{"code":"NOT_FOUND"}}""")
+        }
+        request.method == HttpMethod.POST && request.path == "/profile/avatar/upload-url" -> {
+            val length = Json.parseToJsonElement(checkNotNull(request.jsonBody)) as JsonObject
+            val key = "avatars/$caller/" + "A".repeat(21) + ('a' + minted++)
+            val contentLength = length["contentLength"]!!.jsonPrimitive.long
+            HttpResponse(
+                200,
+                """{"avatarKey":"$key","uploadUrl":"$BLOB_BASE$key",""" +
+                    """"uploadHeaders":{"content-length":"$contentLength"}}""",
+            )
+        }
+        else -> HttpResponse(404, "{}")
+    }
+
+    /** What GET serves for a stored PUT body: the ciphertexts, an identity key, and the avatar as a presigned URL. */
+    private fun served(stored: String): String {
+        val body = Json.parseToJsonElement(stored) as JsonObject
+        return buildJsonObject {
+            put("nameCiphertext", body.getValue("nameCiphertext"))
+            put("aboutCiphertext", body.getValue("aboutCiphertext"))
+            put("identityKey", "BQ==")
+            body["avatarKey"]?.jsonPrimitive?.content?.let { put("avatarUrl", "$BLOB_BASE$it") }
+        }.toString()
+    }
+
+    /** The object store's URL base. */
+    companion object {
+        const val BLOB_BASE = "https://objects.test/"
+    }
+}

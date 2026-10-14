@@ -261,3 +261,37 @@ Expected observation:
 - Logcat (debug build) shows only constant event names (`identity_changed`); never digits, payloads or keys.
 
 Record: date, both device models + Android versions, app commit, and the outcome of each step in the PR.
+
+## MSGR-2.8-ANDROID — contacts permission, profile name and discoverability
+
+Why manual: the contacts permission dialog, a real address book and two registered devices exchanging a first
+message cannot be driven by the JVM tests (which pin the rules: `DiscoveryPromptTest`, `ContactDiscoveryTest`,
+`ProfileSyncTest`, `ProfileKeyShareTest`, `DiscoverabilitySyncTest`) or by an emulator without a SIM.
+
+Preconditions:
+
+- Two **real devices** A and B with debug builds installed (`./gradlew :app:installDebug`), each registered to its own
+  number against the same msgr-server, and B's address book holding A's number (any format, e.g. national).
+- On B the contacts permission not yet granted (Settings → Apps → msgr → Permissions → Contacts → "Don't allow").
+
+Actions:
+
+1. On B, open the chat list → **New message** → **Find contacts**; **deny** the contacts prompt.
+2. On B, force-stop the app, launch it again, receive a message from anyone, and leave it in the background a minute.
+3. On B, open **New message** → **Find contacts** again; this time **allow** access, and wait for the run to finish.
+4. On A, open **Settings** → **Profile**, enter the name "Ada Test", pick a photo, tap **Save**.
+5. On B, tap A's match (or open New message → A's username) and send A a message; on A, reply once.
+6. On A, open **Settings** → **Privacy** → **Who can find me by number** → **Nobody**. On B, open **Find contacts**
+   again (wait a minute first: discovery is limited to two lookups a minute).
+
+Expected observation:
+
+- At step 1 the screen shows the explanation and an **Allow access** button; the app keeps working.
+- At step 2 **no contacts prompt appears** at launch, on the message or in the background.
+- At step 3 the prompt appears exactly once; after allowing, A's number is listed as a match.
+- At step 5 B's chat list shows A as **"Ada Test"** with the avatar initials "AT" once A's first reply (which carries
+  A's profile key) arrives; before that B shows A's username or number, never the name.
+- At step 6 A's Privacy row reads Nobody (only after the server accepted it; offline, a notice says it failed and the
+  row is unchanged), and B's new run **no longer lists A**.
+
+Record: date, both device models + Android versions, app commit, and the msgr-server commit in the PR or release notes.

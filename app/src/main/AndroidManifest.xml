@@ -29,6 +29,12 @@
          recording is encrypted and deleted from disk as soon as it is sent or released-to-cancel. Photos and files
          come from the system pickers (PickVisualMedia, OpenDocument), so no storage or media permission is added. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Contact discovery (MSGR-2.8-ANDROID): a dangerous (runtime) permission, requested ONLY when the user opens
+         "Find contacts" (never at launch, never in the background; denied means the app carries on without discovery
+         and asks again only from that screen). ContactsReader projects phone numbers only - never names, photos or any
+         other column - and they are normalized and HMAC-hashed on the device; no raw number or name is uploaded, and
+         matches are kept only in the SQLCipher database. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
 
     <!-- MsgrApp: process-wide triggers (the pre-key refresh, outbox and live delivery on every app foreground;
          MSGR-3.4/3.6/3.7-ANDROID) and the "Messages" notification channel. An Application subclass is not a

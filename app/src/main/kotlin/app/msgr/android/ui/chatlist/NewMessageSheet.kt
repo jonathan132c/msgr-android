@@ -1,11 +1,13 @@
 package app.msgr.android.ui.chatlist
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -22,9 +24,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -56,9 +60,9 @@ fun NewMessageFab(onClick: () -> Unit) {
 /**
  * The New-message sheet: one field taking a username or an E.164 number. A username ("rowan.42") is looked up through
  * [resolveUsername] (MSGR-3.9-ANDROID): a match opens (or creates) the direct conversation with that account through
- * [onOpenAci], no match reads "No one has that username". Finding people by number needs server discoverability, so a
- * number still answers "not available yet". When [acceptAci] is true — debug builds only — a raw account id opens its
- * conversation directly.
+ * [onOpenAci], no match reads "No one has that username". People are found by number through the "Find contacts" row
+ * at the top ([onFindContacts], MSGR-2.8-ANDROID), so a typed number points there. When [acceptAci] is true — debug
+ * builds only — a raw account id opens its conversation directly.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,6 +71,7 @@ fun NewMessageSheet(
     onDismiss: () -> Unit,
     onOpenAci: (String) -> Unit,
     resolveUsername: suspend (String) -> UsernameResult<String?>,
+    onFindContacts: () -> Unit = {},
 ) {
     // Not saveable: the field holds a person's number or name and stays out of the instance-state bundle.
     var input by remember { mutableStateOf("") }
@@ -102,6 +107,7 @@ fun NewMessageSheet(
                 color = MsgrColors.text,
                 modifier = Modifier.semantics { heading() },
             )
+            FindContactsRow(onFindContacts)
             val label =
                 if (acceptAci) R.string.chat_list_new_message_label_debug else R.string.chat_list_new_message_label
             OutlinedTextField(
@@ -134,6 +140,23 @@ private suspend fun lookUp(
         if (aci != null) null else R.string.chat_list_new_message_no_user
     }
     is UsernameFailure -> R.string.chat_list_new_message_lookup_failed
+}
+
+/** "Find contacts": the one way into address-book discovery, and the only place READ_CONTACTS is asked for. */
+@Composable
+private fun FindContactsRow(onClick: () -> Unit) {
+    Text(
+        text = stringResource(R.string.chat_list_find_contacts),
+        style = MsgrTypography.bodyStrong,
+        color = MsgrColors.accent,
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = MinTouchTarget)
+            .clickable(role = Role.Button, onClick = onClick)
+            .wrapContentHeight(Alignment.CenterVertically)
+            .testTag(ChatListTags.FIND_CONTACTS),
+    )
 }
 
 @Composable

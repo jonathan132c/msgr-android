@@ -20,8 +20,8 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 /**
  * msgr.db, the app's ONE local database (MSGR-3.3-ANDROID): SQLCipher-encrypted with a key that exists on disk only
  * wrapped by the Android Keystore ([DbKey]), migrated forward-only by :core's [SchemaMigrator], and home of the
- * libsignal protocol stores ([SqlCipherProtocolStore]), the chat list ([ConversationDao]) and the user's settings
- * ([SettingsDao], MSGR-3.8-ANDROID).
+ * libsignal protocol stores ([SqlCipherProtocolStore]), the chat list ([ConversationDao]), the user's settings
+ * ([SettingsDao], MSGR-3.8-ANDROID) and profiles ([ProfileDao], MSGR-2.8-ANDROID).
  *
  * One process-wide instance. Every store access goes through [withStore], which runs on [dispatcher] — a single
  * thread's worth of Dispatchers.IO — so there is exactly one writer and a store's read-modify-write sequences
@@ -61,6 +61,12 @@ class MsgrDb private constructor(
 
     /** The typed privacy settings (app lock, block screenshots, receipts, ...) over [settings]. */
     val privacy: Settings = Settings(settings)
+
+    /**
+     * The profile tables (MSGR-2.8-ANDROID): this account's profile key and profile, and every known contact's. Its
+     * contact titles feed new direct conversations, and a changed one retitles the conversation via [conversations].
+     */
+    val profiles: ProfileDao = ProfileDao(sql, conversations).also { dao -> conversations.titleFor = dao::titleNow }
 
     /** The single instance, the single-writer dispatcher, and the encrypted-open recipe tests reuse. */
     companion object {
@@ -161,7 +167,9 @@ class MsgrDb private constructor(
                     key.fill(0)
                 }
             adoptIdentity(credentials, sql)
-            return MsgrDb(credentials, sql)
+            // MSGR-2.8-ANDROID: the profile key is generated at the first open, which follows registration storing the
+            // credential, and lands in SQLCipher; INSERT OR IGNORE keeps it stable across every later open.
+            return MsgrDb(credentials, sql).also { it.profiles.ensureSelfKeyNow() }
         }
 
         /**

@@ -6,6 +6,9 @@ object ChatListTags {
     const val LIST = "chatlist.list"
     const val NEW_MESSAGE_FIELD = "chatlist.newMessage.field"
 
+    /** The New-message sheet's "Find contacts" row (MSGR-2.8-ANDROID). */
+    const val FIND_CONTACTS = "chatlist.newMessage.findContacts"
+
     /** The New-message sheet's inline problem line (not found, lookup failed, not available yet). */
     const val NEW_MESSAGE_PROBLEM = "chatlist.newMessage.problem"
 

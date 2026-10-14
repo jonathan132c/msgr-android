@@ -2,11 +2,14 @@ package app.msgr.android
 
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.platform.app.InstrumentationRegistry
 import app.msgr.android.device.DeviceCredentialStore
 import app.msgr.android.net.MsgrHttp
@@ -179,6 +182,29 @@ fun heading(text: String): SemanticsMatcher = hasText(text) and isHeading()
 /** Waits (bounded) until a node matching [matcher] exists — network replies arrive off the compose clock. */
 fun ComposeTestRule.awaitNode(matcher: SemanticsMatcher) {
     waitUntil(ASYNC_TIMEOUT_MS) { onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+}
+
+/**
+ * Scrolls the lazy list tagged [listTag] until a node matching [target] is composed, retrying (bounded) while the
+ * list itself is still being replaced — after a navigation transition, or when a second flow re-emits, a list node
+ * resolved a frame earlier can detach mid-scroll ("node is no longer in the tree"). Each attempt re-resolves the list.
+ */
+fun ComposeTestRule.scrollListToNode(
+    listTag: String,
+    target: SemanticsMatcher,
+) {
+    waitForIdle()
+    awaitNode(hasTestTag(listTag))
+    var lastFailure: Throwable? = null
+    try {
+        waitUntil(ASYNC_TIMEOUT_MS) {
+            val attempt = runCatching { onNodeWithTag(listTag).performScrollToNode(target) }
+            lastFailure = attempt.exceptionOrNull()
+            attempt.isSuccess
+        }
+    } catch (timeout: ComposeTimeoutException) {
+        throw AssertionError("could not scroll $listTag to ${target.description}", lastFailure ?: timeout)
+    }
 }
 
 /** Matcher for a registration input field by its test tag. */

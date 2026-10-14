@@ -184,8 +184,15 @@ class MessageReceiver(
         source: String,
         address: SignalProtocolAddress,
     ): ByteArray? {
-        val primary = SignalProtocolAddress(source, PRIMARY_DEVICE_ID)
-        return (protocol.getIdentity(address) ?: protocol.getIdentity(primary))?.serialize()
+        // A primary-device envelope with no row (every first contact) has no other row to fall back to.
+        val key =
+            protocol.getIdentity(address)
+                ?: if (address.deviceId == PRIMARY_DEVICE_ID) {
+                    null
+                } else {
+                    protocol.getIdentity(SignalProtocolAddress(source, PRIMARY_DEVICE_ID))
+                }
+        return key?.serialize()
     }
 
     /**

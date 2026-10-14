@@ -5,6 +5,9 @@ object SafetyNumberTags {
     const val ROOT = "safety.root"
     const val BACK = "safety.back"
 
+    /** "Compare these numbers with ...", shown only once there is a number to compare (MSGR-11.23-ANDROID). */
+    const val INTRO = "safety.intro"
+
     /** The spinner shown while the number is computed (MSGR-11.23-ANDROID). */
     const val LOADING = "safety.loading"
 

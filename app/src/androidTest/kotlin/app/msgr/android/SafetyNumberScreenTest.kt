@@ -123,6 +123,7 @@ class SafetyNumberScreenTest {
             compose.onNodeWithTag(SafetyNumberTags.group(index)).assertTextEquals(group)
         }
         compose.onNodeWithTag(SafetyNumberTags.QR).assertExists()
+        compose.onNodeWithTag(SafetyNumberTags.INTRO).assertIsDisplayed()
         var secure = false
         compose.runOnUiThread {
             secure = (compose.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
@@ -206,6 +207,7 @@ class SafetyNumberScreenTest {
         }
 
         compose.onNodeWithTag(SafetyNumberTags.LOADING).assertIsDisplayed()
+        compose.onNodeWithTag(SafetyNumberTags.INTRO).assertDoesNotExist()
         compose.onNodeWithTag(SafetyNumberTags.UNAVAILABLE).assertDoesNotExist()
         compose.onNodeWithTag(SafetyNumberTags.DIGITS).assertDoesNotExist()
         compose.onNodeWithTag(SafetyNumberTags.SCAN).assertIsNotEnabled()
@@ -218,6 +220,7 @@ class SafetyNumberScreenTest {
         show(STRANGER)
 
         compose.awaitNode(hasTestTag(SafetyNumberTags.UNAVAILABLE))
+        compose.onNodeWithTag(SafetyNumberTags.INTRO).assertDoesNotExist()
         compose.onNodeWithTag(SafetyNumberTags.LOADING).assertDoesNotExist()
         compose.onNodeWithTag(SafetyNumberTags.DIGITS).assertDoesNotExist()
         compose.onNodeWithTag(SafetyNumberTags.QR).assertDoesNotExist()

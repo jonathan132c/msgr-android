@@ -230,15 +230,14 @@ private class SafetyGate(
     }
 }
 
-/** Reads the flag and, only when it is up, the key on record — never the 5200-iteration safety number. */
+/**
+ * Reads the flag and the key on record in one store read ([MessagingRuntime.pendingKeyChange]), so the key is the one
+ * the gate was raised for — never the 5200-iteration safety number.
+ */
 private suspend fun safetyGate(
     runtime: MessagingRuntime,
     peerAci: String,
-): SafetyGate = if (runtime.isSafetyNumberChanged(peerAci)) {
-    SafetyGate(changed = true, key = runtime.peerIdentityKey(peerAci))
-} else {
-    SafetyGate.CLEAR
-}
+): SafetyGate = runtime.pendingKeyChange(peerAci)?.let { SafetyGate(changed = true, key = it.key) } ?: SafetyGate.CLEAR
 
 private fun uiState(
     conversation: ConversationRow?,

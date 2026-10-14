@@ -128,11 +128,15 @@ fun SafetyNumberScreen(
             verticalArrangement = Arrangement.spacedBy(MsgrDimens.formSpacing),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(
-                text = stringResource(R.string.safety_number_intro, state.title),
-                style = MsgrTypography.body,
-                color = MsgrColors.muted,
-            )
+            // The intro asks the user to compare numbers, so it shows only once there are numbers to compare.
+            if (state.availability == SafetyNumberAvailability.Ready) {
+                Text(
+                    text = stringResource(R.string.safety_number_intro, state.title),
+                    style = MsgrTypography.body,
+                    color = MsgrColors.muted,
+                    modifier = Modifier.testTag(SafetyNumberTags.INTRO),
+                )
+            }
             when (state.availability) {
                 SafetyNumberAvailability.Loading -> Loading()
                 SafetyNumberAvailability.Unavailable -> Unavailable()

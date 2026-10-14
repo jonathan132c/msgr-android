@@ -12,7 +12,8 @@ class EnvelopeProcessorTest {
     private val now = T0
     private val store = InMemoryMessageStore()
     private val seen = mutableListOf<String>()
-    private var answer: (IncomingEnvelope) -> ReceiveResult = { ReceiveResult.Stored("m-${it.guid}") }
+    private var answer: (IncomingEnvelope) -> ReceiveResult =
+        { ReceiveResult.Stored("m-${it.guid}", startedCountdown = false) }
     private val receiver =
         EnvelopeReceiver { envelope ->
             seen += envelope.guid
@@ -26,7 +27,11 @@ class EnvelopeProcessorTest {
     fun `a new guid is decrypted once, recorded, then acked with the receiver's result`() {
         val outcome = processor.process(envelope())
 
-        assertEquals(EnvelopeOutcome.Ack(ReceiveResult.Stored("m-$GUID")), outcome, "outcome")
+        assertEquals(
+            EnvelopeOutcome.Ack(ReceiveResult.Stored("m-$GUID", startedCountdown = false)),
+            outcome,
+            "outcome",
+        )
         assertEquals(listOf(GUID), seen, "receiver calls")
         assertTrue(store.isProcessed(GUID), "guid not recorded after Ack")
         assertFalse(store.isQuarantined(GUID), "a stored envelope was quarantined")
@@ -80,9 +85,13 @@ class EnvelopeProcessorTest {
         assertThrows<IOException> { processor.process(envelope()) }
         assertFalse(store.isProcessed(GUID), "a failed envelope was recorded")
 
-        answer = { ReceiveResult.Stored("m") }
+        answer = { ReceiveResult.Stored("m", startedCountdown = false) }
         val retry = processor.process(envelope())
-        assertEquals(EnvelopeOutcome.Ack(ReceiveResult.Stored("m")), retry, "redelivery outcome")
+        assertEquals(
+            EnvelopeOutcome.Ack(ReceiveResult.Stored("m", startedCountdown = false)),
+            retry,
+            "redelivery outcome",
+        )
         assertEquals(2, seen.size, "receiver calls $seen")
     }
 

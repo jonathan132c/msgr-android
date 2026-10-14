@@ -29,7 +29,7 @@ class WebSocketClientTest {
         onUnauthorized: () -> Unit = {},
         processor: (IncomingEnvelope) -> EnvelopeOutcome = {
             log += "processed:${it.guid}"
-            EnvelopeOutcome.Ack(ReceiveResult.Stored("m"))
+            EnvelopeOutcome.Ack(ReceiveResult.Stored("m", startedCountdown = false))
         },
     ) = WebSocketClient(
         factory = factory,
@@ -48,7 +48,7 @@ class WebSocketClientTest {
             client(factory) { envelope ->
                 log += "processed:${envelope.guid}"
                 if (envelope.guid == "g2") throw IOException("msgr.db closed")
-                EnvelopeOutcome.Ack(ReceiveResult.Stored("m-${envelope.guid}"))
+                EnvelopeOutcome.Ack(ReceiveResult.Stored("m-${envelope.guid}", startedCountdown = false))
             }
         ws.start()
         val socket = factory.last

@@ -1,10 +1,12 @@
 package app.msgr.core.messaging
 
+import app.msgr.core.chatlist.MessagePreviewLine
 import app.msgr.core.chatlist.PreviewKind
 import app.msgr.core.content.AttachmentPointer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
@@ -112,6 +114,114 @@ class ExpiryWorkerTest {
         assertNull(second, "next due with nothing left")
     }
 
+    /**
+     * MSGR-11.26-ANDROID: a backlog bigger than one batch is read and deleted in bounded batches, yet one run still
+     * deletes all of it; the previews of every touched conversation are written in ONE call, and each conversation is
+     * reported once to the notification hook.
+     */
+    @Test
+    fun `a backlog of 7 due rows goes in batches of 3 within one run, with one preview write and one hook per chat`() {
+        val recording = RecordingStore(store)
+        val other =
+            store.directConversation(OTHER, T0).also { store.putConversation(it.copy(title = "Ola Berg")) }
+        val expiredChats = mutableListOf<String>()
+        val batched = ExpiryWorker(recording, SELF, { now }, deletedFiles::add, null, expiredChats::add, batchSize = 3)
+        insert("survivor", T0, "see you at six", expireAt = null)
+        (1..7).forEach { i ->
+            val chat = if (i % 2 == 0) other.id else conversation.id
+            val row = MessageRow("due-$i", chat, SELF, T0 + i, body = "secret $i", expireAt = now)
+            store.insertMessage(row, incoming = false)
+        }
+
+        now += 1
+        val nextDue = batched.runOnce()
+
+        assertEquals(listOf(3, 3, 1), recording.batchSizes, "rows per expiry read")
+        assertTrue(recording.limits.all { it == 3 }, "limits asked: ${recording.limits}")
+        assertEquals(listOf("survivor"), store.messages(conversation.id).map { it.id }, "rows left in the first chat")
+        assertEquals(emptyList<String>(), store.messages(other.id).map { it.id }, "rows left in the second chat")
+        assertEquals(7, deletedFiles.size, "rows whose files were deleted")
+        assertEquals(1, recording.previewWrites.size, "preview writes: ${recording.previewWrites}")
+        assertEquals(0, recording.singlePreviewWrites, "single-conversation preview writes")
+        assertEquals(
+            mapOf(conversation.id to "see you at six", other.id to null),
+            recording.previewWrites.single().mapValues { it.value?.text },
+            "previews written",
+        )
+        assertEquals(listOf(conversation.id, other.id).sorted(), expiredChats.sorted(), "conversations reported")
+        assertNull(nextDue, "next due")
+    }
+
+    /**
+     * MSGR-11.26-ANDROID: with more than one window of preview-less rows on top, the preview is found by paging back,
+     * never by reading the whole history in one call.
+     */
+    @Test
+    fun `the preview behind 120 timer rows is found page by page, never by reading the whole history`() {
+        val recording = RecordingStore(store)
+        val pagedWorker = ExpiryWorker(recording, SELF, { now }, deletedFiles::add)
+        insert("oldest", T0, "the last words", expireAt = null)
+        (1..120).forEach { i ->
+            store.insertMessage(
+                MessageRow("timer-$i", conversation.id, SELF, T0 + i, body = "30", kind = MessageKind.TimerUpdate),
+                incoming = false,
+            )
+        }
+        insert("doomed", T0 + 500, "gone soon", expireAt = now + 1_000)
+
+        now += 2_000
+        pagedWorker.runOnce()
+
+        assertEquals("the last words", store.conversation(conversation.id)?.previewText, "preview after")
+        assertEquals(0, recording.wholeHistoryReads, "whole-history reads")
+        assertTrue(recording.pageSizes.all { it <= 50 }, "rows per page: ${recording.pageSizes}")
+        assertEquals(listOf(50, 50, 21), recording.pageSizes, "pages read")
+    }
+
+    /** Counts what [ExpiryWorker] asks of the store; everything else passes straight through to [inner]. */
+    private class RecordingStore(
+        private val inner: MessageStore,
+    ) : MessageStore by inner {
+        val limits = mutableListOf<Int>()
+        val batchSizes = mutableListOf<Int>()
+        val pageSizes = mutableListOf<Int>()
+        val previewWrites = mutableListOf<Map<String, MessagePreviewLine?>>()
+        var singlePreviewWrites = 0
+        var wholeHistoryReads = 0
+
+        override fun expiredMessages(
+            now: Long,
+            limit: Int,
+        ): List<MessageRow> = inner.expiredMessages(now, limit).also {
+            limits += limit
+            batchSizes += it.size
+        }
+
+        override fun olderMessages(
+            conversationId: String,
+            skip: Int,
+            limit: Int,
+        ): List<MessageRow> = inner.olderMessages(conversationId, skip, limit).also { pageSizes += it.size }
+
+        override fun messages(conversationId: String): List<MessageRow> {
+            wholeHistoryReads++
+            return inner.messages(conversationId)
+        }
+
+        override fun setPreview(
+            conversationId: String,
+            preview: MessagePreviewLine?,
+        ) {
+            singlePreviewWrites++
+            inner.setPreview(conversationId, preview)
+        }
+
+        override fun setPreviews(previews: Map<String, MessagePreviewLine?>) {
+            previewWrites += previews
+            inner.setPreviews(previews)
+        }
+    }
+
     private fun pointer() = AttachmentPointer(
         attachmentId = "att-1",
         key = ByteArray(32) { 1 },
@@ -125,5 +235,6 @@ class ExpiryWorkerTest {
         const val T0 = 1_700_000_000_000L
         const val SELF = "00000000-0000-4000-8000-0000000000a1"
         const val MARA = "00000000-0000-4000-8000-0000000000b0"
+        const val OTHER = "00000000-0000-4000-8000-0000000000c0"
     }
 }

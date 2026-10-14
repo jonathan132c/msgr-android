@@ -19,6 +19,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import app.msgr.android.R
 import app.msgr.android.ui.theme.MsgrColors
@@ -32,8 +36,8 @@ private const val MAX_AMOUNT_DIGITS = 7
 
 /**
  * The "Custom time" picker (MSGR-5.2-ANDROID): a number and a unit, bounded to 1 second .. 4 weeks by :core's
- * [TimerOptions.custom]; an out-of-range pick says so inline and is never handed on. Not drawn on the Timer artboard,
- * so it stays minimal: the same surface, type and radio rows as the screen behind it.
+ * [TimerOptions.custom]; an out-of-range pick is never handed on, and says so as the number field's error. Not drawn
+ * on the Timer artboard, so it stays minimal: the same surface, type and radio rows as the screen behind it.
  */
 @Composable
 fun TimerCustomDialog(
@@ -49,28 +53,13 @@ fun TimerCustomDialog(
         title = { Text(TimerOptions.CUSTOM_LABEL, style = MsgrTypography.title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(MsgrDimens.formSpacing)) {
-                OutlinedTextField(
-                    value = amount,
-                    onValueChange = { typed ->
-                        amount = typed.filter(Char::isDigit).take(MAX_AMOUNT_DIGITS)
-                        outOfRange = false
-                    },
-                    label = { Text(stringResource(R.string.timer_custom_amount)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    textStyle = MsgrTypography.body,
-                    modifier = Modifier.fillMaxWidth().testTag(TimerTags.CUSTOM_AMOUNT),
-                )
+                AmountField(amount, outOfRange) { typed ->
+                    amount = typed.filter(Char::isDigit).take(MAX_AMOUNT_DIGITS)
+                    outOfRange = false
+                }
                 UnitRows(unit) {
                     unit = it
                     outOfRange = false
-                }
-                if (outOfRange) {
-                    Text(
-                        text = stringResource(R.string.timer_custom_out_of_range),
-                        style = MsgrTypography.caption,
-                        color = MsgrColors.warn,
-                    )
                 }
             }
         },
@@ -86,6 +75,49 @@ fun TimerCustomDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.timer_custom_cancel)) }
         },
+    )
+}
+
+/**
+ * The number field. MSGR-11.26-ANDROID: an [outOfRange] refusal belongs to it — the outline turns to the error color,
+ * the message is its supporting text (read with it), and TalkBack announces the message when it appears.
+ */
+@Composable
+private fun AmountField(
+    amount: String,
+    outOfRange: Boolean,
+    onChange: (String) -> Unit,
+) {
+    val rangeError = stringResource(R.string.timer_custom_out_of_range)
+    OutlinedTextField(
+        value = amount,
+        onValueChange = onChange,
+        label = { Text(stringResource(R.string.timer_custom_amount)) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        textStyle = MsgrTypography.body,
+        isError = outOfRange,
+        supportingText =
+        if (outOfRange) {
+            {
+                Text(
+                    text = rangeError,
+                    style = MsgrTypography.caption,
+                    color = MsgrColors.warn,
+                    modifier =
+                    Modifier
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                        .testTag(TimerTags.CUSTOM_ERROR),
+                )
+            }
+        } else {
+            null
+        },
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .semantics { if (outOfRange) error(rangeError) }
+            .testTag(TimerTags.CUSTOM_AMOUNT),
     )
 }
 

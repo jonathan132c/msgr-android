@@ -51,8 +51,11 @@ object MsgrColors {
     /** The selected timer row's background, a dark accent tint. */
     val timerSelectedRow = Color(0xFF1F2A14)
 
-    /** An unselected timer option's radio ring. */
-    val radioRingOff = Color(0xFF4A565B)
+    /**
+     * An unselected timer option's radio ring. Lighter than the artboard's #4A565B (about 2.3:1 on [surface]) so the
+     * ring meets WCAG 1.4.11's 3:1 for a control's boundary (MSGR-11.26-ANDROID): 3.5:1 on [surface].
+     */
+    val radioRingOff = Color(0xFF66737A)
 }
 
 /** Layout measurements from the design canvas (390-wide artboard); dp values, named for where they apply. */

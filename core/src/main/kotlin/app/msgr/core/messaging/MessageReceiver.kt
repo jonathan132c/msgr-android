@@ -212,8 +212,7 @@ class MessageReceiver(
         shareKey(source, document.profileKey)
         typing.clear(source)
         sendReceipt(source, ReceiptType.Delivery, listOf(document.timestamp), now)
-        if (isOnScreen(conversation.id)) markRead(conversation, now)
-        return ReceiveResult.Stored(row.id)
+        return ReceiveResult.Stored(row.id, startedCountdown = readOnArrival(conversation, row, now))
     }
 
     private fun onText(
@@ -238,8 +237,7 @@ class MessageReceiver(
         shareKey(source, text.profileKey)
         typing.clear(source)
         sendReceipt(source, ReceiptType.Delivery, listOf(text.timestamp), now)
-        if (isOnScreen(conversation.id)) markRead(conversation, now)
-        return ReceiveResult.Stored(row.id)
+        return ReceiveResult.Stored(row.id, startedCountdown = readOnArrival(conversation, row, now))
     }
 
     private fun shareKey(
@@ -247,6 +245,20 @@ class MessageReceiver(
         key: ProfileKey?,
     ) {
         if (key != null && source != selfAci) onProfileKey(source, key)
+    }
+
+    /**
+     * Marks [conversation] read when it is on screen, as [markRead]; true when that started [row]'s countdown — it
+     * carries a timer and was read on arrival (MSGR-11.26-ANDROID: the one case an arrival moves the expiry job).
+     */
+    private fun readOnArrival(
+        conversation: ConversationRow,
+        row: MessageRow,
+        now: Long,
+    ): Boolean {
+        if (!isOnScreen(conversation.id)) return false
+        markRead(conversation, now)
+        return row.expireTimerSeconds > 0
     }
 
     /** The conversation is on screen: its unread messages are read, and the peer hears so when the setting allows. */
@@ -321,7 +333,8 @@ class MessageReceiver(
                 quote = inner.quote,
             ).let { ExpiryRules.outgoing(it, inner.expireTimerSeconds) }
         val stored = messages.insertMessage(row, incoming = false, envelopeGuid = guid)
-        return if (stored) ReceiveResult.Stored(row.id) else ReceiveResult.Duplicate
+        // A synced outgoing row counts down from its sent_at at once (MSGR-11.26-ANDROID: the expiry job must hear).
+        return if (stored) ReceiveResult.Stored(row.id, row.expireAt != null) else ReceiveResult.Duplicate
     }
 
     private fun onUnsupported(

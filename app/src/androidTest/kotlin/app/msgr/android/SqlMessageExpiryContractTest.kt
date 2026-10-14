@@ -63,6 +63,18 @@ class SqlMessageExpiryContractTest : MessageExpiryContractTest() {
     override fun setPreviewRewritesOrClearsThePreviewOnly() = super.setPreviewRewritesOrClearsThePreviewOnly()
 
     @Test
+    override fun expiredMessagesReadsAtMostLimitRowsEarliestDueFirst() = super.expiredMessagesReadsAtMostLimitRowsEarliestDueFirst()
+
+    @Test
+    override fun deletingAQuotedMessageClearsTheQuotedTextInItsReplies() = super.deletingAQuotedMessageClearsTheQuotedTextInItsReplies()
+
+    @Test
+    override fun olderMessagesPagesBackThroughTheHistory() = super.olderMessagesPagesBackThroughTheHistory()
+
+    @Test
+    override fun setPreviewsWritesEveryNamedConversation() = super.setPreviewsWritesEveryNamedConversation()
+
+    @Test
     override fun aNewConversationStartsWithTheDefaultTimer() = super.aNewConversationStartsWithTheDefaultTimer()
 
     private companion object {

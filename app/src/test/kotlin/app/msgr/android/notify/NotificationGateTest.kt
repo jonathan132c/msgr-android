@@ -21,14 +21,14 @@ class NotificationGateTest {
 
     @Test
     fun `a stored envelope in the background is a candidate`() {
-        val id = NotificationGate.candidate(EnvelopeOutcome.Ack(ReceiveResult.Stored("m1")), foreground = false)
+        val id = NotificationGate.candidate(STORED, foreground = false)
 
         assertEquals("m1", id, "candidate")
     }
 
     @Test
     fun `nothing is a candidate while the app is in the foreground`() {
-        val id = NotificationGate.candidate(EnvelopeOutcome.Ack(ReceiveResult.Stored("m1")), foreground = true)
+        val id = NotificationGate.candidate(STORED, foreground = true)
 
         assertNull(id, "candidate in the foreground")
     }
@@ -57,5 +57,6 @@ class NotificationGateTest {
     private companion object {
         const val SELF = "00000000-0000-4000-8000-00000000000a"
         const val PEER = "00000000-0000-4000-8000-00000000000b"
+        val STORED = EnvelopeOutcome.Ack(ReceiveResult.Stored("m1", startedCountdown = false))
     }
 }

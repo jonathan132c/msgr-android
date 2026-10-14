@@ -206,6 +206,28 @@ class ConversationDao internal constructor(
         changed()
     }
 
+    /**
+     * [setPreviewNow] for every conversation of [previews] in ONE transaction with ONE [version] bump
+     * (MSGR-11.26-ANDROID): an expiry pass over K conversations re-runs the chat-list query once, not K times. Empty: a
+     * no-op. Call on [MsgrDb.dispatcher].
+     */
+    internal fun setPreviewsNow(previews: Map<String, MessagePreviewLine?>) {
+        if (previews.isEmpty()) return
+        sql.beginTransaction()
+        try {
+            previews.forEach { (id, preview) ->
+                sql.execSQL(
+                    "UPDATE conversations SET preview_kind = ?, preview_text = ?, preview_meta = ? WHERE id = ?",
+                    arrayOf<Any?>(preview?.kind?.sql, preview?.text, preview?.metaJson, id),
+                )
+            }
+            sql.setTransactionSuccessful()
+        } finally {
+            sql.endTransaction()
+        }
+        changed()
+    }
+
     /** Clears [id]'s unread count. Call on [MsgrDb.dispatcher]. */
     internal fun clearUnreadNow(id: String) {
         sql.execSQL("UPDATE conversations SET unread_count = 0 WHERE id = ?", arrayOf<Any?>(id))

@@ -29,10 +29,14 @@ sealed interface DiscoveryState {
         val total: Int,
     ) : DiscoveryState
 
-    /** Finished: [matches] are the accounts found; [complete] is false when the rate limit cut it short. */
+    /**
+     * Finished at [finishedAt] (epoch ms): [matches] are the accounts found; [complete] is false when the rate
+     * limit cut it short. Find contacts shows a recent Done again instead of starting a new run.
+     */
     data class Done(
         val matches: List<DiscoveredContact>,
         val complete: Boolean,
+        val finishedAt: Long = 0L,
     ) : DiscoveryState {
         override fun toString(): String = "Done(${matches.size}, complete=$complete)"
     }
@@ -88,7 +92,7 @@ object ContactDiscoveryRuntime {
             when (result) {
                 is DiscoveryRunResult.Done -> {
                     runtime.db.profiles.recordDiscoveredAsync(result.contacts.map { it.aci to it.e164 })
-                    DiscoveryState.Done(result.contacts, result.complete)
+                    DiscoveryState.Done(result.contacts, result.complete, System.currentTimeMillis())
                 }
                 is DiscoveryRunResult.Failed -> DiscoveryState.Failed
             }

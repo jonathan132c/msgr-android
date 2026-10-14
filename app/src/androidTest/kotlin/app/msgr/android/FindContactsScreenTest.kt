@@ -19,6 +19,7 @@ import app.msgr.android.ui.contacts.FindContactsScreen
 import app.msgr.android.ui.contacts.FindContactsTags
 import app.msgr.android.ui.contacts.FindContactsUi
 import app.msgr.android.ui.theme.MsgrTheme
+import app.msgr.core.discovery.DiscoveredContact
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -29,7 +30,8 @@ import java.util.concurrent.CopyOnWriteArrayList
 /**
  * Find contacts (MSGR-2.8-ANDROID AC4): the stateless screen's states, and the route's permission rule with an injected
  * permission seam — one request when the screen opens without permission, none on recomposition, a denial shows the
- * explanation and "Allow access", and only tapping it asks again. No real permission, database or network.
+ * explanation and "Allow access", and only tapping it asks again; re-entering it (a rotation) keeps a running or recent
+ * run instead of starting another. No real permission, database or network.
  */
 @RunWith(AndroidJUnit4::class)
 class FindContactsScreenTest {
@@ -130,6 +132,33 @@ class FindContactsScreenTest {
     @Test
     fun withThePermissionTheRouteStartsDiscoveryAndNeverAsks() {
         var requests = 0
+        val starts = openRoute(DiscoveryState.Idle) { requests++ }
+
+        assertEquals("requests", 0, requests)
+        assertEquals("discovery starts", listOf("start"), starts.toList())
+    }
+
+    @Test
+    fun reEnteringTheRouteKeepsARunningOrRecentRunInsteadOfStartingAnother() {
+        val running = openRoute(DiscoveryState.Running(1, 3))
+        assertEquals("starts while a run is in progress", emptyList<String>(), running.toList())
+        compose.onNode(hasText("Progress: 1 of 3")).assertExists()
+    }
+
+    @Test
+    fun aRecentResultIsShownAgainWithoutANewRun() {
+        val found = DiscoveredContact(PEER, "+15555550100")
+        val starts = openRoute(DiscoveryState.Done(listOf(found), complete = true, finishedAt = NOW - 60_000L))
+
+        assertEquals("starts with a one-minute-old result", emptyList<String>(), starts.toList())
+        compose.onNode(hasTestTag(FindContactsTags.match(PEER))).assertExists()
+    }
+
+    /** Opens the route with the permission held over [state]; returns the recorded discovery starts. */
+    private fun openRoute(
+        state: DiscoveryState,
+        onRequest: () -> Unit = {},
+    ): List<String> {
         val starts = CopyOnWriteArrayList<String>()
         compose.setContent {
             MsgrTheme {
@@ -138,19 +167,18 @@ class FindContactsScreenTest {
                     onOpenConversation = {},
                     granted = { true },
                     startDiscovery = { starts += "start" },
-                    discovery = MutableStateFlow(DiscoveryState.Running(1, 3)),
-                    requestPermission = { _ -> { requests++ } },
+                    discovery = MutableStateFlow(state),
+                    requestPermission = { _ -> onRequest },
+                    now = { NOW },
                 )
             }
         }
         compose.waitForIdle()
-
-        assertEquals("requests", 0, requests)
-        assertEquals("discovery starts", listOf("start"), starts.toList())
-        compose.onNode(hasText("Progress: 1 of 3")).assertExists()
+        return starts
     }
 
     private companion object {
         const val PEER = "7c9e2b4d-1a3f-4e5b-8c6d-0f1e2a3b4c5d"
+        const val NOW = 1_800_000_000_000L
     }
 }

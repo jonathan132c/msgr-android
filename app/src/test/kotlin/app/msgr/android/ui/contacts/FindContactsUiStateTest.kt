@@ -5,7 +5,10 @@ import app.msgr.core.discovery.DiscoveredContact
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
-/** What Find contacts shows for each permission answer and run state (MSGR-2.8-ANDROID AC4). */
+/**
+ * What Find contacts shows for each permission answer and run state, and when opening it starts a run
+ * (MSGR-2.8-ANDROID AC4).
+ */
 class FindContactsUiStateTest {
     @Test
     fun `without the permission it asks, then explains after a denial, whatever the run says`() {
@@ -25,6 +28,19 @@ class FindContactsUiStateTest {
         val done = uiState(true, false, DiscoveryState.Done(listOf(found), complete = false))
         val expected = FindContactsUi.Done(listOf(FindContactsMatch(PEER, "+15555550100", "+15555550100")), false)
         assertEquals(expected, done, "done")
+    }
+
+    @Test
+    fun `opening the screen starts a run only when there is none to show`() {
+        val now = 1_800_000_000_000L
+        val recent = DiscoveryState.Done(emptyList(), complete = true, finishedAt = now - DISCOVERY_REUSE_MS + 1)
+        val stale = DiscoveryState.Done(emptyList(), complete = true, finishedAt = now - DISCOVERY_REUSE_MS)
+
+        assertEquals(true, startsOnOpen(DiscoveryState.Idle, now), "idle")
+        assertEquals(true, startsOnOpen(DiscoveryState.Failed, now), "failed")
+        assertEquals(false, startsOnOpen(DiscoveryState.Running(0, 0), now), "running")
+        assertEquals(false, startsOnOpen(recent, now), "done within the reuse window")
+        assertEquals(true, startsOnOpen(stale, now), "done an hour ago")
     }
 
     private companion object {

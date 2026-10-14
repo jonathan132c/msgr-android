@@ -4,13 +4,16 @@ import app.msgr.android.log.MsgrLogger
 import app.msgr.core.attachments.BlobTransport
 import app.msgr.core.profile.AvatarChange
 import app.msgr.core.profile.ProfileClient
+import app.msgr.core.profile.ProfileFetchRetry
 import app.msgr.core.profile.ProfileKey
 import app.msgr.core.profile.ProfilePublisher
 import app.msgr.core.profile.ProfileStore
 import app.msgr.core.profile.ProfileSync
+import app.msgr.core.profile.ProfileSyncResult
 import app.msgr.core.profile.PublishResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -58,20 +61,34 @@ class ProfileRuntime internal constructor(
         if (changed) fetch(sourceAci)
     }
 
-    /** Fetches and decrypts [aci]'s profile in the background; a failure is logged and the next key share retries. */
+    /**
+     * Fetches and decrypts [aci]'s profile in the background. The peer shares its key once, so a transient failure
+     * (offline, 429, 5xx) is retried here on [ProfileFetchRetry]'s backoff rather than waiting for a key share that
+     * will not come; after the last retry the title keeps the username / number fallback until the next changed key.
+     */
     fun fetch(aci: String) {
         scope.launch {
-            try {
-                sync.fetchContact(aci)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (
-                // detekt TooGenericExceptionCaught: SQLCipher, Keystore or I/O; logged, never thrown at the process.
-                @Suppress("TooGenericExceptionCaught") e: Exception,
-            ) {
-                MsgrLogger.error(TAG, "profile_fetch_failed", e)
+            var attempt = 1
+            // A thrown failure (SQLCipher, Keystore, I/O) is logged in fetchOnce and not retried (null wait).
+            var wait = fetchOnce(aci)?.let { ProfileFetchRetry.delayAfter(attempt, it) }
+            while (wait != null) {
+                delay(wait)
+                attempt++
+                wait = fetchOnce(aci)?.let { ProfileFetchRetry.delayAfter(attempt, it) }
             }
         }
+    }
+
+    private fun fetchOnce(aci: String): ProfileSyncResult? = try {
+        sync.fetchContact(aci)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (
+        // detekt TooGenericExceptionCaught: SQLCipher, Keystore or I/O; logged, never thrown at the process.
+        @Suppress("TooGenericExceptionCaught") e: Exception,
+    ) {
+        MsgrLogger.error(TAG, "profile_fetch_failed", e)
+        null
     }
 
     /** Encrypts and publishes this account's profile. Blocking: call it on IO. */

@@ -44,7 +44,9 @@ val SystemContactsPermission: ContactsPermissionRequester = { onResult ->
  * READ_CONTACTS is requested ONLY here, in context: once when the user opens the screen without it ([DiscoveryPrompt]),
  * never on a recomposition or a rotation (the request is remembered across both), and again only when they tap "Allow
  * access". A denial leaves the app working without discovery. With the permission the run starts on
- * [ContactDiscoveryRuntime]'s own scope, so leaving the screen does not cancel it. A tapped match opens (or creates)
+ * [ContactDiscoveryRuntime]'s own scope, so leaving the screen does not cancel it; re-entering the screen (a
+ * rotation, or coming back to it) shows a run in progress or a result from the last [DISCOVERY_REUSE_MS] instead of
+ * starting another ([startsOnOpen]), so the address book is not looked up again. A tapped match opens (or creates)
  * the direct conversation. The screen lists phone numbers, so it is always FLAG_SECURE.
  */
 // detekt LongParameterList: the defaults are production; tests replace the permission, the run and the state.
@@ -57,6 +59,7 @@ fun FindContactsRoute(
     startDiscovery: (Context) -> Unit = ContactDiscoveryRuntime::start,
     discovery: StateFlow<DiscoveryState> = ContactDiscoveryRuntime.state,
     requestPermission: ContactsPermissionRequester = SystemContactsPermission,
+    now: () -> Long = System::currentTimeMillis,
 ) {
     SecureWindow()
     val context = LocalContext.current
@@ -75,7 +78,7 @@ fun FindContactsRoute(
         }
     LaunchedEffect(Unit) {
         when (DiscoveryPrompt.decide(DiscoveryTrigger.UserOpenedFindContacts, permission)) {
-            DiscoveryDecision.Run -> currentStart(context)
+            DiscoveryDecision.Run -> if (startsOnOpen(discovery.value, now())) currentStart(context)
             DiscoveryDecision.RequestPermission ->
                 if (!asked) {
                     asked = true
@@ -100,6 +103,24 @@ fun FindContactsRoute(
             }
         }
     FindContactsScreen(state = uiState(permission, denied, run), actions = actions)
+}
+
+/** How long a finished run is shown again on re-entering Find contacts before opening it starts a new one (1 h). */
+internal const val DISCOVERY_REUSE_MS = 60L * 60L * 1000L
+
+/**
+ * Whether opening Find contacts (with the permission) starts a run: not while one is running, and not when one
+ * finished within [DISCOVERY_REUSE_MS] of [now] — a rotation re-enters the route, and each run spends the server's
+ * lookup budget.
+ * A failed run, or none yet, starts one.
+ */
+internal fun startsOnOpen(
+    run: DiscoveryState,
+    now: Long,
+): Boolean = when (run) {
+    DiscoveryState.Idle, DiscoveryState.Failed -> true
+    is DiscoveryState.Running -> false
+    is DiscoveryState.Done -> now - run.finishedAt >= DISCOVERY_REUSE_MS
 }
 
 /** The screen state: the permission question first, then the run. */

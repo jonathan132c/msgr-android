@@ -2,6 +2,7 @@ package app.msgr.android
 
 import android.app.Application
 import androidx.lifecycle.ProcessLifecycleOwner
+import app.msgr.android.attachments.VoiceRecorder
 import app.msgr.android.keys.PreKeySync
 import app.msgr.android.messaging.BlocksSync
 import app.msgr.android.messaging.LiveDelivery
@@ -15,11 +16,13 @@ import app.msgr.android.push.PushSync
  * WebSocket on every app foreground, closed 30 s after background) and the block-list reconcile (MSGR-5.6-ANDROID) on
  * every app foreground, plus the "Messages"
  * notification channel and the FCM token check on every start. All of them do nothing until a valid device credential
- * exists.
+ * exists. Every start also deletes a plaintext voice recording a killed process left behind (MSGR-11.22-ANDROID).
  */
 class MsgrApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        // One unlink in noBackupFilesDir, before any recorder exists: the plaintext must not wait for the next hold.
+        VoiceRecorder.sweepStale(this)
         MessageNotifier.createChannel(this)
         ProcessLifecycleOwner.get().lifecycle.addObserver(PreKeySync.foregroundObserver(this))
         ProcessLifecycleOwner.get().lifecycle.addObserver(OutboxRunner.foregroundObserver(this))

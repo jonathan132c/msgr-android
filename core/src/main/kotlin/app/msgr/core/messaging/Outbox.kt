@@ -18,8 +18,10 @@ import java.util.UUID
  * receipts and quotes keep naming the one message.
  *
  * An attachment message ([enqueueAttachment]) is queued only once its ciphertext is uploaded, so an attempt sends
- * just the pointer document; the encrypted outbox files are handed to [deleteOutboxFile] after a successful send and
- * not before, so a failed message can still be retried.
+ * just the pointer document; the encrypted outbox files are handed to [deleteOutboxFile] once the send is over —
+ * Sent, Failed after the last attempt, or abandoned because its conversation lost its peer (MSGR-11.22-ANDROID).
+ * Nothing reads them after the upload: a tap-to-retry re-sends only the pointer, whose ciphertext is already in the
+ * object store. Known limit: a message row deleted while queued takes its file names with it, so those files stay.
  *
  * Runs on the injected [clock]; nothing here sleeps — [runDue] returns when the next attempt is due and :app's
  * runner waits for that. A failed attempt's next try is a full gap after the failure, not after [runDue] started,
@@ -129,9 +131,11 @@ class Outbox(
         val conversation = row?.let { messages.conversation(it.conversationId) }
         val peer = conversation?.peerAci
         if (row == null || peer == null) {
-            // The message or its conversation was deleted while queued: nothing left to send it to.
+            // The message or its conversation was deleted while queued: nothing left to send it to. With the row gone
+            // its outbox file names are gone too, so only a surviving row's files can be deleted here.
             row?.let { messages.advanceStatus(it.id, MessageStatus.Failed) }
             messages.removeOutbox(entry.messageId)
+            row?.let(::deleteOutboxFiles)
             return
         }
         val timer = conversation.expireTimerSeconds.takeIf { it > 0 }
@@ -154,7 +158,7 @@ class Outbox(
             if (profileKey != null) profileKeys?.shared(peer)
             messages.advanceStatus(row.id, MessageStatus.Sent)
             messages.removeOutbox(row.id)
-            row.attachments.mapNotNull { it.outboxFile }.forEach(deleteOutboxFile)
+            deleteOutboxFiles(row)
             return
         }
         // attempts = how many attempts failed before this one; this one makes it attempts + 1.
@@ -162,6 +166,7 @@ class Outbox(
         if (failures >= ATTEMPT_AT_MS.size) {
             messages.advanceStatus(row.id, MessageStatus.Failed)
             messages.removeOutbox(row.id)
+            deleteOutboxFiles(row)
         } else {
             // Spaced by the gap between the two scheduled offsets, measured from when this attempt FAILED
             // (MSGR-11.18-ANDROID): a send that hangs longer than the gap would otherwise be due again at once. An
@@ -170,6 +175,11 @@ class Outbox(
             val gap = ATTEMPT_AT_MS[failures] - ATTEMPT_AT_MS[failures - 1]
             messages.putOutbox(entry.copy(attempts = failures, nextAttemptAt = maxOf(now, clock()) + gap))
         }
+    }
+
+    /** Hands [row]'s encrypted outbox files to [deleteOutboxFile]: its send is over, so nothing reads them again. */
+    private fun deleteOutboxFiles(row: MessageRow) {
+        row.attachments.mapNotNull { it.outboxFile }.forEach(deleteOutboxFile)
     }
 
     /** The attempt schedule. */

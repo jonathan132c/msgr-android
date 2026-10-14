@@ -27,10 +27,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import app.msgr.android.R
 import app.msgr.android.ui.theme.MsgrColors
@@ -82,7 +86,7 @@ internal fun Composer(
                 MessageField(composer.text, actions::onComposerChange, Modifier.weight(1f))
             }
             if (composer.text.isBlank()) {
-                HoldToRecord(actions)
+                HoldToRecord(composer.recording, actions)
             } else {
                 ComposerButton(
                     icon = ConversationIcons.send,
@@ -134,10 +138,23 @@ private fun ComposerButton(
 /**
  * "Record voice message": recording runs exactly while the button is held. Release sends; a cancelled press (the
  * finger dragged off, the gesture interrupted) discards.
+ *
+ * A screen-reader user cannot hold (MSGR-11.22-ANDROID), so the node also carries a click action that toggles: the
+ * first activation starts recording, the next stops and sends — through the SAME callbacks as the press — and while
+ * [recording] a "Discard recording" custom action cancels instead.
  */
 @Composable
-private fun HoldToRecord(actions: ConversationActions) {
+private fun HoldToRecord(
+    recording: Boolean,
+    actions: ConversationActions,
+) {
     val description = stringResource(R.string.conversation_record_voice)
+    val clickLabel =
+        stringResource(
+            if (recording) R.string.conversation_record_voice_send else R.string.conversation_record_voice_start,
+        )
+    val recordingState = stringResource(R.string.conversation_record_voice_recording)
+    val discardLabel = stringResource(R.string.conversation_record_voice_discard)
     // Keyed on Unit, reading the latest actions: starting to record recomposes the route, which builds a new actions
     // object, and a pointerInput keyed on it would cancel the press mid-hold so neither release nor cancel ran.
     val current by rememberUpdatedState(actions)
@@ -150,6 +167,20 @@ private fun HoldToRecord(actions: ConversationActions) {
             .semantics {
                 contentDescription = description
                 role = Role.Button
+                onClick(label = clickLabel) {
+                    if (recording) current.onVoiceRelease() else current.onVoiceStart()
+                    true
+                }
+                if (recording) {
+                    stateDescription = recordingState
+                    customActions =
+                        listOf(
+                            CustomAccessibilityAction(discardLabel) {
+                                current.onVoiceCancel()
+                                true
+                            },
+                        )
+                }
             }.pointerInput(Unit) {
                 detectTapGestures(
                     onPress = {

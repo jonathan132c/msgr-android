@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -187,8 +188,10 @@ class ConversationScreenTest {
 
         compose.onNodeWithText("0:42 · 1x").assertExists()
         compose.onNodeWithText("View-once photo · sent").assertExists()
-        // The fixture's voice note has no stored audio, so there is nothing to play yet.
+        // The fixture's voice note has no stored audio, so there is nothing to play yet — and it says so
+        // (MSGR-11.22-ANDROID; VoiceAccessibilityTest covers the Failed state and the spoken duration).
         compose.onNodeWithContentDescription("Play voice message").assertIsNotEnabled()
+        compose.onNode(hasStateDescription("Downloading")).assertExists()
     }
 
     @Test

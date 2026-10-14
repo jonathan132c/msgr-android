@@ -2,6 +2,7 @@ package app.msgr.core.messaging
 
 import app.msgr.core.content.Content
 import app.msgr.core.content.Quote
+import app.msgr.core.profile.ProfileKeyShare
 import java.util.UUID
 
 /**
@@ -38,6 +39,12 @@ class Outbox(
     private val sender: ContentSender,
     private val selfAci: String,
     private val clock: () -> Long,
+    /**
+     * Shares this account's profile key in the first document sent to each peer (MSGR-2.8-ANDROID); null sends none.
+     * Asked on EVERY attempt and told only after [SendResult.Sent], so a failed or retried first message still
+     * carries the key.
+     */
+    private val profileKeys: ProfileKeyShare? = null,
     /** Deletes one encrypted outbox file by name (MSGR-5.4-ANDROID); :app removes it from attachments/outbox. */
     private val deleteOutboxFile: (String) -> Unit = {},
 ) {
@@ -130,13 +137,16 @@ class Outbox(
             return
         }
         val timer = conversation.expireTimerSeconds.takeIf { it > 0 }
+        val profileKey = profileKeys?.keyFor(peer)
         val content =
             if (row.kind in ATTACHMENT_KINDS) {
-                Content.Attachment(row.sentAt, row.attachments.sortedBy { it.index }.map { it.pointer }, timer)
+                val pointers = row.attachments.sortedBy { it.index }.map { it.pointer }
+                Content.Attachment(row.sentAt, pointers, timer, profileKey)
             } else {
-                Content.Text(row.sentAt, row.body.orEmpty(), row.quote, timer)
+                Content.Text(row.sentAt, row.body.orEmpty(), row.quote, timer, profileKey)
             }
         if (sender.send(peer, content, row.sentAt) == SendResult.Sent) {
+            if (profileKey != null) profileKeys?.shared(peer)
             messages.advanceStatus(row.id, MessageStatus.Sent)
             messages.removeOutbox(row.id)
             deleteOutboxFiles(row)

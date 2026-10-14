@@ -90,6 +90,12 @@ object MsgrRoutes {
     /** Settings → Privacy → Username (MSGR-3.9-ANDROID); also under "settings/" so the Settings tab stays selected. */
     const val SETTINGS_USERNAME = "settings/privacy/username"
 
+    /** Settings → Profile (MSGR-2.8-ANDROID): name, about and photo. */
+    const val SETTINGS_PROFILE = "settings/profile"
+
+    /** Find contacts (MSGR-2.8-ANDROID), from the New-message sheet; under "chats/" so the Chats tab stays selected. */
+    const val FIND_CONTACTS = "chats/find-contacts"
+
     /** Registration (MSGR-3.2): phone number → SMS code → registration-lock PIN (only on a 423). */
     const val REGISTER_PHONE = "register/phone"
     const val REGISTER_CODE = "register/code"
@@ -266,6 +272,7 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
                 composable(tab.route) { TabTitleScreen(tab.label) }
             }
             settingsDestinations(navController)
+            contactsDestinations(navController)
             conversationDestinations(navController)
             // Stub: registered now so deep links and later screens have a home; it renders nothing yet.
             composable(MsgrRoutes.MESSAGE_REQUESTS) { StubScreen() }

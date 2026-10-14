@@ -12,12 +12,16 @@ import app.msgr.android.keys.dbHoppingStore
 import app.msgr.android.log.MsgrLogger
 import app.msgr.android.net.MsgrBlobs
 import app.msgr.android.net.MsgrHttp
+import app.msgr.android.profile.EncryptedAvatarStore
+import app.msgr.android.profile.ProfileRuntime
 import app.msgr.core.attachments.AttachmentDownloader
 import app.msgr.core.attachments.AttachmentUploader
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.content.Content
 import app.msgr.core.content.Quote
 import app.msgr.core.content.ReceiptType
+import app.msgr.core.discovery.DefaultDiscoveryClient
+import app.msgr.core.discovery.DiscoverabilitySync
 import app.msgr.core.messaging.EnvelopeOutcome
 import app.msgr.core.messaging.EnvelopeProcessor
 import app.msgr.core.messaging.IncomingEnvelope
@@ -32,6 +36,9 @@ import app.msgr.core.messaging.SendResult
 import app.msgr.core.messaging.SettingsMessagingPrefs
 import app.msgr.core.messaging.TypingSender
 import app.msgr.core.messaging.TypingState
+import app.msgr.core.profile.DefaultProfileClient
+import app.msgr.core.profile.ProfileStore
+import app.msgr.core.profile.StoreProfileKeyShare
 import app.msgr.core.safety.SafetyNumber
 import app.msgr.core.safety.SafetyNumbers
 import app.msgr.core.store.IdentityVerificationStore
@@ -130,15 +137,12 @@ object Messaging {
         // Privacy screen; followed in a scope this runtime owns, so a replaced runtime stops following its database.
         // A failed re-query (msgr.db closed under the follower) is logged, never thrown at the process: the follower
         // stops and the last read values stay. A failed FIRST read still throws out of follow(), to the guarded caller.
-        val settingsScope =
-            CoroutineScope(
-                SupervisorJob() + Dispatchers.IO +
-                    CoroutineExceptionHandler { _, e -> MsgrLogger.error(TAG, "settings_follow_failed", e) },
-            )
+        val settingsScope = settingsScope()
         val settings = SettingsMessagingPrefs.follow(db.privacy, settingsScope)
         val clock: () -> Long = System::currentTimeMillis
         val sender = MessageSender(protocol, MsgrHttp, MsgrLogger)
         val typing = TypingState(clock).also { it.onChange = { typingChanges.update { v -> v + 1 } } }
+        val profiles = profileRuntime(app, db, selfAci, clock)
         val receiver =
             MessageReceiver(
                 protocol,
@@ -151,6 +155,7 @@ object Messaging {
                 clock,
                 { it == visible.value },
                 MsgrLogger,
+                profiles::onProfileKey,
             )
         // MSGR-3.7-ANDROID: the one idempotent door for socket and mailbox envelopes. Guids older than 30 days are
         // pruned once per runtime (each process start, or a reopened database); a failure is logged, never thrown.
@@ -160,8 +165,11 @@ object Messaging {
         scope.launch { guarded("envelope_prune_failed") { protocolWork { processor.pruneOnStart() } } }
         // MSGR-5.4-ANDROID: encrypted uploads are deleted only once their message is sent (the outbox's callback).
         val store = EncryptedAttachmentStore(app)
-        val outbox = Outbox(messages, sender, selfAci, clock, store::deleteOutboxFile)
+        // MSGR-2.8-ANDROID: the first message to each contact carries this account's profile key.
+        val keyShare = StoreProfileKeyShare(profiles.store)
+        val outbox = Outbox(messages, sender, selfAci, clock, keyShare, store::deleteOutboxFile)
         val attachments = attachmentRuntime(app, messages, outbox, store).also { it.downloadPending() }
+        reconcileDiscoverability(db)
         return MessagingRuntime(
             db = db,
             selfAci = selfAci,
@@ -175,6 +183,7 @@ object Messaging {
             processor = processor,
             outbox = outbox,
             attachments = attachments,
+            profiles = profiles,
             typingSender =
             TypingSender(settings, clock) { peer, content ->
                 // Never on the caller's (main) thread: a typing send is HTTP plus protocol-store work.
@@ -212,6 +221,38 @@ object Messaging {
             store = store,
             scope = scope,
         )
+    }
+
+    /**
+     * MSGR-2.8-ANDROID: a find_by_number the server never accepted (chosen before discoverability existed, or a change
+     * that failed) is pushed once per runtime; a failure is logged and the next start retries.
+     */
+    private fun reconcileDiscoverability(db: MsgrDb) {
+        scope.launch {
+            guarded("discoverability_reconcile_failed") {
+                DiscoverabilitySync(DefaultDiscoveryClient(MsgrHttp), db.privacy).reconcile()
+            }
+        }
+    }
+
+    /** The scope msgr.db's settings are followed in: IO, and a failure is logged rather than thrown at the process. */
+    // detekt InjectDispatcher: following msgr.db's settings is blocking database work, which belongs on IO.
+    @Suppress("InjectDispatcher")
+    private fun settingsScope(): CoroutineScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO +
+            CoroutineExceptionHandler { _, e -> MsgrLogger.error(TAG, "settings_follow_failed", e) },
+    )
+
+    /** The profile runtime over ProfileDao behind the single-writer hop (MSGR-2.8-ANDROID). */
+    private fun profileRuntime(
+        app: Context,
+        db: MsgrDb,
+        selfAci: String,
+        clock: () -> Long,
+    ): ProfileRuntime {
+        val store = dbHopping(ProfileStore::class.java, db.profiles, MsgrDb.dispatcher)
+        val client = DefaultProfileClient(MsgrHttp, selfAci, MsgrLogger)
+        return ProfileRuntime(store, client, MsgrBlobs(), EncryptedAvatarStore(app), selfAci, scope, clock)
     }
 
     /** Runs blocking protocol/outbox [block] on IO under the one protocol lock. */
@@ -272,6 +313,8 @@ class MessagingRuntime internal constructor(
     private val outbox: Outbox,
     /** Photos, files, voice notes and view-once (MSGR-5.4-ANDROID). */
     val attachments: AttachmentRuntime,
+    /** This account's profile and contacts' profiles (MSGR-2.8-ANDROID). */
+    val profiles: ProfileRuntime,
     private val typingSender: TypingSender,
     private val typing: TypingState,
     private val clock: () -> Long,

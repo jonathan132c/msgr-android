@@ -1,0 +1,107 @@
+package app.msgr.android.profile
+
+import app.msgr.android.log.MsgrLogger
+import app.msgr.core.attachments.BlobTransport
+import app.msgr.core.profile.AvatarChange
+import app.msgr.core.profile.ProfileClient
+import app.msgr.core.profile.ProfileFetchRetry
+import app.msgr.core.profile.ProfileKey
+import app.msgr.core.profile.ProfilePublisher
+import app.msgr.core.profile.ProfileStore
+import app.msgr.core.profile.ProfileSync
+import app.msgr.core.profile.ProfileSyncResult
+import app.msgr.core.profile.PublishResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Profiles on this device (MSGR-2.8-ANDROID), built by Messaging with the rest of the runtime: publishing this
+ * account's profile and fetching a contact's once they shared their key. [store] is msgr.db's ProfileDao behind the
+ * dbHopping proxy, so every store call runs on the single-writer dispatcher; the HTTP and the avatar GET/PUT run on
+ * [scope]'s IO threads and never under the protocol lock.
+ */
+// detekt LongParameterList: each is a seam Messaging wires (store, HTTP, blobs, cache, account, scope, clock).
+@Suppress("LongParameterList")
+class ProfileRuntime internal constructor(
+    /** ProfileDao behind the single-writer hop; the Outbox's key share reads it. */
+    internal val store: ProfileStore,
+    client: ProfileClient,
+    blobs: BlobTransport,
+    /** The decrypted-avatar cache (EncryptedFile per account). */
+    val avatars: EncryptedAvatarStore,
+    private val selfAci: String,
+    private val scope: CoroutineScope,
+    clock: () -> Long,
+) {
+    private val sync = ProfileSync(client, store, blobs, avatars, clock, MsgrLogger)
+    private val publisher = ProfilePublisher(client, blobs, store, selfAci, avatars, MsgrLogger)
+
+    /**
+     * A peer shared [key] in a received message (MessageReceiver's onProfileKey, under the protocol lock): stored now,
+     * and when it is new the profile is fetched in the background, off the lock. Never throws.
+     */
+    fun onProfileKey(
+        sourceAci: String,
+        key: ProfileKey,
+    ) {
+        val changed =
+            try {
+                store.setContactProfileKey(sourceAci, key)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (
+                // detekt TooGenericExceptionCaught: a failed key write must never fail the message that carried it.
+                @Suppress("TooGenericExceptionCaught") e: Exception,
+            ) {
+                MsgrLogger.error(TAG, "profile_key_store_failed", e)
+                false
+            }
+        if (changed) fetch(sourceAci)
+    }
+
+    /**
+     * Fetches and decrypts [aci]'s profile in the background. The peer shares its key once, so a transient failure
+     * (offline, 429, 5xx) is retried here on [ProfileFetchRetry]'s backoff rather than waiting for a key share that
+     * will not come; after the last retry the title keeps the username / number fallback until the next changed key.
+     */
+    fun fetch(aci: String) {
+        scope.launch {
+            var attempt = 1
+            // A thrown failure (SQLCipher, Keystore, I/O) is logged in fetchOnce and not retried (null wait).
+            var wait = fetchOnce(aci)?.let { ProfileFetchRetry.delayAfter(attempt, it) }
+            while (wait != null) {
+                delay(wait)
+                attempt++
+                wait = fetchOnce(aci)?.let { ProfileFetchRetry.delayAfter(attempt, it) }
+            }
+        }
+    }
+
+    private fun fetchOnce(aci: String): ProfileSyncResult? = try {
+        sync.fetchContact(aci)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (
+        // detekt TooGenericExceptionCaught: SQLCipher, Keystore or I/O; logged, never thrown at the process.
+        @Suppress("TooGenericExceptionCaught") e: Exception,
+    ) {
+        MsgrLogger.error(TAG, "profile_fetch_failed", e)
+        null
+    }
+
+    /** Encrypts and publishes this account's profile. Blocking: call it on IO. */
+    fun publish(
+        name: String,
+        about: String,
+        avatar: AvatarChange,
+    ): PublishResult = publisher.publish(name, about, avatar)
+
+    /** This account's id, whose avatar [avatars] caches under its own name. */
+    val ownAci: String get() = selfAci
+
+    private companion object {
+        const val TAG = "msgr.profile"
+    }
+}

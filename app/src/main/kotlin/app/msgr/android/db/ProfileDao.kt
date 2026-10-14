@@ -1,0 +1,214 @@
+package app.msgr.android.db
+
+import android.database.Cursor
+import androidx.sqlite.db.SupportSQLiteDatabase
+import app.msgr.core.profile.ContactProfile
+import app.msgr.core.profile.ContactTitle
+import app.msgr.core.profile.ProfileKey
+import app.msgr.core.profile.ProfileStore
+import app.msgr.core.profile.SelfProfile
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
+
+/**
+ * msgr.db's profile tables (migration 0008, MSGR-2.8-ANDROID) as :core's [ProfileStore]: this account's profile key and
+ * published profile (profile_self) and what is known about each contact (contacts). Decrypted names, about text and
+ * address-book numbers live only here, inside SQLCipher.
+ *
+ * Blocking, like MessageDao: every [ProfileStore] call must run on [MsgrDb.dispatcher] (Messaging wraps this class with
+ * dbHopping); the suspend functions hop there themselves. It is the only writer of both tables and bumps [version] on
+ * each write. A change to a contact's name, username or number retitles their direct conversation through
+ * [conversations] (still the only writer of conversations), so the chat list's title and initials follow
+ * [ContactTitle] without the chat row knowing about profiles.
+ */
+// detekt TooManyFunctions: the ProfileStore seam plus its suspend wrappers; one class keeps one writer.
+@Suppress("TooManyFunctions")
+class ProfileDao internal constructor(
+    private val sql: SupportSQLiteDatabase,
+    private val conversations: ConversationDao,
+    private val clock: () -> Long = System::currentTimeMillis,
+) : ProfileStore {
+    private val version = MutableStateFlow(0L)
+
+    /** This account's published profile, re-read after every write (the Profile screen). */
+    val self: Flow<SelfProfile?> = version.map { withContext(MsgrDb.dispatcher) { selfProfile() } }
+
+    /**
+     * Creates this account's profile key when there is none yet (INSERT OR IGNORE, so it is generated exactly once):
+     * MsgrDb runs it at every open, which first happens right after registration stored the credential — and gives a
+     * pre-2.8 install its key on the first open after the update. Call on [MsgrDb.dispatcher].
+     */
+    internal fun ensureSelfKeyNow() {
+        val key = ProfileKey.generate().bytes()
+        sql.execSQL(
+            "INSERT OR IGNORE INTO profile_self (id, profile_key, updated_at) VALUES (1, ?, ?)",
+            arrayOf<Any?>(key, clock()),
+        )
+        key.fill(0)
+    }
+
+    /** The title [aci]'s direct conversation should carry, or null when nothing is known about them. */
+    internal fun titleNow(aci: String): String? = contact(aci)?.title
+
+    override fun selfProfileKey(): ProfileKey {
+        val bytes =
+            sql.query("SELECT profile_key FROM profile_self WHERE id = 1").use {
+                if (it.moveToFirst()) it.getBlob(0) else null
+            } ?: run {
+                ensureSelfKeyNow()
+                sql.query("SELECT profile_key FROM profile_self WHERE id = 1").use {
+                    it.moveToFirst()
+                    it.getBlob(0)
+                }
+            }
+        return checkNotNull(ProfileKey.of(bytes)) { "stored profile key is not 32 bytes" }
+    }
+
+    override fun selfProfile(): SelfProfile? = sql
+        .query("SELECT name, about, avatar_key, avatar_file FROM profile_self WHERE id = 1 AND name IS NOT NULL")
+        .use { if (it.moveToFirst()) it.toSelf() else null }
+
+    override fun setSelfProfile(profile: SelfProfile) {
+        ensureSelfKeyNow()
+        sql.execSQL(
+            "UPDATE profile_self SET name = ?, about = ?, avatar_key = ?, avatar_file = ?, updated_at = ? WHERE id = 1",
+            arrayOf<Any?>(profile.name, profile.about, profile.avatarKey, profile.avatarFile, clock()),
+        )
+        changed()
+    }
+
+    override fun contact(aci: String): ContactProfile? = sql
+        .query(
+            "SELECT aci, profile_key, name, about, avatar_file, username, e164, key_shared FROM contacts WHERE aci = ?",
+            arrayOf<Any?>(aci),
+        ).use { if (it.moveToFirst()) it.toContact() else null }
+
+    override fun setContactProfileKey(
+        aci: String,
+        key: ProfileKey,
+    ): Boolean {
+        if (contact(aci)?.profileKey == key) return false
+        ensureRow(aci)
+        val bytes = key.bytes()
+        sql.execSQL("UPDATE contacts SET profile_key = ? WHERE aci = ?", arrayOf<Any?>(bytes, aci))
+        bytes.fill(0)
+        changed()
+        return true
+    }
+
+    override fun setContactProfile(
+        aci: String,
+        name: String,
+        about: String?,
+        avatarFile: String?,
+        fetchedAt: Long,
+    ) {
+        ensureRow(aci)
+        sql.execSQL(
+            "UPDATE contacts SET name = ?, about = ?, avatar_file = ?, fetched_at = ? WHERE aci = ?",
+            arrayOf<Any?>(name, about, avatarFile, fetchedAt, aci),
+        )
+        retitle(aci)
+    }
+
+    override fun needsKeyShare(aci: String): Boolean = contact(aci)?.keyShared != true
+
+    override fun markKeyShared(aci: String) {
+        ensureRow(aci)
+        sql.execSQL("UPDATE contacts SET key_shared = 1 WHERE aci = ?", arrayOf<Any?>(aci))
+        changed()
+    }
+
+    override fun recordDiscovered(
+        aci: String,
+        e164: String,
+        at: Long,
+    ) {
+        ensureRow(aci)
+        sql.execSQL("UPDATE contacts SET e164 = ?, discovered_at = ? WHERE aci = ?", arrayOf<Any?>(e164, at, aci))
+        retitle(aci)
+    }
+
+    override fun recordUsername(
+        aci: String,
+        username: String,
+    ) {
+        ensureRow(aci)
+        sql.execSQL("UPDATE contacts SET username = ? WHERE aci = ?", arrayOf<Any?>(username, aci))
+        retitle(aci)
+    }
+
+    /** [recordUsername] from the main thread (the New-message lookup). */
+    suspend fun recordUsernameAsync(
+        aci: String,
+        username: String,
+    ) = withContext(MsgrDb.dispatcher) { recordUsername(aci, username) }
+
+    /** [recordDiscovered] for a whole discovery run, from any thread. */
+    suspend fun recordDiscoveredAsync(found: List<Pair<String, String>>) = withContext(MsgrDb.dispatcher) {
+        val now = clock()
+        found.forEach { (aci, e164) -> recordDiscovered(aci, e164, now) }
+    }
+
+    /** This account's published profile, from any thread. */
+    suspend fun selfProfileAsync(): SelfProfile? = withContext(MsgrDb.dispatcher) { selfProfile() }
+
+    /** What is known about [aci], from any thread. */
+    suspend fun contactAsync(aci: String): ContactProfile? = withContext(MsgrDb.dispatcher) { contact(aci) }
+
+    private fun ensureRow(aci: String) {
+        sql.execSQL("INSERT OR IGNORE INTO contacts (aci) VALUES (?)", arrayOf<Any?>(aci))
+    }
+
+    private fun retitle(aci: String) {
+        contact(aci)?.let { conversations.retitleDirectNow(aci, it.title) }
+        changed()
+    }
+
+    private fun changed() = version.update { it + 1 }
+
+    private companion object {
+        fun Cursor.text(index: Int): String? = if (isNull(index)) null else getString(index)
+
+        fun Cursor.toSelf(): SelfProfile = SelfProfile(
+            name = getString(Self.NAME),
+            about = text(Self.ABOUT).orEmpty(),
+            avatarKey = text(Self.AVATAR_KEY),
+            avatarFile = text(Self.AVATAR_FILE),
+        )
+
+        fun Cursor.toContact(): ContactProfile = ContactProfile(
+            aci = getString(Col.ACI),
+            profileKey = if (isNull(Col.KEY)) null else ProfileKey.of(getBlob(Col.KEY)),
+            name = text(Col.NAME),
+            about = text(Col.ABOUT),
+            avatarFile = text(Col.AVATAR_FILE),
+            username = text(Col.USERNAME),
+            e164 = text(Col.E164),
+            keyShared = getInt(Col.KEY_SHARED) != 0,
+        )
+    }
+
+    /** Column positions of the profile_self query. */
+    private object Self {
+        const val NAME = 0
+        const val ABOUT = 1
+        const val AVATAR_KEY = 2
+        const val AVATAR_FILE = 3
+    }
+
+    /** Column positions of the contacts query. */
+    private object Col {
+        const val ACI = 0
+        const val KEY = 1
+        const val NAME = 2
+        const val ABOUT = 3
+        const val AVATAR_FILE = 4
+        const val USERNAME = 5
+        const val E164 = 6
+        const val KEY_SHARED = 7
+    }
+}

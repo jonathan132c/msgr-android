@@ -1,5 +1,7 @@
 package app.msgr.core.content
 
+import app.msgr.core.profile.ProfileKey
+
 /**
  * The content document (MSGR-3.6-ANDROID): what two msgr clients put INSIDE the ciphertext. The same bytes are
  * produced by Android and iOS ([ContentCodec], docs/content-schema.md), so a message sent from one renders on the
@@ -15,6 +17,8 @@ sealed interface Content {
         val quote: Quote? = null,
         /** The chat's disappearing-message timer at send time; null when the sender sent none. */
         val expireTimerSeconds: Int? = null,
+        /** The sender's profile key, shared in its first message to this peer (MSGR-2.8-ANDROID); never printed. */
+        val profileKey: ProfileKey? = null,
     ) : Content {
         override fun toString(): String = "Text(timestamp=$timestamp)"
     }
@@ -59,6 +63,8 @@ sealed interface Content {
         val attachments: List<AttachmentPointer>,
         /** The chat's disappearing-message timer at send time; null when the sender sent none. */
         val expireTimerSeconds: Int? = null,
+        /** The sender's profile key, shared in its first message to this peer (MSGR-2.8-ANDROID); never printed. */
+        val profileKey: ProfileKey? = null,
     ) : Content {
         override fun toString(): String = "Attachment(timestamp=$timestamp, count=${attachments.size})"
     }

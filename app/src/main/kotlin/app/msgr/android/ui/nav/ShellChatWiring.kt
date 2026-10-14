@@ -22,9 +22,11 @@ import app.msgr.android.log.MsgrLogger
 import app.msgr.android.net.MsgrHttp
 import app.msgr.android.ui.chatlist.NewMessageSheet
 import app.msgr.android.ui.chatlist.rememberConversationDao
+import app.msgr.android.ui.conversation.ConversationRoute
 import app.msgr.android.ui.privacy.NavRow
 import app.msgr.android.ui.privacy.PrivacyRoute
 import app.msgr.android.ui.privacy.PrivacyTags
+import app.msgr.android.ui.safety.SafetyNumberRoute
 import app.msgr.android.ui.username.UsernameRoute
 import app.msgr.core.settings.Settings
 import app.msgr.core.username.DefaultUsernameClient
@@ -111,6 +113,32 @@ private const val SETTINGS_LOG_TAG = "msgr.settings"
 
 internal fun NavHostController.openConversation(id: String) {
     navigate(MsgrRoutes.CONVERSATION.replace("{${MsgrRoutes.CONVERSATION_ARG}}", Uri.encode(id)))
+}
+
+/** Opens "Verify safety number" for conversation [id]'s peer (MSGR-2.6-ANDROID). */
+internal fun NavHostController.openSafetyNumber(id: String) {
+    navigate(MsgrRoutes.SAFETY_NUMBER.replace("{${MsgrRoutes.CONVERSATION_ARG}}", Uri.encode(id)))
+}
+
+/** A conversation and its safety-number screen, registered inside [MsgrShell]'s NavHost. */
+internal fun NavGraphBuilder.conversationDestinations(navController: NavHostController) {
+    composable(MsgrRoutes.CONVERSATION) { entry ->
+        val id = entry.arguments?.getString(MsgrRoutes.CONVERSATION_ARG).orEmpty()
+        ConversationRoute(
+            conversationId = id,
+            lifecycle = entry.lifecycle,
+            onBack = { navController.popBackStack() },
+            onOpenSafetyNumber = { navController.openSafetyNumber(id) },
+        )
+    }
+    // Back pops to the conversation, like the system Back.
+    composable(MsgrRoutes.SAFETY_NUMBER) { entry ->
+        SafetyNumberRoute(
+            conversationId = entry.arguments?.getString(MsgrRoutes.CONVERSATION_ARG).orEmpty(),
+            onBack = { navController.popBackStack() },
+            lifecycleOwner = entry,
+        )
+    }
 }
 
 /** The Settings tab and its Settings → Privacy → Username destinations, registered inside [MsgrShell]'s NavHost. */

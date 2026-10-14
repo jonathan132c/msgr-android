@@ -48,6 +48,15 @@ googleServices = "4.4.2"
 # ZXing core (MSGR-3.9-ANDROID): encodes the username QR code in :app and decodes it in the instrumented test.
 # Apache-2.0, pure Java (no native code), no manifest entries or permissions; :app only, :core never sees it.
 zxing = "3.5.4"
+# Safety-number QR scan (MSGR-2.6-ANDROID), :app only, both Google Maven. CameraX (Apache-2.0): preview + frame analysis;
+# 1.5.x needs compileSdk 35 and AGP 8.6+ and stays on Kotlin stdlib 2.0 (1.6 moves past our compiler). camera-core,
+# -camera2, -lifecycle and -view merge no permission themselves (CAMERA is declared in our manifest).
+cameraX = "1.5.3"
+# ML Kit barcode scanning, the BUNDLED model (com.google.mlkit:barcode-scanning, not the play-services-mlkit-* unbundled
+# one): the model ships inside the APK, so nothing is downloaded and no network is used at scan time. ML Kit terms
+# (closed-source, Google); pulls play-services-basement/tasks and Google's datatransport, which firebase-messaging
+# already brings.
+mlkitBarcode = "17.3.0"
 # Attachments (MSGR-5.4-ANDROID): reads a picked photo's orientation and asserts its re-encoded JPEG carries no GPS
 # EXIF before upload. Apache-2.0, Google Maven, pure Java (no native code, no manifest entries or permissions); its only
 # transitive edges are androidx.annotation and org.jspecify (annotations). The framework android.media.ExifInterface
@@ -75,6 +84,11 @@ androidx-fragment-ktx = { group = "androidx.fragment", name = "fragment-ktx", ve
 firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging", version.ref = "firebaseMessaging" }
 androidx-exifinterface = { group = "androidx.exifinterface", name = "exifinterface", version.ref = "exifinterface" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
+androidx-camera-core = { group = "androidx.camera", name = "camera-core", version.ref = "cameraX" }
+androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "cameraX" }
+androidx-camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "cameraX" }
+androidx-camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "cameraX" }
+mlkit-barcode-scanning = { group = "com.google.mlkit", name = "barcode-scanning", version.ref = "mlkitBarcode" }
 androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxTestExtJunit" }
 androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidxTestRunner" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }

@@ -5,6 +5,7 @@ import app.msgr.core.content.Content
 import app.msgr.core.content.ContentCodec
 import app.msgr.core.content.ReceiptType
 import app.msgr.core.log.Logger
+import app.msgr.core.store.IdentityVerificationStore
 import org.signal.libsignal.protocol.DuplicateMessageException
 import org.signal.libsignal.protocol.InvalidKeyException
 import org.signal.libsignal.protocol.InvalidKeyIdException
@@ -103,6 +104,13 @@ enum class DecryptFailure {
  *   conversation the row lands in a new conversation that is a message request, so content no one can read never
  *   adds a chat to the top of the main list (MSGR-11.18-ANDROID).
  *
+ * Identity-key changes (MSGR-2.6-ANDROID): the sender's key is read before and after each successful decrypt. When
+ * it changed, a [MessageKind.SafetyNumberChange] row is stored in the existing conversation just above the message,
+ * and the new key is accepted for sending at once — unless the user had VERIFIED the old one, in which case it stays
+ * flagged ([IdentityVerificationStore.isFlagged]) and sending is refused until the user accepts it. The comparison is
+ * NOT saveIdentity's REPLACED_EXISTING: isTrustedIdentity(RECEIVING) has already rewritten the row by then, so
+ * libsignal's own saveIdentity reports NEW_OR_UNCHANGED.
+ *
  * Blocking and NOT thread-safe, like [MessageSender]. Logs event names only, never content.
  */
 // detekt LongParameterList: each collaborator is a distinct seam the tests replace; none is optional.
@@ -110,6 +118,7 @@ enum class DecryptFailure {
 @Suppress("LongParameterList", "TooManyFunctions")
 class MessageReceiver(
     private val protocol: SignalProtocolStore,
+    private val identities: IdentityVerificationStore,
     private val messages: MessageStore,
     private val sender: ContentSender,
     private val typing: TypingState,
@@ -128,6 +137,8 @@ class MessageReceiver(
     override fun process(envelope: IncomingEnvelope): ReceiveResult {
         val source = envelope.sourceAci ?: return ReceiveResult.DecryptFailed(DecryptFailure.Malformed)
         val address = SignalProtocolAddress(source, envelope.sourceDeviceId ?: PRIMARY_DEVICE_ID)
+        val before = protocol.getIdentity(address)?.serialize()
+        val wasVerified = identities.isVerified(source)
         val plaintext =
             when (val decrypted = decrypt(address, envelope)) {
                 is Decrypted.Bytes -> decrypted.bytes
@@ -138,7 +149,9 @@ class MessageReceiver(
             }
         val now = clock()
         val guid = envelope.guid
-        return when (val content = ContentCodec.decode(plaintext)) {
+        val content = ContentCodec.decode(plaintext)
+        checkIdentity(source, address, before, wasVerified, content.sentAt(envelope.timestamp, now), now)
+        return when (content) {
             is Content.Text -> onText(source, content, now, guid)
             is Content.Receipt -> onReceipt(source, content)
             is Content.Typing -> {
@@ -150,6 +163,55 @@ class MessageReceiver(
             is Content.Attachment -> onAttachment(source, content, now, guid)
             is Content.Unsupported -> onUnsupported(source, envelope.timestamp, now, guid)
         }
+    }
+
+    /**
+     * Compares [address]'s identity key now with the one on record [before] the decrypt, and records a change
+     * ([onIdentityChanged]); kept out of [process] so the dispatch stays one flat `when`.
+     */
+    // detekt LongParameterList: the per-envelope facts process() already holds; bundling them adds a type for one call.
+    @Suppress("LongParameterList")
+    private fun checkIdentity(
+        source: String,
+        address: SignalProtocolAddress,
+        before: ByteArray?,
+        wasVerified: Boolean,
+        sentAt: Long,
+        now: Long,
+    ) {
+        val after = protocol.getIdentity(address)?.serialize()
+        if (before != null && after != null && !before.contentEquals(after)) {
+            onIdentityChanged(source, after, wasVerified, sentAt, now)
+        }
+    }
+
+    /**
+     * [source]'s identity key changed to [newKey]. A contact the user never verified keeps working (the new key is
+     * accepted, as Signal does); a verified one stays flagged until the user accepts. Either way the conversation —
+     * only an existing one, a notice never creates a chat — gets the change notice at [sentAt], so it sorts just
+     * above the message that brought the new key. The notice carries NO envelope guid: the content row (or
+     * recordProcessed) records it, and a guid recorded here would make that insert a duplicate.
+     */
+    private fun onIdentityChanged(
+        source: String,
+        newKey: ByteArray,
+        wasVerified: Boolean,
+        sentAt: Long,
+        now: Long,
+    ) {
+        logger?.info(TAG, "identity_changed")
+        if (!wasVerified) identities.acceptIdentity(source, newKey)
+        val conversation = messages.findDirectConversation(source) ?: return
+        val notice =
+            MessageRow(
+                id = UUID.randomUUID().toString(),
+                conversationId = conversation.id,
+                senderAci = source,
+                sentAt = sentAt,
+                receivedAt = now,
+                kind = MessageKind.SafetyNumberChange,
+            )
+        messages.insertMessage(notice, incoming = false)
     }
 
     private fun onAttachment(
@@ -376,4 +438,18 @@ class MessageReceiver(
         const val PRIMARY_DEVICE_ID = 1
         const val MILLIS_PER_SECOND = 1000L
     }
+}
+
+/** When the content says it was sent, so a change notice sorts with it; else [envelopeTimestamp] or [now]. */
+private fun Content.sentAt(
+    envelopeTimestamp: Long,
+    now: Long,
+): Long = when (this) {
+    is Content.Text -> timestamp
+    is Content.TimerUpdate -> timestamp
+    is Content.SentSync -> timestamp
+    is Content.Attachment -> timestamp
+    is Content.Typing -> now
+    is Content.Receipt -> now
+    is Content.Unsupported -> envelopeTimestamp
 }

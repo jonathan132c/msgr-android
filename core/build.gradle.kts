@@ -70,6 +70,11 @@ tasks.test {
     val contentSchema = rootProject.file("docs/content-schema.md")
     inputs.file(contentSchema)
     systemProperty("msgr.contentSchema", contentSchema.path)
+    // SafetyNumberVectorsTest (MSGR-2.6-ANDROID) checks the safety-number vectors in docs/safety-number.md, the
+    // contract iOS reproduces; an input for the same reason.
+    val safetyNumber = rootProject.file("docs/safety-number.md")
+    inputs.file(safetyNumber)
+    systemProperty("msgr.safetyNumber", safetyNumber.path)
 }
 
 // Coverage includes every compiled production class, including classes no test loads.

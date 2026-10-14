@@ -80,6 +80,7 @@ class LiveCrossPlatformTest {
         val sender = MessageSender(protocol, http)
         val receiver = MessageReceiver(
             protocol,
+            protocol,
             messages,
             sender,
             TypingState(clock),
@@ -131,6 +132,7 @@ class LiveCrossPlatformTest {
         val messages = InMemoryMessageStore()
         val sender = MessageSender(protocol, http)
         val receiver = MessageReceiver(
+            protocol,
             protocol,
             messages,
             sender,

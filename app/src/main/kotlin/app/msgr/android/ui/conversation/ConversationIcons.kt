@@ -91,6 +91,26 @@ internal object ConversationIcons {
     /** Composer: send (not on the artboard; replaces the mic while the field has text). */
     val send: ImageVector = stroke("send", MsgrDimens.conversationGlyphSize, SEND_STROKE, "M5 12h14M13 6l6 6-6 6")
 
+    /** Safety numbers (MSGR-2.6-ANDROID): the shield on the change notice and the accept gate. */
+    val safetyNumber: ImageVector =
+        stroke(
+            "safetyNumber",
+            MsgrDimens.timerGlyphSize,
+            STROKE,
+            "M12 3l7 3v5c0 4.5-3 8.5-7 10c-4-1.5-7-5.5-7-10V6l7-3z",
+            "M9 12l2 2 4-4",
+        )
+
+    /** Safety numbers (MSGR-2.6-ANDROID): the same shield with a cross, for a scan that does not match. */
+    val safetyNumberMismatch: ImageVector =
+        stroke(
+            "safetyNumberMismatch",
+            MsgrDimens.timerGlyphSize,
+            STROKE,
+            "M12 3l7 3v5c0 4.5-3 8.5-7 10c-4-1.5-7-5.5-7-10V6l7-3z",
+            "M9.5 9.5l5 5M14.5 9.5l-5 5",
+        )
+
     /** Reply chip: cancel. */
     val close: ImageVector = stroke("close", MsgrDimens.pinGlyphSize, STROKE, "M6 6l12 12M18 6L6 18")
 

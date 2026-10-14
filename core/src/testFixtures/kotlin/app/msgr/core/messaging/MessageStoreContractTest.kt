@@ -140,6 +140,38 @@ abstract class MessageStoreContractTest {
         check(after.unreadCount == 1) { "unread count ${after.unreadCount}" }
     }
 
+    /**
+     * MSGR-2.6-ANDROID: the safety-number change notice round-trips its kind, sorts above a message with the same
+     * sentAt that was inserted after it, and is neither the preview nor unread.
+     */
+    @Test
+    open fun aSafetyNumberChangeNoticeRoundTripsAndIsNeitherPreviewNorUnread() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        store.insertMessage(incoming(conversation.id, T0 + 100), incoming = true)
+        val before = checkNotNull(store.conversation(conversation.id))
+        val notice =
+            MessageRow(
+                id = "notice",
+                conversationId = conversation.id,
+                senderAci = PEER,
+                sentAt = T0 + 200,
+                receivedAt = T0 + 201,
+                kind = MessageKind.SafetyNumberChange,
+            )
+
+        check(store.insertMessage(notice, incoming = false)) { "the notice was refused" }
+        store.insertMessage(incoming(conversation.id, T0 + 200), incoming = true)
+
+        val read = store.message("notice")
+        check(read?.kind == MessageKind.SafetyNumberChange && read.body == null) { "notice read back as $read" }
+        val order = store.messages(conversation.id).map { it.id }
+        check(order == listOf("in-${T0 + 100}", "notice", "in-${T0 + 200}")) { "order is $order" }
+        val after = checkNotNull(store.conversation(conversation.id))
+        check(after.previewText == "in ${T0 + 200}") { "preview is '${after.previewText}'" }
+        check(after.unreadCount == before.unreadCount + 1) { "unread ${before.unreadCount} -> ${after.unreadCount}" }
+    }
+
     @Test
     open fun messagesComeBackOldestFirst() {
         val store = newStore()

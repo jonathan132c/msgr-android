@@ -112,7 +112,18 @@ object MsgrMigrations {
             )
         }
 
+    /**
+     * 0007 (MSGR-2.6-ANDROID): whether the user marked a remote identity key as verified by comparing safety numbers.
+     * Every row starts unverified. Any rewrite of the row for a new or changed key (INSERT OR REPLACE without this
+     * column) resets it to 0, which is how a key change clears the flag; confirming the SAME key leaves it alone.
+     * Numbered after 0006 (attachments), which shipped first.
+     */
+    val IDENTITY_VERIFIED =
+        Migration(7) { db ->
+            db.execSQL("ALTER TABLE identities ADD COLUMN verified INTEGER NOT NULL DEFAULT 0")
+        }
+
     /** Every migration, in order; what the app's database opens with. */
     val ALL: List<Migration> =
-        listOf(PROTOCOL_STORES, CONVERSATIONS, SETTINGS, MESSAGES, PROCESSED_ENVELOPES, ATTACHMENTS)
+        listOf(PROTOCOL_STORES, CONVERSATIONS, SETTINGS, MESSAGES, PROCESSED_ENVELOPES, ATTACHMENTS, IDENTITY_VERIFIED)
 }

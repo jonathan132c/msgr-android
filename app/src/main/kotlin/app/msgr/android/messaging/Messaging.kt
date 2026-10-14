@@ -32,6 +32,9 @@ import app.msgr.core.messaging.SendResult
 import app.msgr.core.messaging.SettingsMessagingPrefs
 import app.msgr.core.messaging.TypingSender
 import app.msgr.core.messaging.TypingState
+import app.msgr.core.safety.SafetyNumber
+import app.msgr.core.safety.SafetyNumbers
+import app.msgr.core.store.IdentityVerificationStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -46,6 +49,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.signal.libsignal.protocol.SignalProtocolAddress
+import org.signal.libsignal.protocol.state.SignalProtocolStore
 
 /**
  * The process-wide messaging runtime (MSGR-3.6-ANDROID): :core's MessageSender, MessageReceiver, Outbox and typing
@@ -116,7 +121,10 @@ object Messaging {
         MsgrHttp.setAuthHeaderSupplier { credentials.load()?.basicAuthHeader() }
         // withStore adopts the identity into key_meta first; the store stays valid past the block (it wraps the
         // process-wide database), and the hopping proxy runs each later call back on the dispatcher.
-        val protocol = dbHoppingStore(db.withStore { it }, MsgrDb.dispatcher)
+        val protocolStore = db.withStore { it }
+        val protocol = dbHoppingStore(protocolStore, MsgrDb.dispatcher)
+        // MSGR-2.6-ANDROID: the per-account verified/flagged view of the same store, hopped the same way.
+        val identities = dbHopping(IdentityVerificationStore::class.java, protocolStore, MsgrDb.dispatcher)
         val messages = dbHopping(MessageStore::class.java, db.messages, MsgrDb.dispatcher)
         // read_receipts / typing_indicators live in msgr.db's settings table (MSGR-3.8-ANDROID), written by the
         // Privacy screen; followed in a scope this runtime owns, so a replaced runtime stops following its database.
@@ -134,6 +142,7 @@ object Messaging {
         val receiver =
             MessageReceiver(
                 protocol,
+                identities,
                 messages,
                 sender,
                 typing,
@@ -158,6 +167,8 @@ object Messaging {
             selfAci = selfAci,
             settings = settings,
             settingsScope = settingsScope,
+            protocol = protocol,
+            identities = identities,
             messages = messages,
             sender = sender,
             receiver = receiver,
@@ -242,7 +253,9 @@ object Messaging {
  * each moves its work to IO under the protocol lock ([Messaging.protocolWork]), except [send]'s store-only enqueue.
  */
 // detekt LongParameterList: the runtime IS the wiring of these parts; [Messaging.get] is the only constructor call.
-// TooManyFunctions: each function is one messaging operation the screens call; attachments live in AttachmentRuntime.
+// detekt TooManyFunctions: it is the UI's one door to messaging (send, receive, typing, safety numbers); splitting it
+// would hand screens several objects that must share the same store, lock and lifetime. Attachments live in
+// AttachmentRuntime.
 @Suppress("LongParameterList", "TooManyFunctions")
 class MessagingRuntime internal constructor(
     internal val db: MsgrDb,
@@ -250,6 +263,8 @@ class MessagingRuntime internal constructor(
     val selfAci: String,
     private val settings: MessagingPrefs,
     private val settingsScope: CoroutineScope,
+    private val protocol: SignalProtocolStore,
+    private val identities: IdentityVerificationStore,
     private val messages: MessageStore,
     private val sender: MessageSender,
     private val receiver: MessageReceiver,
@@ -271,13 +286,21 @@ class MessagingRuntime internal constructor(
      * Stores [body] as an outgoing message of [conversation] (status sending) and wakes the outbox to schedule it.
      * The store write does not take the protocol lock ([Messaging.storeWork], MSGR-11.18-ANDROID), so it never waits
      * behind a typing, receipt or outbox send that is still on the network.
+     *
+     * Returns null, enqueuing nothing, while the peer's safety number changed and the user has not accepted it
+     * (MSGR-2.6-ANDROID): the conversation screen hides the composer then, and this is the second gate behind it.
      */
     suspend fun send(
         context: Context,
         conversation: ConversationRow,
         body: String,
         quote: Quote?,
-    ): MessageRow {
+    ): MessageRow? {
+        val peer = conversation.peerAci
+        if (peer != null && isSafetyNumberChanged(peer)) {
+            MsgrLogger.warn(TAG, "send_refused_identity_changed")
+            return null
+        }
         val row = Messaging.storeWork { outbox.enqueue(conversation.id, body, quote) }
         typingSender.onSent(conversation)
         OutboxRunner.start(context)
@@ -343,6 +366,47 @@ class MessagingRuntime internal constructor(
     /** Stops following the settings table; called when [Messaging.get] replaces this runtime. */
     internal fun close() = settingsScope.cancel()
 
+    /**
+     * The safety number between this device and [peerAci] (MSGR-2.6-ANDROID), computed from this device's identity
+     * key and the peer's primary-device key on record; null when there is no key on record (never messaged) or the
+     * aci is not a UUID. 5200 SHA-512 iterations, so it runs on IO, never the caller's thread.
+     */
+    suspend fun safetyNumber(peerAci: String): PeerSafetyNumber? = Messaging.storeWork {
+        val peerKey = protocol.getIdentity(SignalProtocolAddress(peerAci, PRIMARY_DEVICE_ID)) ?: return@storeWork null
+        val number =
+            try {
+                SafetyNumbers.compute(selfAci, protocol.identityKeyPair.publicKey, peerAci, peerKey)
+            } catch (_: IllegalArgumentException) {
+                MsgrLogger.warn(TAG, "safety_number_unavailable")
+                return@storeWork null
+            }
+        PeerSafetyNumber(number, peerKey.serialize(), identities.isVerified(peerAci))
+    }
+
+    /** True when the user marked [peerAci]'s safety number as verified. */
+    suspend fun isVerified(peerAci: String): Boolean = Messaging.storeWork { identities.isVerified(peerAci) }
+
+    /** True while [peerAci]'s key changed and the user has not accepted it: sending is blocked. */
+    suspend fun isSafetyNumberChanged(peerAci: String): Boolean = Messaging.storeWork { identities.isFlagged(peerAci) }
+
+    /**
+     * Marks [peerAci] verified (or not) for [identityKey] — the key the safety-number screen computed from; refused
+     * (false) when the key on record is no longer that one. The chat list and header re-read either way.
+     */
+    suspend fun setVerified(
+        peerAci: String,
+        identityKey: ByteArray,
+        verified: Boolean,
+    ): Boolean = Messaging.storeWork { identities.setVerified(peerAci, identityKey, verified) }
+        .also { conversations.notifyChanged() }
+
+    /** "Accept new safety number": [peerAci]'s changed key [identityKey] becomes trusted, and sending works again. */
+    suspend fun acceptNewSafetyNumber(
+        peerAci: String,
+        identityKey: ByteArray,
+    ): Boolean = Messaging.storeWork { identities.acceptIdentity(peerAci, identityKey) }
+        .also { conversations.notifyChanged() }
+
     /** True while [peerAci]'s last typing "started" is under 10 s old. */
     fun isTyping(peerAci: String): Boolean = typing.isTyping(peerAci)
 
@@ -351,5 +415,20 @@ class MessagingRuntime internal constructor(
 
     private companion object {
         const val TAG = "msgr.messaging"
+        const val PRIMARY_DEVICE_ID = 1
     }
+}
+
+/**
+ * What the safety-number screen shows for one peer: the [number], the peer's serialized identity key it was computed
+ * from (what "Mark as verified" and "Accept" must name, so a key that changed meanwhile is refused), and whether
+ * that key is [verified].
+ */
+class PeerSafetyNumber(
+    val number: SafetyNumber,
+    val peerKey: ByteArray,
+    val verified: Boolean,
+) {
+    /** Never prints the digits or the key. */
+    override fun toString(): String = "PeerSafetyNumber(verified=$verified)"
 }

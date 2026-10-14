@@ -25,6 +25,11 @@ data class ConversationUiState(
     val pinned: PinnedBanner? = null,
     val messages: List<MessageRow> = emptyList(),
     val peerTyping: Boolean = false,
+    /**
+     * The peer's identity key changed after the user verified it, and the user has not accepted the new one
+     * (MSGR-2.6-ANDROID): the composer gives way to the "Accept new safety number" gate.
+     */
+    val safetyNumberChanged: Boolean = false,
     /** Voice-note playback (MSGR-5.4-ANDROID): which note is loaded, whether it plays, and the speed. */
     val voice: VoicePlayback = VoicePlayback(),
     /** The view-once message whose full-screen viewer is open, or null. */
@@ -150,4 +155,10 @@ interface ConversationActions {
      * screen holds a bounded window of the history, not all of it). A no-op by default.
      */
     fun onReachedOldest() = Unit
+
+    /** The header's name was tapped: open the "Verify safety number" screen (MSGR-2.6-ANDROID). A no-op by default. */
+    fun onOpenSafetyNumber() = Unit
+
+    /** "Accept new safety number" on the gate: trust the peer's new key so sending works again. A no-op by default. */
+    fun onAcceptSafetyNumber() = Unit
 }

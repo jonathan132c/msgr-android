@@ -102,6 +102,9 @@ class SqlMessageStoreContractTest : MessageStoreContractTest() {
     override fun pruneDeletesOnlyRowsOlderThanTheCutoff() = super.pruneDeletesOnlyRowsOlderThanTheCutoff()
 
     @Test
+    override fun aSafetyNumberChangeNoticeRoundTripsAndIsNeitherPreviewNorUnread() = super.aSafetyNumberChangeNoticeRoundTripsAndIsNeitherPreviewNorUnread()
+
+    @Test
     override fun attachmentsArePersistedWithTheirRowInPointerOrder() = super.attachmentsArePersistedWithTheirRowInPointerOrder()
 
     @Test

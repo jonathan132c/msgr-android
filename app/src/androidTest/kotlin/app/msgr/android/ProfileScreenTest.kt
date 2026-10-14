@@ -80,6 +80,27 @@ class ProfileScreenTest {
     }
 
     @Test
+    fun whileLoadingNothingIsEditableAndSaveIsOff() {
+        compose.setContent { MsgrTheme { ProfileScreen(ProfileUiState("", "", loading = true), actions) } }
+
+        compose.onNode(hasTestTag(ProfileTags.LOADING)).assertExists()
+        compose.onNode(hasTestTag(ProfileTags.NAME)).assertIsNotEnabled()
+        compose.onNode(hasTestTag(ProfileTags.ABOUT)).assertIsNotEnabled()
+        compose.onNode(hasTestTag(ProfileTags.SAVE)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun aFailedLoadSaysSoAndSaveIsOff() {
+        val failed = ProfileUiState("", "", notice = "Could not load your profile.", unavailable = true)
+        compose.setContent { MsgrTheme { ProfileScreen(failed, actions) } }
+
+        compose.onNode(hasTestTag(ProfileTags.NOTICE)).assertExists()
+        compose.onNode(hasTestTag(ProfileTags.LOADING)).assertDoesNotExist()
+        compose.onNode(hasTestTag(ProfileTags.NAME)).assertIsNotEnabled()
+        compose.onNode(hasTestTag(ProfileTags.SAVE)).assertIsNotEnabled()
+    }
+
+    @Test
     fun theIntroSaysTheNumberIsNeverInTheProfile() {
         compose.setContent { MsgrTheme { ProfileScreen(ProfileUiState("Ada", ""), actions) } }
 

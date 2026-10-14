@@ -35,8 +35,10 @@ import java.io.IOException
  * Settings → Profile wired to the messaging runtime (MSGR-2.8-ANDROID): it loads the published profile from msgr.db
  * and the cached avatar, takes a photo from the system picker (no storage permission) through [AvatarImage] —
  * re-encoded, location-free, small enough to encrypt under 1 MiB — and Save encrypts and publishes on [io] through
- * ProfilePublisher, which records the profile locally only after the server accepted it. The screen shows the user's
- * own data, so it is always FLAG_SECURE; nothing typed is saveable state and only constant event names are logged.
+ * ProfilePublisher, which records the profile locally only after the server accepted it. Nothing is editable until
+ * the load finished, so it can never overwrite typed text; a failed load says so and leaves Save off rather than
+ * letting it do nothing (MSGR-11.24-ANDROID). The screen shows the user's own data, so it is always FLAG_SECURE;
+ * nothing typed is saveable state and only constant event names are logged.
  */
 @Composable
 fun ProfileRoute(
@@ -53,13 +55,21 @@ fun ProfileRoute(
     var change by remember { mutableStateOf<AvatarChange>(AvatarChange.Keep) }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<Int?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var unavailable by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        val loaded = load(context, io) ?: return@LaunchedEffect
-        runtime = loaded.runtime
-        name = loaded.name
-        about = loaded.about
-        avatar = loaded.avatar
+        val loaded = load(context, io)
+        if (loaded == null) {
+            unavailable = true
+            notice = R.string.profile_load_failed
+        } else {
+            runtime = loaded.runtime
+            name = loaded.name
+            about = loaded.about
+            avatar = loaded.avatar
+        }
+        loading = false
     }
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -101,7 +111,12 @@ fun ProfileRoute(
             }
 
             override fun onSave() {
-                val target = runtime ?: return
+                val target = runtime
+                if (target == null) {
+                    // Save is off until a load succeeded; should a tap still land, say why rather than doing nothing.
+                    notice = if (loading) R.string.profile_loading else R.string.profile_load_failed
+                    return
+                }
                 if (busy) return
                 busy = true
                 notice = null
@@ -115,7 +130,16 @@ fun ProfileRoute(
             }
         }
     ProfileScreen(
-        state = ProfileUiState(name, about, avatar, busy, notice?.let { stringResource(it) }),
+        state =
+        ProfileUiState(
+            name = name,
+            about = about,
+            avatar = avatar,
+            busy = busy,
+            notice = notice?.let { stringResource(it) },
+            loading = loading,
+            unavailable = unavailable,
+        ),
         actions = actions,
     )
 }

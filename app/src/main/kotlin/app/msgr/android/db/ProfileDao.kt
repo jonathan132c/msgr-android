@@ -9,6 +9,7 @@ import app.msgr.core.profile.ProfileStore
 import app.msgr.core.profile.SelfProfile
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
@@ -32,6 +33,9 @@ class ProfileDao internal constructor(
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ProfileStore {
     private val version = MutableStateFlow(0L)
+
+    /** How many writes this DAO has announced; tests pin that a batch announces once (MSGR-11.24-ANDROID). */
+    internal val writes: StateFlow<Long> get() = version
 
     /** This account's published profile, re-read after every write (the Profile screen). */
     val self: Flow<SelfProfile?> = version.map { withContext(MsgrDb.dispatcher) { selfProfile() } }
@@ -147,10 +151,43 @@ class ProfileDao internal constructor(
         username: String,
     ) = withContext(MsgrDb.dispatcher) { recordUsername(aci, username) }
 
-    /** [recordDiscovered] for a whole discovery run, from any thread. */
-    suspend fun recordDiscoveredAsync(found: List<Pair<String, String>>) = withContext(MsgrDb.dispatcher) {
-        val now = clock()
-        found.forEach { (aci, e164) -> recordDiscovered(aci, e164, now) }
+    /**
+     * [recordDiscovered] for a whole discovery run, from any thread (MSGR-11.24-ANDROID): every row and the titles they
+     * give the direct conversations commit in ONE transaction — a crash or a failure mid-run leaves none of it, and a
+     * hundred matches are one commit, not a hundred on the single-writer dispatcher — then [version] and the chat list
+     * are bumped once each. Returns each recorded account's title ([ContactTitle]: name, then username, then number),
+     * which Find contacts shows for the match.
+     */
+    suspend fun recordDiscoveredAsync(found: List<Pair<String, String>>): Map<String, String> {
+        // A block body: ktlint would fold an expression body past detekt's 120-column limit.
+        val titles = withContext(MsgrDb.dispatcher) { recordDiscoveredNow(found, clock()) }
+        return titles
+    }
+
+    /** [recordDiscoveredAsync]'s body; call on [MsgrDb.dispatcher]. */
+    internal fun recordDiscoveredNow(
+        found: List<Pair<String, String>>,
+        at: Long,
+    ): Map<String, String> {
+        if (found.isEmpty()) return emptyMap()
+        val titles = LinkedHashMap<String, String>()
+        sql.beginTransaction()
+        try {
+            found.forEach { (aci, e164) ->
+                ensureRow(aci)
+                sql.execSQL(
+                    "UPDATE contacts SET e164 = ?, discovered_at = ? WHERE aci = ?",
+                    arrayOf<Any?>(e164, at, aci),
+                )
+                contact(aci)?.let { titles[aci] = it.title }
+            }
+            conversations.retitleDirectsNow(titles)
+            sql.setTransactionSuccessful()
+        } finally {
+            sql.endTransaction()
+        }
+        changed()
+        return titles
     }
 
     /** This account's published profile, from any thread. */

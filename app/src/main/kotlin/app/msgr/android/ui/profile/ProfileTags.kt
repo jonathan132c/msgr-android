@@ -9,6 +9,7 @@ object ProfileTags {
     const val AVATAR = "profile.avatar"
     const val SAVE = "profile.save"
     const val NOTICE = "profile.notice"
+    const val LOADING = "profile.loading"
 
     /** The Settings tab's "Profile" row. */
     const val SETTINGS_PROFILE_ROW = "settings.profile"

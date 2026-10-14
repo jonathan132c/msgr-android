@@ -46,13 +46,19 @@ import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.profile.ProfileCipher
 import app.msgr.core.profile.ProfileField
 
-/** Everything the Profile screen shows; [avatar] is the decoded photo (picked or cached), null for initials. */
+/**
+ * Everything the Profile screen shows; [avatar] is the decoded photo (picked or cached), null for initials. [loading]
+ * is true until the published profile has been read, and [unavailable] when it could not be (MSGR-11.24-ANDROID): in
+ * both nothing is editable — so a late load never overwrites typed text — and Save is off.
+ */
 data class ProfileUiState(
     val name: String,
     val about: String,
     val avatar: ImageBitmap? = null,
     val busy: Boolean = false,
     val notice: String? = null,
+    val loading: Boolean = false,
+    val unavailable: Boolean = false,
 ) {
     /** True when the name fits its encrypted bucket. */
     val nameFits: Boolean get() = ProfileCipher.fits(ProfileField.Name, name)
@@ -60,8 +66,17 @@ data class ProfileUiState(
     /** True when the about text fits its encrypted bucket. */
     val aboutFits: Boolean get() = ProfileCipher.fits(ProfileField.About, about)
 
+    /** True when the fields and the photo actions take input: the profile loaded. */
+    val editable: Boolean get() = !loading && !unavailable
+
+    /** True when Save does something: loaded, not saving, and a name that fits with an about text that fits. */
+    val canSave: Boolean get() = editable && !busy && name.isNotBlank() && nameFits && aboutFits
+
     /** Flags only: the name and about text never reach a log line. */
-    override fun toString(): String = "ProfileUiState(busy=$busy, avatar=${avatar != null})"
+    override fun toString(): String {
+        val flags = "busy=$busy, loading=$loading, unavailable=$unavailable"
+        return "ProfileUiState($flags, avatar=${avatar != null})"
+    }
 }
 
 /** The user's actions on the Profile screen. */
@@ -110,6 +125,7 @@ fun ProfileScreen(
             verticalArrangement = Arrangement.spacedBy(MsgrDimens.formSpacing),
         ) {
             Text(text = stringResource(R.string.profile_intro), style = MsgrTypography.body, color = MsgrColors.muted)
+            if (state.loading) Status(stringResource(R.string.profile_loading), ProfileTags.LOADING)
             Photo(state, actions)
             Field(
                 value = state.name,
@@ -117,6 +133,7 @@ fun ProfileScreen(
                 error = if (state.nameFits) null else stringResource(R.string.profile_name_too_long),
                 onValueChange = actions::onName,
                 tag = ProfileTags.NAME,
+                enabled = state.editable,
             )
             Field(
                 value = state.about,
@@ -124,18 +141,12 @@ fun ProfileScreen(
                 error = if (state.aboutFits) null else stringResource(R.string.profile_about_too_long),
                 onValueChange = actions::onAbout,
                 tag = ProfileTags.ABOUT,
+                enabled = state.editable,
             )
-            state.notice?.let {
-                Text(
-                    text = it,
-                    style = MsgrTypography.caption,
-                    color = MsgrColors.muted,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag(ProfileTags.NOTICE),
-                )
-            }
+            state.notice?.let { Status(it, ProfileTags.NOTICE) }
             Button(
                 onClick = actions::onSave,
-                enabled = !state.busy && state.name.isNotBlank() && state.nameFits && state.aboutFits,
+                enabled = state.canSave,
                 colors =
                 ButtonDefaults.buttonColors(containerColor = MsgrColors.accent, contentColor = MsgrColors.onAccent),
                 modifier = Modifier.fillMaxWidth().heightIn(min = MinTouchTarget).testTag(ProfileTags.SAVE),
@@ -144,6 +155,20 @@ fun ProfileScreen(
             }
         }
     }
+}
+
+/** A caption screen readers announce: the loading line and the save / load notice. */
+@Composable
+private fun Status(
+    text: String,
+    tag: String,
+) {
+    Text(
+        text = text,
+        style = MsgrTypography.caption,
+        color = MsgrColors.muted,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag(tag),
+    )
 }
 
 @Composable
@@ -182,11 +207,19 @@ private fun Photo(
             }
         }
         Column {
-            TextButton(onClick = actions::onChoosePhoto, modifier = Modifier.heightIn(min = MinTouchTarget)) {
-                PhotoAction(R.string.profile_photo_choose, MsgrColors.accent)
+            TextButton(
+                onClick = actions::onChoosePhoto,
+                enabled = state.editable,
+                modifier = Modifier.heightIn(min = MinTouchTarget),
+            ) {
+                PhotoAction(R.string.profile_photo_choose, if (state.editable) MsgrColors.accent else MsgrColors.muted)
             }
             if (state.avatar != null) {
-                TextButton(onClick = actions::onRemovePhoto, modifier = Modifier.heightIn(min = MinTouchTarget)) {
+                TextButton(
+                    onClick = actions::onRemovePhoto,
+                    enabled = state.editable,
+                    modifier = Modifier.heightIn(min = MinTouchTarget),
+                ) {
                     PhotoAction(R.string.profile_photo_remove, MsgrColors.muted)
                 }
             }
@@ -211,11 +244,13 @@ private fun Field(
     error: String?,
     onValueChange: (String) -> Unit,
     tag: String,
+    enabled: Boolean,
 ) {
     Column {
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
+            enabled = enabled,
             label = { Text(label) },
             isError = error != null,
             textStyle = MsgrTypography.body,

@@ -6,6 +6,8 @@ object FindContactsTags {
     const val BACK = "findContacts.back"
     const val ALLOW = "findContacts.allow"
     const val PROGRESS = "findContacts.progress"
+    const val RETRY = "findContacts.retry"
+    const val OPEN_SETTINGS = "findContacts.openSettings"
 
     /** A match row's tag: its account id. */
     fun match(aci: String): String = "findContacts.match.$aci"

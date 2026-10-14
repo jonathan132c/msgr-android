@@ -426,6 +426,20 @@ class MessagingRuntime internal constructor(
         PeerSafetyNumber(number, peerKey.serialize(), identities.isVerified(peerAci))
     }
 
+    /**
+     * The unaccepted key change of [peerAci], or null when no row of [peerAci] is flagged (MSGR-11.23-ANDROID): the
+     * flag and the primary-device key Accept names, read in ONE block on msgr.db's single-writer dispatcher, so a
+     * decrypt that rewrites the identity row cannot land between them and hand Accept a key the gate was not raised
+     * for. Read without [safetyNumber]'s 5200 SHA-512 iterations — Accept needs the key, not the number.
+     */
+    suspend fun pendingKeyChange(peerAci: String): PeerKeyChange? = db.withStore { store ->
+        if (store.isFlagged(peerAci)) {
+            PeerKeyChange(store.getIdentity(SignalProtocolAddress(peerAci, PRIMARY_DEVICE_ID))?.serialize())
+        } else {
+            null
+        }
+    }
+
     /** True when the user marked [peerAci]'s safety number as verified. */
     suspend fun isVerified(peerAci: String): Boolean = Messaging.storeWork { identities.isVerified(peerAci) }
 
@@ -460,6 +474,17 @@ class MessagingRuntime internal constructor(
         const val TAG = "msgr.messaging"
         const val PRIMARY_DEVICE_ID = 1
     }
+}
+
+/**
+ * A flagged key change of a peer (MSGR-11.23-ANDROID): [key] is the serialized primary-device key on record when the
+ * flag was read — what "Accept new safety number" names — or null when that row has no key.
+ */
+class PeerKeyChange(
+    val key: ByteArray?,
+) {
+    /** Never prints the key. */
+    override fun toString(): String = "PeerKeyChange"
 }
 
 /**

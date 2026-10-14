@@ -255,6 +255,8 @@
     <string name="safety_number_back">Back to chat</string>
     <string name="safety_number_open">Verify safety number</string>
     <string name="safety_number_intro">Compare these numbers with %1$s, in person or on a call, or scan their code. If they match, no one is between you.</string>
+    <string name="safety_number_loading">Computing safety number</string>
+    <string name="safety_number_unavailable">No safety number yet. Exchange a message with this person first, then compare.</string>
     <string name="safety_number_qr">Your safety number code</string>
     <string name="safety_number_scan">Scan</string>
     <string name="safety_number_scan_cancel">Cancel</string>

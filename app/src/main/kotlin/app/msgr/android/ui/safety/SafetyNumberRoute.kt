@@ -50,14 +50,18 @@ fun SafetyNumberRoute(
     val peer = conversation?.peerAci
     // Bumped after the switch writes, so the number and flag are re-read from the store.
     var version by remember(conversationId) { mutableIntStateOf(0) }
-    val info by produceState<PeerSafetyNumber?>(null, runtime, peer, version, conversation?.verified) {
+    // Loading until the read finishes, then the number or Unavailable (MSGR-11.23-ANDROID): no key on record and a
+    // still-running computation no longer both render blank. A re-read keeps the last value until it lands.
+    val verifiedRow = conversation?.verified
+    val load by produceState<SafetyNumberLoad>(SafetyNumberLoad.Loading, runtime, peer, version, verifiedRow) {
         val ready = runtime
-        value = if (ready != null && peer != null) {
-            Messaging.guarded("safety_number_failed") { ready.safetyNumber(peer) }
-        } else {
-            null
+        if (ready != null && peer != null) {
+            value =
+                Messaging.guarded("safety_number_failed") { ready.safetyNumber(peer) }
+                    ?.let(SafetyNumberLoad::Ready) ?: SafetyNumberLoad.Unavailable
         }
     }
+    val info = (load as? SafetyNumberLoad.Ready)?.info
     var scan by remember(conversationId) { mutableStateOf(ScanState.Idle) }
     val scope = rememberCoroutineScope()
     val back = onBack
@@ -93,6 +97,12 @@ fun SafetyNumberRoute(
             qrPayload = info?.number?.qrPayload,
             verified = info?.verified == true,
             scan = scan,
+            availability =
+            when (load) {
+                SafetyNumberLoad.Loading -> SafetyNumberAvailability.Loading
+                SafetyNumberLoad.Unavailable -> SafetyNumberAvailability.Unavailable
+                is SafetyNumberLoad.Ready -> SafetyNumberAvailability.Ready
+            },
         ),
         actions = actions,
         scanner = {
@@ -106,4 +116,16 @@ fun SafetyNumberRoute(
             }
         },
     )
+}
+
+/** The route's read of the peer's safety number: still running, none to show, or [Ready] with it. */
+private sealed interface SafetyNumberLoad {
+    data object Loading : SafetyNumberLoad
+
+    data object Unavailable : SafetyNumberLoad
+
+    /** Not a data class: [PeerSafetyNumber] already redacts its toString, and equality by identity is enough. */
+    class Ready(
+        val info: PeerSafetyNumber,
+    ) : SafetyNumberLoad
 }

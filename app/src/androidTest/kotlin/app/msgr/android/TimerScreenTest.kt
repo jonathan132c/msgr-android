@@ -297,6 +297,9 @@ class TimerRouteTest {
             compose.onNode(hasContentDescription("Back to conversation")).performClick()
 
             compose.awaitNode(hasText("Disappears after 1 week"))
+            // The header (conversation row) and the "You set …" row (messages query) are separate flows; the header
+            // landing first says nothing about the list, so wait on the system row's own node before scrolling to it.
+            compose.awaitNode(hasText("You set disappearing messages to 1 week"))
             compose.onNodeWithTag(ConversationTags.LIST).performScrollToNode(hasText("You set disappearing messages to 1 week"))
             compose.onNode(hasText("You set disappearing messages to 1 week")).assertIsDisplayed()
             val stored = storedConversations().single { it.id == "mara" }.expireTimerSeconds

@@ -126,6 +126,10 @@ class GroupInfoScreenTest {
     fun theSeededGroupShowsEveryArtboardNodeAndEveryRowIsAtLeast44dp() {
         show()
 
+        // The header is the list's first item: on a short screen it is disposed once the list scrolls further down,
+        // so its 44dp floor is checked before any scroll.
+        compose.onNodeWithTag(GroupInfoTags.BACK).assertHeightIsAtLeast(44.dp)
+        compose.onNodeWithTag(GroupInfoTags.EDIT).assertHeightIsAtLeast(44.dp)
         compose.onNode(hasText("Tenants Union")).assertExists()
         compose.onNode(hasText("248 members · Building updates and meeting notes")).assertExists()
         listOf("Call", "Mentions", "Search", "Poll").forEach { compose.onNode(hasText(it)).assertExists() }
@@ -138,8 +142,13 @@ class GroupInfoScreenTest {
                 "Invite link",
                 "Disappearing messages",
             )
-        rows.forEach { compose.onNode(hasText(it)).assertExists() }
+        rows.forEach {
+            compose.onNodeWithTag(GroupInfoTags.ROOT).performScrollToNode(hasText(it))
+            compose.onNode(hasText(it)).assertExists()
+        }
+        scrollTo(GroupInfoTags.INVITE_LINK)
         compose.onNode(hasText("Admin approval on")).assertExists()
+        scrollTo(GroupInfoTags.DISAPPEARING)
         compose.onNode(hasText("4 weeks")).assertExists()
         scrollTo(GroupInfoTags.member(GroupFixture.INES))
         compose.onNode(hasTestTag(GroupInfoTags.member(GroupFixture.INES)) and hasText("Admin")).assertExists()
@@ -153,8 +162,6 @@ class GroupInfoScreenTest {
             scrollTo(tag)
             compose.onNodeWithTag(tag).assertHeightIsAtLeast(44.dp)
         }
-        compose.onNodeWithTag(GroupInfoTags.BACK).assertHeightIsAtLeast(44.dp)
-        compose.onNodeWithTag(GroupInfoTags.EDIT).assertHeightIsAtLeast(44.dp)
     }
 
     @Test

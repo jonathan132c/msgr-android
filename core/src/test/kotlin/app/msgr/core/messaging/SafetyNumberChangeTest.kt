@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.signal.libsignal.protocol.IdentityKeyPair
 import org.signal.libsignal.protocol.SignalProtocolAddress
 
 /**
@@ -99,6 +100,60 @@ class SafetyNumberChangeTest {
         )
         assertFalse(alice.protocol.isFlagged(BOB), "an unverified contact's new key was left blocking sends")
         assertEquals(SendResult.Sent, aliceSends(), "alice cannot send to an unverified contact after a key change")
+    }
+
+    /** bob writes from a NEW device id [deviceId] carrying [identity]; returns the envelopes alice got. */
+    private fun bobDeviceSends(
+        deviceId: Int,
+        identity: IdentityKeyPair,
+        body: String,
+    ): List<IncomingEnvelope> {
+        now += 60_000
+        val device = Party(BOB, relay, clock, deviceId = deviceId, identity = identity)
+        device.outbox.enqueue(device.messages.directConversation(ALICE, now).id, body)
+        device.outbox.runDue(now + Outbox.ATTEMPT_AT_MS.first())
+        return relay.drain(ALICE, 1)
+    }
+
+    @Test
+    fun `a verified contact on a new device id with a different key stores the notice`() {
+        val conversationId = converse()
+        val oldKey = checkNotNull(alice.protocol.getIdentity(bobAddress)).serialize()
+        assertTrue(alice.protocol.setVerified(BOB, oldKey, true), "alice could not verify bob's key on record")
+
+        val results = bobDeviceSends(2, IdentityKeyPair.generate(), "other device").map { alice.receiver.process(it) }
+
+        assertTrue(results.single() is ReceiveResult.Stored, "alice processed the new device's message as $results")
+        val newKey = checkNotNull(alice.protocol.getIdentity(SignalProtocolAddress(BOB, 2))).serialize()
+        assertNotEquals(oldKey.toList(), newKey.toList(), "the new device did not carry a different key")
+        assertEquals(
+            listOf(MessageKind.Text, MessageKind.Text, MessageKind.SafetyNumberChange, MessageKind.Text),
+            kinds(conversationId),
+            "alice's rows",
+        )
+        assertFalse(alice.protocol.isVerified(BOB), "verified survived a device with a different key")
+    }
+
+    @Test
+    fun `a new device id sharing the account key stores no notice`() {
+        val conversationId = converse()
+
+        bobDeviceSends(2, bob.protocol.identityKeyPair, "linked device").forEach { alice.receiver.process(it) }
+
+        assertEquals(
+            listOf(MessageKind.Text, MessageKind.Text, MessageKind.Text),
+            kinds(conversationId),
+            "alice's rows",
+        )
+    }
+
+    @Test
+    fun `a first message from a contact's non-primary device stores no notice`() {
+        val results = bobDeviceSends(2, IdentityKeyPair.generate(), "hello").map { alice.receiver.process(it) }
+
+        assertTrue(results.single() is ReceiveResult.Stored, "alice processed the first message as $results")
+        val conversation = checkNotNull(alice.messages.findDirectConversation(BOB))
+        assertEquals(listOf(MessageKind.Text), kinds(conversation.id), "trust on first use stays silent")
     }
 
     @Test

@@ -5,6 +5,12 @@ object SafetyNumberTags {
     const val ROOT = "safety.root"
     const val BACK = "safety.back"
 
+    /** The spinner shown while the number is computed (MSGR-11.23-ANDROID). */
+    const val LOADING = "safety.loading"
+
+    /** The explanation shown when there is no key on record, so no number yet (MSGR-11.23-ANDROID). */
+    const val UNAVAILABLE = "safety.unavailable"
+
     /** The 12 groups of 5 digits. */
     const val DIGITS = "safety.digits"
 

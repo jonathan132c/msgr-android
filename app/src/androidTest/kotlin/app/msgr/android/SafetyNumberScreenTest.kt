@@ -2,6 +2,8 @@ package app.msgr.android
 
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -10,8 +12,12 @@ import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.db.MsgrDb
+import app.msgr.android.ui.safety.SafetyNumberActions
+import app.msgr.android.ui.safety.SafetyNumberAvailability
 import app.msgr.android.ui.safety.SafetyNumberRoute
+import app.msgr.android.ui.safety.SafetyNumberScreen
 import app.msgr.android.ui.safety.SafetyNumberTags
+import app.msgr.android.ui.safety.SafetyNumberUiState
 import app.msgr.android.ui.theme.MsgrTheme
 import app.msgr.core.safety.SafetyNumbers
 import kotlinx.coroutines.runBlocking
@@ -78,18 +84,18 @@ class SafetyNumberScreenTest {
         MsgrDb.get(targetContext()).withStore { it.setVerified(ConversationFixture.MARA_ACI, mara.publicKey.serialize(), verified) }
     }
 
-    private fun show() {
+    private fun show(conversationId: String = "mara") {
         compose.setContent {
             MsgrTheme {
                 SafetyNumberRoute(
-                    conversationId = "mara",
+                    conversationId = conversationId,
                     onBack = {},
                     lifecycleOwner = ProcessLifecycleOwner.get(),
                     scanner = { onScanned -> scanned = onScanned },
                 )
             }
         }
-        compose.awaitNode(hasTestTag(SafetyNumberTags.DIGITS))
+        if (conversationId == "mara") compose.awaitNode(hasTestTag(SafetyNumberTags.DIGITS))
     }
 
     /** Taps Scan, waits for the viewfinder slot to be composed, and hands it [payload] as a read QR code. */
@@ -184,5 +190,54 @@ class SafetyNumberScreenTest {
 
         compose.waitUntil(ASYNC_TIMEOUT_MS) { isVerified() }
         compose.waitUntil(ASYNC_TIMEOUT_MS) { storedConversations().single().verified }
+    }
+
+    @Test
+    fun whileTheNumberIsComputedTheScreenShowsASpinnerNotABlank() {
+        // The stateless screen in its Loading state: the route's read is too fast to catch deterministically.
+        compose.setContent {
+            MsgrTheme {
+                SafetyNumberScreen(
+                    state = SafetyNumberUiState(title = "Mara Okafor", availability = SafetyNumberAvailability.Loading),
+                    actions = NoSafetyNumberActions,
+                    scanner = {},
+                )
+            }
+        }
+
+        compose.onNodeWithTag(SafetyNumberTags.LOADING).assertIsDisplayed()
+        compose.onNodeWithTag(SafetyNumberTags.UNAVAILABLE).assertDoesNotExist()
+        compose.onNodeWithTag(SafetyNumberTags.DIGITS).assertDoesNotExist()
+        compose.onNodeWithTag(SafetyNumberTags.SCAN).assertIsNotEnabled()
+    }
+
+    @Test
+    fun aPeerWithNoKeyOnRecordExplainsThereIsNoNumberYet() {
+        seedConversations(ConversationFixture.conversation(STRANGER).copy(peerAci = STRANGER_ACI))
+
+        show(STRANGER)
+
+        compose.awaitNode(hasTestTag(SafetyNumberTags.UNAVAILABLE))
+        compose.onNodeWithTag(SafetyNumberTags.LOADING).assertDoesNotExist()
+        compose.onNodeWithTag(SafetyNumberTags.DIGITS).assertDoesNotExist()
+        compose.onNodeWithTag(SafetyNumberTags.QR).assertDoesNotExist()
+        compose.onNodeWithTag(SafetyNumberTags.SCAN).assertIsNotEnabled()
+        compose.onNodeWithTag(SafetyNumberTags.VERIFIED_SWITCH).assertIsNotEnabled()
+    }
+
+    private object NoSafetyNumberActions : SafetyNumberActions {
+        override fun onBack() = Unit
+
+        override fun onScan() = Unit
+
+        override fun onCancelScan() = Unit
+
+        override fun onVerifiedChange(verified: Boolean) = Unit
+    }
+
+    private companion object {
+        /** A conversation whose peer never wrote: no identity key on record (MSGR-11.23-ANDROID). */
+        const val STRANGER = "stranger"
+        const val STRANGER_ACI = "00000000-0000-4000-8000-0000000000c3"
     }
 }

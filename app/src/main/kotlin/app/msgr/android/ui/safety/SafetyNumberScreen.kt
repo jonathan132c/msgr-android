@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -27,6 +28,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -55,8 +57,23 @@ enum class ScanState {
 }
 
 /**
- * Everything the screen shows: the peer's [title], the 12 digit [groups] (empty while computing or when there is no
- * key on record yet), the QR [qrPayload], whether the key is [verified], and the [scan] state.
+ * Whether there is a safety number to show (MSGR-11.23-ANDROID), so "still computing" and "no key on record" do not
+ * both render as a blank screen.
+ */
+enum class SafetyNumberAvailability {
+    /** The number is still being read and computed (5200 SHA-512 iterations). */
+    Loading,
+
+    /** No key on record for the peer (never messaged), or it could not be computed: there is no number yet. */
+    Unavailable,
+
+    /** The number is in [SafetyNumberUiState.groups] and [SafetyNumberUiState.qrPayload]. */
+    Ready,
+}
+
+/**
+ * Everything the screen shows: the peer's [title], whether a number is [availability], the 12 digit [groups], the
+ * QR [qrPayload], whether the key is [verified], and the [scan] state.
  */
 data class SafetyNumberUiState(
     val title: String,
@@ -64,9 +81,10 @@ data class SafetyNumberUiState(
     val qrPayload: String? = null,
     val verified: Boolean = false,
     val scan: ScanState = ScanState.Idle,
+    val availability: SafetyNumberAvailability = SafetyNumberAvailability.Ready,
 ) {
     /** Never prints the digits or the payload. */
-    override fun toString(): String = "SafetyNumberUiState(scan=$scan, verified=$verified)"
+    override fun toString(): String = "SafetyNumberUiState(availability=$availability, scan=$scan, verified=$verified)"
 }
 
 /** The screen's events; [SafetyNumberRoute] turns them into runtime calls. */
@@ -115,8 +133,14 @@ fun SafetyNumberScreen(
                 style = MsgrTypography.body,
                 color = MsgrColors.muted,
             )
-            if (state.groups.isNotEmpty()) Digits(state.groups)
-            state.qrPayload?.let { SafetyNumberQrCard(it) }
+            when (state.availability) {
+                SafetyNumberAvailability.Loading -> Loading()
+                SafetyNumberAvailability.Unavailable -> Unavailable()
+                SafetyNumberAvailability.Ready -> {
+                    if (state.groups.isNotEmpty()) Digits(state.groups)
+                    state.qrPayload?.let { SafetyNumberQrCard(it) }
+                }
+            }
             if (state.scan == ScanState.Scanning) {
                 // The viewfinder may be a refusal rationale or a camera error; Cancel is always the way back to Scan.
                 scanner()
@@ -169,6 +193,30 @@ private fun Header(onBack: () -> Unit) {
             modifier = Modifier.semantics { heading() },
         )
     }
+}
+
+/** While the number is computed: a spinner with a spoken label, never a blank screen (MSGR-11.23-ANDROID). */
+@Composable
+private fun Loading() {
+    val label = stringResource(R.string.safety_number_loading)
+    CircularProgressIndicator(
+        color = MsgrColors.accent,
+        modifier =
+        Modifier
+            .semantics { contentDescription = label }
+            .testTag(SafetyNumberTags.LOADING),
+    )
+}
+
+/** No key on record yet: say why there is nothing to compare, rather than show nothing (MSGR-11.23-ANDROID). */
+@Composable
+private fun Unavailable() {
+    Text(
+        text = stringResource(R.string.safety_number_unavailable),
+        style = MsgrTypography.bodyStrong,
+        color = MsgrColors.text,
+        modifier = Modifier.testTag(SafetyNumberTags.UNAVAILABLE),
+    )
 }
 
 /** 3 rows of 4 groups, each group 5 digits in the mono face, so two people can read them out side by side. */

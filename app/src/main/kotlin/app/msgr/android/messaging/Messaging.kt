@@ -426,6 +426,14 @@ class MessagingRuntime internal constructor(
         PeerSafetyNumber(number, peerKey.serialize(), identities.isVerified(peerAci))
     }
 
+    /**
+     * [peerAci]'s serialized primary-device key on record, or null (MSGR-11.23-ANDROID): what Accept names, read
+     * without [safetyNumber]'s 5200 SHA-512 iterations — Accept needs the key, not the number.
+     */
+    suspend fun peerIdentityKey(peerAci: String): ByteArray? = Messaging.storeWork {
+        protocol.getIdentity(SignalProtocolAddress(peerAci, PRIMARY_DEVICE_ID))?.serialize()
+    }
+
     /** True when the user marked [peerAci]'s safety number as verified. */
     suspend fun isVerified(peerAci: String): Boolean = Messaging.storeWork { identities.isVerified(peerAci) }
 

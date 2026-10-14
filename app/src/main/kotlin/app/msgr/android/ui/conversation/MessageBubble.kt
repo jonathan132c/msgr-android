@@ -146,16 +146,9 @@ private fun TimerRow(
     outgoing: Boolean,
     peerTitle: String,
 ) {
+    // :core's one sentence rule (MSGR-5.2-ANDROID), so the JVM tests pin exactly what this row shows.
     val seconds = message.body?.toIntOrNull() ?: 0
-    val label = ConversationFormat.timerLabel(seconds)
-    val name = ConversationFormat.firstName(peerTitle)
-    val text =
-        when {
-            seconds <= 0 && outgoing -> stringResource(R.string.conversation_timer_off_by_you)
-            seconds <= 0 -> stringResource(R.string.conversation_timer_off_by_peer, name)
-            outgoing -> stringResource(R.string.conversation_timer_set_by_you, label)
-            else -> stringResource(R.string.conversation_timer_set_by_peer, name, label)
-        }
+    val text = ConversationFormat.timerChange(seconds, if (outgoing) null else ConversationFormat.firstName(peerTitle))
     Row(
         modifier = Modifier.fillMaxWidth().testTag(ConversationTags.message(message.id)),
         horizontalArrangement = Arrangement.spacedBy(MsgrDimens.systemRowGap, Alignment.CenterHorizontally),

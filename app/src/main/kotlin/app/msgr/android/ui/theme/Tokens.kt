@@ -48,6 +48,14 @@ object MsgrColors {
 
     /** The dim behind the long-press message menu (MSGR-5.6-ANDROID): the background at 70 %. */
     val scrim = Color(0xB30F1315)
+
+    // Disappearing messages (MSGR-5.2-ANDROID, Timer artboard).
+
+    /** The selected timer row's background, a dark accent tint. */
+    val timerSelectedRow = Color(0xFF1F2A14)
+
+    /** An unselected timer option's radio ring. */
+    val radioRingOff = Color(0xFF4A565B)
 }
 
 /** Layout measurements from the design canvas (390-wide artboard); dp values, named for where they apply. */
@@ -351,6 +359,29 @@ object MsgrDimens {
 
     /** The request bar's three buttons: 8dp apart. */
     val requestBarGap = 8.dp
+
+    // Disappearing messages (MSGR-5.2-ANDROID, Timer artboard).
+
+    /** The Timer screen: 20dp side inset, 14dp between the intro, the option card and the explanation card. */
+    val timerScreenGap = 14.dp
+
+    /** The option card: 20dp corners; each option row 50dp tall with a 16dp inset, 1dp background-colored rule. */
+    val timerCardCorner = 20.dp
+    val timerRowHeight = 50.dp
+    val timerRowPadding = 16.dp
+    val timerRowDivider = 1.dp
+
+    /** An option's radio: a 22dp circle with a 2dp ring, filled with the accent when selected. */
+    val radioSize = 22.dp
+    val radioRing = 2.dp
+
+    /** The explanation card: 16dp corners, 1dp border, 14dp × 16dp inset, 10dp gaps, 64dp label column. */
+    val timerNoteCorner = 16.dp
+    val timerNoteBorder = 1.dp
+    val timerNoteVerticalPadding = 14.dp
+    val timerNoteHorizontalPadding = 16.dp
+    val timerNoteGap = 10.dp
+    val timerNoteLabelWidth = 64.dp
 }
 
 /**

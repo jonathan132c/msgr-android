@@ -181,6 +181,8 @@ class AttachmentRuntime internal constructor(
         if (stored.isEmpty()) return AttachmentSendOutcome.TooLarge
         Messaging.protocolWork { outbox.enqueueAttachment(conversation.id, kind, stored, body, id) }
         OutboxRunner.start(app)
+        // MSGR-5.2-ANDROID: a timed attachment's countdown started at enqueue.
+        ExpiryRunner.wake()
         return AttachmentSendOutcome.Queued
     }
 

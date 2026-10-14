@@ -143,15 +143,33 @@ object MsgrMigrations {
         }
 
     /**
-     * 0009 (MSGR-5.6-ANDROID): reactions (one per author per message — the primary key is the replace rule),
+     * 0009 (MSGR-5.2-ANDROID): disappearing messages. Each message keeps the timer it was sent or received under
+     * (`expire_timer_seconds`, 0 = never) so an incoming row's countdown can start when it is first read (`read_at`)
+     * rather than when it arrived, whatever the chat's timer is by then; `backup_excluded` marks a row whose timer is
+     * under one day, which MSGR-9.2-ANDROID's backups skip. The expiry index serves the deletion job's earliest-due
+     * read.
+     * Numbered after 0008 (profiles), which shipped first; 0004's messages table stays as shipped.
+     */
+    val MESSAGE_EXPIRY =
+        Migration(9) { db ->
+            listOf(
+                "ALTER TABLE messages ADD COLUMN read_at INT",
+                "ALTER TABLE messages ADD COLUMN expire_timer_seconds INT NOT NULL DEFAULT 0",
+                "ALTER TABLE messages ADD COLUMN backup_excluded INT NOT NULL DEFAULT 0",
+                "CREATE INDEX messages_by_expiry ON messages (expire_at)",
+            ).forEach { db.execSQL(it) }
+        }
+
+    /**
+     * 0010 (MSGR-5.6-ANDROID): reactions (one per author per message — the primary key is the replace rule),
      * message_edits (each body an edit replaced, with when), pins (per conversation; the 3-pin cap is enforced in code,
      * oldest `pinned_at` first out), reports (a local record that the user reported an aci: no server route exists)
      * and `conversations.blocked` as a NEW column, so 0002 stays as shipped. Delivery receipts held for a message
      * request need no table: they name the request's incoming messages, which are already stored. Numbered after
-     * 0008 (profiles), which shipped first.
+     * 0009 (message expiry), which shipped first.
      */
     val REACTIONS_EDITS_PINS_BLOCKS =
-        Migration(9) { db ->
+        Migration(10) { db ->
             listOf(
                 """CREATE TABLE reactions (
                     message_id TEXT NOT NULL, author_aci TEXT NOT NULL, emoji TEXT NOT NULL,
@@ -178,6 +196,7 @@ object MsgrMigrations {
             ATTACHMENTS,
             IDENTITY_VERIFIED,
             PROFILES,
+            MESSAGE_EXPIRY,
             REACTIONS_EDITS_PINS_BLOCKS,
         )
 }

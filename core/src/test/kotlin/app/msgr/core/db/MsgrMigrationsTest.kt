@@ -34,10 +34,10 @@ class MsgrMigrationsTest {
     }
 
     @Test
-    fun `0003 settings to 0009 reactions-edits-pins-blocks, contiguous`() {
+    fun `0003 settings through 0010 reactions-edits-pins-blocks, contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 8, 9), versions, "shipped versions $versions")
+        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
         val fifth = MsgrMigrations.ALL[4]
@@ -49,12 +49,14 @@ class MsgrMigrationsTest {
         val eighth = MsgrMigrations.ALL[7]
         assertEquals(MsgrMigrations.PROFILES, eighth, "eighth migration $eighth")
         val last = MsgrMigrations.ALL.last()
+        val ninth = MsgrMigrations.ALL[8]
+        assertEquals(MsgrMigrations.MESSAGE_EXPIRY, ninth, "ninth migration $ninth")
         assertEquals(MsgrMigrations.REACTIONS_EDITS_PINS_BLOCKS, last, "last migration $last")
-        assertEquals(9, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        assertEquals(10, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
     }
 
     @Test
-    fun `0009 creates reactions, message_edits, pins, reports and conversations blocked, editing nothing older`() {
+    fun `0010 creates reactions, message_edits, pins, reports and conversations blocked, editing nothing older`() {
         val statements = RecordingSql().also { MsgrMigrations.REACTIONS_EDITS_PINS_BLOCKS.apply(it) }.statements
         fun table(name: String) = statements.single { it.startsWith("CREATE TABLE $name ") }
         val expected =
@@ -83,9 +85,9 @@ class MsgrMigrationsTest {
         }
         assertTrue(
             "ALTER TABLE conversations ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0" in statements,
-            "0009 ran $statements",
+            "0010 ran $statements",
         )
-        assertTrue(statements.none { it.startsWith("INSERT") }, "0009 seeds rows: $statements")
+        assertTrue(statements.none { it.startsWith("INSERT") }, "0010 seeds rows: $statements")
         val older =
             MsgrMigrations.ALL.dropLast(1).flatMap { m -> RecordingSql().also { m.apply(it) }.statements }
         val names = listOf("reactions", "message_edits", "pins", "reports", "blocked")
@@ -143,6 +145,26 @@ class MsgrMigrationsTest {
                 RecordingSql().also { m.apply(it) }.statements
             }
         assertTrue(older.none { "profile" in it || "contacts" in it }, "an older migration was edited")
+    }
+
+    /** MSGR-5.2-ANDROID: the per-row timer, read time and backup flag, added without editing 0004. */
+    @Test
+    fun `0009 adds read_at, the per-row timer, backup_excluded and the expiry index without touching 0004`() {
+        val statements = RecordingSql().also { MsgrMigrations.MESSAGE_EXPIRY.apply(it) }.statements
+
+        assertEquals(
+            listOf(
+                "ALTER TABLE messages ADD COLUMN read_at INT",
+                "ALTER TABLE messages ADD COLUMN expire_timer_seconds INT NOT NULL DEFAULT 0",
+                "ALTER TABLE messages ADD COLUMN backup_excluded INT NOT NULL DEFAULT 0",
+                "CREATE INDEX messages_by_expiry ON messages (expire_at)",
+            ),
+            statements,
+            "0009 ran $statements",
+        )
+        assertEquals(9, MsgrMigrations.MESSAGE_EXPIRY.version, "0009's version")
+        val messages = run0004().single { it.startsWith("CREATE TABLE messages") }
+        assertTrue(listOf("read_at", "backup_excluded").none { it in messages }, "0004 was edited: $messages")
     }
 
     @Test

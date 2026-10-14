@@ -10,9 +10,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -33,6 +35,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import app.msgr.android.R
+import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
@@ -110,6 +113,7 @@ private fun ConversationHeader(
         val openLabel = stringResource(R.string.safety_number_open)
         TitleColumn(
             state,
+            actions::onOpenTimer,
             Modifier
                 .weight(1f)
                 .clickable(onClickLabel = openLabel, role = Role.Button, onClick = actions::onOpenSafetyNumber)
@@ -140,10 +144,15 @@ private fun InitialsTile(title: String) {
     }
 }
 
-/** The name (a heading) with the verified tick when verified, over "Disappears after …" when a timer is set. */
+/**
+ * The name (a heading) with the verified tick when verified, over the timer subtitle — "Disappears after …", or
+ * "Disappearing messages off" — which opens the Timer screen ([onOpenTimer], MSGR-5.2-ANDROID), as the artboard
+ * links it.
+ */
 @Composable
 private fun TitleColumn(
     state: ConversationUiState,
+    onOpenTimer: () -> Unit,
     modifier: Modifier,
 ) {
     Column(
@@ -170,22 +179,34 @@ private fun TitleColumn(
                 )
             }
         }
-        if (state.timerSeconds > 0) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(MsgrDimens.timerGlyphGap),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(imageVector = ConversationIcons.timer, contentDescription = null, tint = MsgrColors.muted)
-                Text(
-                    text =
+        val openTimer = stringResource(R.string.conversation_open_timer)
+        Row(
+            modifier =
+            Modifier
+                // A plain clickable gets no minimum interactive size, so the way into the timer is held at 44dp itself.
+                // The 56dp header leaves the subtitle ~34dp under the name, which would clamp heightIn, so the target
+                // measures unbounded and overhangs its slot, centred on the subtitle.
+                .wrapContentHeight(unbounded = true)
+                .heightIn(min = MinTouchTarget)
+                .clickable(onClickLabel = openTimer, role = Role.Button, onClick = onOpenTimer)
+                .testTag(ConversationTags.OPEN_TIMER),
+            horizontalArrangement = Arrangement.spacedBy(MsgrDimens.timerGlyphGap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(imageVector = ConversationIcons.timer, contentDescription = null, tint = MsgrColors.muted)
+            Text(
+                text =
+                if (state.timerSeconds > 0) {
                     stringResource(
                         R.string.conversation_disappears_after,
                         ConversationFormat.timerLabel(state.timerSeconds),
-                    ),
-                    style = MsgrTypography.caption,
-                    color = MsgrColors.muted,
-                )
-            }
+                    )
+                } else {
+                    stringResource(R.string.conversation_disappearing_off)
+                },
+                style = MsgrTypography.caption,
+                color = MsgrColors.muted,
+            )
         }
     }
 }

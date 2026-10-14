@@ -33,7 +33,8 @@ import app.msgr.core.settings.PrivacySettings
 import app.msgr.core.settings.defaultTimerLabel
 
 /** The Privacy screen's user actions; [PrivacyRoute] turns each into a settings write, a prompt or a network call. */
-// detekt TooManyFunctions: one event per row of the Privacy artboard; the route implements the one interface.
+// detekt TooManyFunctions: one event per row on the Privacy artboard; splitting the interface would split the one
+// object the route implements and the screen tests fake.
 @Suppress("TooManyFunctions")
 interface PrivacyActions {
     /** The header's "Back to chats". */
@@ -68,6 +69,9 @@ interface PrivacyActions {
 
     /** The Blocked users row tapped: opens Settings → Privacy → Blocked users (MSGR-5.6-ANDROID). */
     fun onBlockedUsers() = Unit
+
+    /** The Default timer for new chats row tapped: opens the Timer screen for default_timer_s (MSGR-5.2-ANDROID). */
+    fun onDefaultTimer() = Unit
 }
 
 /** The live data the Privacy screen shows besides the settings themselves. */
@@ -90,8 +94,8 @@ private const val MAX_LINKED_DEVICES = 5
  * Settings → Privacy, per the Privacy artboard (MSGR-3.8-ANDROID). Pure: renders [state] and [extras] and reports taps
  * through [actions], so an instrumented test drives it with no database or network. The Username row opens the
  * Username screen (MSGR-3.9-ANDROID) and shows the confirmed username or "None"; Blocked users (MSGR-5.6-ANDROID)
- * opens the list of blocked accounts. Rows whose destination is a later
- * ticket are value-only: Default timer (MSGR-5.2-ANDROID), Linked devices (MSGR-7.2-ANDROID) and Secure backups
+ * opens the list of blocked accounts; Default timer opens the Timer screen for new chats (MSGR-5.2-ANDROID). Rows
+ * whose destination is a later ticket are value-only: Linked devices (MSGR-7.2-ANDROID) and Secure backups
  * (MSGR-9.2-ANDROID). The rows scroll; a notice is pinned below them, outside
  * the scroll, so it is always visible however far the rows are scrolled (MSGR-11.15-ANDROID).
  */
@@ -221,6 +225,8 @@ private fun MessagesSection(
         label = stringResource(R.string.privacy_default_timer),
         value = defaultTimerLabel(state.defaultTimerSeconds),
         chevron = true,
+        onClick = actions::onDefaultTimer,
+        enabled = extras.ready,
         modifier = Modifier.testTag(PrivacyTags.DEFAULT_TIMER),
     )
     // MSGR-5.6-ANDROID: the list of blocked conversations, each with Unblock.

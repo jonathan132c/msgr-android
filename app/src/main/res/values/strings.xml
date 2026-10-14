@@ -84,12 +84,12 @@
     <string name="conversation_voice_call">Voice call</string>
     <string name="conversation_verified">Verified</string>
     <string name="conversation_disappears_after">Disappears after %1$s</string>
+    <!-- The header subtitle when no timer is set (MSGR-5.2-ANDROID): the artboard only draws the timed state, and the
+         subtitle is the way into the Timer screen, so the off state still says what tapping it is about. -->
+    <string name="conversation_disappearing_off">Disappearing messages off</string>
+    <string name="conversation_open_timer">Change disappearing messages timer</string>
     <string name="conversation_pinned">Pinned: %1$s</string>
     <string name="conversation_pinned_position">%1$d of %2$d</string>
-    <string name="conversation_timer_set_by_you">You set disappearing messages to %1$s</string>
-    <string name="conversation_timer_set_by_peer">%1$s set disappearing messages to %2$s</string>
-    <string name="conversation_timer_off_by_you">You turned off disappearing messages</string>
-    <string name="conversation_timer_off_by_peer">%1$s turned off disappearing messages</string>
     <string name="conversation_typing">%1$s is typing</string>
     <string name="conversation_play_voice">Play voice message</string>
     <string name="conversation_pause_voice">Pause voice message</string>
@@ -153,6 +153,33 @@
     <string name="request_blocked">You blocked %1$s</string>
     <string name="request_action_failed">Couldn\'t reach the server. Try again.</string>
     <string name="conversation_mic_denied">Allow microphone access to record voice messages</string>
+
+    <!-- Disappearing messages (MSGR-5.2-ANDROID), copy as drawn on the Timer artboard. The option labels ("Off",
+         "1 week", "Custom time") come from :core's formatTimer / TimerOptions, the one label rule. -->
+    <string name="timer_title">Disappearing messages</string>
+    <string name="timer_back">Back to conversation</string>
+    <string name="timer_intro">New messages in this chat are removed from every device after the time you pick. Everyone in the chat sees when the timer changes.</string>
+    <string name="timer_options">Timer</string>
+    <string name="timer_for_you">For you</string>
+    <string name="timer_for_you_text">The countdown starts when you send.</string>
+    <string name="timer_for_them">For them</string>
+    <string name="timer_for_them_text">The countdown starts when they read it.</string>
+    <string name="timer_backups">Backups</string>
+    <string name="timer_backups_text">Timers under 1 day are never backed up.</string>
+    <!-- The same screen opened from Privacy's "Default timer for new chats" row (not drawn on the artboard). -->
+    <string name="timer_default_title">Default timer for new chats</string>
+    <string name="timer_default_back">Back to privacy</string>
+    <string name="timer_default_intro">New chats start with the time you pick. You can change it in each chat.</string>
+    <!-- Custom time: a number and a unit, 1 second up to 4 weeks. -->
+    <string name="timer_custom_amount">Number</string>
+    <string name="timer_custom_seconds">Seconds</string>
+    <string name="timer_custom_minutes">Minutes</string>
+    <string name="timer_custom_hours">Hours</string>
+    <string name="timer_custom_days">Days</string>
+    <string name="timer_custom_weeks">Weeks</string>
+    <string name="timer_custom_set">Set</string>
+    <string name="timer_custom_cancel">Cancel</string>
+    <string name="timer_custom_out_of_range">Pick a time from 1 second to 4 weeks</string>
 
     <!-- Settings tab and Privacy (MSGR-3.8-ANDROID), copy as drawn on the Privacy artboard. None carries a PIN. -->
     <string name="settings_privacy_row">Privacy</string>

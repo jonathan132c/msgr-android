@@ -220,6 +220,9 @@ interface ConversationActions {
     /** The header's name was tapped: open the "Verify safety number" screen (MSGR-2.6-ANDROID). A no-op by default. */
     fun onOpenSafetyNumber() = Unit
 
+    /** The header's timer subtitle was tapped: open the Timer screen (MSGR-5.2-ANDROID). A no-op by default. */
+    fun onOpenTimer() = Unit
+
     /** "Accept new safety number" on the gate: trust the peer's new key so sending works again. A no-op by default. */
     fun onAcceptSafetyNumber() = Unit
 

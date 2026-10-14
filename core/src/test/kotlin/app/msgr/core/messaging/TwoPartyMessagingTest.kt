@@ -337,7 +337,9 @@ class TwoPartyMessagingTest {
         assertEquals(documents.map { it.attachments }, rows.map { r -> r.attachments.map { it.pointer } }, "pointers")
         val states = rows.flatMap { it.attachments }.map { it.state }
         assertTrue(states.all { it == AttachmentState.Pending }, "states $states")
-        assertEquals(now + 60_000, rows[2].expireAt, "expire_at of a timed attachment")
+        // MSGR-5.2-ANDROID: an incoming timed row keeps its timer but starts no countdown until it is first read.
+        assertNull(rows[2].expireAt, "expire_at of an unread timed attachment")
+        assertEquals(60, rows[2].expireTimerSeconds, "timer of a timed attachment")
         assertEquals(rows.map { it.id }, bob.messages.pendingDownloads().map { it.id }, "pending downloads")
         assertEquals(3, relay.putsFrom(BOB, ALICE).size - before, "delivery receipts bob sent")
 

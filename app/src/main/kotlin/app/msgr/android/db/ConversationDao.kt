@@ -5,6 +5,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.chatlist.MessagePreviewLine
+import app.msgr.core.settings.SettingKeys
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,7 +16,8 @@ import java.util.UUID
 
 /**
  * The chat list's view of msgr.db (MSGR-3.5-ANDROID): the conversations and folders tables of migration 0002 (plus
- * 0004's disappearing-message timer and 0009's `blocked`, MSGR-5.6-ANDROID).
+ * 0004's disappearing-message timer, seeded from the settings table's default_timer_s since MSGR-5.2-ANDROID, and
+ * 0010's `blocked`, MSGR-5.6-ANDROID).
  *
  * There is no Room here, so change notification is explicit: every write goes through this class, runs on
  * [MsgrDb.dispatcher] (the one writer) and then bumps [version]; [conversations] and [folders] re-query on each bump.
@@ -124,7 +126,8 @@ class ConversationDao internal constructor(
 
     /**
      * The direct conversation with [peerAci], created at [now] when there is none — as a message request when
-     * [request] is set (MSGR-11.18-ANDROID). Call on [MsgrDb.dispatcher].
+     * [request] is set (MSGR-11.18-ANDROID), with default_timer_s as its timer (MSGR-5.2-ANDROID). Call on
+     * [MsgrDb.dispatcher].
      */
     internal fun directConversationNow(
         peerAci: String,
@@ -135,9 +138,17 @@ class ConversationDao internal constructor(
         if (existing != null) return existing
         val id = UUID.randomUUID().toString()
         sql.execSQL(
-            """INSERT INTO conversations (id, kind, peer_aci, title, last_message_at, request)
-                VALUES (?, ?, ?, ?, ?, ?)""",
-            arrayOf<Any?>(id, ConversationKind.Direct.sql, peerAci, titleFor(peerAci) ?: peerAci, now, request.asInt()),
+            """INSERT INTO conversations (id, kind, peer_aci, title, last_message_at, request, expire_timer_seconds)
+                VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            arrayOf<Any?>(
+                id,
+                ConversationKind.Direct.sql,
+                peerAci,
+                titleFor(peerAci) ?: peerAci,
+                now,
+                request.asInt(),
+                defaultTimerNow(),
+            ),
         )
         changed()
         return checkNotNull(conversationNow(id)) { "conversation vanished after insert" }
@@ -167,6 +178,33 @@ class ConversationDao internal constructor(
                 if (incoming) 1 else 0,
                 id,
             ),
+        )
+        changed()
+    }
+
+    /**
+     * default_timer_s from msgr.db's settings table (MSGR-5.2-ANDROID), the timer a new conversation starts with:
+     * read here, on the same writer, in the same open database — never through the settings Flow. Absent or
+     * unreadable means 0 (off), Settings' own default.
+     */
+    private fun defaultTimerNow(): Int = sql
+        .query("SELECT value FROM settings WHERE key = ?", arrayOf<Any?>(SettingKeys.DEFAULT_TIMER_S))
+        .use { if (it.moveToFirst()) it.stringOrNull(0) else null }
+        ?.toLongOrNull()
+        ?.coerceIn(0L, Int.MAX_VALUE.toLong())
+        ?.toInt() ?: 0
+
+    /**
+     * Sets [id]'s preview to [preview], or clears it (MSGR-5.2-ANDROID: rewritten from the newest message left after an
+     * expiry); last_message_at and the unread count stay. Call on [MsgrDb.dispatcher].
+     */
+    internal fun setPreviewNow(
+        id: String,
+        preview: MessagePreviewLine?,
+    ) {
+        sql.execSQL(
+            "UPDATE conversations SET preview_kind = ?, preview_text = ?, preview_meta = ? WHERE id = ?",
+            arrayOf<Any?>(preview?.kind?.sql, preview?.text, preview?.metaJson, id),
         )
         changed()
     }

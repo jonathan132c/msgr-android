@@ -41,15 +41,17 @@ import kotlinx.coroutines.withContext
  * shows the locally recorded username (MSGR-3.9-ANDROID) and [onOpenUsername] opens its screen. "Who can find me by
  * number" (MSGR-2.8-ANDROID) calls PUT /accounts/discoverability {byNumber} through [discoveryClient] first and stores
  * the choice only after the server accepted it, so the row never shows a value the server does not hold. Blocked
- * users (MSGR-5.6-ANDROID) counts the blocked conversations in msgr.db and [onOpenBlockedUsers] opens their list.
+ * users (MSGR-5.6-ANDROID) counts the blocked conversations in msgr.db and [onOpenBlockedUsers] opens their list. The
+ * Default timer row opens [onOpenDefaultTimer] (MSGR-5.2-ANDROID), the Timer screen over default_timer_s.
  */
-// detekt LongParameterList: the three navigation callbacks plus defaulted test seams (clients and dispatcher).
+// detekt LongParameterList: the destination's navigation callbacks plus defaulted test seams (clients, dispatcher).
 @Suppress("LongParameterList")
 @Composable
 fun PrivacyRoute(
     onBack: () -> Unit,
     onOpenUsername: () -> Unit,
     onOpenBlockedUsers: () -> Unit = {},
+    onOpenDefaultTimer: () -> Unit = {},
     lockClient: RegistrationLockClient = remember { DefaultRegistrationLockClient(MsgrHttp) },
     io: CoroutineDispatcher = Dispatchers.IO,
     discoveryClient: DiscoveryClient = remember { DefaultDiscoveryClient(MsgrHttp) },
@@ -126,6 +128,8 @@ fun PrivacyRoute(
             override fun onUsername() = onOpenUsername()
 
             override fun onBlockedUsers() = onOpenBlockedUsers()
+
+            override fun onDefaultTimer() = onOpenDefaultTimer()
         }
 
     PrivacyScreen(

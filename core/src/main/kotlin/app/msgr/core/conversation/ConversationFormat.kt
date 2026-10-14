@@ -9,9 +9,9 @@ import java.util.Locale
 
 /**
  * The conversation screen's text rules (MSGR-3.6-ANDROID, Conversation artboard): bubble times, the outgoing meta
- * line, the disappearing-message timer label and the first name used in "<Name> is typing". Takes an injected
- * [zone] and [locale] so a JVM test pins "14:02" rather than whatever zone the device is in. The sentences around
- * these pieces are string resources in :app.
+ * line, the disappearing-message timer label and timer-change rows, and the first name used in "<Name> is typing".
+ * Takes an injected [zone] and [locale] so a JVM test pins "14:02" rather than whatever zone the device is in. The
+ * other sentences around these pieces are string resources in :app.
  */
 class ConversationFormat(
     private val zone: ZoneId = ZoneId.systemDefault(),
@@ -59,27 +59,28 @@ class ConversationFormat(
         /** The meta line of a message that failed every attempt; tapping the bubble retries it. */
         const val NOT_SENT = "Not sent · tap to retry"
 
-        private const val MINUTE = 60
-        private const val HOUR = 60 * MINUTE
-        private const val DAY = 24 * HOUR
-        private const val WEEK = 7 * DAY
+        /**
+         * A disappearing-message timer as words inside a sentence: [formatTimer]'s label (604 800 → "1 week",
+         * 172 800 → "2 days", 30 → "30 seconds"), but "off" for 0 or less, which reads in running text.
+         */
+        fun timerLabel(seconds: Int): String = if (seconds <= 0) "off" else formatTimer(seconds)
 
         /**
-         * A disappearing-message timer as words: the largest unit that divides [seconds] exactly
-         * (604 800 → "1 week", 172 800 → "2 days", 28 800 → "8 hours", 300 → "5 minutes", 30 → "30 seconds");
-         * "off" for 0 or less.
+         * A timer-change row (MSGR-5.2-ANDROID, the Conversation artboard's centred system row): "You set
+         * disappearing messages to 1 week" / "Mara set disappearing messages to 1 week" for a timer of [seconds],
+         * or "You turned off disappearing messages" / "Mara turned off disappearing messages" for 0. [byName] is the
+         * changer's first name, or null when it was this device.
          */
-        fun timerLabel(seconds: Int): String {
-            if (seconds <= 0) return "off"
-            val (count, unit) =
-                when {
-                    seconds % WEEK == 0 -> seconds / WEEK to "week"
-                    seconds % DAY == 0 -> seconds / DAY to "day"
-                    seconds % HOUR == 0 -> seconds / HOUR to "hour"
-                    seconds % MINUTE == 0 -> seconds / MINUTE to "minute"
-                    else -> seconds to "second"
-                }
-            return if (count == 1) "1 $unit" else "$count ${unit}s"
+        fun timerChange(
+            seconds: Int,
+            byName: String?,
+        ): String {
+            val who = byName ?: "You"
+            return if (seconds <= 0) {
+                "$who turned off disappearing messages"
+            } else {
+                "$who set disappearing messages to ${formatTimer(seconds)}"
+            }
         }
 
         /** The first word of a display name ("Mara Okafor" → "Mara"); the whole name when it has one word. */

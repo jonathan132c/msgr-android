@@ -29,7 +29,8 @@ import java.util.UUID
  * content kind:
  *
  * - text → stored, and a delivery receipt sent at once; when the conversation is on screen ([isOnScreen]) and
- *   read_receipts allows it, a read receipt too, and the row is marked read. The first text or attachment from an
+ *   read_receipts allows it, a read receipt too, and the row is marked read. A timed one keeps its timer but no
+ *   expire_at until it is first read ([ExpiryRules], MSGR-5.2-ANDROID). The first text or attachment from an
  *   account with no conversation opens one as a message REQUEST (MSGR-5.6-ANDROID): while it is one, no delivery
  *   or read receipt is sent; [MessageRequests.accept] sends the held delivery receipts as one;
  * - receipt → this device's named messages move forward, never backwards ([MessageStatus.advance]); it never
@@ -37,8 +38,10 @@ import java.util.UUID
  *   (MSGR-11.18-ANDROID), rather than adding an empty chat to the list;
  * - typing → the peer's flag in [typing] (auto-clearing after [TYPING_WINDOW_MS] on [clock]);
  * - timerUpdate → the conversation's timer, plus a timer row; like a receipt it never creates a conversation — from
- *   an account with no conversation there is no timer to set, so it is [ReceiveResult.Ignored] (MSGR-11.18-ANDROID);
- * - sentSync (only from this account's own devices) → the text as an outgoing row, status sent;
+ *   an account with no conversation there is no timer to set, so it is [ReceiveResult.Ignored] (MSGR-11.18-ANDROID),
+ *   and so is a timer over [ExpiryRules.MAX_TIMER_SECONDS] (MSGR-5.2-ANDROID);
+ * - sentSync (only from this account's own devices) → the text as an outgoing row, status sent, counting down from
+ *   its sent_at like any outgoing row;
  * - attachment (MSGR-5.4-ANDROID) → a Voice, ViewOnce or Attachment row with its pointers Pending, stored like a text
  *   (same guid transaction, delivery receipt, read when on screen); the download runs later, outside the protocol lock;
  * - reaction / edit / pin (MSGR-5.6-ANDROID) → [MessageMutations] / [Pins] against a message of the sender's
@@ -242,13 +245,12 @@ class MessageReceiver(
                 receivedAt = now,
                 body = if (kind == MessageKind.Voice) document.attachments.single().durationMs.toString() else null,
                 status = MessageStatus.Delivered,
-                expireAt = document.expireTimerSeconds?.takeIf { it > 0 }?.let { now + it * MILLIS_PER_SECOND },
                 kind = kind,
                 attachments =
                 document.attachments.mapIndexed { index, pointer ->
                     StoredAttachment(index, pointer, AttachmentState.Pending)
                 },
-            )
+            ).let { ExpiryRules.incoming(it, document.expireTimerSeconds) }
         if (!messages.insertMessage(row, incoming = true, envelopeGuid = guid)) return ReceiveResult.Duplicate
         shareKey(source, document.profileKey)
         acknowledge(source, conversation, document.timestamp, now)
@@ -272,8 +274,7 @@ class MessageReceiver(
                 body = text.body,
                 status = MessageStatus.Delivered,
                 quote = text.quote,
-                expireAt = text.expireTimerSeconds?.takeIf { it > 0 }?.let { now + it * MILLIS_PER_SECOND },
-            )
+            ).let { ExpiryRules.incoming(it, text.expireTimerSeconds) }
         if (!messages.insertMessage(row, incoming = true, envelopeGuid = guid)) return ReceiveResult.Duplicate
         shareKey(source, text.profileKey)
         acknowledge(source, conversation, text.timestamp, now)
@@ -309,7 +310,7 @@ class MessageReceiver(
         now: Long,
     ) {
         val peer = conversation.peerAci ?: return
-        val read = messages.markIncomingRead(conversation.id, peer)
+        val read = messages.markIncomingRead(conversation.id, peer, now)
         if (read.isNotEmpty() && prefs.readReceipts()) sendReceipt(peer, ReceiptType.Read, read, now)
     }
 
@@ -332,7 +333,12 @@ class MessageReceiver(
         guid: String,
     ): ReceiveResult {
         // A timer is a setting of an existing conversation; with none there is nothing to set (MSGR-11.18-ANDROID).
-        val conversation = messages.findDirectConversation(source) ?: return ReceiveResult.Ignored
+        // The peer's value obeys the same 0..4 weeks bound as a local change (Outbox.changeTimer); the codec already
+        // refuses a negative one, so only an over-long timer reaches here, and it is refused, not stored.
+        val conversation = messages.findDirectConversation(source)
+        if (conversation == null || timer.expireTimerSeconds !in 0..ExpiryRules.MAX_TIMER_SECONDS) {
+            return ReceiveResult.Ignored
+        }
         messages.setExpireTimer(conversation.id, timer.expireTimerSeconds)
         val row =
             MessageRow(
@@ -368,7 +374,7 @@ class MessageReceiver(
                 body = inner.body,
                 status = MessageStatus.Sent,
                 quote = inner.quote,
-            )
+            ).let { ExpiryRules.outgoing(it, inner.expireTimerSeconds) }
         val stored = messages.insertMessage(row, incoming = false, envelopeGuid = guid)
         return if (stored) ReceiveResult.Stored(row.id) else ReceiveResult.Duplicate
     }
@@ -468,7 +474,6 @@ class MessageReceiver(
     private companion object {
         const val TAG = "msgr.receive"
         const val PRIMARY_DEVICE_ID = 1
-        const val MILLIS_PER_SECOND = 1000L
     }
 }
 

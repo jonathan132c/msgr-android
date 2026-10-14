@@ -17,6 +17,14 @@ import org.signal.libsignal.protocol.state.IdentityKeyStore.IdentityChange
  *   of an unchanged key and saves a changed key flagged ([onSave]); only confirmIdentity clears a flag.
  *
  * Keys are compared as serialized bytes (libsignal's IdentityKey.serialize()), which is what both stores persist.
+ *
+ * Verified (MSGR-2.6-ANDROID) is a second, user-set flag on top of trust: the user compared safety numbers for THIS
+ * key. It follows the key, never the address ([verifiedAfterWrite]):
+ * - a rewrite of a row to a DIFFERENT key always clears it — the comparison was of the old key;
+ * - confirming or re-saving the SAME key keeps it;
+ * - a first-seen row for another device of the same account inherits it when it carries a key the user already
+ *   verified (one identity key per account, so the comparison still holds);
+ * - it can only be set for the key on record ([canVerify]): the key the screen computed the number from.
  */
 object TofuTrustPolicy {
     /** Decides whether [offeredKey] is trusted for [direction], given what the store holds for that address. */
@@ -46,6 +54,27 @@ object TofuTrustPolicy {
             TofuSave(trusted = stored.trusted, change = IdentityChange.NEW_OR_UNCHANGED)
         else -> TofuSave(trusted = false, change = IdentityChange.REPLACED_EXISTING)
     }
+
+    /**
+     * The verified flag a row gets when [key] is written over [previous] (null on first sight): kept for the same
+     * key, cleared for a changed one, and on first sight inherited from a [sibling] row of the same account (another
+     * device) that holds the same key verified.
+     */
+    fun verifiedAfterWrite(
+        previous: StoredIdentity?,
+        siblings: Collection<StoredIdentity>,
+        key: ByteArray,
+    ): Boolean = when {
+        previous == null -> siblings.any { it.verified && it.identityKey.contentEquals(key) }
+        previous.identityKey.contentEquals(key) -> previous.verified
+        else -> false
+    }
+
+    /** True when [key] is the key on record in [stored]: only then may the user mark it verified. */
+    fun canVerify(
+        stored: StoredIdentity?,
+        key: ByteArray,
+    ): Boolean = stored != null && stored.identityKey.contentEquals(key)
 }
 
 /** The row saveIdentity writes for the offered key, and the change it reports to libsignal. */
@@ -54,13 +83,20 @@ data class TofuSave(
     val change: IdentityChange,
 )
 
-/** What a store holds for one address: the last key it saw and whether that key is trusted for sending. */
+/**
+ * What a store holds for one address: the last key it saw, whether that key is trusted for sending, and whether the
+ * user verified it by comparing safety numbers (MSGR-2.6-ANDROID).
+ */
 class StoredIdentity(
     val identityKey: ByteArray,
     val trusted: Boolean,
+    val verified: Boolean = false,
 ) {
     /** Public keys only, but still printed by length: a log line has no use for key bytes. */
-    override fun toString(): String = "StoredIdentity(keyBytes=${identityKey.size}, trusted=$trusted)"
+    override fun toString(): String {
+        val bytes = identityKey.size
+        return "StoredIdentity(keyBytes=$bytes, trusted=$trusted, verified=$verified)"
+    }
 }
 
 /** The answer for one isTrustedIdentity call, plus the write (if any) the store must persist for it. */

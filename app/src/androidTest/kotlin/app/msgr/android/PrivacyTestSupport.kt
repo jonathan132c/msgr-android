@@ -6,6 +6,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -74,8 +75,12 @@ fun ComposeTestRule.openChats() {
     awaitNode(heading("Chats"))
 }
 
-/** Scrolls the Privacy row tagged [tag] into view and taps it. */
+/**
+ * Waits (bounded) until the Privacy row tagged [tag] is enabled — it stays disabled until msgr.db's settings have
+ * loaded, and a tap before that would do nothing — then scrolls it into view and taps it.
+ */
 fun ComposeTestRule.tapPrivacyRow(tag: String) {
+    awaitNode(hasTestTag(tag) and isEnabled())
     onNode(hasTestTag(tag)).performScrollTo().performClick()
 }
 

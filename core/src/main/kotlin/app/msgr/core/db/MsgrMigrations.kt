@@ -113,13 +113,25 @@ object MsgrMigrations {
         }
 
     /**
-     * 0007 (MSGR-2.8-ANDROID): profiles. `profile_self` is this account's one row — the 32-byte profile key (generated
+     * 0007 (MSGR-2.6-ANDROID): whether the user marked a remote identity key as verified by comparing safety numbers.
+     * Every row starts unverified. Any rewrite of the row for a new or changed key (INSERT OR REPLACE without this
+     * column) resets it to 0, which is how a key change clears the flag; confirming the SAME key leaves it alone.
+     * Numbered after 0006 (attachments), which shipped first.
+     */
+    val IDENTITY_VERIFIED =
+        Migration(7) { db ->
+            db.execSQL("ALTER TABLE identities ADD COLUMN verified INTEGER NOT NULL DEFAULT 0")
+        }
+
+    /**
+     * 0008 (MSGR-2.8-ANDROID): profiles. `profile_self` is this account's one row — the 32-byte profile key (generated
      * in code at the first open, never seeded here) and the profile as last published. `contacts` is one row per known
      * account: the profile key they shared and the profile it opened, the username and the address-book number they
-     * were found by (local only, never uploaded), and `key_shared` once this device's own key reached them.
+     * were found by (local only, never uploaded), and `key_shared` once this device's own key reached them. Numbered
+     * after 0007 (identity verified), which shipped first.
      */
     val PROFILES =
-        Migration(7) { db ->
+        Migration(8) { db ->
             listOf(
                 """CREATE TABLE profile_self (
                     id INTEGER PRIMARY KEY CHECK(id = 1), profile_key BLOB NOT NULL, name TEXT, about TEXT,
@@ -132,5 +144,8 @@ object MsgrMigrations {
 
     /** Every migration, in order; what the app's database opens with. */
     val ALL: List<Migration> =
-        listOf(PROTOCOL_STORES, CONVERSATIONS, SETTINGS, MESSAGES, PROCESSED_ENVELOPES, ATTACHMENTS, PROFILES)
+        listOf(
+            PROTOCOL_STORES, CONVERSATIONS, SETTINGS, MESSAGES, PROCESSED_ENVELOPES, ATTACHMENTS, IDENTITY_VERIFIED,
+            PROFILES,
+        )
 }

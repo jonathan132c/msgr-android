@@ -58,6 +58,13 @@ enum class MessageKind(
 
     /** Photos or files (MSGR-5.4-ANDROID): [MessageRow.attachments] holds one or more. */
     Attachment("attachment"),
+
+    /**
+     * "Your safety number with <name> has changed" (MSGR-2.6-ANDROID): a system row the receiver stores just above
+     * the first message that arrived under a peer's new identity key. [MessageRow.body] is null — the name comes
+     * from the conversation at render time, so a later rename shows. Never the chat-list preview, never unread.
+     */
+    SafetyNumberChange("safety_number_change"),
     ;
 
     /** Lookup from the stored TEXT, and the text an unreadable document shows as. */

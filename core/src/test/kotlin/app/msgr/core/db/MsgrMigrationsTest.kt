@@ -34,25 +34,38 @@ class MsgrMigrationsTest {
     }
 
     @Test
-    fun `0003 is settings, 0004 messages, 0005 processed envelopes, 0006 attachments, and ALL stays contiguous`() {
+    fun `0003 settings, 0004 messages, 0005 envelopes, 0006 attachments, 0007 verified, 0008 profiles, contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7), versions, "shipped versions $versions")
+        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 8), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
-        assertEquals(
-            MsgrMigrations.PROCESSED_ENVELOPES,
-            MsgrMigrations.ALL[4],
-            "fifth migration ${MsgrMigrations.ALL[4]}",
-        )
-        assertEquals(MsgrMigrations.ATTACHMENTS, MsgrMigrations.ALL[5], "sixth migration ${MsgrMigrations.ALL[5]}")
+        val fifth = MsgrMigrations.ALL[4]
+        assertEquals(MsgrMigrations.PROCESSED_ENVELOPES, fifth, "fifth migration $fifth")
+        val sixth = MsgrMigrations.ALL[5]
+        assertEquals(MsgrMigrations.ATTACHMENTS, sixth, "sixth migration $sixth")
+        val seventh = MsgrMigrations.ALL[6]
+        assertEquals(MsgrMigrations.IDENTITY_VERIFIED, seventh, "seventh migration $seventh")
         val last = MsgrMigrations.ALL.last()
         assertEquals(MsgrMigrations.PROFILES, last, "last migration $last")
-        assertEquals(7, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        assertEquals(8, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
     }
 
     @Test
-    fun `0007 creates profile_self with its one-row check and contacts, seeding no rows and editing nothing older`() {
+    fun `0007 adds identities verified defaulting to 0 without touching 0001`() {
+        val statements = RecordingSql().also { MsgrMigrations.IDENTITY_VERIFIED.apply(it) }.statements
+
+        assertEquals(
+            listOf("ALTER TABLE identities ADD COLUMN verified INTEGER NOT NULL DEFAULT 0"),
+            statements,
+            "0007 ran $statements",
+        )
+        val shipped = RecordingSql().also { MsgrMigrations.PROTOCOL_STORES.apply(it) }.statements
+        assertTrue(shipped.none { "verified" in it }, "0001 was edited: $shipped")
+    }
+
+    @Test
+    fun `0008 creates profile_self with its one-row check and contacts, seeding no rows and editing nothing older`() {
         val statements = RecordingSql().also { MsgrMigrations.PROFILES.apply(it) }.statements
         val self = statements.single { it.startsWith("CREATE TABLE profile_self") }
         val contacts = statements.single { it.startsWith("CREATE TABLE contacts") }
@@ -80,10 +93,10 @@ class MsgrMigrationsTest {
                 "key_shared INT NOT NULL DEFAULT 0",
             )
 
-        assertEquals(2, statements.size, "0007 ran $statements")
+        assertEquals(2, statements.size, "0008 ran $statements")
         selfColumns.forEach { assertTrue(self.contains(it), "profile_self lacks '$it': $self") }
         contactColumns.forEach { assertTrue(contacts.contains(it), "contacts lacks '$it': $contacts") }
-        assertTrue(statements.none { it.startsWith("INSERT") }, "0007 seeds rows: $statements")
+        assertTrue(statements.none { it.startsWith("INSERT") }, "0008 seeds rows: $statements")
         val older = MsgrMigrations.ALL.dropLast(1).flatMap { m -> RecordingSql().also { m.apply(it) }.statements }
         assertTrue(older.none { "profile" in it || "contacts" in it }, "an older migration was edited")
     }

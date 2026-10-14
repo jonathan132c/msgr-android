@@ -28,7 +28,7 @@ import app.msgr.core.settings.Settings
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -50,8 +50,10 @@ fun PrivacyRoute(
 ) {
     val context = LocalContext.current
     val settings = rememberPrivacySettings()
-    val state by remember(settings) { settings?.privacy ?: flowOf(PrivacySettings.DEFAULTS) }
-        .collectAsState(initial = PrivacySettings.DEFAULTS)
+    // Null until msgr.db's settings have been read; until then the screen shows defaults with its rows disabled.
+    val loaded by remember(settings) { settings?.privacy ?: emptyFlow() }
+        .collectAsState(initial = null as PrivacySettings?)
+    val state = loaded ?: PrivacySettings.DEFAULTS
     var notice by remember { mutableStateOf<Int?>(null) }
     var busy by remember { mutableStateOf(false) }
     var askingPin by remember { mutableStateOf(false) }
@@ -128,7 +130,13 @@ fun PrivacyRoute(
 
     PrivacyScreen(
         state = state,
-        extras = PrivacyExtras(username = state.username, notice = notice?.let { stringResource(it) }, busy = busy),
+        extras =
+        PrivacyExtras(
+            username = state.username,
+            notice = notice?.let { stringResource(it) },
+            busy = busy,
+            ready = loaded != null,
+        ),
         actions = actions,
     )
     if (askingPin) {

@@ -18,6 +18,9 @@ object ChatListTags {
     /** The conversation destination (a stub until the conversation screen lands): proof a navigation settled. */
     const val CONVERSATION = "chatlist.conversation"
 
+    /** The verified check after a row's name (MSGR-2.6-ANDROID), present only for a verified peer. */
+    fun verifiedBadge(id: String): String = "chatlist.verified.$id"
+
     /** A conversation row's tag: its id, so a test can find the row it seeded. */
     fun row(id: String): String = "chatlist.row.$id"
 }

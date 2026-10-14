@@ -58,6 +58,11 @@ data class ConversationRow(
     val draft: String? = null,
     /** The disappearing-message timer in seconds, 0 = off (migration 0004, MSGR-3.6-ANDROID). */
     val expireTimerSeconds: Int = 0,
+    /**
+     * True when the user verified the peer's safety number (MSGR-2.6-ANDROID): derived from the identities table,
+     * never stored on the conversation, and always false for groups and Note to Self. Draws the check badge.
+     */
+    val verified: Boolean = false,
 ) {
     /** Id only: a row carries a title, preview and draft, none of which may reach a log line by accident. */
     override fun toString(): String = "ConversationRow(id=$id)"

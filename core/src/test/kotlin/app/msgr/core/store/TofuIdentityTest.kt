@@ -136,6 +136,44 @@ class TofuIdentityTest {
         }
     }
 
+    @Test
+    fun `verified follows the key - kept for the same key, cleared for a changed one, inherited by a new device`() {
+        val verified = StoredIdentity(key1.serialize(), trusted = true, verified = true)
+
+        assertTrue(TofuTrustPolicy.verifiedAfterWrite(verified, emptyList(), key1.serialize()), "same key lost it")
+        assertFalse(TofuTrustPolicy.verifiedAfterWrite(verified, emptyList(), key2.serialize()), "changed key kept it")
+        assertTrue(
+            TofuTrustPolicy.verifiedAfterWrite(null, listOf(verified), key1.serialize()),
+            "a new device with the verified key did not inherit it",
+        )
+        assertFalse(
+            TofuTrustPolicy.verifiedAfterWrite(null, listOf(verified), key2.serialize()),
+            "a new device with another key inherited it",
+        )
+        assertFalse(TofuTrustPolicy.canVerify(null, key1.serialize()), "verified with nothing on record")
+        assertFalse(TofuTrustPolicy.canVerify(verified, key2.serialize()), "verified a key that is not on record")
+    }
+
+    @Test
+    fun `confirmIdentity of the same key keeps verified and a changed one clears it`() {
+        val store = store()
+        store.saveIdentity(alice1, key1)
+        assertTrue(store.setVerified("alice", key1.serialize(), true), "alice's key on record could not be verified")
+
+        store.confirmIdentity(alice1, key1)
+        assertTrue(store.isVerified("alice"), "confirming the same key cleared verified")
+
+        store.confirmIdentity(alice1, key2)
+        assertFalse(store.isVerified("alice"), "confirming a different key kept verified")
+    }
+
+    @Test
+    fun `a stored identity never prints its key bytes`() {
+        val text = StoredIdentity(key1.serialize(), trusted = true, verified = true).toString()
+
+        assertEquals("StoredIdentity(keyBytes=33, trusted=true, verified=true)", text, "toString")
+    }
+
     private companion object {
         const val ALICE_REGISTRATION_ID = 1111
         const val BOB_REGISTRATION_ID = 2222

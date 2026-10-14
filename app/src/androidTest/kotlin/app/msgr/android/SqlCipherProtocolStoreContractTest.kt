@@ -4,8 +4,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.db.SqlCipherProtocolStore
+import app.msgr.android.keys.dbHopping
 import app.msgr.android.keys.dbHoppingStore
 import app.msgr.core.keys.MsgrPreKeyStore
+import app.msgr.core.store.IdentityVerificationStore
 import app.msgr.core.store.ProtocolStoreContractTest
 import org.junit.After
 import org.junit.Test
@@ -43,15 +45,26 @@ class SqlCipherProtocolStoreContractTest : ProtocolStoreContractTest() {
         val opened = Opened(name, key, MsgrDb.openEncrypted(targetContext(), name, key))
         SqlCipherProtocolStore.seedIdentity(opened.db, identity.serialize(), registrationId)
         databases += opened
-        return dbHoppingStore(SqlCipherProtocolStore(opened.db), MsgrDb.dispatcher).also { byStore[it] = opened }
+        return bridged(SqlCipherProtocolStore(opened.db)).also { byStore[it] = opened }
     }
 
     override fun reopen(store: MsgrPreKeyStore): MsgrPreKeyStore {
         val opened = checkNotNull(byStore[store]) { "reopen of a store this test did not create: $store" }
         opened.db.close()
         opened.db = MsgrDb.openEncrypted(targetContext(), opened.name, opened.key)
-        return dbHoppingStore(SqlCipherProtocolStore(opened.db), MsgrDb.dispatcher).also { byStore[it] = opened }
+        return bridged(SqlCipherProtocolStore(opened.db)).also { byStore[it] = opened }
     }
+
+    /**
+     * [real] as production hands it out: the libsignal side through [dbHoppingStore] (the JNI-safe bridge) and the
+     * MSGR-2.6-ANDROID verification side through [dbHopping], as Messaging wires it — both on [MsgrDb.dispatcher].
+     */
+    private class Bridged(
+        real: SqlCipherProtocolStore,
+    ) : MsgrPreKeyStore by dbHoppingStore(real, MsgrDb.dispatcher),
+        IdentityVerificationStore by dbHopping(IdentityVerificationStore::class.java, real, MsgrDb.dispatcher)
+
+    private fun bridged(real: SqlCipherProtocolStore): MsgrPreKeyStore = Bridged(real)
 
     @After
     fun deleteDatabases() {
@@ -87,6 +100,15 @@ class SqlCipherProtocolStoreContractTest : ProtocolStoreContractTest() {
 
     @Test
     override fun removeKyberPreKeyDeletesAOneTimeOrALastResortKeyAndLeavesTheOthers() = super.removeKyberPreKeyDeletesAOneTimeOrALastResortKeyAndLeavesTheOthers()
+
+    @Test
+    override fun verifiedDefaultsFalseAndIsSetOnlyForTheKeyOnRecord() = super.verifiedDefaultsFalseAndIsSetOnlyForTheKeyOnRecord()
+
+    @Test
+    override fun aChangedKeyClearsVerifiedAndTheSameKeyKeepsIt() = super.aChangedKeyClearsVerifiedAndTheSameKeyKeepsIt()
+
+    @Test
+    override fun acceptIdentityTrustsEveryFlaggedDeviceRowOnlyForTheMatchingKey() = super.acceptIdentityTrustsEveryFlaggedDeviceRowOnlyForTheMatchingKey()
 
     private companion object {
         const val KEY_BYTES = 32

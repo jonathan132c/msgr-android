@@ -28,7 +28,8 @@ data class MessagePreviewLine(
  * - any other attachment → [PreviewKind.File] with the first file's `fileName` ("File" when it has none);
  * - text → its body; an unreadable document → "Unsupported message".
  *
- * A timer change has no preview (null): it never replaces the last message's line.
+ * A timer change and a safety-number change notice (MSGR-2.6-ANDROID) have no preview (null): neither ever
+ * replaces the last message's line.
  */
 object MessagePreview {
     /** The preview of a view-once photo: never more than this. */
@@ -43,6 +44,7 @@ object MessagePreview {
         senderName: String?,
     ): MessagePreviewLine? = when (row.kind) {
         MessageKind.TimerUpdate -> null
+        MessageKind.SafetyNumberChange -> null
         MessageKind.Text -> MessagePreviewLine(PreviewKind.Text, row.body.orEmpty())
         MessageKind.Unsupported -> MessagePreviewLine(PreviewKind.Text, MessageKind.UNSUPPORTED_TEXT)
         MessageKind.ViewOnce -> MessagePreviewLine(PreviewKind.Text, VIEW_ONCE_TEXT)

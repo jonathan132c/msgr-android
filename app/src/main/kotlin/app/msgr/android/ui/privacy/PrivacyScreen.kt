@@ -72,6 +72,8 @@ data class PrivacyExtras(
     val backupsOn: Boolean = false,
     val notice: String? = null,
     val busy: Boolean = false,
+    /** False until msgr.db's settings have loaded; the setting rows stay disabled so a tap is never dropped. */
+    val ready: Boolean = true,
 )
 
 /** The Linked devices row's denominator: the account's device limit. */
@@ -107,7 +109,7 @@ fun PrivacyScreen(
         ) {
             PrivacyHeader(onBack = actions::onBack)
             ReachSection(state, extras, actions)
-            MessagesSection(state, actions)
+            MessagesSection(state, extras, actions)
             DeviceSection(state, extras, actions)
             AccountSection(state, extras, actions)
         }
@@ -189,6 +191,7 @@ private fun ReachSection(
 @Composable
 private fun MessagesSection(
     state: PrivacySettings,
+    extras: PrivacyExtras,
     actions: PrivacyActions,
 ) {
     SectionHeader(stringResource(R.string.privacy_section_messages))
@@ -196,12 +199,14 @@ private fun MessagesSection(
         label = stringResource(R.string.privacy_read_receipts),
         checked = state.readReceipts,
         onCheckedChange = actions::onReadReceipts,
+        enabled = extras.ready,
         modifier = Modifier.testTag(PrivacyTags.READ_RECEIPTS),
     )
     SwitchRow(
         label = stringResource(R.string.privacy_typing_indicators),
         checked = state.typingIndicators,
         onCheckedChange = actions::onTypingIndicators,
+        enabled = extras.ready,
         modifier = Modifier.testTag(PrivacyTags.TYPING_INDICATORS),
     )
     ValueRow(
@@ -223,19 +228,21 @@ private fun DeviceSection(
         label = stringResource(R.string.privacy_app_lock),
         checked = state.appLock,
         onCheckedChange = actions::onAppLock,
-        enabled = !extras.busy,
+        enabled = extras.ready && !extras.busy,
         modifier = Modifier.testTag(PrivacyTags.APP_LOCK),
     )
     SwitchRow(
         label = stringResource(R.string.privacy_block_screenshots),
         checked = state.blockScreenshots,
         onCheckedChange = actions::onBlockScreenshots,
+        enabled = extras.ready,
         modifier = Modifier.testTag(PrivacyTags.BLOCK_SCREENSHOTS),
     )
     SwitchRow(
         label = stringResource(R.string.privacy_always_relay_calls),
         checked = state.alwaysRelayCalls,
         onCheckedChange = actions::onAlwaysRelayCalls,
+        enabled = extras.ready,
         modifier = Modifier.testTag(PrivacyTags.ALWAYS_RELAY_CALLS),
     )
 }
@@ -253,7 +260,7 @@ private fun AccountSection(
         label = stringResource(R.string.privacy_registration_lock),
         value = if (state.registrationLock) on else off,
         onClick = actions::onRegistrationLock,
-        enabled = !extras.busy,
+        enabled = extras.ready && !extras.busy,
         modifier = Modifier.testTag(PrivacyTags.REGISTRATION_LOCK),
     )
     ValueRow(

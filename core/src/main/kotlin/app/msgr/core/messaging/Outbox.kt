@@ -119,6 +119,8 @@ class Outbox(
         return true
     }
 
+    // detekt ReturnCount: a vanished row, a blocked peer and a sent message each end the attempt early.
+    @Suppress("ReturnCount")
     private fun attempt(
         entry: OutboxEntry,
         now: Long,
@@ -141,7 +143,14 @@ class Outbox(
             } else {
                 Content.Text(row.sentAt, row.body.orEmpty(), row.quote, timer, profileKey)
             }
-        if (sender.send(peer, content, row.sentAt) == SendResult.Sent) {
+        val result = sender.send(peer, content, row.sentAt)
+        if (result == SendResult.Blocked) {
+            // MSGR-5.6-ANDROID: a blocked peer is never retried; the message fails now, and tap-to-retry fails again.
+            messages.advanceStatus(row.id, MessageStatus.Failed)
+            messages.removeOutbox(row.id)
+            return
+        }
+        if (result == SendResult.Sent) {
             if (profileKey != null) profileKeys?.shared(peer)
             messages.advanceStatus(row.id, MessageStatus.Sent)
             messages.removeOutbox(row.id)

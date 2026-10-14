@@ -34,6 +34,14 @@ class TwoPartyMessagingTest {
         needle.indices.all { this[start + it] == needle[it] }
     }
 
+    /**
+     * This party already has a chat with Alice: her first message is not a message request (MSGR-5.6-ANDROID), so
+     * it is acknowledged with receipts at once.
+     */
+    private fun Party.acceptsAlice() {
+        messages.directConversation(ALICE, now)
+    }
+
     /** Runs the outbox at its first attempt time (+1 s after enqueue), when a just-queued message is sent. */
     private fun Party.sendQueued() {
         outbox.runDue(now + Outbox.ATTEMPT_AT_MS.first())
@@ -56,6 +64,7 @@ class TwoPartyMessagingTest {
         val alice = Party(ALICE, relay, clock)
         val bob = Party(BOB, relay, clock)
         val conversation = alice.messages.directConversation(BOB, now)
+        bob.acceptsAlice()
 
         val hi = alice.outbox.enqueue(conversation.id, "hi")
         alice.sendQueued()
@@ -159,6 +168,7 @@ class TwoPartyMessagingTest {
     @Test
     fun `a read receipt after a delivery makes the row read, and a late delivery leaves it read`() {
         val conversation = alice.messages.directConversation(BOB, now)
+        bob.acceptsAlice()
         val sent = alice.outbox.enqueue(conversation.id, "hello")
         alice.sendQueued()
         bob.pump()
@@ -251,6 +261,7 @@ class TwoPartyMessagingTest {
     @Test
     fun `an unknown kind is stored as Unsupported, a timer update sets the timer, typing sets the flag`() {
         val aliceConversation = alice.messages.directConversation(BOB, now)
+        bob.acceptsAlice()
         alice.outbox.enqueue(aliceConversation.id, "hi")
         alice.sendQueued()
         bob.pump()
@@ -295,6 +306,7 @@ class TwoPartyMessagingTest {
     @Test
     fun `received attachments are stored Pending as voice, view-once or attachment rows and acknowledged`() {
         val aliceConversation = alice.messages.directConversation(BOB, now)
+        bob.acceptsAlice()
         alice.outbox.enqueue(aliceConversation.id, "hi")
         alice.sendQueued()
         bob.pump()

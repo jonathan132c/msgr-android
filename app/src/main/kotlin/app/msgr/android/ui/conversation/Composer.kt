@@ -42,6 +42,8 @@ import app.msgr.android.ui.theme.MsgrTypography
  * File menu), the "Message" field, and a trailing 44dp control — the "Record voice message" mic while the field is
  * empty (hold to record, release to send, drag off to discard), "Send" once it has text. A reply chip sits above the
  * row while a message is being quoted, the attachment menu while it is open, and a picked photo's preview sheet.
+ * While this account's own message is being edited (MSGR-5.6-ANDROID) an "Editing message" chip sits above the row
+ * and Send saves the edit.
  */
 @Composable
 internal fun Composer(
@@ -50,6 +52,7 @@ internal fun Composer(
     actions: ConversationActions,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
+        if (composer.editing != null) EditingChip(actions)
         composer.replyTo?.let { ReplyChip(it.body.orEmpty(), it.senderAci == state.selfAci, state.title, actions) }
         composer.picked?.let { PickedSheet(it, actions) }
         if (composer.attachMenuOpen && composer.picked == null) AttachMenu(actions)
@@ -83,7 +86,10 @@ internal fun Composer(
             } else {
                 ComposerButton(
                     icon = ConversationIcons.send,
-                    description = stringResource(R.string.conversation_send),
+                    description =
+                    stringResource(
+                        if (composer.editing != null) R.string.conversation_save_edit else R.string.conversation_send,
+                    ),
                     style = ControlStyle.Accent,
                     enabled = true,
                     onClick = actions::onSend,
@@ -254,6 +260,36 @@ private fun ReplyChip(
             style = ControlStyle.Subtle,
             enabled = true,
             onClick = actions::onCancelReply,
+        )
+    }
+}
+
+/** "Editing message" and its cancel (MSGR-5.6-ANDROID); Send then saves the field as the message's new text. */
+@Composable
+private fun EditingChip(actions: ConversationActions) {
+    Row(
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = MsgrDimens.composerHorizontalPadding)
+            .clip(RoundedCornerShape(MsgrDimens.quoteCorner))
+            .background(MsgrColors.surface)
+            .padding(start = MsgrDimens.replyChipPadding)
+            .testTag(ConversationTags.EDITING_CHIP),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.conversation_editing),
+            style = MsgrTypography.quote,
+            color = MsgrColors.accent,
+            modifier = Modifier.weight(1f),
+        )
+        ComposerButton(
+            icon = ConversationIcons.close,
+            description = stringResource(R.string.conversation_cancel_edit),
+            style = ControlStyle.Subtle,
+            enabled = true,
+            onClick = actions::onCancelEdit,
         )
     }
 }

@@ -70,6 +70,37 @@ sealed interface Content {
     }
 
     /**
+     * A reaction (MSGR-5.6-ANDROID) to the message [targetAuthorAci] sent at [targetTimestamp]: [emoji] replaces the
+     * reactor's previous one on that message, and [remove] deletes it instead. The reactor is the envelope's sender.
+     */
+    data class Reaction(
+        val targetTimestamp: Long,
+        val targetAuthorAci: String,
+        val emoji: String,
+        val remove: Boolean = false,
+    ) : Content {
+        override fun toString(): String = "Reaction(targetTimestamp=$targetTimestamp, remove=$remove)"
+    }
+
+    /**
+     * An edit (MSGR-5.6-ANDROID) of the sender's own message sent at [targetTimestamp]: its text becomes [body]. The
+     * author is the envelope's sender, so the document names no aci; only the author, within 24 h, may edit.
+     */
+    data class Edit(
+        val targetTimestamp: Long,
+        val body: String,
+    ) : Content {
+        override fun toString(): String = "Edit(targetTimestamp=$targetTimestamp)"
+    }
+
+    /** Pins (or, with [unpin], unpins) the message [targetAuthorAci] sent at [targetTimestamp] (MSGR-5.6-ANDROID). */
+    data class Pin(
+        val targetTimestamp: Long,
+        val targetAuthorAci: String,
+        val unpin: Boolean = false,
+    ) : Content
+
+    /**
      * A document this build cannot read: an unknown [kind] (null when the document had none), another version, or
      * malformed JSON. Stored as an "Unsupported message" row — never dropped, never an exception.
      */

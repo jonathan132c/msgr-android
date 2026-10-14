@@ -63,6 +63,11 @@ data class ConversationRow(
      * never stored on the conversation, and always false for groups and Note to Self. Draws the check badge.
      */
     val verified: Boolean = false,
+    /**
+     * The user blocked the peer (migration 0009, MSGR-5.6-ANDROID): the row is hidden from the chat list and the
+     * request banner, sending to the peer is refused, and its envelopes are acknowledged and dropped undecrypted.
+     */
+    val blocked: Boolean = false,
 ) {
     /** Id only: a row carries a title, preview and draft, none of which may reach a log line by accident. */
     override fun toString(): String = "ConversationRow(id=$id)"

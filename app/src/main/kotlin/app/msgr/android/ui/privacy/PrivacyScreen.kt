@@ -33,6 +33,8 @@ import app.msgr.core.settings.PrivacySettings
 import app.msgr.core.settings.defaultTimerLabel
 
 /** The Privacy screen's user actions; [PrivacyRoute] turns each into a settings write, a prompt or a network call. */
+// detekt TooManyFunctions: one event per row of the Privacy artboard; the route implements the one interface.
+@Suppress("TooManyFunctions")
 interface PrivacyActions {
     /** The header's "Back to chats". */
     fun onBack()
@@ -63,6 +65,9 @@ interface PrivacyActions {
 
     /** The Username row tapped: opens Settings → Privacy → Username (MSGR-3.9-ANDROID). */
     fun onUsername()
+
+    /** The Blocked users row tapped: opens Settings → Privacy → Blocked users (MSGR-5.6-ANDROID). */
+    fun onBlockedUsers() = Unit
 }
 
 /** The live data the Privacy screen shows besides the settings themselves. */
@@ -74,6 +79,8 @@ data class PrivacyExtras(
     val busy: Boolean = false,
     /** False until msgr.db's settings have loaded; the setting rows stay disabled so a tap is never dropped. */
     val ready: Boolean = true,
+    /** How many accounts are blocked (MSGR-5.6-ANDROID), the Blocked users row's value. */
+    val blockedCount: Int = 0,
 )
 
 /** The Linked devices row's denominator: the account's device limit. */
@@ -82,7 +89,8 @@ private const val MAX_LINKED_DEVICES = 5
 /**
  * Settings → Privacy, per the Privacy artboard (MSGR-3.8-ANDROID). Pure: renders [state] and [extras] and reports taps
  * through [actions], so an instrumented test drives it with no database or network. The Username row opens the
- * Username screen (MSGR-3.9-ANDROID) and shows the confirmed username or "None". Rows whose destination is a later
+ * Username screen (MSGR-3.9-ANDROID) and shows the confirmed username or "None"; Blocked users (MSGR-5.6-ANDROID)
+ * opens the list of blocked accounts. Rows whose destination is a later
  * ticket are value-only: Default timer (MSGR-5.2-ANDROID), Linked devices (MSGR-7.2-ANDROID) and Secure backups
  * (MSGR-9.2-ANDROID). The rows scroll; a notice is pinned below them, outside
  * the scroll, so it is always visible however far the rows are scrolled (MSGR-11.15-ANDROID).
@@ -214,6 +222,14 @@ private fun MessagesSection(
         value = defaultTimerLabel(state.defaultTimerSeconds),
         chevron = true,
         modifier = Modifier.testTag(PrivacyTags.DEFAULT_TIMER),
+    )
+    // MSGR-5.6-ANDROID: the list of blocked conversations, each with Unblock.
+    ValueRow(
+        label = stringResource(R.string.privacy_blocked_users),
+        value = extras.blockedCount.toString(),
+        chevron = true,
+        onClick = actions::onBlockedUsers,
+        modifier = Modifier.testTag(PrivacyTags.BLOCKED_USERS),
     )
 }
 

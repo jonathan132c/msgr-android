@@ -34,10 +34,10 @@ class MsgrMigrationsTest {
     }
 
     @Test
-    fun `0003 settings, 0004 messages, 0005 envelopes, 0006 attachments, 0007 verified, 0008 profiles, contiguous`() {
+    fun `0003 settings to 0009 reactions-edits-pins-blocks, contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 8), versions, "shipped versions $versions")
+        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 8, 9), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
         val fifth = MsgrMigrations.ALL[4]
@@ -46,9 +46,50 @@ class MsgrMigrationsTest {
         assertEquals(MsgrMigrations.ATTACHMENTS, sixth, "sixth migration $sixth")
         val seventh = MsgrMigrations.ALL[6]
         assertEquals(MsgrMigrations.IDENTITY_VERIFIED, seventh, "seventh migration $seventh")
+        val eighth = MsgrMigrations.ALL[7]
+        assertEquals(MsgrMigrations.PROFILES, eighth, "eighth migration $eighth")
         val last = MsgrMigrations.ALL.last()
-        assertEquals(MsgrMigrations.PROFILES, last, "last migration $last")
-        assertEquals(8, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        assertEquals(MsgrMigrations.REACTIONS_EDITS_PINS_BLOCKS, last, "last migration $last")
+        assertEquals(9, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+    }
+
+    @Test
+    fun `0009 creates reactions, message_edits, pins, reports and conversations blocked, editing nothing older`() {
+        val statements = RecordingSql().also { MsgrMigrations.REACTIONS_EDITS_PINS_BLOCKS.apply(it) }.statements
+        fun table(name: String) = statements.single { it.startsWith("CREATE TABLE $name ") }
+        val expected =
+            mapOf(
+                "reactions" to
+                    listOf(
+                        "message_id TEXT NOT NULL",
+                        "author_aci TEXT NOT NULL",
+                        "emoji TEXT NOT NULL",
+                        "PRIMARY KEY (message_id, author_aci)",
+                    ),
+                "message_edits" to listOf("message_id TEXT NOT NULL", "body TEXT", "replaced_at INT NOT NULL"),
+                "pins" to
+                    listOf(
+                        "conversation_id TEXT NOT NULL",
+                        "message_id TEXT NOT NULL",
+                        "pinned_at INT NOT NULL",
+                        "PRIMARY KEY (conversation_id, message_id)",
+                    ),
+                "reports" to listOf("aci TEXT NOT NULL", "reported_at INT NOT NULL"),
+            )
+
+        expected.forEach { (name, columns) ->
+            val created = table(name)
+            columns.forEach { assertTrue(created.contains(it), "$name lacks '$it': $created") }
+        }
+        assertTrue(
+            "ALTER TABLE conversations ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0" in statements,
+            "0009 ran $statements",
+        )
+        assertTrue(statements.none { it.startsWith("INSERT") }, "0009 seeds rows: $statements")
+        val older =
+            MsgrMigrations.ALL.dropLast(1).flatMap { m -> RecordingSql().also { m.apply(it) }.statements }
+        val names = listOf("reactions", "message_edits", "pins", "reports", "blocked")
+        assertTrue(older.none { statement -> names.any { it in statement } }, "an older migration was edited")
     }
 
     @Test
@@ -97,7 +138,10 @@ class MsgrMigrationsTest {
         selfColumns.forEach { assertTrue(self.contains(it), "profile_self lacks '$it': $self") }
         contactColumns.forEach { assertTrue(contacts.contains(it), "contacts lacks '$it': $contacts") }
         assertTrue(statements.none { it.startsWith("INSERT") }, "0008 seeds rows: $statements")
-        val older = MsgrMigrations.ALL.dropLast(1).flatMap { m -> RecordingSql().also { m.apply(it) }.statements }
+        val older =
+            MsgrMigrations.ALL.takeWhile { it != MsgrMigrations.PROFILES }.flatMap { m ->
+                RecordingSql().also { m.apply(it) }.statements
+            }
         assertTrue(older.none { "profile" in it || "contacts" in it }, "an older migration was edited")
     }
 

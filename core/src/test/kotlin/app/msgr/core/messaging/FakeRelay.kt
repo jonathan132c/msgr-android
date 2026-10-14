@@ -38,6 +38,10 @@ import java.util.UUID
  * `https://blobs.test/<id>` URL, GET /attachments/{id}/download-url answers for a stored object, and [blobTransport]
  * is the object store — its PUTs and GETs land in the SAME ordered [calls] list (path = the absolute URL,
  * [Call.bodyLength] = the bytes streamed), so a test sees the API and object-store legs interleaved.
+ *
+ * MSGR-2.5-SERVER's block list too (MSGR-5.6-ANDROID): PUT and DELETE /accounts/blocks/{aci} (204, idempotent) and
+ * GET /accounts/blocks `{blocks}`, per caller account. Like the other routes it only records and answers; it does not
+ * drop a blocked sender's batches, so a test can still deliver one to prove the client drops it.
  */
 // detekt ReturnCount: each route handler refuses with an early HTTP answer, as the server's handlers do.
 @Suppress("ReturnCount")
@@ -73,6 +77,10 @@ class FakeRelay {
     private val scriptedPuts = ArrayDeque<() -> HttpResponse>()
     private val blobs = HashMap<String, ByteArray>()
     private val declaredLengths = HashMap<String, Long>()
+    private val blockLists = HashMap<String, LinkedHashSet<String>>()
+
+    /** The acis [aci] blocks, oldest first (tests also seed it). */
+    fun blocksOf(aci: String): MutableSet<String> = blockLists.getOrPut(aci) { LinkedHashSet() }
 
     /** The object store's contents, by attachment id (tests tamper with them). */
     val storedBlobs: MutableMap<String, ByteArray> get() = blobs
@@ -207,6 +215,10 @@ class FakeRelay {
             request.method == HttpMethod.GET && request.path == "/messages" -> page(callerAci, callerDevice)
             request.method == HttpMethod.DELETE && parts.size == 2 && parts[0] == "messages" ->
                 deleteEnvelope(callerAci, callerDevice, parts[1])
+            parts.size == 3 && parts[0] == "accounts" && parts[1] == "blocks" ->
+                block(callerAci, request.method, parts[2])
+            request.method == HttpMethod.GET && request.path == "/accounts/blocks" ->
+                HttpResponse(200, blocksOf(callerAci).joinToString(",", """{"blocks":[""", "]}") { "\"$it\"" })
             request.method == HttpMethod.POST && request.path == "/attachments/upload-url" -> uploadUrl(request)
             request.method == HttpMethod.GET && parts.size == 3 && parts[0] == "attachments" ->
                 downloadUrl(parts[1])
@@ -308,6 +320,16 @@ class FakeRelay {
         } else {
             HttpResponse(404, """{"error":{"code":"NOT_FOUND"}}""")
         }
+    }
+
+    private fun block(
+        callerAci: String,
+        method: HttpMethod,
+        target: String,
+    ): HttpResponse = when (method) {
+        HttpMethod.PUT -> HttpResponse(204, "").also { blocksOf(callerAci) += target.lowercase() }
+        HttpMethod.DELETE -> HttpResponse(204, "").also { blocksOf(callerAci) -= target.lowercase() }
+        else -> HttpResponse(404, """{"error":{"code":"NOT_FOUND"}}""")
     }
 
     private fun uploadUrl(request: HttpRequest): HttpResponse {
@@ -416,7 +438,7 @@ class Party(
     val messages = InMemoryMessageStore()
     val http: HttpTransport = relay.transport(aci, deviceId)
     val blobs: BlobTransport = relay.blobTransport(aci, deviceId)
-    val sender = MessageSender(protocol, http, logger)
+    val sender = MessageSender(protocol, http, logger) { messages.findDirectConversation(it)?.blocked == true }
     val typing = TypingState(clock)
 
     /** Which conversation is on screen; none unless a test says so. */

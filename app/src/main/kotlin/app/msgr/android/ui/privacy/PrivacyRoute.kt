@@ -13,6 +13,7 @@ import app.msgr.android.R
 import app.msgr.android.log.MsgrLogger
 import app.msgr.android.net.MsgrHttp
 import app.msgr.android.privacy.AppLockController
+import app.msgr.android.ui.chatlist.rememberConversationDao
 import app.msgr.android.ui.nav.rememberPrivacySettings
 import app.msgr.core.discovery.DefaultDiscoveryClient
 import app.msgr.core.discovery.DiscoverabilityResult
@@ -29,6 +30,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -38,12 +40,16 @@ import kotlinx.coroutines.withContext
  * row calls PUT or DELETE /accounts/registration-lock on [io] and records On/Off only after a 2xx. The Username row
  * shows the locally recorded username (MSGR-3.9-ANDROID) and [onOpenUsername] opens its screen. "Who can find me by
  * number" (MSGR-2.8-ANDROID) calls PUT /accounts/discoverability {byNumber} through [discoveryClient] first and stores
- * the choice only after the server accepted it, so the row never shows a value the server does not hold.
+ * the choice only after the server accepted it, so the row never shows a value the server does not hold. Blocked
+ * users (MSGR-5.6-ANDROID) counts the blocked conversations in msgr.db and [onOpenBlockedUsers] opens their list.
  */
+// detekt LongParameterList: the three navigation callbacks plus defaulted test seams (clients and dispatcher).
+@Suppress("LongParameterList")
 @Composable
 fun PrivacyRoute(
     onBack: () -> Unit,
     onOpenUsername: () -> Unit,
+    onOpenBlockedUsers: () -> Unit = {},
     lockClient: RegistrationLockClient = remember { DefaultRegistrationLockClient(MsgrHttp) },
     io: CoroutineDispatcher = Dispatchers.IO,
     discoveryClient: DiscoveryClient = remember { DefaultDiscoveryClient(MsgrHttp) },
@@ -54,6 +60,10 @@ fun PrivacyRoute(
     val loaded by remember(settings) { settings?.privacy ?: emptyFlow() }
         .collectAsState(initial = null as PrivacySettings?)
     val state = loaded ?: PrivacySettings.DEFAULTS
+    val conversations = rememberConversationDao()
+    val blockedCount by remember(conversations) {
+        conversations?.conversations?.map { rows -> rows.count { it.blocked } } ?: emptyFlow()
+    }.collectAsState(initial = 0)
     var notice by remember { mutableStateOf<Int?>(null) }
     var busy by remember { mutableStateOf(false) }
     var askingPin by remember { mutableStateOf(false) }
@@ -114,6 +124,8 @@ fun PrivacyRoute(
             }
 
             override fun onUsername() = onOpenUsername()
+
+            override fun onBlockedUsers() = onOpenBlockedUsers()
         }
 
     PrivacyScreen(
@@ -124,6 +136,7 @@ fun PrivacyRoute(
             notice = notice?.let { stringResource(it) },
             busy = busy,
             ready = loaded != null,
+            blockedCount = blockedCount,
         ),
         actions = actions,
     )

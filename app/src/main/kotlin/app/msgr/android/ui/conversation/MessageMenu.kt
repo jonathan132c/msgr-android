@@ -1,0 +1,219 @@
+package app.msgr.android.ui.conversation
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import app.msgr.android.R
+import app.msgr.android.ui.theme.MinTouchTarget
+import app.msgr.android.ui.theme.MsgrColors
+import app.msgr.android.ui.theme.MsgrDimens
+import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.core.messaging.MessageKind
+import app.msgr.core.messaging.StoredReaction
+
+/**
+ * The long-press menu over the conversation (MSGR-5.6-ANDROID): a scrim that closes it, and a bottom sheet with the
+ * reaction bar (six quick emoji and "More reactions", which opens the full picker), then Reply (texts only), Edit
+ * (this account's own text inside 24 h), Pin / Unpin and Copy (texts only). Every target is at least 44dp.
+ */
+@Composable
+internal fun MessageMenu(
+    menu: MessageMenuState,
+    actions: ConversationActions,
+) {
+    val message = menu.message
+    val isText = message.kind == MessageKind.Text
+    Box(modifier = Modifier.fillMaxSize()) {
+        val close = stringResource(R.string.conversation_close_menu)
+        Box(
+            modifier =
+            Modifier
+                .fillMaxSize()
+                .background(MsgrColors.scrim)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClickLabel = close,
+                    onClick = actions::onDismissMenu,
+                ),
+        )
+        Column(
+            modifier =
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .clip(SHEET_SHAPE)
+                .background(MsgrColors.surface)
+                .padding(MsgrDimens.messageMenuPadding)
+                .testTag(ConversationTags.MESSAGE_MENU),
+            verticalArrangement = Arrangement.spacedBy(MsgrDimens.messageMenuGap),
+        ) {
+            ReactionBar(menu, actions)
+            if (menu.pickerOpen) EmojiPicker(menu, actions)
+            if (isText) MenuRow(R.string.conversation_reply) { actions.onReply(message) }
+            if (menu.canEdit) MenuRow(R.string.conversation_edit) { actions.onEdit(message) }
+            if (menu.pinned) {
+                MenuRow(R.string.conversation_unpin) { actions.onPin(message, unpin = true) }
+            } else {
+                MenuRow(R.string.conversation_pin) { actions.onPin(message, unpin = false) }
+            }
+            if (isText) MenuRow(R.string.conversation_copy) { actions.onCopy(message) }
+        }
+    }
+}
+
+@Composable
+private fun ReactionBar(
+    menu: MessageMenuState,
+    actions: ConversationActions,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Reactions.QUICK.forEach { EmojiButton(it, menu, actions) }
+        val more = stringResource(R.string.conversation_more_emoji)
+        Box(
+            modifier =
+            Modifier
+                .size(MinTouchTarget)
+                .clip(RoundedCornerShape(MsgrDimens.composerControlCorner))
+                .clickable(role = Role.Button, onClick = actions::onOpenEmojiPicker)
+                .semantics { contentDescription = more },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(text = "+", style = MsgrTypography.bodyStrong, color = MsgrColors.text)
+        }
+    }
+}
+
+@Composable
+private fun EmojiPicker(
+    menu: MessageMenuState,
+    actions: ConversationActions,
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(MinTouchTarget),
+        modifier = Modifier.fillMaxWidth().heightIn(max = PICKER_MAX_HEIGHT).testTag(ConversationTags.EMOJI_PICKER),
+    ) {
+        items(Reactions.ALL) { EmojiButton(it, menu, actions) }
+    }
+}
+
+/** One emoji: picking this account's current reaction again removes it. */
+@Composable
+private fun EmojiButton(
+    emoji: String,
+    menu: MessageMenuState,
+    actions: ConversationActions,
+) {
+    val selected = emoji == menu.ownReaction
+    val description =
+        if (selected) {
+            stringResource(R.string.conversation_remove_reaction)
+        } else {
+            stringResource(R.string.conversation_react_with, emoji)
+        }
+    Box(
+        modifier =
+        Modifier
+            .size(MinTouchTarget)
+            .clip(RoundedCornerShape(MsgrDimens.composerControlCorner))
+            .background(if (selected) MsgrColors.surface2 else MsgrColors.surface)
+            .clickable(role = Role.Button) { actions.onReact(menu.message, if (selected) null else emoji) }
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text = emoji, style = MsgrTypography.body)
+    }
+}
+
+@Composable
+private fun MenuRow(
+    @StringRes label: Int,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .height(MinTouchTarget)
+            .clip(RoundedCornerShape(MsgrDimens.composerControlCorner))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = MsgrDimens.composerFieldPadding),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(text = stringResource(label), style = MsgrTypography.body, color = MsgrColors.text)
+    }
+}
+
+/**
+ * The reactions under a bubble (MSGR-5.6-ANDROID): one chip per emoji with how many people chose it, in first-seen
+ * order; nothing at all when there are none.
+ */
+@Composable
+internal fun ReactionChips(
+    messageId: String,
+    reactions: List<StoredReaction>,
+    outgoing: Boolean,
+) {
+    if (reactions.isEmpty()) return
+    val counts = reactions.groupingBy { it.emoji }.eachCount()
+    Row(
+        modifier = Modifier.padding(top = MsgrDimens.reactionChipTop).testTag(ConversationTags.reactions(messageId)),
+        horizontalArrangement =
+        Arrangement.spacedBy(MsgrDimens.reactionChipGap, if (outgoing) Alignment.End else Alignment.Start),
+    ) {
+        counts.forEach { (emoji, count) ->
+            Box(
+                modifier =
+                Modifier
+                    .height(MsgrDimens.reactionChipHeight)
+                    .clip(RoundedCornerShape(MsgrDimens.reactionChipCorner))
+                    .background(MsgrColors.surface2)
+                    .padding(horizontal = MsgrDimens.reactionChipPadding),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (count > 1) stringResource(R.string.conversation_reaction_count, emoji, count) else emoji,
+                    style = MsgrTypography.caption,
+                    color = MsgrColors.text,
+                )
+            }
+        }
+    }
+}
+
+/** The sheet's rounded top. */
+private val SHEET_SHAPE =
+    RoundedCornerShape(topStart = MsgrDimens.messageMenuCorner, topEnd = MsgrDimens.messageMenuCorner)
+
+/** The picker grid's tallest: five rows of 44dp targets, scrolling past that. */
+private val PICKER_MAX_HEIGHT = MinTouchTarget * 5

@@ -295,3 +295,30 @@ Expected observation:
   row is unchanged), and B's new run **no longer lists A**.
 
 Record: date, both device models + Android versions, app commit, and the msgr-server commit in the PR or release notes.
+
+## MSGR-5.6-ANDROID — reactions, edits, pins, message requests and blocking between two phones
+
+The unit and instrumented tests prove each rule; this proves the round trip on real devices (A and B, each
+registered, never having messaged each other).
+
+1. From B, send A a first message. On A, open the chat list.
+2. On A, tap the "1 message request" row and open B's request. Wait 30 s.
+3. On A, tap **Accept**.
+4. On A, long-press B's message: react 👍, then ❤; pin it; on B, edit that message within 24 h.
+5. On B, pin three more messages, one at a time.
+6. On A, open a second request from a third phone C and tap **Report**; then open **Settings → Privacy → Blocked
+   users** and tap **Unblock** next to C.
+
+Expected observation:
+
+- At step 1 A's main list does NOT show B; only the request row does. At step 2 A shows B's message above **Accept /
+  Block / Report** with no composer, and B's message stays at one tick (no delivery or read receipt, no typing).
+- At step 3 A's composer appears and B's ticks move to delivered at once (one receipt for every held message).
+- At step 4 B sees one reaction chip that changes from 👍 to ❤, A's copy shows "Edited · HH:mm", and both banners read
+  "Pinned: … · 1 of 1".
+- At step 5 the banner reads "N of 3" and tapping it cycles N and scrolls to that message; the first pin is gone.
+- At step 6 A shows "Reported on this device and blocked", C's row leaves the chat list, a message C sends meanwhile
+  never appears; after Unblock C's conversation shows again. Killing and reopening A keeps the block state (GET
+  /accounts/blocks reconciles it on foreground).
+
+Record: date, device models + Android versions, app commit, and the msgr-server commit in the PR or release notes.

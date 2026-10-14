@@ -6,11 +6,14 @@ import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.chatlist.MessagePreview
 import app.msgr.core.content.Quote
 import app.msgr.core.messaging.AttachmentState
+import app.msgr.core.messaging.MessageActionStore
+import app.msgr.core.messaging.MessageEdit
 import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.MessageStatus
 import app.msgr.core.messaging.MessageStore
 import app.msgr.core.messaging.OutboxEntry
+import app.msgr.core.messaging.StoredPin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -19,9 +22,9 @@ import kotlinx.coroutines.withContext
 
 /**
  * msgr.db's messages and outbox tables (migration 0004, MSGR-3.6-ANDROID), processed_envelopes (0005,
- * MSGR-3.7-ANDROID) and attachments (0006, MSGR-5.4-ANDROID, through [AttachmentRows]) as :core's [MessageStore], so
- * the
- * sender, receiver and outbox rules run unchanged over SQLCipher; held equal to the in-memory store by
+ * MSGR-3.7-ANDROID), attachments (0006, MSGR-5.4-ANDROID, through [AttachmentRows]) and reactions, edits, pins and
+ * reports (0009, MSGR-5.6-ANDROID, through [ActionRows]) as :core's [MessageStore], so the sender, receiver and outbox
+ * rules run unchanged over SQLCipher; held equal to the in-memory store by
  * MessageStoreContractTest (androidTest SqlMessageStoreContractTest).
  *
  * The [MessageStore] calls are BLOCKING and must run on [MsgrDb.dispatcher], the one writer — :app's Messaging wraps
@@ -38,6 +41,7 @@ class MessageDao internal constructor(
 ) : MessageStore {
     private val version = MutableStateFlow(0L)
     private val attachments = AttachmentRows(sql)
+    private val actions = ActionRows(sql)
 
     /**
      * The newest [limit] messages of [conversationId], oldest first, re-emitted after every write (the conversation
@@ -50,6 +54,24 @@ class MessageDao internal constructor(
     ): Flow<List<MessageRow>> {
         require(limit > 0) { "limit must be positive, was $limit" }
         return version.map { withContext(MsgrDb.dispatcher) { latestMessages(conversationId, limit) } }
+    }
+
+    /**
+     * The reactions on the newest [limit] messages of [conversationId] and its pins with their messages
+     * (MSGR-5.6-ANDROID), re-emitted after every write, like [observeMessages].
+     */
+    fun observeExtras(
+        conversationId: String,
+        limit: Int,
+    ): Flow<ConversationExtras> {
+        require(limit > 0) { "limit must be positive, was $limit" }
+        return version.map {
+            withContext(MsgrDb.dispatcher) {
+                val ids = latestMessages(conversationId, limit).map { row -> row.id }
+                val pins = pins(conversationId)
+                ConversationExtras(reactions(ids), pins, pins.mapNotNull { pin -> message(pin.messageId) })
+            }
+        }
     }
 
     override fun conversation(id: String): ConversationRow? = conversations.conversationNow(id)
@@ -285,6 +307,94 @@ class MessageDao internal constructor(
         sql.execSQL("DELETE FROM outbox WHERE message_id = ?", arrayOf<Any?>(messageId))
     }
 
+    override fun findMessage(
+        conversationId: String,
+        senderAci: String,
+        sentAt: Long,
+    ): MessageRow? {
+        val args = (listOf<Any?>(conversationId, senderAci, sentAt) + TARGET_KINDS).toTypedArray()
+        return sql
+            .query(FIND_TARGET, args)
+            .use { if (it.moveToFirst()) it.toMessage() else null }
+            ?.let { it.copy(attachments = attachments.of(it.id)) }
+    }
+
+    override fun putReaction(
+        messageId: String,
+        authorAci: String,
+        emoji: String,
+    ) {
+        actions.putReaction(messageId, authorAci, emoji)
+        changed()
+    }
+
+    override fun removeReaction(
+        messageId: String,
+        authorAci: String,
+    ): Boolean = actions.removeReaction(messageId, authorAci).also { if (it) changed() }
+
+    override fun reactions(messageIds: Collection<String>) = actions.reactions(messageIds)
+
+    override fun applyEdit(
+        messageId: String,
+        body: String,
+        editedAt: Long,
+    ): Boolean {
+        val row = message(messageId) ?: return false
+        // The old body and the new one commit together: an edit is never applied without its history.
+        sql.beginTransaction()
+        try {
+            actions.archiveBody(messageId, row.body, editedAt)
+            sql.execSQL(
+                "UPDATE messages SET body = ?, edited_at = ? WHERE id = ?",
+                arrayOf<Any?>(body, editedAt, messageId),
+            )
+            sql.setTransactionSuccessful()
+        } finally {
+            sql.endTransaction()
+        }
+        changed()
+        return true
+    }
+
+    override fun edits(messageId: String): List<MessageEdit> = actions.edits(messageId)
+
+    override fun putPin(
+        conversationId: String,
+        messageId: String,
+        pinnedAt: Long,
+    ) {
+        actions.putPin(conversationId, messageId, pinnedAt)
+        changed()
+    }
+
+    override fun removePin(
+        conversationId: String,
+        messageId: String,
+    ): Boolean = actions.removePin(conversationId, messageId).also { if (it) changed() }
+
+    override fun pins(conversationId: String): List<StoredPin> = actions.pins(conversationId)
+
+    override fun setRequest(
+        conversationId: String,
+        request: Boolean,
+    ) = conversations.setRequestNow(conversationId, request)
+
+    override fun setBlocked(
+        peerAci: String,
+        blocked: Boolean,
+        now: Long,
+    ) = conversations.setBlockedNow(peerAci, blocked, now)
+
+    override fun blockedConversations(): List<ConversationRow> = conversations.blockedNow()
+
+    override fun insertReport(
+        aci: String,
+        reportedAt: Long,
+    ) = actions.insertReport(aci, reportedAt)
+
+    override fun reports(aci: String): List<Long> = actions.reports(aci)
+
     private fun setStatus(
         id: String,
         status: MessageStatus,
@@ -319,6 +429,12 @@ class MessageDao internal constructor(
             """SELECT id, conversation_id, sender_aci, sent_at, received_at, body, status, quote_author_aci,
                 quote_sent_at, quote_text, edited_at, expire_at, kind FROM messages"""
         const val SELECT_OUTBOX = "SELECT message_id, attempts, next_attempt_at FROM outbox"
+
+        /** The kinds a reaction, edit or pin may name (MSGR-5.6-ANDROID), as bound arguments of [FIND_TARGET]. */
+        val TARGET_KINDS: List<String> = MessageActionStore.TARGET_KINDS.map { it.sql }
+        val FIND_TARGET =
+            "$SELECT_MESSAGES WHERE conversation_id = ? AND sender_aci = ? AND sent_at = ? AND kind IN (" +
+                TARGET_KINDS.joinToString(",") { "?" } + ") LIMIT 1"
 
         /** sent_at values bound per IN (...) query: well under SQLite's 999 bound-parameter floor. */
         const val IN_CHUNK = 500

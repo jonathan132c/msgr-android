@@ -1,0 +1,82 @@
+package app.msgr.core.messaging
+
+/** What [MessageReceiver.process] did with one envelope; a value, never an exception, carrying no content. */
+sealed interface ReceiveResult {
+    /** A text or attachment message was stored as message [messageId]. */
+    data class Stored(
+        val messageId: String,
+    ) : ReceiveResult
+
+    /** The envelope repeated a message already stored; nothing changed. */
+    data object Duplicate : ReceiveResult
+
+    /** A receipt moved [rows] of this device's own messages forward. */
+    data class StatusAdvanced(
+        val rows: Int,
+    ) : ReceiveResult
+
+    /** The peer's typing flag was set or cleared. */
+    data object TypingUpdated : ReceiveResult
+
+    /** The conversation's disappearing-message timer changed (and a timer row was stored). */
+    data object TimerUpdated : ReceiveResult
+
+    /** An unreadable document was stored as "Unsupported message" row [messageId]. */
+    data class Unsupported(
+        val messageId: String,
+    ) : ReceiveResult
+
+    /** Valid but not for this device to act on (e.g. a sentSync from someone else); nothing stored. */
+    data object Ignored : ReceiveResult
+
+    /**
+     * A reaction, edit or pin (MSGR-5.6-ANDROID) changed message [messageId] — its reactions, body or pinned state.
+     */
+    data class MessageChanged(
+        val messageId: String,
+    ) : ReceiveResult
+
+    /**
+     * A reaction, edit or pin that does not apply (MSGR-5.6-ANDROID): an unknown target, an edit from someone other
+     * than the author or past 24 h. Dropped — nothing stored, nothing queued for later — and logged as an event only.
+     */
+    data object Dropped : ReceiveResult
+
+    /**
+     * The sender is blocked (MSGR-5.6-ANDROID): the envelope was dropped BEFORE decryption — no session state moved,
+     * nothing was stored — and [EnvelopeProcessor] records the guid so it is acknowledged like any handled envelope.
+     */
+    data object Blocked : ReceiveResult
+
+    /** libsignal could not decrypt it; nothing is stored here ([EnvelopeProcessor] records the guid quarantined). */
+    data class DecryptFailed(
+        val reason: DecryptFailure,
+    ) : ReceiveResult
+}
+
+/**
+ * Decrypts and applies one envelope (MSGR-3.7-ANDROID): the seam [EnvelopeProcessor] calls, which [MessageReceiver]
+ * implements and tests replace to count decrypts.
+ */
+fun interface EnvelopeReceiver {
+    /** Decrypts [envelope] and applies its content; never returns before the effect is stored. */
+    fun process(envelope: IncomingEnvelope): ReceiveResult
+}
+
+/** Why an envelope did not decrypt. */
+enum class DecryptFailure {
+    /** No sender (sealed sender is not supported), not base64, or not a libsignal message. */
+    Malformed,
+
+    /** The ratchet already consumed this message's key: a replay. */
+    Duplicate,
+
+    /** The sender's identity key changed and is not trusted. */
+    UntrustedIdentity,
+
+    /** A SignalMessage for a session this device does not have. */
+    NoSession,
+
+    /** Any other libsignal refusal (bad MAC, unknown pre-key id, invalid key). */
+    Invalid,
+}

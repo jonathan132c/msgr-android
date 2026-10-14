@@ -33,6 +33,12 @@ class ConversationFormat(
         return edited + time(row.sentAt) + SEPARATOR + statusLabel(status)
     }
 
+    /** The time under an incoming bubble: "HH:mm", or "Edited · HH:mm" once the sender edited it (MSGR-5.6-ANDROID). */
+    fun incomingMeta(row: MessageRow): String {
+        val edited = if (row.editedAt != null) "$EDITED$SEPARATOR" else ""
+        return edited + time(row.sentAt)
+    }
+
     /** Sending, Sent, Delivered, Read (Failed has its own line, [NOT_SENT]). */
     fun statusLabel(status: MessageStatus): String = when (status) {
         MessageStatus.Sending -> "Sending"

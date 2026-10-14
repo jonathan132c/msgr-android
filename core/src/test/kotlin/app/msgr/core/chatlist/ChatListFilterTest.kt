@@ -56,6 +56,21 @@ class ChatListFilterTest {
         assertEquals(1, count, "request count $count")
     }
 
+    /** MSGR-5.6-ANDROID: a blocked conversation is in neither the list nor the request banner, under any filter. */
+    @Test
+    fun `a blocked conversation is hidden from every chip and search and is not a waiting request`() {
+        val blocked = mara.copy(id = "blocked", blocked = true)
+        val blockedRequest = stranger.copy(id = "blocked-req", blocked = true)
+        val all = rows + blocked + blockedRequest
+
+        val shown =
+            listOf(ChatFilter.All, ChatFilter.Unread).flatMap { ids(ChatListFilter.visible(all, it, "")) } +
+                ids(ChatListFilter.visible(all, ChatFilter.All, "mara"))
+
+        assertEquals(listOf("mara", "dad", "work", "mara", "mara", "dad"), shown, "with blocked rows showed $shown")
+        assertEquals(1, ChatListFilter.requestCount(all), "request count with a blocked request")
+    }
+
     @Test
     fun `the persisted chip key round-trips and unknown keys fall back to All`() {
         listOf(ChatFilter.All, ChatFilter.Unread, ChatFilter.Folder("Work")).forEach { filter ->

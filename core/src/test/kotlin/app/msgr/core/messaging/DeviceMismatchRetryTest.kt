@@ -19,7 +19,11 @@ class DeviceMismatchRetryTest {
     private val relay = FakeRelay()
     private val bobIdentity = IdentityKeyPair.generate()
     private val alice = Party(ALICE, relay, clock)
-    private val bob1 = Party(BOB, relay, clock, deviceId = 1, identity = bobIdentity)
+    private val bob1 =
+        Party(BOB, relay, clock, deviceId = 1, identity = bobIdentity).also {
+            // Bob already chats with Alice, so her first message is no request and his receipt completes her session.
+            it.messages.directConversation(ALICE, now)
+        }
 
     private fun puts() = relay.calls.filter { it.method == HttpMethod.PUT && it.path == "/messages/$BOB" }
 

@@ -45,6 +45,9 @@ object MsgrColors {
 
     /** Behind a full-screen view-once photo (MSGR-5.4-ANDROID). */
     val viewerBackground = Color(0xFF000000)
+
+    /** The dim behind the long-press message menu (MSGR-5.6-ANDROID): the background at 70 %. */
+    val scrim = Color(0xB30F1315)
 }
 
 /** Layout measurements from the design canvas (390-wide artboard); dp values, named for where they apply. */
@@ -331,6 +334,23 @@ object MsgrDimens {
     val actionButtonHeight = 48.dp
     val actionButtonCorner = 16.dp
     val actionButtonGap = 4.dp
+
+    // Reactions, edits, pins and message requests (MSGR-5.6-ANDROID).
+
+    /** A reaction chip under a bubble: 24dp tall, fully rounded, 8dp side inset, 4dp apart, 4dp below the bubble. */
+    val reactionChipHeight = 24.dp
+    val reactionChipCorner = 12.dp
+    val reactionChipPadding = 8.dp
+    val reactionChipGap = 4.dp
+    val reactionChipTop = 4.dp
+
+    /** The long-press menu sheet: 16dp inset, 20dp top corners, its quick-emoji bar 4dp apart. */
+    val messageMenuPadding = 16.dp
+    val messageMenuCorner = 20.dp
+    val messageMenuGap = 4.dp
+
+    /** The request bar's three buttons: 8dp apart. */
+    val requestBarGap = 8.dp
 }
 
 /**

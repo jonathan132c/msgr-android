@@ -31,6 +31,41 @@ class FindContactsUiStateTest {
     }
 
     @Test
+    fun `a permanent denial offers Settings instead of another request`() {
+        listOf(DiscoveryState.Idle, DiscoveryState.Failed).forEach { run ->
+            assertEquals(
+                FindContactsUi.DeniedForGood,
+                uiState(permission = false, denied = true, run = run, deniedForGood = true),
+                "denied for good, $run",
+            )
+        }
+        assertEquals(
+            FindContactsUi.Running(0, 0),
+            uiState(permission = true, denied = false, run = DiscoveryState.Idle, deniedForGood = true),
+            "granted later in Settings",
+        )
+    }
+
+    @Test
+    fun `a match is titled the way msgr db titles the contact, by number only when nothing else is known`() {
+        val named = DiscoveredContact(PEER, "+15555550100")
+        val unknown = DiscoveredContact(OTHER, "+15555550101")
+        val run = DiscoveryState.Done(listOf(named, unknown), complete = true, titles = mapOf(PEER to "Ada Lovelace"))
+
+        val done = uiState(true, false, run)
+
+        val expected =
+            FindContactsUi.Done(
+                listOf(
+                    FindContactsMatch(PEER, "Ada Lovelace", "+15555550100"),
+                    FindContactsMatch(OTHER, "+15555550101", "+15555550101"),
+                ),
+                complete = true,
+            )
+        assertEquals(expected, done, "titled matches")
+    }
+
+    @Test
     fun `opening the screen starts a run only when there is none to show`() {
         val now = 1_800_000_000_000L
         val recent = DiscoveryState.Done(emptyList(), complete = true, finishedAt = now - DISCOVERY_REUSE_MS + 1)
@@ -45,5 +80,6 @@ class FindContactsUiStateTest {
 
     private companion object {
         const val PEER = "7c9e2b4d-1a3f-4e5b-8c6d-0f1e2a3b4c5d"
+        const val OTHER = "2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f"
     }
 }

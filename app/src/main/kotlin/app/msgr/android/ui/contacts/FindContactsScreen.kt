@@ -53,6 +53,12 @@ sealed interface FindContactsUi {
     /** The permission was denied: an explanation and an explicit "Allow access". */
     data object Denied : FindContactsUi
 
+    /**
+     * The permission was denied and Android will not ask again: an explanation and "Open settings", the only place it
+     * can still be granted (MSGR-11.24-ANDROID).
+     */
+    data object DeniedForGood : FindContactsUi
+
     /** Looking up: [done] of [total] batches (0 of 0 while the address book is read). */
     data class Running(
         val done: Int,
@@ -76,6 +82,9 @@ interface FindContactsActions {
 
     /** "Allow access" after a denial: asks for the permission again, because the user tapped it. */
     fun onAllowAccess()
+
+    /** "Open settings" after a permanent denial: this app's page in system Settings. */
+    fun onOpenSettings()
 
     /** "Try again" after a failure or a partial run. */
     fun onRetry()
@@ -132,6 +141,15 @@ private fun Body(
                 Modifier.testTag(FindContactsTags.ALLOW),
             )
         }
+        FindContactsUi.DeniedForGood -> {
+            Line(stringResource(R.string.find_contacts_denied), warn = true)
+            Line(stringResource(R.string.find_contacts_denied_settings))
+            PrimaryButton(
+                stringResource(R.string.find_contacts_open_settings),
+                actions::onOpenSettings,
+                Modifier.testTag(FindContactsTags.OPEN_SETTINGS),
+            )
+        }
         is FindContactsUi.Running -> {
             Line(stringResource(R.string.find_contacts_running))
             LinearProgressIndicator(
@@ -145,7 +163,11 @@ private fun Body(
         is FindContactsUi.Done -> Matches(state, actions)
         FindContactsUi.Failed -> {
             Line(stringResource(R.string.find_contacts_failed), warn = true)
-            PrimaryButton(stringResource(R.string.find_contacts_retry), actions::onRetry)
+            PrimaryButton(
+                stringResource(R.string.find_contacts_retry),
+                actions::onRetry,
+                Modifier.testTag(FindContactsTags.RETRY),
+            )
         }
     }
 }
@@ -155,7 +177,15 @@ private fun Matches(
     state: FindContactsUi.Done,
     actions: FindContactsActions,
 ) {
-    if (!state.complete) Line(stringResource(R.string.find_contacts_partial), warn = true)
+    if (!state.complete) {
+        // A partial run is shown again for DISCOVERY_REUSE_MS on re-entry, so "Try again" is the way to finish it.
+        Line(stringResource(R.string.find_contacts_partial), warn = true)
+        PrimaryButton(
+            stringResource(R.string.find_contacts_retry),
+            actions::onRetry,
+            Modifier.testTag(FindContactsTags.RETRY),
+        )
+    }
     if (state.matches.isEmpty()) {
         Line(stringResource(R.string.find_contacts_none))
         return

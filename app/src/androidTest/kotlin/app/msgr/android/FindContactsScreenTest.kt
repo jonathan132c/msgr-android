@@ -50,6 +50,10 @@ class FindContactsScreenTest {
                 calls += "allow"
             }
 
+            override fun onOpenSettings() {
+                calls += "settings"
+            }
+
             override fun onRetry() {
                 calls += "retry"
             }
@@ -88,6 +92,69 @@ class FindContactsScreenTest {
     }
 
     @Test
+    fun aPartialRunOffersTryAgain() {
+        val match = FindContactsMatch(PEER, "Ada Lovelace", "+15555550100")
+        compose.setContent { MsgrTheme { FindContactsScreen(FindContactsUi.Done(listOf(match), false), actions) } }
+
+        compose.onNode(hasTestTag(FindContactsTags.RETRY)).assertHeightIsAtLeast(44.dp).performClick()
+
+        assertEquals("taps", listOf("retry"), calls)
+    }
+
+    @Test
+    fun aCompleteRunOffersNoTryAgain() {
+        val match = FindContactsMatch(PEER, "Ada Lovelace", "+15555550100")
+        compose.setContent { MsgrTheme { FindContactsScreen(FindContactsUi.Done(listOf(match), true), actions) } }
+
+        compose.onNode(hasTestTag(FindContactsTags.RETRY)).assertDoesNotExist()
+    }
+
+    @Test
+    fun aTitledMatchShowsItsTitleAndNumber() {
+        val match = FindContactsMatch(PEER, "Ada Lovelace", "+15555550100")
+        compose.setContent { MsgrTheme { FindContactsScreen(FindContactsUi.Done(listOf(match), true), actions) } }
+
+        compose.onNode(hasText("Ada Lovelace")).assertExists()
+        compose.onNode(hasText("+15555550100")).assertExists()
+    }
+
+    @Test
+    fun aPermanentDenialOffersOpenSettingsNotAnotherRequest() {
+        compose.setContent { MsgrTheme { FindContactsScreen(FindContactsUi.DeniedForGood, actions) } }
+
+        compose.onNode(hasTestTag(FindContactsTags.ALLOW)).assertDoesNotExist()
+        compose.onNode(hasTestTag(FindContactsTags.OPEN_SETTINGS)).assertHeightIsAtLeast(44.dp).performClick()
+
+        assertEquals("taps", listOf("settings"), calls)
+    }
+
+    @Test
+    fun theRouteOpensSettingsOnceAndroidWillNoLongerAsk() {
+        val settings = CopyOnWriteArrayList<String>()
+        val denyingRequester: ContactsPermissionRequester = { onResult -> { onResult(false) } }
+        compose.setContent {
+            MsgrTheme {
+                FindContactsRoute(
+                    onBack = {},
+                    onOpenConversation = {},
+                    granted = { false },
+                    startDiscovery = {},
+                    discovery = MutableStateFlow(DiscoveryState.Idle),
+                    requestPermission = denyingRequester,
+                    permanentlyDenied = { true },
+                    openSettings = { settings += "open" },
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNode(hasTestTag(FindContactsTags.OPEN_SETTINGS)).performClick()
+        compose.waitForIdle()
+
+        assertEquals("settings opened", listOf("open"), settings.toList())
+    }
+
+    @Test
     fun theRouteAsksOnceOnOpenNeverOnRecompositionAndAgainOnlyFromAllowAccess() {
         var requests = 0
         var recompose by mutableIntStateOf(0)
@@ -109,6 +176,7 @@ class FindContactsScreenTest {
                         startDiscovery = { starts += "start" },
                         discovery = MutableStateFlow(DiscoveryState.Idle),
                         requestPermission = denyingRequester,
+                        permanentlyDenied = { false },
                     )
                 }
             }

@@ -60,6 +60,33 @@ class ProfileDaoTest {
     }
 
     @Test
+    fun aDiscoveryRunCommitsAsOneWriteAndReturnsEachMatchsTitle() = runBlocking {
+        val conversations = db().conversations
+        val id = conversations.createOrOpenDirect(PEER)
+        onDb { it.profiles.recordUsername(OTHER, "ada.07") }
+        val profilesBefore = db().profiles.writes.value
+        val conversationsBefore = conversations.writes.value
+
+        val titles = db().profiles.recordDiscoveredAsync(listOf(PEER to "+15555550100", OTHER to "+15555550101"))
+
+        assertEquals("profile writes announced", profilesBefore + 1, db().profiles.writes.value)
+        assertEquals("chat-list writes announced", conversationsBefore + 1, conversations.writes.value)
+        assertEquals("titles", mapOf(PEER to "+15555550100", OTHER to "ada.07"), titles)
+        assertEquals("retitled conversation", "+15555550100", conversations.conversation(id).first()?.title)
+        assertEquals("stored number", "+15555550101", onDb { it.profiles.contact(OTHER)?.e164 })
+    }
+
+    @Test
+    fun anEmptyDiscoveryRunWritesNothing() = runBlocking {
+        val before = db().profiles.writes.value
+
+        val titles = db().profiles.recordDiscoveredAsync(emptyList())
+
+        assertEquals("titles", emptyMap<String, String>(), titles)
+        assertEquals("writes announced", before, db().profiles.writes.value)
+    }
+
+    @Test
     fun aNewConversationWithAKnownContactStartsWithTheirTitle() = runBlocking {
         db().profiles.recordUsernameAsync(PEER, "ada.07")
 
@@ -97,6 +124,7 @@ class ProfileDaoTest {
 
     private companion object {
         const val PEER = "7c9e2b4d-1a3f-4e5b-8c6d-0f1e2a3b4c5d"
+        const val OTHER = "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a"
         const val SELF = "2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f"
     }
 }

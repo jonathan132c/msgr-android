@@ -142,6 +142,24 @@ object MsgrMigrations {
             ).forEach { db.execSQL(it) }
         }
 
+    /**
+     * 0009 (MSGR-5.2-ANDROID): disappearing messages. Each message keeps the timer it was sent or received under
+     * (`expire_timer_seconds`, 0 = never) so an incoming row's countdown can start when it is first read (`read_at`)
+     * rather than when it arrived, whatever the chat's timer is by then; `backup_excluded` marks a row whose timer is
+     * under one day, which MSGR-9.2-ANDROID's backups skip. The expiry index serves the deletion job's earliest-due
+     * read.
+     * Numbered after 0008 (profiles), which shipped first; 0004's messages table stays as shipped.
+     */
+    val MESSAGE_EXPIRY =
+        Migration(9) { db ->
+            listOf(
+                "ALTER TABLE messages ADD COLUMN read_at INT",
+                "ALTER TABLE messages ADD COLUMN expire_timer_seconds INT NOT NULL DEFAULT 0",
+                "ALTER TABLE messages ADD COLUMN backup_excluded INT NOT NULL DEFAULT 0",
+                "CREATE INDEX messages_by_expiry ON messages (expire_at)",
+            ).forEach { db.execSQL(it) }
+        }
+
     /** Every migration, in order; what the app's database opens with. */
     val ALL: List<Migration> =
         listOf(
@@ -153,5 +171,6 @@ object MsgrMigrations {
             ATTACHMENTS,
             IDENTITY_VERIFIED,
             PROFILES,
+            MESSAGE_EXPIRY,
         )
 }

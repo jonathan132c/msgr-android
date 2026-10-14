@@ -46,7 +46,9 @@ import kotlinx.coroutines.withContext
  * screen: what arrives is read at once, and what was unread is marked read (with a read receipt when allowed).
  *
  * Safety numbers (MSGR-2.6-ANDROID): the header's name opens [onOpenSafetyNumber]; while the peer's key changed
- * unaccepted the composer is replaced by the accept gate and sending is refused here as well as in the runtime.
+ * unaccepted the composer is replaced by the accept gate and sending is refused here as well as in the runtime. The
+ * header's timer subtitle opens [onOpenTimer] (MSGR-5.2-ANDROID); the subtitle re-reads the conversation row, so a
+ * timer picked there shows on return.
  */
 // flatMapLatest is the window's switch to a wider query; it is stable in practice but still marked experimental.
 // detekt LongParameterList: the destination's wiring; format and clock are defaulted test seams.
@@ -58,6 +60,7 @@ fun ConversationRoute(
     lifecycle: Lifecycle,
     onBack: () -> Unit,
     onOpenSafetyNumber: () -> Unit = {},
+    onOpenTimer: () -> Unit = {},
     format: ConversationFormat = remember { ConversationFormat() },
     clock: () -> Long = System::currentTimeMillis,
 ) {
@@ -82,6 +85,7 @@ fun ConversationRoute(
     val scope = rememberCoroutineScope()
     val back = onBack
     val openSafetyNumber = onOpenSafetyNumber
+    val openTimer = onOpenTimer
     // Bumped after an accept, so the gate re-reads at once rather than on the next message.
     var identityVersion by remember(conversationId) { mutableIntStateOf(0) }
     val peerAci = conversation?.peerAci
@@ -174,6 +178,8 @@ fun ConversationRoute(
             }
 
             override fun onOpenSafetyNumber() = openSafetyNumber()
+
+            override fun onOpenTimer() = openTimer()
 
             override fun onAcceptSafetyNumber() {
                 val ready = runtime

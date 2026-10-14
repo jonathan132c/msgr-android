@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.ProcessLifecycleOwner
 import app.msgr.android.attachments.VoiceRecorder
 import app.msgr.android.keys.PreKeySync
+import app.msgr.android.messaging.ExpiryRunner
 import app.msgr.android.messaging.LiveDelivery
 import app.msgr.android.messaging.OutboxRunner
 import app.msgr.android.notify.MessageNotifier
@@ -14,7 +15,8 @@ import app.msgr.android.push.PushSync
  * (MSGR-3.4-ANDROID), the outbox runner (MSGR-3.6-ANDROID) and live delivery (MSGR-3.7-ANDROID: mailbox drain then
  * WebSocket on every app foreground, closed 30 s after background) on every app foreground, plus the "Messages"
  * notification channel and the FCM token check on every start. All of them do nothing until a valid device credential
- * exists. Every start also deletes a plaintext voice recording a killed process left behind (MSGR-11.22-ANDROID).
+ * exists. Every start also deletes a plaintext voice recording a killed process left behind (MSGR-11.22-ANDROID), and
+ * starts the disappearing-message expiry job (MSGR-5.2-ANDROID), which every foreground restarts if it ended.
  */
 class MsgrApp : Application() {
     override fun onCreate() {
@@ -25,6 +27,9 @@ class MsgrApp : Application() {
         ProcessLifecycleOwner.get().lifecycle.addObserver(PreKeySync.foregroundObserver(this))
         ProcessLifecycleOwner.get().lifecycle.addObserver(OutboxRunner.foregroundObserver(this))
         ProcessLifecycleOwner.get().lifecycle.addObserver(LiveDelivery.foregroundObserver(this))
+        ProcessLifecycleOwner.get().lifecycle.addObserver(ExpiryRunner.foregroundObserver(this))
+        // On every start, not only in the foreground: what expired while the process was dead goes now.
+        ExpiryRunner.start(this)
         PushSync.launchSyncCurrent(this)
     }
 }

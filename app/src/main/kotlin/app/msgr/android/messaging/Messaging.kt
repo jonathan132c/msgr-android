@@ -39,7 +39,6 @@ import app.msgr.core.messaging.TypingState
 import app.msgr.core.profile.DefaultProfileClient
 import app.msgr.core.profile.ProfileStore
 import app.msgr.core.profile.StoreProfileKeyShare
-import app.msgr.core.safety.SafetyNumber
 import app.msgr.core.safety.SafetyNumbers
 import app.msgr.core.store.IdentityVerificationStore
 import kotlinx.coroutines.CancellationException
@@ -112,6 +111,8 @@ object Messaging {
                 ?: build(app, db, self.aci).also {
                     runtime?.close()
                     runtime = it
+                    // MSGR-5.2-ANDROID: the expiry job runs while a runtime lives, however it was first asked for.
+                    ExpiryRunner.start(app)
                 }
         }
     }
@@ -182,6 +183,7 @@ object Messaging {
             receiver = receiver,
             processor = processor,
             outbox = outbox,
+            disappearing = disappearingRuntime(messages, identities, outbox, store, selfAci, clock),
             attachments = attachments,
             profiles = profiles,
             typingSender =
@@ -311,6 +313,8 @@ class MessagingRuntime internal constructor(
     private val receiver: MessageReceiver,
     private val processor: EnvelopeProcessor,
     private val outbox: Outbox,
+    /** Disappearing messages: the timer change and the expiry job's step (MSGR-5.2-ANDROID). */
+    val disappearing: DisappearingRuntime,
     /** Photos, files, voice notes and view-once (MSGR-5.4-ANDROID). */
     val attachments: AttachmentRuntime,
     /** This account's profile and contacts' profiles (MSGR-2.8-ANDROID). */
@@ -347,6 +351,7 @@ class MessagingRuntime internal constructor(
         val row = Messaging.storeWork { outbox.enqueue(conversation.id, body, quote) }
         typingSender.onSent(conversation)
         OutboxRunner.start(context)
+        ExpiryRunner.wake()
         return row
     }
 
@@ -375,12 +380,14 @@ class MessagingRuntime internal constructor(
     suspend fun markDisplayed(conversation: ConversationRow) {
         val peer = conversation.peerAci ?: return
         Messaging.protocolWork {
-            val read = messages.markIncomingRead(conversation.id, peer)
+            // MSGR-5.2-ANDROID: first display starts each timed row's countdown (read_at + its timer).
+            val read = messages.markIncomingRead(conversation.id, peer, clock())
             if (read.isNotEmpty() && settings.readReceipts()) {
                 val result = sender.send(peer, Content.Receipt(ReceiptType.Read, read), clock())
                 if (result != SendResult.Sent) MsgrLogger.warn(TAG, "read_receipt_send_failed")
             }
         }
+        ExpiryRunner.wake()
     }
 
     /** Decrypts and applies one envelope without the guid bookkeeping (tests; live delivery uses [processEnvelope]). */
@@ -398,9 +405,15 @@ class MessagingRuntime internal constructor(
         .protocolWork { processor.process(envelope) }
         .also { outcome -> (outcome as? EnvelopeOutcome.Ack)?.result?.let(::fetchAttachments) }
 
-    /** A stored message may carry attachments: their download starts in the background, OFF the protocol lock. */
+    /**
+     * A stored message may carry attachments: their download starts in the background, OFF the protocol lock. It may
+     * also have been read on arrival (its conversation on screen), starting a countdown the expiry job must hear of.
+     */
     private fun fetchAttachments(result: ReceiveResult) {
-        if (result is ReceiveResult.Stored) attachments.download(result.messageId)
+        if (result is ReceiveResult.Stored) {
+            attachments.download(result.messageId)
+            ExpiryRunner.wake()
+        }
     }
 
     /** Sends every due outbox row; returns when the next one is due (epoch ms), or null when the outbox is empty. */
@@ -474,29 +487,4 @@ class MessagingRuntime internal constructor(
         const val TAG = "msgr.messaging"
         const val PRIMARY_DEVICE_ID = 1
     }
-}
-
-/**
- * A flagged key change of a peer (MSGR-11.23-ANDROID): [key] is the serialized primary-device key on record when the
- * flag was read — what "Accept new safety number" names — or null when that row has no key.
- */
-class PeerKeyChange(
-    val key: ByteArray?,
-) {
-    /** Never prints the key. */
-    override fun toString(): String = "PeerKeyChange"
-}
-
-/**
- * What the safety-number screen shows for one peer: the [number], the peer's serialized identity key it was computed
- * from (what "Mark as verified" and "Accept" must name, so a key that changed meanwhile is refused), and whether
- * that key is [verified].
- */
-class PeerSafetyNumber(
-    val number: SafetyNumber,
-    val peerKey: ByteArray,
-    val verified: Boolean,
-) {
-    /** Never prints the digits or the key. */
-    override fun toString(): String = "PeerSafetyNumber(verified=$verified)"
 }

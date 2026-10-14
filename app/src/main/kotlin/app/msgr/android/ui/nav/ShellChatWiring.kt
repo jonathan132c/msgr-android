@@ -24,6 +24,8 @@ import app.msgr.android.ui.chatlist.NewMessageSheet
 import app.msgr.android.ui.chatlist.rememberConversationDao
 import app.msgr.android.ui.contacts.FindContactsRoute
 import app.msgr.android.ui.conversation.ConversationRoute
+import app.msgr.android.ui.conversation.DefaultTimerRoute
+import app.msgr.android.ui.conversation.TimerRoute
 import app.msgr.android.ui.privacy.NavRow
 import app.msgr.android.ui.privacy.PrivacyRoute
 import app.msgr.android.ui.privacy.PrivacyTags
@@ -44,8 +46,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 // Shell pieces added by MSGR-3.5-ANDROID (the New-message flow, conversation routing), MSGR-3.8-ANDROID (the
-// privacy settings and the block_screenshots read they feed), MSGR-3.9-ANDROID (the Settings → Username route) and
-// MSGR-2.8-ANDROID (Settings → Profile, and Find contacts from the New-message sheet).
+// privacy settings and the block_screenshots read they feed), MSGR-3.9-ANDROID (the Settings → Username route),
+// MSGR-2.8-ANDROID (Settings → Profile, and Find contacts from the New-message sheet) and MSGR-5.2-ANDROID (the Timer
+// screen, from a conversation's header and from Privacy's default timer row).
 
 /**
  * The New-message sheet wired to msgr.db and the username lookup (MSGR-3.9-ANDROID): a resolved username — or, in a
@@ -170,7 +173,7 @@ internal fun NavHostController.openSafetyNumber(id: String) {
     navigate(MsgrRoutes.SAFETY_NUMBER.replace("{${MsgrRoutes.CONVERSATION_ARG}}", Uri.encode(id)))
 }
 
-/** A conversation and its safety-number screen, registered inside [MsgrShell]'s NavHost. */
+/** A conversation and its safety-number and Timer screens, registered inside [MsgrShell]'s NavHost. */
 internal fun NavGraphBuilder.conversationDestinations(navController: NavHostController) {
     composable(MsgrRoutes.CONVERSATION) { entry ->
         val id = entry.arguments?.getString(MsgrRoutes.CONVERSATION_ARG).orEmpty()
@@ -179,6 +182,16 @@ internal fun NavGraphBuilder.conversationDestinations(navController: NavHostCont
             lifecycle = entry.lifecycle,
             onBack = { navController.popBackStack() },
             onOpenSafetyNumber = { navController.openSafetyNumber(id) },
+            onOpenTimer = {
+                navController.navigate(MsgrRoutes.TIMER.replace("{${MsgrRoutes.CONVERSATION_ARG}}", Uri.encode(id)))
+            },
+        )
+    }
+    // "Back to conversation" pops back to it, like the system Back; its header re-reads the timer.
+    composable(MsgrRoutes.TIMER) { entry ->
+        TimerRoute(
+            conversationId = entry.arguments?.getString(MsgrRoutes.CONVERSATION_ARG).orEmpty(),
+            onBack = { navController.popBackStack() },
         )
     }
     // Back pops to the conversation, like the system Back.
@@ -212,7 +225,12 @@ internal fun NavGraphBuilder.settingsDestinations(navController: NavHostControll
         PrivacyRoute(
             onBack = { navController.navigateToTab(TopLevelTab.Chats) },
             onOpenUsername = { navController.navigate(MsgrRoutes.SETTINGS_USERNAME) },
+            onOpenDefaultTimer = { navController.navigate(MsgrRoutes.SETTINGS_DEFAULT_TIMER) },
         )
+    }
+    // "Back to privacy" pops back to the Privacy screen, like the system Back.
+    composable(MsgrRoutes.SETTINGS_DEFAULT_TIMER) {
+        DefaultTimerRoute(onBack = { navController.popBackStack() })
     }
     // "Back to privacy" pops back to the Privacy screen, like the system Back.
     composable(MsgrRoutes.SETTINGS_USERNAME) {

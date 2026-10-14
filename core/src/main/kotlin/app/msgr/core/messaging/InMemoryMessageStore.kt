@@ -3,15 +3,21 @@ package app.msgr.core.messaging
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.chatlist.MessagePreview
+import app.msgr.core.chatlist.MessagePreviewLine
 import java.util.UUID
 
 /**
  * [MessageStore] in memory: the store the :core messaging tests run against, held equal to msgr.db's MessageDao by
  * the shared contract. Every call is synchronized, so it is safe to share between test threads.
+ *
+ * [defaultTimerSeconds] is default_timer_s (MSGR-5.2-ANDROID): the timer a newly created conversation starts with,
+ * read at creation — the in-memory twin of MessageDao reading msgr.db's settings table.
  */
 // detekt TooManyFunctions: it implements the MessageStore seam, which is one interface on purpose.
 @Suppress("TooManyFunctions")
-class InMemoryMessageStore : MessageStore {
+class InMemoryMessageStore(
+    private val defaultTimerSeconds: () -> Int = { 0 },
+) : MessageStore {
     private val conversations = LinkedHashMap<String, ConversationRow>()
     private val rows = LinkedHashMap<String, MessageRow>()
     private val outboxRows = HashMap<String, OutboxEntry>()
@@ -43,6 +49,7 @@ class InMemoryMessageStore : MessageStore {
             title = peerAci,
             lastMessageAt = now,
             request = request,
+            expireTimerSeconds = ExpiryRules.timerOf(defaultTimerSeconds()),
         ).also { conversations[it.id] = it }
 
     // detekt ReturnCount: refused duplicates and preview-less rows each end early; the in-memory twin of MessageDao.
@@ -136,10 +143,11 @@ class InMemoryMessageStore : MessageStore {
     override fun markIncomingRead(
         conversationId: String,
         peerAci: String,
+        now: Long,
     ): List<Long> {
         val unread =
             messages(conversationId).filter { it.senderAci == peerAci && it.status == MessageStatus.Delivered }
-        unread.forEach { rows[it.id] = it.copy(status = MessageStatus.Read) }
+        unread.forEach { rows[it.id] = ExpiryRules.onRead(it, now).copy(status = MessageStatus.Read) }
         conversations[conversationId]?.let { conversations[conversationId] = it.copy(unreadCount = 0) }
         return unread.map { it.sentAt }
     }
@@ -192,6 +200,34 @@ class InMemoryMessageStore : MessageStore {
     override fun pendingDownloads(): List<MessageRow> = rows.values
         .filter { row -> row.attachments.any { it.state == AttachmentState.Pending } }
         .sortedBy { it.sentAt }
+
+    @Synchronized
+    override fun earliestExpireAt(): Long? = rows.values.mapNotNull { it.expireAt }.minOrNull()
+
+    @Synchronized
+    override fun expiredMessages(now: Long): List<MessageRow> = rows.values
+        .filter { row -> row.expireAt.let { it != null && it <= now } }
+        .sortedBy { it.sentAt }
+
+    @Synchronized
+    override fun deleteMessages(ids: Collection<String>): Int {
+        val gone = ids.distinct().mapNotNull { id -> rows.remove(id)?.also { outboxRows.remove(id) } }
+        return gone.size
+    }
+
+    @Synchronized
+    override fun setPreview(
+        conversationId: String,
+        preview: MessagePreviewLine?,
+    ) {
+        val conversation = conversations[conversationId] ?: return
+        conversations[conversationId] =
+            conversation.copy(
+                previewKind = preview?.kind?.sql,
+                previewText = preview?.text,
+                previewMeta = preview?.metaJson,
+            )
+    }
 
     @Synchronized
     override fun isProcessed(guid: String): Boolean = guid in processed

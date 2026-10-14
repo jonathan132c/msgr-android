@@ -34,10 +34,10 @@ class MsgrMigrationsTest {
     }
 
     @Test
-    fun `0003 settings, 0004 messages, 0005 envelopes, 0006 attachments, 0007 verified, 0008 profiles, contiguous`() {
+    fun `0003 settings through 0009 message expiry, contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 8), versions, "shipped versions $versions")
+        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 8, 9), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
         val fifth = MsgrMigrations.ALL[4]
@@ -46,9 +46,11 @@ class MsgrMigrationsTest {
         assertEquals(MsgrMigrations.ATTACHMENTS, sixth, "sixth migration $sixth")
         val seventh = MsgrMigrations.ALL[6]
         assertEquals(MsgrMigrations.IDENTITY_VERIFIED, seventh, "seventh migration $seventh")
+        val eighth = MsgrMigrations.ALL[7]
+        assertEquals(MsgrMigrations.PROFILES, eighth, "eighth migration $eighth")
         val last = MsgrMigrations.ALL.last()
-        assertEquals(MsgrMigrations.PROFILES, last, "last migration $last")
-        assertEquals(8, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        assertEquals(MsgrMigrations.MESSAGE_EXPIRY, last, "last migration $last")
+        assertEquals(9, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
     }
 
     @Test
@@ -97,8 +99,31 @@ class MsgrMigrationsTest {
         selfColumns.forEach { assertTrue(self.contains(it), "profile_self lacks '$it': $self") }
         contactColumns.forEach { assertTrue(contacts.contains(it), "contacts lacks '$it': $contacts") }
         assertTrue(statements.none { it.startsWith("INSERT") }, "0008 seeds rows: $statements")
-        val older = MsgrMigrations.ALL.dropLast(1).flatMap { m -> RecordingSql().also { m.apply(it) }.statements }
+        val older =
+            MsgrMigrations.ALL.takeWhile { it != MsgrMigrations.PROFILES }.flatMap { m ->
+                RecordingSql().also { m.apply(it) }.statements
+            }
         assertTrue(older.none { "profile" in it || "contacts" in it }, "an older migration was edited")
+    }
+
+    /** MSGR-5.2-ANDROID: the per-row timer, read time and backup flag, added without editing 0004. */
+    @Test
+    fun `0009 adds read_at, the per-row timer, backup_excluded and the expiry index without touching 0004`() {
+        val statements = RecordingSql().also { MsgrMigrations.MESSAGE_EXPIRY.apply(it) }.statements
+
+        assertEquals(
+            listOf(
+                "ALTER TABLE messages ADD COLUMN read_at INT",
+                "ALTER TABLE messages ADD COLUMN expire_timer_seconds INT NOT NULL DEFAULT 0",
+                "ALTER TABLE messages ADD COLUMN backup_excluded INT NOT NULL DEFAULT 0",
+                "CREATE INDEX messages_by_expiry ON messages (expire_at)",
+            ),
+            statements,
+            "0009 ran $statements",
+        )
+        assertEquals(9, MsgrMigrations.MESSAGE_EXPIRY.version, "0009's version")
+        val messages = run0004().single { it.startsWith("CREATE TABLE messages") }
+        assertTrue(listOf("read_at", "backup_excluded").none { it in messages }, "0004 was edited: $messages")
     }
 
     @Test

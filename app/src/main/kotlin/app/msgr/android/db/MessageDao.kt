@@ -4,8 +4,10 @@ import android.database.Cursor
 import androidx.sqlite.db.SupportSQLiteDatabase
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.chatlist.MessagePreview
+import app.msgr.core.chatlist.MessagePreviewLine
 import app.msgr.core.content.Quote
 import app.msgr.core.messaging.AttachmentState
+import app.msgr.core.messaging.ExpiryRules
 import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.MessageStatus
@@ -19,10 +21,11 @@ import kotlinx.coroutines.withContext
 
 /**
  * msgr.db's messages and outbox tables (migration 0004, MSGR-3.6-ANDROID), processed_envelopes (0005,
- * MSGR-3.7-ANDROID) and attachments (0006, MSGR-5.4-ANDROID, through [AttachmentRows]) as :core's [MessageStore], so
- * the
- * sender, receiver and outbox rules run unchanged over SQLCipher; held equal to the in-memory store by
- * MessageStoreContractTest (androidTest SqlMessageStoreContractTest).
+ * MSGR-3.7-ANDROID), attachments (0006, MSGR-5.4-ANDROID, through [AttachmentRows]) and the disappearing-message
+ * columns (0009, MSGR-5.2-ANDROID: read_at, the per-row timer, backup_excluded) as :core's [MessageStore], so the
+ * sender, receiver, outbox and expiry rules run unchanged over SQLCipher; held equal to the in-memory store by
+ * MessageStoreContractTest and MessageExpiryContractTest (androidTest SqlMessageStoreContractTest,
+ * SqlMessageExpiryContractTest).
  *
  * The [MessageStore] calls are BLOCKING and must run on [MsgrDb.dispatcher], the one writer — :app's Messaging wraps
  * this class so every call from the protocol code hops there. Conversation changes (preview, unread count, timer) go
@@ -123,8 +126,9 @@ class MessageDao internal constructor(
         if (duplicate) return false
         sql.execSQL(
             """INSERT INTO messages (id, conversation_id, sender_aci, sent_at, received_at, body, status,
-                quote_author_aci, quote_sent_at, quote_text, edited_at, expire_at, kind)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                quote_author_aci, quote_sent_at, quote_text, edited_at, expire_at, kind, read_at, expire_timer_seconds,
+                backup_excluded)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             arrayOf<Any?>(
                 row.id,
                 row.conversationId,
@@ -139,6 +143,9 @@ class MessageDao internal constructor(
                 row.editedAt,
                 row.expireAt,
                 row.kind.sql,
+                row.readAt,
+                row.expireTimerSeconds,
+                if (row.backupExcluded) 1 else 0,
             ),
         )
         attachments.insert(row.id, row.attachments)
@@ -243,8 +250,10 @@ class MessageDao internal constructor(
     override fun markIncomingRead(
         conversationId: String,
         peerAci: String,
+        now: Long,
     ): List<Long> {
-        // Only the unread rows are read, and they are marked in one transaction (MSGR-11.18-ANDROID).
+        // Only the unread rows are read, and they are marked in one transaction with one version bump
+        // (MSGR-11.18-ANDROID). Each starts its own countdown from [now] by :core's rule (MSGR-5.2-ANDROID).
         val unread =
             sql
                 .query(
@@ -252,10 +261,58 @@ class MessageDao internal constructor(
                         ORDER BY sent_at, rowid""",
                     arrayOf<Any?>(conversationId, peerAci, MessageStatus.Delivered.sql),
                 ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toMessage()) } }
-        setStatuses(unread.map { it.id }, MessageStatus.Read)
+        if (unread.isNotEmpty()) {
+            inTransaction {
+                unread.map { ExpiryRules.onRead(it, now) }.forEach { row ->
+                    sql.execSQL(
+                        "UPDATE messages SET status = ?, read_at = ?, expire_at = ? WHERE id = ?",
+                        arrayOf<Any?>(MessageStatus.Read.sql, row.readAt, row.expireAt, row.id),
+                    )
+                }
+            }
+            changed()
+        }
         conversations.clearUnreadNow(conversationId)
         return unread.map { it.sentAt }
     }
+
+    override fun earliestExpireAt(): Long? = sql
+        .query("SELECT MIN(expire_at) FROM messages")
+        .use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null }
+
+    override fun expiredMessages(now: Long): List<MessageRow> {
+        val rows =
+            sql
+                .query("$SELECT_MESSAGES WHERE expire_at <= ? ORDER BY sent_at, rowid", arrayOf<Any?>(now))
+                .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toMessage()) } }
+        // Their attachments too: the expiry job deletes the files they name before the rows.
+        val byMessage = attachments.ofMessages(rows.map { it.id })
+        return rows.map { it.copy(attachments = byMessage[it.id].orEmpty()) }
+    }
+
+    override fun deleteMessages(ids: Collection<String>): Int {
+        val named = ids.distinct()
+        if (named.isEmpty()) return 0
+        var deleted = 0
+        inTransaction {
+            named.forEach { id ->
+                sql.execSQL("DELETE FROM attachments WHERE message_id = ?", arrayOf<Any?>(id))
+                sql.execSQL("DELETE FROM outbox WHERE message_id = ?", arrayOf<Any?>(id))
+                deleted +=
+                    sql.compileStatement("DELETE FROM messages WHERE id = ?").use { statement ->
+                        statement.bindString(1, id)
+                        statement.executeUpdateDelete()
+                    }
+            }
+        }
+        changed()
+        return deleted
+    }
+
+    override fun setPreview(
+        conversationId: String,
+        preview: MessagePreviewLine?,
+    ) = conversations.setPreviewNow(conversationId, preview)
 
     override fun setExpireTimer(
         conversationId: String,
@@ -302,14 +359,20 @@ class MessageDao internal constructor(
         status: MessageStatus,
     ) {
         if (ids.isEmpty()) return
+        inTransaction {
+            ids.forEach { sql.execSQL("UPDATE messages SET status = ? WHERE id = ?", arrayOf<Any?>(status.sql, it)) }
+        }
+        changed()
+    }
+
+    private fun inTransaction(block: () -> Unit) {
         sql.beginTransaction()
         try {
-            ids.forEach { sql.execSQL("UPDATE messages SET status = ? WHERE id = ?", arrayOf<Any?>(status.sql, it)) }
+            block()
             sql.setTransactionSuccessful()
         } finally {
             sql.endTransaction()
         }
-        changed()
     }
 
     private fun changed() = version.update { it + 1 }
@@ -317,7 +380,8 @@ class MessageDao internal constructor(
     private companion object {
         const val SELECT_MESSAGES =
             """SELECT id, conversation_id, sender_aci, sent_at, received_at, body, status, quote_author_aci,
-                quote_sent_at, quote_text, edited_at, expire_at, kind FROM messages"""
+                quote_sent_at, quote_text, edited_at, expire_at, kind, read_at, expire_timer_seconds, backup_excluded
+                FROM messages"""
         const val SELECT_OUTBOX = "SELECT message_id, attempts, next_attempt_at FROM outbox"
 
         /** sent_at values bound per IN (...) query: well under SQLite's 999 bound-parameter floor. */
@@ -347,6 +411,9 @@ class MessageDao internal constructor(
                 editedAt = longOrNull(Col.EDITED_AT),
                 expireAt = longOrNull(Col.EXPIRE_AT),
                 kind = MessageKind.fromSql(stringOrNull(Col.KIND)),
+                readAt = longOrNull(Col.READ_AT),
+                expireTimerSeconds = getInt(Col.EXPIRE_TIMER),
+                backupExcluded = getInt(Col.BACKUP_EXCLUDED) != 0,
             )
         }
 
@@ -368,5 +435,8 @@ class MessageDao internal constructor(
         const val EDITED_AT = 10
         const val EXPIRE_AT = 11
         const val KIND = 12
+        const val READ_AT = 13
+        const val EXPIRE_TIMER = 14
+        const val BACKUP_EXCLUDED = 15
     }
 }

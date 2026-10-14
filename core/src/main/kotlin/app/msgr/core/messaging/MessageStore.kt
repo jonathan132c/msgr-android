@@ -1,6 +1,7 @@
 package app.msgr.core.messaging
 
 import app.msgr.core.chatlist.ConversationRow
+import app.msgr.core.chatlist.MessagePreviewLine
 import app.msgr.core.content.AttachmentPointer
 import app.msgr.core.content.Quote
 
@@ -80,6 +81,10 @@ enum class MessageKind(
 /**
  * One row of msgr.db's messages table (migration 0004, MSGR-3.6-ANDROID). [sentAt] is the sender's content
  * timestamp — the id receipts and quotes name the message by, together with [senderAci].
+ *
+ * Disappearing messages (migration 0009, MSGR-5.2-ANDROID): [expireTimerSeconds] is the timer the row was sent or
+ * received under (0 = never); [expireAt] is when it is deleted — set at send for an outgoing row, and only at [readAt]
+ * (first display) for an incoming one ([ExpiryRules]); [backupExcluded] marks a timer under one day.
  */
 data class MessageRow(
     val id: String,
@@ -95,6 +100,12 @@ data class MessageRow(
     val kind: MessageKind = MessageKind.Text,
     /** The row's attachments in pointer order (migration 0006, MSGR-5.4-ANDROID); empty for every other kind. */
     val attachments: List<StoredAttachment> = emptyList(),
+    /** When this device first displayed an incoming row (MSGR-5.2-ANDROID); null until then, and for outgoing rows. */
+    val readAt: Long? = null,
+    /** The disappearing-message timer this row carries, in seconds; 0 = it never expires (MSGR-5.2-ANDROID). */
+    val expireTimerSeconds: Int = 0,
+    /** True when the row's timer is under one day: MSGR-9.2-ANDROID's backups never include it (MSGR-5.2-ANDROID). */
+    val backupExcluded: Boolean = false,
 ) {
     /** Id and status only: a row carries a body and a quote, neither of which may reach a log line. */
     override fun toString(): String = "MessageRow(id=$id, status=$status)"
@@ -245,12 +256,15 @@ interface MessageStore {
     fun retryFailed(id: String): Boolean
 
     /**
-     * Marks every unread (Delivered) message [peerAci] sent in [conversationId] Read and clears the unread count.
-     * Returns the sentAt of each message it marked, oldest first — what a read receipt names.
+     * Marks every unread (Delivered) message [peerAci] sent in [conversationId] Read at [now] and clears the unread
+     * count. Each marked row records [now] as its read_at and, when it carries a timer, starts its countdown there
+     * ([ExpiryRules.onRead], MSGR-5.2-ANDROID). Returns the sentAt of each message it marked, oldest first — what a
+     * read receipt names.
      */
     fun markIncomingRead(
         conversationId: String,
         peerAci: String,
+        now: Long,
     ): List<Long>
 
     /** Sets [conversationId]'s disappearing-message timer (0 = off). */
@@ -286,4 +300,28 @@ interface MessageStore {
 
     /** Every message with at least one [AttachmentState.Pending] attachment, oldest first: what is left to download. */
     fun pendingDownloads(): List<MessageRow>
+
+    /** The earliest expire_at of any message, or null when none expires (MSGR-5.2-ANDROID): when it is next due. */
+    fun earliestExpireAt(): Long?
+
+    /**
+     * Every message whose expire_at is at or before [now] (MSGR-5.2-ANDROID), oldest first, with its attachments — what
+     * [ExpiryWorker] deletes, files first, then the rows through [deleteMessages].
+     */
+    fun expiredMessages(now: Long): List<MessageRow>
+
+    /**
+     * Deletes the messages [ids] with their attachments and outbox rows, in one transaction (MSGR-5.2-ANDROID). Neither
+     * the preview nor the unread count changes here: [setPreview] rewrites the preview. Returns how many rows went.
+     */
+    fun deleteMessages(ids: Collection<String>): Int
+
+    /**
+     * Sets [conversationId]'s chat-list preview to [preview], or clears it when null (MSGR-5.2-ANDROID: the newest
+     * message left after an expiry). last_message_at and the unread count are left as they are.
+     */
+    fun setPreview(
+        conversationId: String,
+        preview: MessagePreviewLine?,
+    )
 }

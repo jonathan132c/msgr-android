@@ -4,6 +4,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.db.SqlCipherProtocolStore
+import app.msgr.android.keys.dbHoppingStore
 import app.msgr.core.keys.MsgrPreKeyStore
 import app.msgr.core.store.ProtocolStoreContractTest
 import org.junit.After
@@ -16,8 +17,9 @@ import java.util.UUID
 
 /**
  * :core's protocol-store contract against SqlCipherProtocolStore on a device (MSGR-3.3-ANDROID AC3, instrumented
- * half). Each party gets its own throwaway SQLCipher database opened with MsgrDb's exact recipe (pragmas +
- * migrations); [reopen] closes it and opens it again with its key, so "fresh instance" means re-read from disk.
+ * half), through the production dispatcher bridge passed to libsignal JNI. Each party gets its own throwaway
+ * SQLCipher database opened with MsgrDb's exact recipe (pragmas + migrations); [reopen] closes it and opens it
+ * again with its key, so "fresh instance" means re-read from disk.
  * Each override re-annotates the inherited contract method for JUnit 4, which is what devices run.
  */
 @RunWith(AndroidJUnit4::class)
@@ -41,14 +43,14 @@ class SqlCipherProtocolStoreContractTest : ProtocolStoreContractTest() {
         val opened = Opened(name, key, MsgrDb.openEncrypted(targetContext(), name, key))
         SqlCipherProtocolStore.seedIdentity(opened.db, identity.serialize(), registrationId)
         databases += opened
-        return SqlCipherProtocolStore(opened.db).also { byStore[it] = opened }
+        return dbHoppingStore(SqlCipherProtocolStore(opened.db), MsgrDb.dispatcher).also { byStore[it] = opened }
     }
 
     override fun reopen(store: MsgrPreKeyStore): MsgrPreKeyStore {
         val opened = checkNotNull(byStore[store]) { "reopen of a store this test did not create: $store" }
         opened.db.close()
         opened.db = MsgrDb.openEncrypted(targetContext(), opened.name, opened.key)
-        return SqlCipherProtocolStore(opened.db).also { byStore[it] = opened }
+        return dbHoppingStore(SqlCipherProtocolStore(opened.db), MsgrDb.dispatcher).also { byStore[it] = opened }
     }
 
     @After

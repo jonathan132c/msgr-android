@@ -9,14 +9,18 @@ import app.msgr.core.discovery.DefaultDiscoveryClient
 import app.msgr.core.discovery.DiscoveredContact
 import app.msgr.core.discovery.DiscoveryRunResult
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /** Where the current (or last) discovery run stands; holds matches only for the screen, never in a log. */
 sealed interface DiscoveryState {
@@ -31,12 +35,15 @@ sealed interface DiscoveryState {
 
     /**
      * Finished at [finishedAt] (epoch ms): [matches] are the accounts found; [complete] is false when the rate
-     * limit cut it short. Find contacts shows a recent Done again instead of starting a new run.
+     * limit cut it short. Find contacts shows a recent Done again instead of starting a new run. [titles] maps a
+     * match's account id to its title as msgr.db recorded it (ContactTitle: name, username, then number —
+     * MSGR-11.24-ANDROID); a match missing from it is shown by its number.
      */
     data class Done(
         val matches: List<DiscoveredContact>,
         val complete: Boolean,
         val finishedAt: Long = 0L,
+        val titles: Map<String, String> = emptyMap(),
     ) : DiscoveryState {
         override fun toString(): String = "Done(${matches.size}, complete=$complete)"
     }
@@ -51,13 +58,15 @@ sealed interface DiscoveryState {
  * contacts" must not cancel it. Only the user opening "Find contacts" (with READ_CONTACTS held) starts it — nothing
  * here runs at launch, foreground or on a message. Matches are recorded in msgr.db's contacts table (number kept
  * locally only), which retitles any existing conversation with that account.
+ *
+ * The pacing sleeps the run's thread (core's [ContactDiscovery] is pure JVM, so its sleeper is [Thread.sleep]) for up
+ * to minutes, so the run has its own thread ([discoveryDispatcher], MSGR-11.24-ANDROID) instead of holding one of the
+ * shared Dispatchers.IO threads the database hops, uploads and downloads also need.
  */
 object ContactDiscoveryRuntime {
     private const val TAG = "msgr.discovery"
 
-    // detekt InjectDispatcher: a process-lifetime scope for the paced run, like Messaging's.
-    @Suppress("InjectDispatcher")
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + discoveryDispatcher())
     private val mutable = MutableStateFlow<DiscoveryState>(DiscoveryState.Idle)
     private var job: Job? = null
 
@@ -91,8 +100,8 @@ object ContactDiscoveryRuntime {
                 }
             when (result) {
                 is DiscoveryRunResult.Done -> {
-                    runtime.db.profiles.recordDiscoveredAsync(result.contacts.map { it.aci to it.e164 })
-                    DiscoveryState.Done(result.contacts, result.complete, System.currentTimeMillis())
+                    val titles = runtime.db.profiles.recordDiscoveredAsync(result.contacts.map { it.aci to it.e164 })
+                    DiscoveryState.Done(result.contacts, result.complete, System.currentTimeMillis(), titles)
                 }
                 is DiscoveryRunResult.Failed -> DiscoveryState.Failed
             }
@@ -107,3 +116,23 @@ object ContactDiscoveryRuntime {
         DiscoveryState.Failed
     }
 }
+
+/** The discovery thread's name: what a thread dump (and DiscoveryDispatcherTest) shows for a paced run. */
+internal const val DISCOVERY_THREAD = "msgr-discovery"
+
+private const val DISCOVERY_THREAD_IDLE_S = 30L
+
+/**
+ * The paced run's own single thread (MSGR-11.24-ANDROID): ContactDiscovery blocks it in Thread.sleep between lookups,
+ * which must not starve the shared IO pool. A daemon, so it never keeps the process alive, and it exits after
+ * [DISCOVERY_THREAD_IDLE_S] idle seconds, so no thread is held between runs; the next run starts a new one.
+ */
+internal fun discoveryDispatcher(): CoroutineDispatcher = ThreadPoolExecutor(
+    1,
+    1,
+    DISCOVERY_THREAD_IDLE_S,
+    TimeUnit.SECONDS,
+    LinkedBlockingQueue(),
+) { task -> Thread(task, DISCOVERY_THREAD).apply { isDaemon = true } }
+    .apply { allowCoreThreadTimeOut(true) }
+    .asCoroutineDispatcher()

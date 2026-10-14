@@ -61,21 +61,39 @@ class ProfileRuntime internal constructor(
         if (changed) fetch(sourceAci)
     }
 
+    private val fetches = FetchCoalescer()
+
     /**
      * Fetches and decrypts [aci]'s profile in the background. The peer shares its key once, so a transient failure
      * (offline, 429, 5xx) is retried here on [ProfileFetchRetry]'s backoff rather than waiting for a key share that
      * will not come; after the last retry the title keeps the username / number fallback until the next changed key.
+     * At most one fetch per contact runs at a time ([FetchCoalescer], MSGR-11.24-ANDROID): a call while one is running
+     * makes it run once more when it ends, so a burst of key changes is two fetches, not one retry chain each.
      */
     fun fetch(aci: String) {
+        if (!fetches.request(aci)) return
         scope.launch {
-            var attempt = 1
-            // A thrown failure (SQLCipher, Keystore, I/O) is logged in fetchOnce and not retried (null wait).
-            var wait = fetchOnce(aci)?.let { ProfileFetchRetry.delayAfter(attempt, it) }
-            while (wait != null) {
-                delay(wait)
-                attempt++
-                wait = fetchOnce(aci)?.let { ProfileFetchRetry.delayAfter(attempt, it) }
+            var again = true
+            try {
+                while (again) {
+                    fetchWithRetries(aci)
+                    again = fetches.finish(aci)
+                }
+            } finally {
+                // Cancelled mid-fetch (the runtime's scope ended): free the slot; finish() already freed it otherwise.
+                if (again) fetches.abandon(aci)
             }
+        }
+    }
+
+    private suspend fun fetchWithRetries(aci: String) {
+        var attempt = 1
+        // A thrown failure (SQLCipher, Keystore, I/O) is logged in fetchOnce and not retried (null wait).
+        var wait = fetchOnce(aci)?.let { ProfileFetchRetry.delayAfter(attempt, it) }
+        while (wait != null) {
+            delay(wait)
+            attempt++
+            wait = fetchOnce(aci)?.let { ProfileFetchRetry.delayAfter(attempt, it) }
         }
     }
 

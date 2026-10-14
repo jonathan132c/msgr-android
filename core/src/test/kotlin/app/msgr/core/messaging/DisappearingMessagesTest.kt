@@ -3,7 +3,9 @@ package app.msgr.core.messaging
 import app.msgr.core.content.Content
 import app.msgr.core.content.ReceiptType
 import app.msgr.core.conversation.ConversationFormat
+import app.msgr.core.conversation.TimerChange
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -52,6 +54,7 @@ class DisappearingMessagesTest {
         now += 2_000
         val received = mara.pump().single()
         val maraRow = checkNotNull(mara.messages.message((received as ReceiveResult.Stored).messageId))
+        assertFalse(received.startedCountdown, "an unread arrival reported a started countdown")
         assertNull(maraRow.expireAt, "incoming expire_at before it is read")
         assertNull(maraRow.readAt, "incoming read_at before it is read")
         assertEquals(30, maraRow.expireTimerSeconds, "incoming timer from the content")
@@ -84,10 +87,26 @@ class DisappearingMessagesTest {
         now += 3_000
 
         val received = mara.pump().single() as ReceiveResult.Stored
+        assertTrue(received.startedCountdown, "a timed arrival read on screen reported no countdown")
 
         val row = checkNotNull(mara.messages.message(received.messageId))
         assertEquals(now, row.readAt, "read_at of a message read on arrival")
         assertEquals(now + 30_000, row.expireAt, "expire_at of a message read on arrival")
+    }
+
+    /** MSGR-11.26-ANDROID: an untimed arrival, even on screen, starts no countdown, so the expiry job is not woken. */
+    @Test
+    fun `an untimed message read on arrival reports no started countdown`() {
+        val bobChat = settle()
+        mara.onScreen = checkNotNull(mara.messages.findDirectConversation(BOB)).id
+        now += 1_000
+        bob.outbox.enqueue(bobChat, "no timer here")
+        sendQueued(bob)
+
+        val received = mara.pump().single() as ReceiveResult.Stored
+
+        assertFalse(received.startedCountdown, "an untimed arrival reported a started countdown")
+        assertNull(mara.messages.message(received.messageId)?.expireAt, "expire_at of an untimed arrival")
     }
 
     @Test
@@ -108,7 +127,7 @@ class DisappearingMessagesTest {
                 checkNotNull(row.body).toInt(),
                 if (row.senderAci == BOB) null else ConversationFormat.firstName(checkNotNull(conversation.title)),
             )
-        assertEquals("Mara set disappearing messages to 1 week", text, "the timer row")
+        assertEquals(TimerChange("Mara", "1 week"), text, "the timer row")
     }
 
     @Test
@@ -155,7 +174,7 @@ class DisappearingMessagesTest {
         assertEquals(MessageKind.TimerUpdate, stored.kind, "the local row's kind")
         assertEquals(MessageStatus.Sent, stored.status, "the local row's status")
         assertEquals(
-            "You turned off disappearing messages",
+            TimerChange(null, null),
             ConversationFormat.timerChange(checkNotNull(stored.body).toInt(), null),
             "the local row",
         )

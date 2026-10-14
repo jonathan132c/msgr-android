@@ -203,6 +203,24 @@ class MessageDao internal constructor(
         return rows.map { it.copy(attachments = byMessage[it.id].orEmpty()) }.asReversed()
     }
 
+    override fun olderMessages(
+        conversationId: String,
+        skip: Int,
+        limit: Int,
+    ): List<MessageRow> {
+        require(limit > 0) { "limit must be positive, was $limit" }
+        require(skip >= 0) { "skip must not be negative, was $skip" }
+        // latestMessages' query one page further back (MSGR-11.26-ANDROID): at most [limit] rows read per call.
+        val rows =
+            sql
+                .query(
+                    "$SELECT_MESSAGES WHERE conversation_id = ? ORDER BY sent_at DESC, rowid DESC LIMIT ? OFFSET ?",
+                    arrayOf<Any?>(conversationId, limit, skip),
+                ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toMessage()) } }
+        val byMessage = attachments.ofMessages(rows.map { it.id })
+        return rows.map { it.copy(attachments = byMessage[it.id].orEmpty()) }.asReversed()
+    }
+
     override fun advanceStatus(
         id: String,
         target: MessageStatus,
@@ -280,11 +298,18 @@ class MessageDao internal constructor(
         .query("SELECT MIN(expire_at) FROM messages")
         .use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null }
 
-    override fun expiredMessages(now: Long): List<MessageRow> {
+    override fun expiredMessages(
+        now: Long,
+        limit: Int,
+    ): List<MessageRow> {
+        require(limit > 0) { "limit must be positive, was $limit" }
+        // LIMITed in expire_at order (MSGR-11.26-ANDROID), which messages_by_expiry serves: one batch at a time.
         val rows =
             sql
-                .query("$SELECT_MESSAGES WHERE expire_at <= ? ORDER BY sent_at, rowid", arrayOf<Any?>(now))
-                .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toMessage()) } }
+                .query(
+                    "$SELECT_MESSAGES WHERE expire_at <= ? ORDER BY expire_at, sent_at, rowid LIMIT ?",
+                    arrayOf<Any?>(now, limit),
+                ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toMessage()) } }
         // Their attachments too: the expiry job deletes the files they name before the rows.
         val byMessage = attachments.ofMessages(rows.map { it.id })
         return rows.map { it.copy(attachments = byMessage[it.id].orEmpty()) }
@@ -295,14 +320,19 @@ class MessageDao internal constructor(
         if (named.isEmpty()) return 0
         var deleted = 0
         inTransaction {
-            named.forEach { id ->
-                sql.execSQL("DELETE FROM attachments WHERE message_id = ?", arrayOf<Any?>(id))
-                sql.execSQL("DELETE FROM outbox WHERE message_id = ?", arrayOf<Any?>(id))
-                deleted +=
-                    sql.compileStatement("DELETE FROM messages WHERE id = ?").use { statement ->
+            // Compiled once per batch and rebound per id (MSGR-11.26-ANDROID), not recompiled for every row. The quote
+            // scrub runs while the row it matches against still exists.
+            val statements = DELETE_STEPS.map(sql::compileStatement)
+            try {
+                named.forEach { id ->
+                    statements.forEachIndexed { index, statement ->
                         statement.bindString(1, id)
-                        statement.executeUpdateDelete()
+                        val rows = statement.executeUpdateDelete()
+                        if (index == statements.lastIndex) deleted += rows
                     }
+                }
+            } finally {
+                statements.forEach { it.close() }
             }
         }
         changed()
@@ -313,6 +343,8 @@ class MessageDao internal constructor(
         conversationId: String,
         preview: MessagePreviewLine?,
     ) = conversations.setPreviewNow(conversationId, preview)
+
+    override fun setPreviews(previews: Map<String, MessagePreviewLine?>) = conversations.setPreviewsNow(previews)
 
     override fun setExpireTimer(
         conversationId: String,
@@ -383,6 +415,23 @@ class MessageDao internal constructor(
                 quote_sent_at, quote_text, edited_at, expire_at, kind, read_at, expire_timer_seconds, backup_excluded
                 FROM messages"""
         const val SELECT_OUTBOX = "SELECT message_id, attempts, next_attempt_at FROM outbox"
+
+        /**
+         * What deleting one message ?1 takes, in order (MSGR-11.26-ANDROID): the quoted-text copy in every reply of the
+         * same conversation that quotes it (author + timestamp, read from the row before it goes), its attachment and
+         * outbox rows, then the row itself — the last step's count is the rows deleted.
+         */
+        val DELETE_STEPS =
+            listOf(
+                """UPDATE messages SET quote_text = NULL
+                    WHERE conversation_id = (SELECT conversation_id FROM messages WHERE id = ?1)
+                    AND quote_author_aci = (SELECT sender_aci FROM messages WHERE id = ?1)
+                    AND quote_sent_at = (SELECT sent_at FROM messages WHERE id = ?1)
+                    AND quote_text IS NOT NULL""",
+                "DELETE FROM attachments WHERE message_id = ?1",
+                "DELETE FROM outbox WHERE message_id = ?1",
+                "DELETE FROM messages WHERE id = ?1",
+            )
 
         /** sent_at values bound per IN (...) query: well under SQLite's 999 bound-parameter floor. */
         const val IN_CHUNK = 500

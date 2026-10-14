@@ -60,7 +60,7 @@ class MailboxFetcherTest {
 
     private val acking: (IncomingEnvelope) -> EnvelopeOutcome = {
         events += "ack:${it.guid}"
-        EnvelopeOutcome.Ack(ReceiveResult.Stored("m"))
+        EnvelopeOutcome.Ack(ReceiveResult.Stored("m", startedCountdown = false))
     }
 
     @Test

@@ -2,9 +2,15 @@ package app.msgr.core.messaging
 
 /** What [MessageReceiver.process] did with one envelope; a value, never an exception, carrying no content. */
 sealed interface ReceiveResult {
-    /** A text or attachment message was stored as message [messageId]. */
+    /**
+     * A text or attachment message was stored as message [messageId]. [startedCountdown] is true when storing it
+     * started a disappearing-message countdown — a timed row read on arrival (its conversation on screen), or a synced
+     * outgoing one — so :app wakes the expiry job for exactly those, not for every arrival (MSGR-11.26-ANDROID).
+     * Required, not defaulted: a store path that forgot it would quietly leave a countdown unheard.
+     */
     data class Stored(
         val messageId: String,
+        val startedCountdown: Boolean,
     ) : ReceiveResult
 
     /** The envelope repeated a message already stored; nothing changed. */

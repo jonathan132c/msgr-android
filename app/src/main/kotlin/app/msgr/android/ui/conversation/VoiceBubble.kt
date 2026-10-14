@@ -22,6 +22,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import app.msgr.android.R
 import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
@@ -35,7 +36,8 @@ import app.msgr.core.messaging.MessageRow
 /**
  * A voice note (MSGR-5.4-ANDROID), per the Conversation artboard: play/pause, the waveform, and "0:03 · 1x" — the
  * note's length and the current speed, a 44dp tappable label cycling 1x → 1.5x → 2x. Play is enabled once the note is
- * stored here (downloaded, or this device's own recording).
+ * stored here (downloaded, or this device's own recording); until then (MSGR-11.22-ANDROID) the button is drawn in the
+ * composer's muted, disabled look and says whether the note is still downloading or failed, instead of looking live.
  */
 @Composable
 internal fun VoiceBubble(
@@ -45,8 +47,15 @@ internal fun VoiceBubble(
     actions: ConversationActions,
 ) {
     val durationMs = message.body?.toLongOrNull() ?: message.attachments.firstOrNull()?.pointer?.durationMs ?: 0L
-    val ready = message.attachments.firstOrNull()?.state == AttachmentState.Ready
+    val state = message.attachments.firstOrNull()?.state
+    val ready = state == AttachmentState.Ready
     val playing = voice.playing && voice.messageId == message.id
+    val waiting =
+        when {
+            ready -> null
+            state == AttachmentState.Failed -> stringResource(R.string.conversation_voice_failed)
+            else -> stringResource(R.string.conversation_voice_downloading)
+        }
     Row(
         modifier =
         Modifier
@@ -67,15 +76,16 @@ internal fun VoiceBubble(
             Modifier
                 .size(MsgrDimens.composerControlSize)
                 .clip(RoundedCornerShape(MsgrDimens.composerControlCorner))
-                .background(MsgrColors.accent)
-                .clickable(enabled = ready, role = Role.Button) { actions.onTogglePlay(message) },
+                .background(if (ready) MsgrColors.accent else MsgrColors.surface)
+                .clickable(enabled = ready, role = Role.Button) { actions.onTogglePlay(message) }
+                .semantics { waiting?.let { stateDescription = it } },
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = if (playing) ConversationIcons.pause else ConversationIcons.play,
                 contentDescription =
                 stringResource(if (playing) R.string.conversation_pause_voice else R.string.conversation_play_voice),
-                tint = MsgrColors.onAccent,
+                tint = if (ready) MsgrColors.onAccent else MsgrColors.muted,
             )
         }
         Waveform(Modifier.weight(1f))
@@ -105,14 +115,23 @@ private fun Waveform(modifier: Modifier) {
     }
 }
 
-/** "0:03 · 1x": tapping it moves to the next speed. At least 44dp in both directions. */
+/**
+ * "0:03 · 1x": tapping it moves to the next speed. At least 44dp in both directions. Its spoken description names the
+ * note's length as well as the speed (MSGR-11.22-ANDROID): it replaces the visible text for TalkBack, which otherwise
+ * never heard the duration.
+ */
 @Composable
 private fun SpeedLabel(
     duration: String,
     speed: VoiceSpeed,
     actions: ConversationActions,
 ) {
-    val description = stringResource(R.string.conversation_voice_speed, speed.label)
+    val description =
+        stringResource(
+            R.string.conversation_voice_meta_description,
+            duration,
+            stringResource(R.string.conversation_voice_speed, speed.label),
+        )
     Box(
         modifier =
         Modifier

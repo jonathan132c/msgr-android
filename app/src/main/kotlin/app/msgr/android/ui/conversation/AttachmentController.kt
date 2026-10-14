@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.util.LruCache
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -16,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
@@ -70,14 +72,32 @@ internal class AttachmentController(
     var launchFilePicker: () -> Unit = {}
     var requestMicrophone: () -> Unit = {}
 
+    /**
+     * Decoded photos of this screen, so a bubble scrolled back into view is not decrypted and decoded again
+     * (MSGR-11.22-ANDROID). Memory only, dropped with the screen, bounded in bytes. The open view-once photo is never
+     * put in it: its plaintext must not outlive the viewer.
+     */
+    private val decoded =
+        object : LruCache<String, ImageBitmap>(cacheBytes()) {
+            override fun sizeOf(
+                key: String,
+                value: ImageBitmap,
+            ): Int = value.asAndroidBitmap().allocationByteCount
+        }
+
     /** Stored photos for the screen, decrypted from the EncryptedFile into memory only. */
     val images =
         AttachmentImages { messageId, index ->
+            val viewOnce = messageId == viewOnceOpen
+            val key = "$messageId/$index"
+            if (!viewOnce) decoded.get(key)?.let { return@AttachmentImages it }
             val store = runtime()?.attachments?.store ?: return@AttachmentImages null
             withContext(Dispatchers.IO) {
                 try {
                     if (!store.exists(messageId, index)) return@withContext null
-                    AttachmentBitmaps.decode(DISPLAY_EDGE) { store.openPlaintext(messageId, index) }?.asImageBitmap()
+                    AttachmentBitmaps.decode(DISPLAY_EDGE) { store.openPlaintext(messageId, index) }
+                        ?.asImageBitmap()
+                        ?.also { if (!viewOnce) decoded.put(key, it) }
                 } catch (e: IOException) {
                     MsgrLogger.error(TAG, "attachment_display_failed", e)
                     null
@@ -197,6 +217,8 @@ internal class AttachmentController(
     fun closeViewOnce() {
         val id = viewOnceOpen ?: return
         viewOnceOpen = null
+        // Never cached while open; dropped anyway, so no later change to that rule can keep a viewed photo around.
+        decoded.remove("$id/0")
         runtime()?.attachments?.closeViewOnce(id)
     }
 
@@ -270,6 +292,15 @@ internal class AttachmentController(
 
         /** Photos are decoded for the screen at most this many pixels on the long edge. */
         const val DISPLAY_EDGE = 1600
+
+        /** The decoded-photo cache takes at most this fraction of the heap: 1/8, Android's usual bitmap-cache share. */
+        const val CACHE_HEAP_DIVISOR = 8
+
+        /** The decoded-photo cache's size in bytes. */
+        fun cacheBytes(): Int {
+            val bytes = Runtime.getRuntime().maxMemory() / CACHE_HEAP_DIVISOR
+            return bytes.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        }
     }
 }
 

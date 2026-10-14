@@ -31,7 +31,7 @@ class EncryptedAttachmentStore(
     private val app = context.applicationContext
     private val root = File(app.filesDir, ROOT)
 
-    /** Encrypted uploads, deleted once their message is sent. */
+    /** Encrypted uploads, deleted once their message's send is over (Sent or Failed, MSGR-11.22-ANDROID). */
     val outboxDir: File = File(root, OUTBOX)
 
     /** Downloaded ciphertext while it is verified and decrypted; always emptied by the downloader. */
@@ -105,7 +105,7 @@ class EncryptedAttachmentStore(
         file(messageId, 0).parentFile?.deleteRecursively()
     }
 
-    /** Deletes encrypted upload [name] from [outboxDir]; called once its message is sent. */
+    /** Deletes encrypted upload [name] from [outboxDir]; called once its message's send is over or rolled back. */
     fun deleteOutboxFile(name: String) {
         require(!name.contains('/')) { "bad outbox file name" }
         File(outboxDir, name).delete()

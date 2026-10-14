@@ -23,14 +23,15 @@ class Recording(
  *
  * The one plaintext-on-disk exception, kept as small as possible: MPEG-4 output needs a seekable file, so the
  * recording is written to noBackupFilesDir/[FILE_NAME] (excluded from every backup) and is encrypted and DELETED as
- * soon as it is sent ([stop]'s caller) or discarded ([cancel]); a stale one left by a killed process is deleted at the
- * next [start]. Main-thread use only, like MediaRecorder itself.
+ * soon as it is sent ([stop]'s caller) or discarded ([cancel]); a stale one left by a killed process is deleted at
+ * process start ([sweepStale], MSGR-11.22-ANDROID) — not only at the next [start], which might never come. Main-thread
+ * use only, like MediaRecorder itself.
  */
 class VoiceRecorder(
     context: Context,
 ) {
     private val app = context.applicationContext
-    private val file = File(app.noBackupFilesDir, FILE_NAME)
+    private val file = recordingFile(app.noBackupFilesDir)
     private var recorder: MediaRecorder? = null
     private var startedAt = 0L
 
@@ -123,11 +124,25 @@ class VoiceRecorder(
         MediaRecorder()
     }
 
-    private companion object {
-        const val TAG = "msgr.voice"
-        const val FILE_NAME = "rec.tmp"
-        const val BIT_RATE = 32_000
-        const val SAMPLE_RATE = 44_100
-        const val MIN_DURATION_MS = 500L
+    /** The recording file's one location, and the process-start sweep of a recording a killed process left. */
+    companion object {
+        private const val TAG = "msgr.voice"
+        private const val FILE_NAME = "rec.tmp"
+        private const val BIT_RATE = 32_000
+        private const val SAMPLE_RATE = 44_100
+        private const val MIN_DURATION_MS = 500L
+
+        /**
+         * Deletes a plaintext recording a killed process left behind (MSGR-11.22-ANDROID). Call once at process start,
+         * before any [VoiceRecorder] exists: no recording can be in progress yet, so whatever is there is stale.
+         */
+        fun sweepStale(context: Context) {
+            if (sweepStale(context.applicationContext.noBackupFilesDir)) MsgrLogger.info(TAG, "voice_stale_deleted")
+        }
+
+        /** Deletes the recording under [noBackupDir]; true when one was there. The JVM-testable half of the sweep. */
+        internal fun sweepStale(noBackupDir: File): Boolean = recordingFile(noBackupDir).delete()
+
+        private fun recordingFile(noBackupDir: File): File = File(noBackupDir, FILE_NAME)
     }
 }

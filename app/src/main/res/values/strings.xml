@@ -96,11 +96,18 @@
     <!-- "0:03 · 1x": the note's length, then its current playback speed (MSGR-5.4-ANDROID). -->
     <string name="conversation_voice_meta">%1$s · %2$s</string>
     <string name="conversation_voice_speed">Playback speed %1$s</string>
+    <string name="conversation_voice_meta_description">%1$s, %2$s</string>
+    <string name="conversation_voice_downloading">Downloading</string>
+    <string name="conversation_voice_failed">Couldn\'t load</string>
     <string name="conversation_view_once_sent">View-once photo · sent</string>
     <string name="conversation_view_once">View-once photo</string>
     <string name="conversation_add_attachment">Add attachment</string>
     <string name="conversation_message_placeholder">Message</string>
     <string name="conversation_record_voice">Record voice message</string>
+    <string name="conversation_record_voice_start">Start recording</string>
+    <string name="conversation_record_voice_send">Stop and send</string>
+    <string name="conversation_record_voice_discard">Discard recording</string>
+    <string name="conversation_record_voice_recording">Recording</string>
     <string name="conversation_send">Send</string>
     <string name="conversation_replying_to">Replying to %1$s</string>
     <string name="conversation_cancel_reply">Cancel reply</string>

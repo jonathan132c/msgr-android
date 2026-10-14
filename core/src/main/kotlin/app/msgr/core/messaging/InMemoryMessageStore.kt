@@ -4,6 +4,7 @@ import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.chatlist.MessagePreview
 import app.msgr.core.chatlist.MessagePreviewLine
+import app.msgr.core.content.Quote
 import java.util.UUID
 
 /**
@@ -103,6 +104,17 @@ class InMemoryMessageStore(
     ): List<MessageRow> {
         require(limit > 0) { "limit must be positive, was $limit" }
         return messages(conversationId).takeLast(limit)
+    }
+
+    @Synchronized
+    override fun olderMessages(
+        conversationId: String,
+        skip: Int,
+        limit: Int,
+    ): List<MessageRow> {
+        require(limit > 0) { "limit must be positive, was $limit" }
+        require(skip >= 0) { "skip must not be negative, was $skip" }
+        return messages(conversationId).dropLast(skip).takeLast(limit)
     }
 
     @Synchronized
@@ -209,9 +221,16 @@ class InMemoryMessageStore(
     override fun earliestExpireAt(): Long? = rows.values.mapNotNull { it.expireAt }.minOrNull()
 
     @Synchronized
-    override fun expiredMessages(now: Long): List<MessageRow> = rows.values
-        .filter { row -> row.expireAt.let { it != null && it <= now } }
-        .sortedBy { it.sentAt }
+    override fun expiredMessages(
+        now: Long,
+        limit: Int,
+    ): List<MessageRow> {
+        require(limit > 0) { "limit must be positive, was $limit" }
+        return rows.values
+            .filter { row -> row.expireAt.let { it != null && it <= now } }
+            .sortedWith(compareBy({ it.expireAt }, { it.sentAt }))
+            .take(limit)
+    }
 
     @Synchronized
     override fun deleteMessages(ids: Collection<String>): Int {
@@ -220,8 +239,16 @@ class InMemoryMessageStore(
         reactionRows.keys.removeAll { it.first in goneIds }
         editRows.removeAll { it.messageId in goneIds }
         pinRows.keys.removeAll { it.second in goneIds }
+        // MSGR-11.26-ANDROID: a reply's copy of a deleted message's text goes with it, as in MessageDao.
+        gone.forEach { dead ->
+            rows.values
+                .filter { it.conversationId == dead.conversationId && it.quote?.quotes(dead) == true }
+                .forEach { reply -> rows[reply.id] = reply.copy(quote = reply.quote?.copy(text = "")) }
+        }
         return gone.size
     }
+
+    private fun Quote.quotes(row: MessageRow): Boolean = authorAci == row.senderAci && timestamp == row.sentAt
 
     @Synchronized
     override fun setPreview(
@@ -235,6 +262,11 @@ class InMemoryMessageStore(
                 previewText = preview?.text,
                 previewMeta = preview?.metaJson,
             )
+    }
+
+    @Synchronized
+    override fun setPreviews(previews: Map<String, MessagePreviewLine?>) {
+        previews.forEach { (conversationId, preview) -> setPreview(conversationId, preview) }
     }
 
     @Synchronized

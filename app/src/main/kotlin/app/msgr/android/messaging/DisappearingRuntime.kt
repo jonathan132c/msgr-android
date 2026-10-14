@@ -3,6 +3,7 @@ package app.msgr.android.messaging
 import android.content.Context
 import app.msgr.android.attachments.EncryptedAttachmentStore
 import app.msgr.android.log.MsgrLogger
+import app.msgr.android.notify.MessageNotifier
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.messaging.ExpiryWorker
 import app.msgr.core.messaging.MessageRow
@@ -60,11 +61,13 @@ class DisappearingRuntime internal constructor(
 
 /**
  * Disappearing messages (MSGR-5.2-ANDROID) as Messaging.build wires them: the timer change over the outbox, and the
- * expiry job, which deletes an expired message's encrypted copies and any outbox ciphertext before its row.
+ * expiry job, which deletes an expired message's encrypted copies and any outbox ciphertext before its row, and then
+ * cancels the notification of each conversation it deleted from (MSGR-11.26-ANDROID, [MessageNotifier.cancel]).
  */
 // detekt LongParameterList: the parts build() already holds; bundling them adds a type for one call.
 @Suppress("LongParameterList")
 internal fun disappearingRuntime(
+    app: Context,
     messages: MessageStore,
     identities: IdentityVerificationStore,
     outbox: Outbox,
@@ -72,7 +75,15 @@ internal fun disappearingRuntime(
     selfAci: String,
     clock: () -> Long,
 ): DisappearingRuntime {
-    val expiry = ExpiryWorker(messages, selfAci, clock, { row -> store.deleteExpired(row) }, MsgrLogger)
+    val expiry =
+        ExpiryWorker(
+            messages = messages,
+            selfAci = selfAci,
+            clock = clock,
+            deleteFiles = { row -> store.deleteExpired(row) },
+            logger = MsgrLogger,
+            onConversationExpired = { conversationId -> MessageNotifier.cancel(app, conversationId) },
+        )
     return DisappearingRuntime(messages, identities, outbox, expiry)
 }
 

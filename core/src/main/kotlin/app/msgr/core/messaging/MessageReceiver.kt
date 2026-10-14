@@ -253,8 +253,8 @@ class MessageReceiver(
             ).let { ExpiryRules.incoming(it, document.expireTimerSeconds) }
         if (!messages.insertMessage(row, incoming = true, envelopeGuid = guid)) return ReceiveResult.Duplicate
         shareKey(source, document.profileKey)
-        acknowledge(source, conversation, document.timestamp, now)
-        return ReceiveResult.Stored(row.id)
+        val startedCountdown = acknowledge(source, conversation, row, now)
+        return ReceiveResult.Stored(row.id, startedCountdown = startedCountdown)
     }
 
     private fun onText(
@@ -277,24 +277,25 @@ class MessageReceiver(
             ).let { ExpiryRules.incoming(it, text.expireTimerSeconds) }
         if (!messages.insertMessage(row, incoming = true, envelopeGuid = guid)) return ReceiveResult.Duplicate
         shareKey(source, text.profileKey)
-        acknowledge(source, conversation, text.timestamp, now)
-        return ReceiveResult.Stored(row.id)
+        val startedCountdown = acknowledge(source, conversation, row, now)
+        return ReceiveResult.Stored(row.id, startedCountdown = startedCountdown)
     }
 
     /**
-     * A message from [source] was stored at [sentAt]: its typing ends, and it gets a delivery receipt (and is read
-     * when on screen) — unless [conversation] is a message request, whose receipts are held until Accept.
+     * A message [row] from [source] was stored: its typing ends, and it gets a delivery receipt (and is read when on
+     * screen, as [readOnArrival]) — unless [conversation] is a message request, whose receipts are held until Accept.
+     * True when that read started [row]'s countdown (MSGR-11.26-ANDROID).
      */
     private fun acknowledge(
         source: String,
         conversation: ConversationRow,
-        sentAt: Long,
+        row: MessageRow,
         now: Long,
-    ) {
+    ): Boolean {
         typing.clear(source)
-        if (conversation.request) return
-        sendReceipt(source, ReceiptType.Delivery, listOf(sentAt), now)
-        if (isOnScreen(conversation.id)) markRead(conversation, now)
+        if (conversation.request) return false
+        sendReceipt(source, ReceiptType.Delivery, listOf(row.sentAt), now)
+        return readOnArrival(conversation, row, now)
     }
 
     private fun shareKey(
@@ -302,6 +303,20 @@ class MessageReceiver(
         key: ProfileKey?,
     ) {
         if (key != null && source != selfAci) onProfileKey(source, key)
+    }
+
+    /**
+     * Marks [conversation] read when it is on screen, as [markRead]; true when that started [row]'s countdown — it
+     * carries a timer and was read on arrival (MSGR-11.26-ANDROID: the one case an arrival moves the expiry job).
+     */
+    private fun readOnArrival(
+        conversation: ConversationRow,
+        row: MessageRow,
+        now: Long,
+    ): Boolean {
+        if (!isOnScreen(conversation.id)) return false
+        markRead(conversation, now)
+        return row.expireTimerSeconds > 0
     }
 
     /** The conversation is on screen: its unread messages are read, and the peer hears so when the setting allows. */
@@ -376,7 +391,8 @@ class MessageReceiver(
                 quote = inner.quote,
             ).let { ExpiryRules.outgoing(it, inner.expireTimerSeconds) }
         val stored = messages.insertMessage(row, incoming = false, envelopeGuid = guid)
-        return if (stored) ReceiveResult.Stored(row.id) else ReceiveResult.Duplicate
+        // A synced outgoing row counts down from its sent_at at once (MSGR-11.26-ANDROID: the expiry job must hear).
+        return if (stored) ReceiveResult.Stored(row.id, row.expireAt != null) else ReceiveResult.Duplicate
     }
 
     private fun onUnsupported(

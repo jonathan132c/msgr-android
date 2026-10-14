@@ -27,7 +27,8 @@ import kotlinx.coroutines.withContext
  * subtitle, under [SecureWindow] like the conversation behind it. It shows the conversation's timer from msgr.db (the
  * ConversationDao Flow, so the header reads the same value when Back returns there) and a pick goes through
  * [app.msgr.android.messaging.DisappearingRuntime.setTimer]: the timer changes, the "You set …" row is stored and one
- * timerUpdate is queued for the peer. The pick shows at once and stays until the stored value catches up.
+ * timerUpdate is queued for the peer. The pick shows at once and stays until the stored value catches up; until the
+ * stored value first arrives (or for good when msgr.db is unavailable) no option is selected and none can be picked.
  */
 @Composable
 fun TimerRoute(
@@ -48,9 +49,10 @@ fun TimerRoute(
     LaunchedEffect(stored) { if (stored != null && stored == pending) pending = null }
     val scope = rememberCoroutineScope()
     val back = onBack
+    // Nothing is drawn as selected until the stored timer is known (MSGR-11.26-ANDROID): never a false "Off".
     TimerScreen(
         state =
-        TimerUiState(pending ?: stored ?: 0, TimerMode.Conversation, enabled = runtime != null && stored != null),
+        TimerUiState(pending ?: stored, TimerMode.Conversation, enabled = runtime != null && stored != null),
         actions =
         object : TimerActions {
             override fun onBack() = back()
@@ -87,7 +89,7 @@ fun DefaultTimerRoute(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val back = onBack
     TimerScreen(
-        state = TimerUiState(pending ?: stored?.toInt() ?: 0, TimerMode.Default, enabled = stored != null),
+        state = TimerUiState(pending ?: stored?.toInt(), TimerMode.Default, enabled = stored != null),
         actions =
         object : TimerActions {
             override fun onBack() = back()

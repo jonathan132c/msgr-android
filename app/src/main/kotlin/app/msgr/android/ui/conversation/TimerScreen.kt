@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -39,6 +40,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import app.msgr.android.R
 import app.msgr.android.ui.privacy.PrivacyIcons
+import app.msgr.android.ui.theme.DISABLED_CONTENT_ALPHA
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
@@ -51,9 +53,12 @@ enum class TimerMode {
     Default,
 }
 
-/** What the Timer screen shows: the timer now in force ([seconds], 0 = off), and whether a pick can be stored yet. */
+/**
+ * What the Timer screen shows: the timer now in force ([seconds], 0 = off; null while it is still loading, when no
+ * option is drawn as selected — MSGR-11.26-ANDROID), and whether a pick can be stored yet.
+ */
 data class TimerUiState(
-    val seconds: Int,
+    val seconds: Int?,
     val mode: TimerMode = TimerMode.Conversation,
     val enabled: Boolean = true,
 )
@@ -186,10 +191,11 @@ private fun TimerOptionsCard(
             )
             RowDivider()
         }
-        val custom = !TimerOptions.isPreset(state.seconds)
+        val seconds = state.seconds
+        val custom = seconds != null && !TimerOptions.isPreset(seconds)
         TimerOptionRow(
             label = TimerOptions.CUSTOM_LABEL,
-            value = if (custom) formatTimer(state.seconds) else null,
+            value = if (seconds != null && custom) formatTimer(seconds) else null,
             selected = custom,
             enabled = state.enabled,
             onClick = onCustom,
@@ -210,7 +216,11 @@ private fun RowDivider() {
     )
 }
 
-/** One 50dp option: its label (600 when selected) on the selected tint, then the radio. */
+/**
+ * One 50dp option: its label (600 when selected) on the selected tint, then the radio. A disabled row (the timer or
+ * the runtime still loading) draws its label and radio at [DISABLED_CONTENT_ALPHA], so it does not look tappable
+ * (MSGR-11.26-ANDROID).
+ */
 // detekt LongParameterList: a Compose row API — each parameter is one independent visual input, most defaulted.
 @Suppress("LongParameterList")
 @Composable
@@ -229,7 +239,8 @@ internal fun TimerOptionRow(
             .heightIn(min = MsgrDimens.timerRowHeight)
             .background(if (selected) MsgrColors.timerSelectedRow else MsgrColors.surface)
             .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = MsgrDimens.timerRowPadding),
+            .padding(horizontal = MsgrDimens.timerRowPadding)
+            .alpha(if (enabled) 1f else DISABLED_CONTENT_ALPHA),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MsgrDimens.settingsRowGap),
     ) {

@@ -146,9 +146,20 @@ private fun TimerRow(
     outgoing: Boolean,
     peerTitle: String,
 ) {
-    // :core's one sentence rule (MSGR-5.2-ANDROID), so the JVM tests pin exactly what this row shows.
+    // :core says who changed the timer and to what (MSGR-5.2-ANDROID); the sentence is a string resource here, so it
+    // can be translated (MSGR-11.26-ANDROID).
     val seconds = message.body?.toIntOrNull() ?: 0
-    val text = ConversationFormat.timerChange(seconds, if (outgoing) null else ConversationFormat.firstName(peerTitle))
+    val change =
+        ConversationFormat.timerChange(seconds, if (outgoing) null else ConversationFormat.firstName(peerTitle))
+    val name = change.byName
+    val timer = change.timer
+    val text =
+        when {
+            timer == null && name == null -> stringResource(R.string.conversation_timer_off_by_you)
+            timer == null -> stringResource(R.string.conversation_timer_off_by_peer, name.orEmpty())
+            name == null -> stringResource(R.string.conversation_timer_set_by_you, timer)
+            else -> stringResource(R.string.conversation_timer_set_by_peer, name, timer)
+        }
     Row(
         modifier = Modifier.fillMaxWidth().testTag(ConversationTags.message(message.id)),
         horizontalArrangement = Arrangement.spacedBy(MsgrDimens.systemRowGap, Alignment.CenterHorizontally),

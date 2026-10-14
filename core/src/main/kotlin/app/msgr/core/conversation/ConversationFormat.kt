@@ -9,9 +9,10 @@ import java.util.Locale
 
 /**
  * The conversation screen's text rules (MSGR-3.6-ANDROID, Conversation artboard): bubble times, the outgoing meta
- * line, the disappearing-message timer label and timer-change rows, and the first name used in "<Name> is typing".
- * Takes an injected [zone] and [locale] so a JVM test pins "14:02" rather than whatever zone the device is in. The
- * other sentences around these pieces are string resources in :app.
+ * line, the disappearing-message timer label, what a timer-change row says ([TimerChange]), and the first name used in
+ * "<Name> is typing". Takes an injected [zone] and [locale] so a JVM test pins "14:02" rather than whatever zone the
+ * device is in. The sentences around these pieces — the timer-change sentences included (MSGR-11.26-ANDROID) — are
+ * string resources in :app.
  */
 class ConversationFormat(
     private val zone: ZoneId = ZoneId.systemDefault(),
@@ -66,24 +67,27 @@ class ConversationFormat(
         fun timerLabel(seconds: Int): String = if (seconds <= 0) "off" else formatTimer(seconds)
 
         /**
-         * A timer-change row (MSGR-5.2-ANDROID, the Conversation artboard's centred system row): "You set
-         * disappearing messages to 1 week" / "Mara set disappearing messages to 1 week" for a timer of [seconds],
-         * or "You turned off disappearing messages" / "Mara turned off disappearing messages" for 0. [byName] is the
-         * changer's first name, or null when it was this device.
+         * What a timer-change row (MSGR-5.2-ANDROID, the Conversation artboard's centred system row) says, for a timer
+         * of [seconds] changed by [byName] — the changer's first name, or null when it was this device. Only the facts
+         * (MSGR-11.26-ANDROID): :app words them through its conversation_timer_* string resources, so the sentence
+         * can be translated.
          */
         fun timerChange(
             seconds: Int,
             byName: String?,
-        ): String {
-            val who = byName ?: "You"
-            return if (seconds <= 0) {
-                "$who turned off disappearing messages"
-            } else {
-                "$who set disappearing messages to ${formatTimer(seconds)}"
-            }
-        }
+        ): TimerChange = TimerChange(byName, if (seconds <= 0) null else formatTimer(seconds))
 
         /** The first word of a display name ("Mara Okafor" → "Mara"); the whole name when it has one word. */
         fun firstName(name: String): String = name.trim().split(Regex("\\s+")).firstOrNull().orEmpty()
     }
 }
+
+/**
+ * The facts of one timer-change row (MSGR-11.26-ANDROID): who changed the timer ([byName], null = this device) and
+ * what to ([timer], [formatTimer]'s words such as "1 week"; null = turned off). :app's MessageBubble picks the
+ * conversation_timer_{set,off}_by_{you,peer} string resource from them.
+ */
+data class TimerChange(
+    val byName: String?,
+    val timer: String?,
+)

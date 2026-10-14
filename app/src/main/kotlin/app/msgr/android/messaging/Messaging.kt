@@ -185,7 +185,7 @@ object Messaging {
             receiver = receiver,
             processor = processor,
             outbox = outbox,
-            disappearing = disappearingRuntime(messages, identities, outbox, store, selfAci, clock),
+            disappearing = disappearingRuntime(app, messages, identities, outbox, store, selfAci, clock),
             attachments = attachments,
             profiles = profiles,
             actions = ConversationActionsRuntime.build(messages, sender, selfAci, clock),
@@ -413,13 +413,13 @@ class MessagingRuntime internal constructor(
         .also { outcome -> (outcome as? EnvelopeOutcome.Ack)?.result?.let(::fetchAttachments) }
 
     /**
-     * A stored message may carry attachments: their download starts in the background, OFF the protocol lock. It may
-     * also have been read on arrival (its conversation on screen), starting a countdown the expiry job must hear of.
+     * A stored message may carry attachments: their download starts in the background, OFF the protocol lock. Only a
+     * store that started a countdown (read on arrival, or a synced send) wakes the expiry job (MSGR-11.26-ANDROID).
      */
     private fun fetchAttachments(result: ReceiveResult) {
         if (result is ReceiveResult.Stored) {
             attachments.download(result.messageId)
-            ExpiryRunner.wake()
+            if (result.startedCountdown) ExpiryRunner.wake()
         }
     }
 

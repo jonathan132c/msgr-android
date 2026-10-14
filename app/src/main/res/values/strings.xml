@@ -90,6 +90,10 @@
     <string name="conversation_open_timer">Change disappearing messages timer</string>
     <string name="conversation_pinned">Pinned: %1$s</string>
     <string name="conversation_pinned_position">%1$d of %2$d</string>
+    <string name="conversation_timer_set_by_you">You set disappearing messages to %1$s</string>
+    <string name="conversation_timer_set_by_peer">%1$s set disappearing messages to %2$s</string>
+    <string name="conversation_timer_off_by_you">You turned off disappearing messages</string>
+    <string name="conversation_timer_off_by_peer">%1$s turned off disappearing messages</string>
     <string name="conversation_typing">%1$s is typing</string>
     <string name="conversation_play_voice">Play voice message</string>
     <string name="conversation_pause_voice">Pause voice message</string>

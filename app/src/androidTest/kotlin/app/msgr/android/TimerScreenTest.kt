@@ -1,19 +1,34 @@
 package app.msgr.android
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertAll
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isNotEnabled
+import androidx.compose.ui.test.isNotSelected
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -39,6 +54,7 @@ import app.msgr.core.conversation.ConversationFormat
 import app.msgr.core.messaging.MessageRow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -83,7 +99,7 @@ class TimerScreenTest {
         )
 
     private fun show(
-        seconds: Int = 0,
+        seconds: Int? = 0,
         mode: TimerMode = TimerMode.Conversation,
     ) {
         compose.setContent { MsgrTheme { TimerScreen(TimerUiState(seconds, mode), actions) } }
@@ -186,6 +202,55 @@ class TimerScreenTest {
         compose.waitForIdle()
 
         assertEquals("header taps", listOf("timer"), opened.toList())
+    }
+
+    /** MSGR-11.26-ANDROID: while the stored timer loads, no option — not even Off — is drawn as selected or tappable. */
+    @Test
+    fun whileTheTimerLoadsNoOptionIsSelectedAndNoneIsEnabled() {
+        compose.setContent { MsgrTheme { TimerScreen(TimerUiState(null, enabled = false), actions) } }
+
+        val rows = compose.onAllNodes(hasAnyAncestor(hasTestTag(TimerTags.OPTIONS)) and isSelectable())
+        rows.assertCountEquals(9)
+        rows.assertAll(isNotSelected() and isNotEnabled())
+        compose.onNode(hasTestTag(TimerTags.option(0)) and hasText("Off")).assertIsNotSelected()
+    }
+
+    /** MSGR-11.26-ANDROID: a disabled option row does not draw like an enabled one. */
+    @Test
+    fun aDisabledOptionRowLooksDifferentFromAnEnabledOne() {
+        compose.setContent {
+            MsgrTheme {
+                Column {
+                    Box(Modifier.weight(1f)) { TimerScreen(TimerUiState(86_400, enabled = true), actions) }
+                    Box(Modifier.weight(1f)) { TimerScreen(TimerUiState(86_400, enabled = false), actions) }
+                }
+            }
+        }
+
+        val rows = compose.onAllNodesWithTag(TimerTags.option(0))
+        val enabled = rows[0].assertIsEnabled().captureToImage().asAndroidBitmap()
+        val disabled = rows[1].assertIsNotEnabled().captureToImage().asAndroidBitmap()
+        assertFalse("the disabled Off row renders exactly like the enabled one", enabled.sameAs(disabled))
+    }
+
+    /** MSGR-11.26-ANDROID: a rejected custom time marks the field as in error and announces the message. */
+    @Test
+    fun anOutOfRangeCustomTimeIsTheFieldsAnnouncedError() {
+        show()
+        compose.onNodeWithTag(TimerTags.CUSTOM).performScrollTo().performClick()
+        compose.onNodeWithTag(TimerTags.CUSTOM_AMOUNT).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Error))
+
+        compose.onNodeWithTag(TimerTags.CUSTOM_AMOUNT).performTextReplacement("29")
+        compose.onNodeWithTag(TimerTags.CUSTOM_SET).performClick()
+
+        compose
+            .onNodeWithTag(TimerTags.CUSTOM_AMOUNT)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, "Pick a time from 1 second to 4 weeks"))
+        compose
+            .onNodeWithTag(TimerTags.CUSTOM_ERROR, useUnmergedTree = true)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        compose.onNodeWithTag(TimerTags.CUSTOM_AMOUNT).performTextReplacement("3")
+        compose.onNodeWithTag(TimerTags.CUSTOM_AMOUNT).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Error))
     }
 
     @Test

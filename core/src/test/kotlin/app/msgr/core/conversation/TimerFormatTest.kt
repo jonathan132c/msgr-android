@@ -63,9 +63,10 @@ class TimerFormatTest {
         assertEquals("1 week", ConversationFormat.timerLabel(604_800), "sentence label of a week")
         assertEquals("Off", defaultTimerLabel(0), "privacy row of 0")
         assertEquals("3 days", defaultTimerLabel(259_200), "privacy row of 3 days")
-        assertEquals("You set disappearing messages to 1 hour", ConversationFormat.timerChange(3_600, null), "you set")
-        assertEquals("Mara set disappearing messages to 1 week", ConversationFormat.timerChange(604_800, "Mara"), "set")
-        assertEquals("You turned off disappearing messages", ConversationFormat.timerChange(0, null), "you off")
-        assertEquals("Mara turned off disappearing messages", ConversationFormat.timerChange(0, "Mara"), "mara off")
+        assertEquals(TimerChange(null, "1 hour"), ConversationFormat.timerChange(3_600, null), "you set")
+        assertEquals(TimerChange("Mara", "1 week"), ConversationFormat.timerChange(604_800, "Mara"), "set")
+        assertEquals(TimerChange(null, null), ConversationFormat.timerChange(0, null), "you off")
+        assertEquals(TimerChange("Mara", null), ConversationFormat.timerChange(0, "Mara"), "mara off")
+        assertEquals(TimerChange(null, null), ConversationFormat.timerChange(-5, null), "a negative timer is off")
     }
 }

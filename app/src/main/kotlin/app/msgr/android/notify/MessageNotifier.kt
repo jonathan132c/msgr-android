@@ -65,6 +65,19 @@ object MessageNotifier {
         post(context, row.conversationId, notice)
     }
 
+    /**
+     * Removes [conversationId]'s notification, if one is showing (MSGR-11.26-ANDROID): the expiry job calls it for
+     * every conversation it deleted messages from, because the notification may still show a deleted body in the
+     * shade. There is one notification per conversation, so this also removes it when it announced a newer message
+     * that has no timer — accepted: an expired body staying readable is worse than a notification gone early.
+     */
+    fun cancel(
+        context: Context,
+        conversationId: String,
+    ) {
+        NotificationManagerCompat.from(context).cancel(conversationId, NOTIFICATION_ID)
+    }
+
     private fun post(
         context: Context,
         conversationId: String,

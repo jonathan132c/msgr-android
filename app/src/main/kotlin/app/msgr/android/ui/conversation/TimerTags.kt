@@ -18,6 +18,9 @@ object TimerTags {
     const val CUSTOM_AMOUNT = "timer.custom.amount"
     const val CUSTOM_SET = "timer.custom.set"
 
+    /** The number field's out-of-range message, shown as its supporting text (MSGR-11.26-ANDROID). */
+    const val CUSTOM_ERROR = "timer.custom.error"
+
     /** The preset row of a timer of [seconds] (0 = Off). */
     fun option(seconds: Int): String = "timer.option.$seconds"
 

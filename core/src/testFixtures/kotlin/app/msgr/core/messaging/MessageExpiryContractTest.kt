@@ -3,6 +3,7 @@ package app.msgr.core.messaging
 import app.msgr.core.chatlist.MessagePreviewLine
 import app.msgr.core.chatlist.PreviewKind
 import app.msgr.core.content.AttachmentPointer
+import app.msgr.core.content.Quote
 import org.junit.jupiter.api.Test
 
 /**
@@ -10,7 +11,8 @@ import org.junit.jupiter.api.Test
  * migration 0009, the countdown mark-read starts, the expiry reads and deletes ExpiryWorker runs on, the preview
  * rewrite, and default_timer_s seeding a new conversation. Shaped exactly like [MessageStoreContractTest] (kept apart
  * so neither file outgrows the size gate): :core runs it against [InMemoryMessageStore], :app's androidTest against
- * MessageDao over SQLCipher from a JUnit 4 subclass that must re-annotate every method here.
+ * MessageDao over SQLCipher from a JUnit 4 subclass that must re-annotate every method here. MSGR-11.26-ANDROID added
+ * the bounded expiry batch, the quote scrub on delete, the paged history read and the one-write preview batch.
  */
 abstract class MessageExpiryContractTest {
     /** A fresh, empty store whose new conversations start with [defaultTimerSeconds] (default_timer_s). */
@@ -100,7 +102,7 @@ abstract class MessageExpiryContractTest {
         store.putOutbox(OutboxEntry(due.id, attempts = 0, nextAttemptAt = T0 + 1))
 
         val earliest = store.earliestExpireAt()
-        val expired = store.expiredMessages(T0 + 2_000)
+        val expired = store.expiredMessages(T0 + 2_000, LIMIT)
         check(earliest == T0 + 1_000) { "earliest expire_at $earliest" }
         check(expired.map { it.id } == listOf(due.id)) { "expired ${expired.map { it.id }}" }
         check(expired.single().attachments == listOf(attachment)) { "attachments ${expired.single().attachments}" }
@@ -113,7 +115,7 @@ abstract class MessageExpiryContractTest {
         val left = store.messages(conversation.id).map { it.id }
         check(left == listOf(later.id, never.id)) { "rows left $left" }
         check(store.earliestExpireAt() == T0 + 10_000) { "earliest after delete ${store.earliestExpireAt()}" }
-        check(store.expiredMessages(T0 + 2_000).isEmpty()) { "still expired after delete" }
+        check(store.expiredMessages(T0 + 2_000, LIMIT).isEmpty()) { "still expired after delete" }
     }
 
     /**
@@ -168,6 +170,86 @@ abstract class MessageExpiryContractTest {
         }
     }
 
+    /** MSGR-11.26-ANDROID: one expiry read is a bounded batch, earliest expire_at first, not every due row. */
+    @Test
+    open fun expiredMessagesReadsAtMostLimitRowsEarliestDueFirst() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        // Sent in one order, due in the reverse one: the batch follows expire_at.
+        val rows = (1..5).map { row(conversation.id, T0 + it, expireAt = T0 + 1_000 - it, timer = 1) }
+        rows.forEach { store.insertMessage(it, incoming = false) }
+
+        val first = store.expiredMessages(T0 + 2_000, 2).map { it.id }
+        store.deleteMessages(first)
+        val second = store.expiredMessages(T0 + 2_000, 2).map { it.id }
+
+        check(first == listOf(rows[4].id, rows[3].id)) { "first batch $first" }
+        check(second == listOf(rows[2].id, rows[1].id)) { "second batch $second" }
+    }
+
+    /**
+     * MSGR-11.26-ANDROID: a reply's own copy of the quoted text goes with the quoted message; the quote still names its
+     * author and timestamp, a reply in another conversation quoting the same pair keeps its text, and so does a reply
+     * quoting a message that stays.
+     */
+    @Test
+    open fun deletingAQuotedMessageClearsTheQuotedTextInItsReplies() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        val other = store.directConversation(OTHER, T0)
+        val timed = row(conversation.id, T0 + 1, senderAci = PEER, expireAt = T0 + 1_000, timer = 1)
+        val kept = row(conversation.id, T0 + 2, senderAci = PEER)
+        val reply = row(conversation.id, T0 + 3).copy(quote = Quote(timed.sentAt, PEER, "the gate code is 4471"))
+        val keptReply = row(conversation.id, T0 + 4).copy(quote = Quote(kept.sentAt, PEER, "see you at six"))
+        val elsewhere = row(other.id, T0 + 5).copy(quote = Quote(timed.sentAt, PEER, "elsewhere"))
+        listOf(timed, kept, reply, keptReply, elsewhere).forEach { store.insertMessage(it, incoming = false) }
+
+        store.deleteMessages(listOf(timed.id))
+
+        val scrubbed = store.message(reply.id)?.quote
+        check(scrubbed == Quote(timed.sentAt, PEER, "")) {
+            "reply quote after expiry: ts=${scrubbed?.timestamp} author=${scrubbed?.authorAci} text='${scrubbed?.text}'"
+        }
+        check(store.message(keptReply.id)?.quote?.text == "see you at six") {
+            "reply to a kept message: '${store.message(keptReply.id)?.quote?.text}'"
+        }
+        check(store.message(elsewhere.id)?.quote?.text == "elsewhere") {
+            "reply in another conversation: '${store.message(elsewhere.id)?.quote?.text}'"
+        }
+    }
+
+    /** MSGR-11.26-ANDROID: the history read back a page at a time, newest pages first, each page oldest first. */
+    @Test
+    open fun olderMessagesPagesBackThroughTheHistory() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        val rows = (1..5).map { row(conversation.id, T0 + it) }
+        rows.forEach { store.insertMessage(it, incoming = false) }
+
+        val pages = listOf(0, 2, 4, 5).map { skip -> store.olderMessages(conversation.id, skip, 2).map { it.id } }
+
+        val ids = rows.map { it.id }
+        val expected = listOf(ids.subList(3, 5), ids.subList(1, 3), ids.subList(0, 1), emptyList())
+        check(pages == expected) { "pages $pages" }
+    }
+
+    /** MSGR-11.26-ANDROID: one call rewrites or clears the preview of every conversation named, nothing else. */
+    @Test
+    open fun setPreviewsWritesEveryNamedConversation() {
+        val store = newStore()
+        val first = store.directConversation(PEER, T0)
+        val second = store.directConversation(OTHER, T0)
+        store.insertMessage(row(first.id, T0 + 1, senderAci = PEER, status = MessageStatus.Delivered), true)
+        store.insertMessage(row(second.id, T0 + 2, senderAci = OTHER, status = MessageStatus.Delivered), true)
+
+        store.setPreviews(mapOf(first.id to MessagePreviewLine(PreviewKind.Text, "older"), second.id to null))
+
+        val a = checkNotNull(store.conversation(first.id))
+        val b = checkNotNull(store.conversation(second.id))
+        check(a.previewText == "older" && a.unreadCount == 1) { "first: '${a.previewText}' unread ${a.unreadCount}" }
+        check(b.previewText == null && b.previewKind == null) { "second: ${b.previewKind} '${b.previewText}'" }
+    }
+
     /** default_timer_s seeds a NEW conversation; an existing one keeps its own timer. */
     @Test
     open fun aNewConversationStartsWithTheDefaultTimer() {
@@ -198,5 +280,9 @@ abstract class MessageExpiryContractTest {
         const val WEEK_SECONDS = 604_800
         const val SELF = "00000000-0000-4000-8000-00000000000a"
         const val PEER = "00000000-0000-4000-8000-00000000000b"
+        const val OTHER = "00000000-0000-4000-8000-00000000000c"
+
+        /** A batch bound larger than any test's due rows. */
+        const val LIMIT = 100
     }
 }

@@ -237,6 +237,18 @@ interface MessageStore : MessageActionStore {
         limit: Int,
     ): List<MessageRow>
 
+    /**
+     * Up to [limit] messages of [conversationId] just older than its newest [skip], oldest first: one page walking
+     * back through the history, so a reader that must look past [latestMessages]' window (ExpiryWorker's preview
+     * rewrite, MSGR-11.26-ANDROID) never holds more than [limit] rows at once. [limit] must be positive and [skip] not
+     * negative; a page shorter than [limit] is the oldest one.
+     */
+    fun olderMessages(
+        conversationId: String,
+        skip: Int,
+        limit: Int,
+    ): List<MessageRow>
+
     /** Moves message [id] towards [target] by [MessageStatus.advance]; returns the resulting status, or null. */
     fun advanceStatus(
         id: String,
@@ -307,16 +319,26 @@ interface MessageStore : MessageActionStore {
     fun earliestExpireAt(): Long?
 
     /**
-     * Every message whose expire_at is at or before [now] (MSGR-5.2-ANDROID), oldest first, with its attachments — what
-     * [ExpiryWorker] deletes, files first, then the rows through [deleteMessages].
+     * At most [limit] messages whose expire_at is at or before [now] (MSGR-5.2-ANDROID), earliest expire_at first (then
+     * oldest sent first), with their attachments — what [ExpiryWorker] deletes, files first, then the rows through
+     * [deleteMessages]. Bounded (MSGR-11.26-ANDROID): a backlog left by a long-dead process is read and deleted one
+     * batch at a time, never all at once. [limit] must be positive.
      */
-    fun expiredMessages(now: Long): List<MessageRow>
+    fun expiredMessages(
+        now: Long,
+        limit: Int,
+    ): List<MessageRow>
 
     /**
      * Deletes the messages [ids] with their attachments and outbox rows, in one transaction (MSGR-5.2-ANDROID), and
      * with their reactions, edit history and pins (MSGR-5.6-ANDROID), so nothing of an expired message outlives it.
-     * Neither the preview nor the unread count changes here: [setPreview] rewrites the preview. Returns how many rows
+     * Neither the preview nor the unread count changes here: [setPreviews] rewrites the preview. Returns how many rows
      * went.
+     *
+     * A reply keeps its own copy of the text it quotes, so in the same transaction every reply in the same
+     * conversation that quotes a deleted message (quote author = its sender, quote timestamp = its sentAt) loses that
+     * copy: its [MessageRow.quote] stays, naming the author and timestamp, with empty text (MSGR-11.26-ANDROID) — an
+     * expired body must not outlive its row inside a reply.
      */
     fun deleteMessages(ids: Collection<String>): Int
 
@@ -328,4 +350,10 @@ interface MessageStore : MessageActionStore {
         conversationId: String,
         preview: MessagePreviewLine?,
     )
+
+    /**
+     * [setPreview] for every conversation of [previews] at once, as ONE write (MSGR-11.26-ANDROID): an expiry pass that
+     * touched K conversations makes the chat list re-read once, not K times. Empty: a no-op.
+     */
+    fun setPreviews(previews: Map<String, MessagePreviewLine?>)
 }

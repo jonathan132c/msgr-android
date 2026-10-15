@@ -59,7 +59,7 @@ fun BackupsRoute(
     val printJob = stringResource(R.string.backups_print_job)
     val printTitle = stringResource(R.string.backups_title)
     val copied = R.string.backups_copied
-    val shown = step ?: if (privacy?.backupsOn == true) BackupsStep.On else BackupsStep.Tier
+    val shown = shownStep(step, privacy)
 
     val actions =
         object : BackupsActions {
@@ -70,7 +70,7 @@ fun BackupsRoute(
             }
 
             override fun onContinue() {
-                step = BackupsStep.Key
+                step = continueStep(privacy) ?: return
             }
 
             override fun onCopy() {
@@ -95,7 +95,7 @@ fun BackupsRoute(
             }
 
             override fun onTurnOn() {
-                if (busy || !acknowledged) return
+                if (busy || !acknowledged || privacy == null) return
                 busy = true
                 notice = null
                 scope.launch {
@@ -137,6 +137,23 @@ fun BackupsRoute(
         actions = actions,
     )
 }
+
+/**
+ * Which step shows: a step the user moved to, else what msgr.db says. Null [privacy] means not read yet (or the
+ * database could not open), never "backups off" — so it is [BackupsStep.Loading], which offers no Continue: reaching
+ * the key step from there would let "Turn on backups" overwrite the stored recovery key of backups already on.
+ */
+internal fun shownStep(
+    step: BackupsStep?,
+    privacy: PrivacySettings?,
+): BackupsStep = step ?: when {
+    privacy == null -> BackupsStep.Loading
+    privacy.backupsOn -> BackupsStep.On
+    else -> BackupsStep.Tier
+}
+
+/** Where step 1's Continue goes: the key step, or nowhere (null) while the settings are unread. */
+internal fun continueStep(privacy: PrivacySettings?): BackupsStep? = if (privacy == null) null else BackupsStep.Key
 
 /** How long the copied key stays on the clipboard. */
 internal const val CLIP_CLEAR_MS = 60_000L

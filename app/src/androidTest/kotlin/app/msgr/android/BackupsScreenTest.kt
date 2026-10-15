@@ -135,6 +135,18 @@ class BackupsScreenTest {
     }
 
     @Test
+    fun whileTheSettingsAreUnreadThereIsNoTierStepAndNoContinue() {
+        compose.setContent { MsgrTheme { BackupsScreen(state = BackupsUiState(BackupsStep.Loading), actions = actions) } }
+
+        compose.onNode(heading("Save your recovery key")).assertExists()
+        compose.onNode(hasText("Secure backups · step 1 of 3")).assertDoesNotExist()
+        compose.onNode(hasTestTag(BackupsTags.CONTINUE)).assertDoesNotExist()
+        compose.onNode(hasTestTag(BackupsTags.TURN_ON)).assertDoesNotExist()
+        compose.onNode(hasTestTag(BackupsTags.TURN_OFF)).assertDoesNotExist()
+        compose.onAllNodes(hasTestTag(BackupsTags.KEY_GROUP)).assertCountEquals(0)
+    }
+
+    @Test
     fun theRouteIsSecureAndTurnsBackupsOnOnlyAfterTheAcknowledgement() {
         val turnedOn = CopyOnWriteArrayList<BackupTier>()
         compose.setContent {

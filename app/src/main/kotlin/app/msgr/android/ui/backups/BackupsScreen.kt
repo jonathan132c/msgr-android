@@ -48,8 +48,11 @@ import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.core.backup.BackupTier
 import java.util.Locale
 
-/** Which part of the Backups artboard shows: the tier choice, the key (with its acknowledgement), or backups on. */
-enum class BackupsStep { Tier, Key, On }
+/**
+ * Which part of the Backups artboard shows: nothing but the header while the settings are unread, the tier choice, the
+ * key (with its acknowledgement), or backups on.
+ */
+enum class BackupsStep { Loading, Tier, Key, On }
 
 /** What the Backups screen renders; [keyGroups] are the recovery key's 16 groups, held only in memory. */
 data class BackupsUiState(
@@ -126,6 +129,12 @@ fun BackupsScreen(
             verticalArrangement = Arrangement.spacedBy(MsgrDimens.backupsGap),
         ) {
             when (state.step) {
+                BackupsStep.Loading ->
+                    Header(
+                        stringResource(R.string.privacy_secure_backups),
+                        stringResource(R.string.backups_title),
+                        actions::onBack,
+                    )
                 BackupsStep.Tier -> TierStep(state, actions)
                 BackupsStep.Key -> KeyStep(state, actions)
                 BackupsStep.On -> OnStep(state, actions)
@@ -419,6 +428,8 @@ private fun BottomActions(
             )
         }
         when (state.step) {
+            // No action until the settings are read: neither Continue nor Turn off can be right yet.
+            BackupsStep.Loading -> Unit
             BackupsStep.Tier ->
                 PrimaryButton(
                     stringResource(R.string.backups_continue),

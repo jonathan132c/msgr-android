@@ -1,11 +1,13 @@
 package app.msgr.android
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
+import app.msgr.android.calls.CallLaunch
 import app.msgr.android.device.MsgrSettingsStore
 import app.msgr.android.notify.MessageNotifier
 import app.msgr.android.notify.PendingOpen
@@ -42,7 +44,18 @@ class MainActivity : FragmentActivity() {
         forwardOpenRequest(intent)
     }
 
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        // "Minimize call" (MSGR-8.2-ANDROID): the call screen draws only its tiles while minimized.
+        CallLaunch.setPictureInPicture(isInPictureInPictureMode)
+    }
+
     private fun forwardOpenRequest(intent: Intent?) {
         intent?.getStringExtra(MessageNotifier.EXTRA_CONVERSATION_ID)?.let(PendingOpen::open)
+        // MSGR-8.2-ANDROID: a call notification's Answer or tap opens the call screen (an unknown value opens nothing).
+        CallLaunch.fromExtra(intent?.getStringExtra(CallLaunch.EXTRA_CALL_ACTION))?.let(CallLaunch::request)
     }
 }

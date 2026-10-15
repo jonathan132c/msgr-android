@@ -1,5 +1,7 @@
 package app.msgr.core.messaging
 
+import app.msgr.core.calls.CallOutcome
+import app.msgr.core.calls.CallRecord
 import app.msgr.core.chatlist.PreviewKind
 import app.msgr.core.content.AttachmentPointer
 import app.msgr.core.content.Quote
@@ -546,6 +548,39 @@ abstract class MessageStoreContractTest {
             "photos preview meta ${afterPhotos.previewMeta}"
         }
         check(afterPhotos.unreadCount == 3) { "unread count ${afterPhotos.unreadCount}" }
+    }
+
+    /**
+     * MSGR-8.2-ANDROID: a call system row keeps its kind and record body, sets the missed_call / ended_call preview,
+     * counts as unread only when missed, and — carrying no status — is never named by a read receipt.
+     */
+    @Test
+    open fun callRowsSetTheirOwnPreviewsAndAreNeverRead() {
+        val store = newStore()
+        val missed =
+            CallRecord.store(store, PEER, SELF, outgoing = false, CallRecord(CallOutcome.Missed, true), T0, T0 + 60_000)
+        val conversation = checkNotNull(store.conversation(missed.conversationId))
+
+        val stored = store.message(missed.id)
+        check(stored?.kind == MessageKind.Call) { "missed row kind ${stored?.kind}" }
+        val record = CallRecord.fromBody(stored?.body)
+        check(record == CallRecord(CallOutcome.Missed, true)) { "missed body ${stored?.body}" }
+        check(conversation.previewKind == PreviewKind.MissedCall.sql) { "missed preview ${conversation.previewKind}" }
+        check(conversation.previewMeta == "{\"video\":true}") { "missed preview meta ${conversation.previewMeta}" }
+        check(conversation.unreadCount == 1) { "unread after a missed call ${conversation.unreadCount}" }
+
+        val read = store.markIncomingRead(conversation.id, PEER, T0 + 70_000)
+        check(read.isEmpty()) { "a call row was named by a read receipt: $read" }
+
+        val ended = CallRecord(CallOutcome.Ended, false, 65_000)
+        CallRecord.store(store, PEER, SELF, outgoing = true, ended, T0 + 80_000, T0 + 146_000)
+        val after = checkNotNull(store.conversation(conversation.id))
+        check(after.previewKind == PreviewKind.EndedCall.sql) { "ended preview ${after.previewKind}" }
+        check(after.previewMeta == "{\"durationMs\":65000}") { "ended preview meta ${after.previewMeta}" }
+        check(after.unreadCount == 0) { "unread after an ended call ${after.unreadCount}" }
+        check(store.messages(conversation.id).map { it.kind } == listOf(MessageKind.Call, MessageKind.Call)) {
+            "rows ${store.messages(conversation.id).map { it.kind }}"
+        }
     }
 
     private companion object {

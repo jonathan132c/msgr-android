@@ -17,6 +17,8 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import app.msgr.android.BuildConfig
 import app.msgr.android.R
+import app.msgr.android.calls.CallLaunch
+import app.msgr.android.calls.CallRequest
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.log.MsgrLogger
 import app.msgr.android.net.MsgrHttp
@@ -186,6 +188,8 @@ internal fun NavGraphBuilder.conversationDestinations(navController: NavHostCont
             onOpenTimer = {
                 navController.navigate(MsgrRoutes.TIMER.replace("{${MsgrRoutes.CONVERSATION_ARG}}", Uri.encode(id)))
             },
+            // MSGR-8.2-ANDROID: CallLaunchEffect opens the call screen, which places the call.
+            onStartCall = { peer, video -> CallLaunch.request(CallRequest.Outgoing(peer, video)) },
         )
     }
     // "Back to conversation" pops back to it, like the system Back; its header re-reads the timer.

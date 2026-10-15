@@ -3,6 +3,7 @@ package app.msgr.android
 import android.app.Application
 import androidx.lifecycle.ProcessLifecycleOwner
 import app.msgr.android.attachments.VoiceRecorder
+import app.msgr.android.calls.CallNotifier
 import app.msgr.android.keys.PreKeySync
 import app.msgr.android.messaging.BlocksSync
 import app.msgr.android.messaging.ExpiryRunner
@@ -26,6 +27,8 @@ class MsgrApp : Application() {
         // One unlink in noBackupFilesDir, before any recorder exists: the plaintext must not wait for the next hold.
         VoiceRecorder.sweepStale(this)
         MessageNotifier.createChannel(this)
+        // MSGR-8.2-ANDROID: incoming calls ring on their own "Calls" channel.
+        CallNotifier.createChannel(this)
         ProcessLifecycleOwner.get().lifecycle.addObserver(PreKeySync.foregroundObserver(this))
         ProcessLifecycleOwner.get().lifecycle.addObserver(OutboxRunner.foregroundObserver(this))
         ProcessLifecycleOwner.get().lifecycle.addObserver(LiveDelivery.foregroundObserver(this))

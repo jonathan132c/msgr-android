@@ -65,18 +65,22 @@ object ChatListFormat {
     /**
      * The preview line for [row]: a non-empty draft wins ("Draft: …"), otherwise it is built from preview_kind —
      * text → the body, voice → "Voice message · m:ss", photos → "<Name> sent N photos", missed_call →
-     * "Missed voice call", file → the file name.
+     * "Missed voice call" (or video), ended_call → "Voice call · m:ss" (or video, MSGR-8.2-ANDROID), file → the file
+     * name.
      */
     fun preview(row: ConversationRow): ChatPreview {
         val draft = row.draft
         if (!draft.isNullOrBlank()) return ChatPreview("Draft: $draft", isDraft = true)
         val meta = PreviewMeta(row.previewMeta)
         val text = row.previewText.orEmpty()
+        val video = meta.boolean("video") == true
         val line =
             when (PreviewKind.fromSql(row.previewKind)) {
                 PreviewKind.Voice -> "Voice message · " + duration(meta.long("durationMs") ?: 0L)
                 PreviewKind.Photos -> photos(meta.string("sender"), meta.int("count") ?: 1)
-                PreviewKind.MissedCall -> "Missed voice call"
+                PreviewKind.MissedCall -> if (video) "Missed video call" else "Missed voice call"
+                PreviewKind.EndedCall ->
+                    (if (video) "Video call · " else "Voice call · ") + duration(meta.long("durationMs") ?: 0L)
                 PreviewKind.File -> meta.string("fileName") ?: text
                 PreviewKind.Text, null -> text
             }

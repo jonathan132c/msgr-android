@@ -333,4 +333,31 @@
     <string name="safety_number_view">View</string>
     <string name="camera_permission_rationale">Without the camera you can still compare the 60 digits above with the other person.</string>
     <string name="camera_unavailable">The camera could not be started. You can still compare the 60 digits above with the other person.</string>
+    <!-- 1:1 calls (MSGR-8.2-ANDROID, Call artboard's in-call layout). The status line names how the call is routed;
+         nothing here names the peer's network address. -->
+    <string name="call_minimize">Minimize call</string>
+    <string name="call_mute">Mute microphone</string>
+    <string name="call_unmute">Unmute microphone</string>
+    <string name="call_camera_on">Turn camera on</string>
+    <string name="call_camera_off">Turn camera off</string>
+    <string name="call_leave">Leave</string>
+    <string name="call_answer">Answer</string>
+    <string name="call_decline">Decline</string>
+    <string name="call_status_encrypted">Encrypted</string>
+    <string name="call_status_relayed">Encrypted · relayed</string>
+    <string name="call_calling">Calling…</string>
+    <string name="call_incoming_voice">Incoming voice call</string>
+    <string name="call_incoming_video">Incoming video call</string>
+    <string name="call_ended">Call ended</string>
+    <string name="call_self">You</string>
+    <string name="call_camera_off_label">Camera off</string>
+    <string name="call_muted_label">muted</string>
+    <string name="call_speaking_label">speaking</string>
+    <string name="call_label_separator">" · "</string>
+    <string name="call_start_failed">Couldn\'t start the call. Check your connection and try again.</string>
+    <string name="call_permission_needed">msgr needs the microphone for calls. Allow it in Settings to call.</string>
+    <!-- Call notifications (MSGR-8.2-ANDROID): a separate "Calls" channel beside "Messages". Under app lock they say
+         only "msgr", never who is calling. -->
+    <string name="notification_channel_calls">Calls</string>
+    <string name="notification_ongoing_call">Ongoing call</string>
 </resources>

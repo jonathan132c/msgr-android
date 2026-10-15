@@ -116,6 +116,9 @@ class SqlMessageStoreContractTest : MessageStoreContractTest() {
     @Test
     override fun attachmentRowsSetTheirOwnPreviews() = super.attachmentRowsSetTheirOwnPreviews()
 
+    @Test
+    override fun callRowsSetTheirOwnPreviewsAndAreNeverRead() = super.callRowsSetTheirOwnPreviewsAndAreNeverRead()
+
     private companion object {
         const val KEY_BYTES = 32
     }

@@ -66,6 +66,12 @@ enum class MessageKind(
      * from the conversation at render time, so a later rename shows. Never the chat-list preview, never unread.
      */
     SafetyNumberChange("safety_number_change"),
+
+    /**
+     * "Missed voice call" / "Voice call · 1:05" (MSGR-8.2-ANDROID): a system row for a 1:1 call that ended.
+     * [MessageRow.body] is app.msgr.core.calls.CallRecord's JSON (outcome, video, durationMs) — never an SDP.
+     */
+    Call("call"),
     ;
 
     /** Lookup from the stored TEXT, and the text an unreadable document shows as. */

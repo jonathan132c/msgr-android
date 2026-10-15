@@ -54,6 +54,8 @@ import kotlinx.coroutines.withContext
  *
  * Reactions, edits, pins and message requests (MSGR-5.6-ANDROID) run through [MessageActionsController]: the
  * conversation's reactions and pins are re-read with its messages ([MessageDao.observeExtras]).
+ *
+ * The header's "Voice call" / "Video call" (MSGR-8.2-ANDROID) hand the peer to [onStartCall].
  */
 // flatMapLatest is the window's switch to a wider query; it is stable in practice but still marked experimental.
 // detekt LongParameterList: the destination's wiring; format and clock are defaulted test seams.
@@ -68,6 +70,7 @@ fun ConversationRoute(
     onBack: () -> Unit,
     onOpenSafetyNumber: () -> Unit = {},
     onOpenTimer: () -> Unit = {},
+    onStartCall: (peerAci: String, video: Boolean) -> Unit = { _, _ -> },
     format: ConversationFormat = remember { ConversationFormat() },
     clock: () -> Long = System::currentTimeMillis,
 ) {
@@ -96,6 +99,7 @@ fun ConversationRoute(
     val back = onBack
     val openSafetyNumber = onOpenSafetyNumber
     val openTimer = onOpenTimer
+    val startCall = onStartCall
     // Bumped after an accept, so the gate re-reads at once rather than on the next message.
     var identityVersion by remember(conversationId) { mutableIntStateOf(0) }
     val peerAci = conversation?.peerAci
@@ -130,6 +134,11 @@ fun ConversationRoute(
     val actions =
         object : ConversationActions {
             override fun onBack() = back()
+
+            // MSGR-8.2-ANDROID: the call screen asks for the microphone (and camera) and places the call.
+            override fun onStartCall(video: Boolean) {
+                conversation?.peerAci?.let { peer -> startCall(peer, video) }
+            }
 
             override fun onComposerChange(text: String) {
                 composer = composer.copy(text = text)
@@ -267,6 +276,7 @@ fun ConversationRoute(
             menu = messageActions.menu,
             scrollTo = messageActions.scrollTo,
             notice = messageActions.notice,
+            callsEnabled = callsEnabled(conversation, safetyNumberChanged),
         ),
         composer =
         composer.copy(
@@ -327,6 +337,15 @@ private fun uiState(
     messages = messages,
     peerTyping = peerTyping,
 )
+
+/**
+ * Whether the header may start a call (MSGR-8.2-ANDROID): a loaded 1:1 conversation that is neither a request nor
+ * blocked, and whose peer's changed safety number is not waiting to be accepted.
+ */
+private fun callsEnabled(
+    conversation: ConversationRow?,
+    safetyNumberChanged: Boolean,
+): Boolean = conversation?.peerAci != null && !conversation.request && !conversation.blocked && !safetyNumberChanged
 
 /** Request, blocked or neither (MSGR-5.6-ANDROID), from the conversation row and whether the user just reported. */
 private fun requestState(

@@ -2,6 +2,7 @@ package app.msgr.android.messaging
 
 import android.content.Context
 import app.msgr.android.attachments.EncryptedAttachmentStore
+import app.msgr.android.calls.CallRuntime
 import app.msgr.android.db.ConversationDao
 import app.msgr.android.db.MessageDao
 import app.msgr.android.db.MsgrDb
@@ -189,6 +190,12 @@ object Messaging {
             attachments = attachments,
             profiles = profiles,
             actions = ConversationActionsRuntime.build(messages, sender, selfAci, clock),
+            // MSGR-8.2-ANDROID: signaling under the protocol lock, media off it; built here so an offer that wakes the
+            // process (socket, mailbox drain or FCM) always has a runtime to ring.
+            calls =
+            CallRuntime(app, sender, messages, db.privacy, selfAci, clock, scope) {
+                storeWork { profiles.store.selfProfile()?.name }
+            },
             typingSender =
             TypingSender(settings, clock) { peer, content ->
                 // Never on the caller's (main) thread: a typing send is HTTP plus protocol-store work.
@@ -324,6 +331,8 @@ class MessagingRuntime internal constructor(
     val profiles: ProfileRuntime,
     /** Reactions, edits, pins, message requests and blocking (MSGR-5.6-ANDROID). */
     val actions: ConversationActionsRuntime,
+    /** 1:1 voice and video calls (MSGR-8.2-ANDROID). */
+    val calls: CallRuntime,
     private val typingSender: TypingSender,
     private val typing: TypingState,
     private val clock: () -> Long,
@@ -415,8 +424,10 @@ class MessagingRuntime internal constructor(
     /**
      * A stored message may carry attachments: their download starts in the background, OFF the protocol lock. Only a
      * store that started a countdown (read on arrival, or a synced send) wakes the expiry job (MSGR-11.26-ANDROID).
+     * Call signaling (MSGR-8.2-ANDROID) goes to the call runtime, also after the lock is released.
      */
     private fun fetchAttachments(result: ReceiveResult) {
+        if (result is ReceiveResult.CallSignal) calls.onSignal(result)
         if (result is ReceiveResult.Stored) {
             attachments.download(result.messageId)
             if (result.startedCountdown) ExpiryRunner.wake()

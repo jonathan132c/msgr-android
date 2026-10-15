@@ -67,6 +67,7 @@ class ConversationScreenTest {
     private val replies = mutableListOf<String>()
     private val retries = mutableListOf<String>()
     private val sent = mutableListOf<String>()
+    private val calls = mutableListOf<Boolean>()
 
     private fun seeded(messages: List<MessageRow> = ConversationFixture.messages("mara", self)) = ConversationUiState(
         title = "Mara Okafor",
@@ -107,6 +108,10 @@ class ConversationScreenTest {
                     override fun onRetry(message: MessageRow) {
                         retries += message.id
                     }
+
+                    override fun onStartCall(video: Boolean) {
+                        calls += video
+                    }
                 }
             MsgrTheme { ConversationScreen(state, composer, actions, ConversationFormat(ZoneOffset.UTC)) }
         }
@@ -135,7 +140,17 @@ class ConversationScreenTest {
         // MSGR-5.4-ANDROID: both composer controls are live now.
         compose.onNodeWithContentDescription("Add attachment").assertIsEnabled()
         compose.onNodeWithContentDescription("Record voice message").assertIsEnabled()
-        listOf("Video call", "Voice call").forEach { compose.onNodeWithContentDescription(it).assertIsNotEnabled() }
+        // MSGR-8.2-ANDROID: the header's call buttons start calls now, 44dp each.
+        listOf("Video call", "Voice call").forEach {
+            compose
+                .onNodeWithContentDescription(it)
+                .assertIsEnabled()
+                .assertWidthIsAtLeast(44.dp)
+                .assertHeightIsAtLeast(44.dp)
+        }
+        compose.onNodeWithContentDescription("Video call").performClick()
+        compose.onNodeWithContentDescription("Voice call").performClick()
+        assertEquals("calls started (video?)", listOf(true, false), calls)
 
         compose.onNodeWithTag(ConversationTags.COMPOSER_FIELD).performTextInput("See you there")
 
@@ -148,6 +163,14 @@ class ConversationScreenTest {
         compose.waitForIdle()
         assertEquals("sent texts", listOf("See you there"), sent)
         compose.onNodeWithContentDescription("Record voice message").assertIsDisplayed()
+    }
+
+    /** MSGR-8.2-ANDROID: a request, blocked or safety-number-gated chat cannot start a call from its header. */
+    @Test
+    fun callButtonsAreDisabledWhenCallsAreNotAllowed() {
+        show(seeded().copy(callsEnabled = false))
+
+        listOf("Video call", "Voice call").forEach { compose.onNodeWithContentDescription(it).assertIsNotEnabled() }
     }
 
     /** MSGR-2.6-ANDROID AC4: an unverified contact's header has no check; the verified seed above proves it can. */

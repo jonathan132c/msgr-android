@@ -69,7 +69,8 @@ sealed interface SendFailure : SendResult {
  * - The peer's devices are those this store holds a usable session with; with none, GET /keys/{aci}/(every device) and
  *   SessionBuilder.process each served bundle (PQXDH: signed pre-key, one-time pre-key when served, Kyber pre-key).
  * - Each device gets SessionCipher.encrypt of the padded document ([ContentCodec]); the envelope type is
- *   [EnvelopeType.PREKEY] for a PreKeySignalMessage and [EnvelopeType.CIPHERTEXT] for a SignalMessage.
+ *   [EnvelopeType.PREKEY] for a PreKeySignalMessage and [EnvelopeType.CIPHERTEXT] for a SignalMessage — except a
+ *   [Content.Call], which is always [EnvelopeType.CALL] (MSGR-8.2-ANDROID).
  * - PUT /messages/{aci} {timestamp, messages}. A 409 fetches bundles for missingDevices and archives the sessions of
  *   extraDevices; a 410 archives the sessions of staleDevices and fetches theirs again. Either is retried ONCE; a
  *   second failure of any kind is a [SendFailure].
@@ -101,7 +102,7 @@ class MessageSender(
         if (devices(peerAci).isEmpty()) fetchBundles(peerAci, ALL_DEVICES)?.let { return fail(it) }
         var result: SendResult = SendFailure.InvalidResponse
         for (attempt in 0..MAX_RETRIES) {
-            val outcome = attempt(peerAci, plaintext, timestamp)
+            val outcome = attempt(peerAci, plaintext, timestamp, content is Content.Call)
             result = outcome.result
             if (outcome.retry == null || attempt == MAX_RETRIES) break
             outcome.retry.invoke()?.let { return fail(it) }
@@ -109,15 +110,19 @@ class MessageSender(
         return if (result == SendResult.Sent) result.also { logger?.info(TAG, "send_ok") } else fail(result)
     }
 
-    /** One encrypt + PUT; [Attempt.retry] repairs the device list before the next one, when one is allowed. */
+    /**
+     * One encrypt + PUT; [Attempt.retry] repairs the device list before the next one, when one is allowed. [call] tags
+     * every envelope [EnvelopeType.CALL] (MSGR-8.2-ANDROID).
+     */
     private fun attempt(
         peerAci: String,
         plaintext: ByteArray,
         timestamp: Long,
+        call: Boolean,
     ): Attempt {
         val envelopes =
             try {
-                devices(peerAci).map { encrypt(SignalProtocolAddress(peerAci, it), plaintext) }
+                devices(peerAci).map { encrypt(SignalProtocolAddress(peerAci, it), plaintext, call) }
             } catch (_: UntrustedIdentityException) {
                 return Attempt(SendFailure.UntrustedIdentity)
             } catch (_: NoSessionException) {
@@ -159,10 +164,18 @@ class MessageSender(
     private fun encrypt(
         address: SignalProtocolAddress,
         plaintext: ByteArray,
+        call: Boolean,
     ): OutgoingEnvelope {
         val cipher = SessionCipher(store, address)
         val message = cipher.encrypt(plaintext)
-        val type = if (message.type == CiphertextMessage.PREKEY_TYPE) EnvelopeType.PREKEY else EnvelopeType.CIPHERTEXT
+        val type =
+            when {
+                // MSGR-8.2-ANDROID: call signaling is tagged `call` whatever libsignal's message type (the server's
+                // push decisions read the tag); the receiver tells a PreKeySignalMessage from a SignalMessage itself.
+                call -> EnvelopeType.CALL
+                message.type == CiphertextMessage.PREKEY_TYPE -> EnvelopeType.PREKEY
+                else -> EnvelopeType.CIPHERTEXT
+            }
         return OutgoingEnvelope(address.deviceId, cipher.remoteRegistrationId, type, b64(message.serialize()))
     }
 

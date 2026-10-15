@@ -35,6 +35,23 @@
          other column - and they are normalized and HMAC-hashed on the device; no raw number or name is uploaded, and
          matches are kept only in the SQLCipher database. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- 1:1 calls (MSGR-8.2-ANDROID). RECORD_AUDIO and CAMERA above are reused: asked at runtime when the user places or
+         answers a call (the camera only for video), the mic and camera open only while a call lasts, and media goes
+         peer to peer (or through the TURN relay) as DTLS-SRTP - never stored. The additions:
+         - FOREGROUND_SERVICE + FOREGROUND_SERVICE_MICROPHONE + FOREGROUND_SERVICE_CAMERA (normal, install-time): let
+           CallService keep a call alive while the app is backgrounded, as a microphone (and, with video on, camera)
+           foreground service with a visible ongoing-call notification. No phoneCall type: that would need
+           MANAGE_OWN_CALLS / the dialer role; started only while the app is in the foreground.
+         - USE_FULL_SCREEN_INTENT: an incoming call's CallStyle notification may open the call screen full screen. It
+           grants no data access; the notification names the caller only when app lock is off.
+         - MODIFY_AUDIO_SETTINGS (normal): libwebrtc's audio device module switches the audio mode to voice
+           communication for the call. No Bluetooth permission: the default device module does not route to Bluetooth.
+         stream-webrtc-android merges only INTERNET and ACCESS_NETWORK_STATE, both already present. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <!-- MsgrApp: process-wide triggers (the pre-key refresh, outbox and live delivery on every app foreground;
          MSGR-3.4/3.6/3.7-ANDROID) and the "Messages" notification channel. An Application subclass is not a
@@ -49,9 +66,13 @@
         android:networkSecurityConfig="${networkSecurityConfig}"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
+        <!-- supportsPictureInPicture + configChanges (MSGR-8.2-ANDROID): "Minimize call" shrinks the call screen into
+             picture-in-picture without recreating the activity (and so without dropping the call's renderers). -->
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
+            android:exported="true"
+            android:supportsPictureInPicture="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -66,6 +87,16 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+        <!-- 1:1 calls (MSGR-8.2-ANDROID): the call's foreground service and the notification actions' receiver. Both
+             exported=false: only this app's own explicit, immutable intents reach them; neither takes a peer or call
+             id from its intent. -->
+        <service
+            android:name=".calls.CallService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|camera" />
+        <receiver
+            android:name=".calls.CallActionReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

@@ -25,6 +25,9 @@ enum class PreviewKind(
     Photos("photos"),
     MissedCall("missed_call"),
     File("file"),
+
+    /** A 1:1 call that ended (MSGR-8.2-ANDROID): "Voice call · m:ss" from meta `durationMs` (and `video`). */
+    EndedCall("ended_call"),
     ;
 
     /** Lookup from the stored TEXT. */
@@ -39,7 +42,8 @@ enum class PreviewKind(
  * (ordering, filters, preview strings, times) live in :core and unit-test on the JVM.
  *
  * [previewMeta] is a small JSON object whose keys depend on [previewKind]: `durationMs` (voice), `sender` and
- * `count` (photos), `fileName` (file), and `mention: true` when the last message mentions this user.
+ * `count` (photos), `fileName` (file), `video` (missed_call, ended_call) and `durationMs` (ended_call), and
+ * `mention: true` when the last message mentions this user.
  */
 data class ConversationRow(
     val id: String,

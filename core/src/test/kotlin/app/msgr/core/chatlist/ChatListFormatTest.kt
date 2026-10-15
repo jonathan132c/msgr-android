@@ -74,6 +74,17 @@ class ChatListFormatTest {
     }
 
     @Test
+    fun `an ended call previews as Voice call m ss, and video calls say so`() {
+        val voice = ChatListFormat.preview(row(kind = "ended_call", meta = """{"durationMs":65000}"""))
+        val video = ChatListFormat.preview(row(kind = "ended_call", meta = """{"durationMs":7000,"video":true}"""))
+        val missedVideo = ChatListFormat.preview(row(kind = "missed_call", meta = """{"video":true}"""))
+
+        assertEquals("Voice call · 1:05", voice.text, "ended voice call preview ${voice.text}")
+        assertEquals("Video call · 0:07", video.text, "ended video call preview ${video.text}")
+        assertEquals("Missed video call", missedVideo.text, "missed video call preview ${missedVideo.text}")
+    }
+
+    @Test
     fun `a file previews as its file name`() {
         val preview = ChatListFormat.preview(row(kind = "file", meta = """{"fileName":"Boarding pass.pdf"}"""))
 

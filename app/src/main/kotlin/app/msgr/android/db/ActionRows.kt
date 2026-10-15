@@ -10,6 +10,8 @@ import app.msgr.core.messaging.StoredReaction
  * call runs on the caller's thread, which is MessageDao's — msgr.db's single writer — and MessageDao bumps its own
  * change version after a write. The rules (who may react or edit, the 3-pin cap) live in :core; this is storage.
  */
+// detekt TooManyFunctions: MessageDao's side tables (0010, and 0011's backup_media) in one storage helper.
+@Suppress("TooManyFunctions")
 internal class ActionRows(
     private val sql: SupportSQLiteDatabase,
 ) {
@@ -110,6 +112,23 @@ internal class ActionRows(
     fun reports(aci: String): List<Long> = sql
         .query("SELECT reported_at FROM reports WHERE aci = ? ORDER BY reported_at DESC", arrayOf<Any?>(aci))
         .use { c -> buildList { while (c.moveToNext()) add(c.getLong(0)) } }
+
+    /** True when [attachmentId]'s paid-tier media copy was uploaded (0011's backup_media, MSGR-9.2-ANDROID). */
+    fun isMediaBackedUp(attachmentId: String): Boolean = sql
+        .query("SELECT 1 FROM backup_media WHERE id = ? LIMIT 1", arrayOf<Any?>(attachmentId))
+        .use { it.moveToFirst() }
+
+    /** Records [attachmentId]'s upload at [uploadedAt]; an existing row keeps its first time. */
+    fun markMediaBackedUp(
+        attachmentId: String,
+        uploadedAt: Long,
+    ) = sql.execSQL(
+        "INSERT OR IGNORE INTO backup_media (id, uploaded_at) VALUES (?, ?)",
+        arrayOf<Any?>(attachmentId, uploadedAt),
+    )
+
+    /** Forgets every uploaded media copy (backups turned off). */
+    fun clearMediaBackups() = sql.execSQL("DELETE FROM backup_media")
 
     private companion object {
         /** Message ids bound per IN (...) query: well under SQLite's 999 bound-parameter floor. */

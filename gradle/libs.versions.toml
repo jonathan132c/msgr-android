@@ -62,6 +62,13 @@ mlkitBarcode = "17.3.0"
 # transitive edges are androidx.annotation and org.jspecify (annotations). The framework android.media.ExifInterface
 # would trip lint's ExifInterface check (warningsAsErrors), which names this library as the fix.
 exifinterface = "1.4.2"
+# Secure backups (MSGR-9.2-ANDROID): androidx.work schedules the daily backup (unique periodic work "msgr-backup",
+# 24 h, unmetered network + battery not low). Apache-2.0, Google Maven, pure Java/Kotlin (no native code); it pulls
+# androidx.room-runtime + sqlite-framework for its own job database (work specs only) and androidx.startup, which
+# lifecycle-process already brings. Its merged manifest is documented in AndroidManifest.xml.
+# work-testing (androidTest only) is the WorkManagerTestInitHelper the instrumented work test runs on. 2.10.x is the
+# line that builds against compileSdk 35 with Kotlin 2.1.
+work = "2.10.1"
 androidxTestExtJunit = "1.2.1"
 androidxTestRunner = "1.6.2"
 # Static analysis in the gate. detekt 1.23.x embeds its own Kotlin compiler; ktlint is the engine version the
@@ -83,6 +90,8 @@ androidx-biometric = { group = "androidx.biometric", name = "biometric", version
 androidx-fragment-ktx = { group = "androidx.fragment", name = "fragment-ktx", version.ref = "fragmentKtx" }
 firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging", version.ref = "firebaseMessaging" }
 androidx-exifinterface = { group = "androidx.exifinterface", name = "exifinterface", version.ref = "exifinterface" }
+androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
+androidx-work-testing = { group = "androidx.work", name = "work-testing", version.ref = "work" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 androidx-camera-core = { group = "androidx.camera", name = "camera-core", version.ref = "cameraX" }
 androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "cameraX" }

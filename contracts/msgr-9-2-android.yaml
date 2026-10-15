@@ -1,0 +1,148 @@
+# MSGR-9.2-ANDROID — secure backups: what this client sends to and reads from msgr-server's /v1/backups routes
+# (MSGR-9.1-SERVER, checked against src/backups/routes.ts and src/backups/signature.ts), and the archive it uploads,
+# which MSGR-9.3-IOS restores (contract + vectors in docs/content-schema.md, "Secure backups"). Implementations:
+# core/.../backup/BackupAuth.kt (signing), BackupClient.kt + BackupMediaTransfer.kt (routes), BackupWire.kt (bodies),
+# BackupRecords.kt + BackupArchive.kt (archive lines), SealedObjects.kt (object layout).
+#
+# Every backup request is UNAUTHENTICATED as a device (no Authorization header — a backup belongs to a recovery key,
+# not an account). Every route but backups-auth carries the three signature headers:
+#   X-Backup-Id: standard padded base64 of the 16-byte backupId;
+#   X-Backup-Timestamp: epoch milliseconds (the server refuses one more than 5 minutes off);
+#   X-Backup-Signature: base64 of the 64-byte libsignal XEdDSA signature over UTF-8
+#     "<METHOD>\n<path and query>\n<timestamp>\n<lowercase hex SHA-256 of the body bytes>".
+# The signed path is the one the server sees, /v1 INCLUDED (the server signs request.raw.url; the MSGR-9.1 vector signs
+# "GET /v1/backups/info"). A request with no body hashes the empty string. Any signature failure is the server's one
+# fixed 401; a fresh, well-formed request naming no live backup is 404 — on restore both read as "WrongKey".
+#
+# backups-auth: PUT /v1/backups/auth, X-Backup-Id only, body {publicKey} = base64 of the 33-byte key (0x05 ‖ X25519);
+#   204 (idempotent for the same key), 409 BACKUP_EXISTS under another key.
+# backups-upload-url: POST /v1/backups/upload-url {contentLength} → {uploadUrl, uploadHeaders{content-length}}; the
+#   length is the sealed OBJECT (12-byte nonce + chunked-AEAD ciphertext). Free tier: refused ON THE DEVICE above
+#   104 857 600 bytes (TooLargeForTier, before any request); the server answers 413 above its own cap.
+#   The object is then PUT to uploadUrl with exactly those headers and no credential (BlobTransport).
+# backups-media-upload-url: POST /v1/backups/media/upload-url {mediaId, contentLength} (paid tier; 403 otherwise);
+#   mediaId = the attachmentId; uploaded once per attachmentId (backup_media, migration 0011).
+# backups-media-download-url: GET /v1/backups/media/{mediaId}/download-url → {downloadUrl}.
+# backups-info: GET /v1/backups/info → {tier, createdAt, lastUsedAt, archiveBytes?, archiveUpdatedAt?,
+#   archiveDownloadUrl?, mediaCount, mediaBytes}.
+# backups-tier: PUT /v1/backups/tier {tier} → {tier} (the P2 server's stub provider grants it; 403 NOT_ENTITLED).
+# backups-delete: DELETE /v1/backups, no body → 204; 404 (already gone) counts as deleted.
+#
+# archive-*: the archive is gzip of UTF-8 JSON lines, one object per line ending in "\n": the header first, then the
+#   records below. Sealed with the chunked-AEAD contract under archiveKey; the uploaded object is the 12-byte random
+#   base nonce followed by the ciphertext. Excluded: messages with a timer under one day, every view-once message,
+#   system rows (timer changes, safety-number notices, unreadable documents); settings, sessions and pre-keys are
+#   never archived. Optional fields are omitted when absent, never null.
+key: MSGR-9.2-ANDROID
+
+exposes:
+  - name: backups-auth
+    type: mock
+    spec:
+      fields: [publicKey]
+      wire:
+        publicKey: {name: publicKey, nullable: false, optional: false}
+  - name: backups-upload-url
+    type: mock
+    spec:
+      fields: [contentLength]
+      wire:
+        contentLength: {name: contentLength, nullable: false, optional: false}
+  - name: backups-upload-url-response
+    type: mock
+    spec:
+      fields: [uploadUrl, uploadHeaders]
+      wire:
+        uploadUrl: {name: uploadUrl, nullable: false, optional: false}
+        uploadHeaders: {name: uploadHeaders, nullable: false, optional: false}
+  - name: backups-media-upload-url
+    type: mock
+    spec:
+      fields: [mediaId, contentLength]
+      wire:
+        mediaId: {name: mediaId, nullable: false, optional: false}
+        contentLength: {name: contentLength, nullable: false, optional: false}
+  - name: backups-media-download-url-response
+    type: mock
+    spec:
+      fields: [downloadUrl]
+      wire:
+        downloadUrl: {name: downloadUrl, nullable: false, optional: false}
+  - name: backups-info-response
+    type: mock
+    spec:
+      fields: [tier, createdAt, lastUsedAt, archiveBytes, archiveUpdatedAt, archiveDownloadUrl, mediaCount, mediaBytes]
+      wire:
+        tier: {name: tier, nullable: false, optional: false}
+        createdAt: {name: createdAt, nullable: false, optional: false}
+        lastUsedAt: {name: lastUsedAt, nullable: false, optional: false}
+        archiveBytes: {name: archiveBytes, nullable: false, optional: true}
+        archiveUpdatedAt: {name: archiveUpdatedAt, nullable: false, optional: true}
+        archiveDownloadUrl: {name: archiveDownloadUrl, nullable: false, optional: true}
+        mediaCount: {name: mediaCount, nullable: false, optional: false}
+        mediaBytes: {name: mediaBytes, nullable: false, optional: false}
+  - name: backups-tier
+    type: mock
+    spec:
+      fields: [tier]
+      wire:
+        tier: {name: tier, nullable: false, optional: false}
+  - name: archive-header
+    type: mock
+    spec:
+      fields: [v, createdAt, tier]
+      wire:
+        v: {name: v, nullable: false, optional: false}
+        createdAt: {name: createdAt, nullable: false, optional: false}
+        tier: {name: tier, nullable: false, optional: false}
+  - name: archive-conversation
+    type: mock
+    spec:
+      fields: [t, id, kind, peerAci, groupId, title, pinned, muted, timerSeconds]
+      wire:
+        t: {name: t, nullable: false, optional: false}
+        id: {name: id, nullable: false, optional: false}
+        kind: {name: kind, nullable: false, optional: false}
+        peerAci: {name: peerAci, nullable: false, optional: true}
+        groupId: {name: groupId, nullable: false, optional: true}
+        title: {name: title, nullable: false, optional: false}
+        pinned: {name: pinned, nullable: false, optional: false}
+        muted: {name: muted, nullable: false, optional: false}
+        timerSeconds: {name: timerSeconds, nullable: false, optional: false}
+  - name: archive-message
+    type: mock
+    spec:
+      fields: [t, conversationId, senderAci, timestamp, body, quote, status, expireTimerSeconds, attachments]
+      wire:
+        t: {name: t, nullable: false, optional: false}
+        conversationId: {name: conversationId, nullable: false, optional: false}
+        senderAci: {name: senderAci, nullable: false, optional: false}
+        timestamp: {name: timestamp, nullable: false, optional: false}
+        body: {name: body, nullable: false, optional: true}
+        quote: {name: quote, nullable: false, optional: true}
+        status: {name: status, nullable: false, optional: false}
+        expireTimerSeconds: {name: expireTimerSeconds, nullable: false, optional: true}
+        attachments: {name: attachments, nullable: false, optional: true}
+  - name: archive-reaction
+    type: mock
+    spec:
+      fields: [t, conversationId, targetTimestamp, targetAuthorAci, authorAci, emoji]
+      wire:
+        t: {name: t, nullable: false, optional: false}
+        conversationId: {name: conversationId, nullable: false, optional: false}
+        targetTimestamp: {name: targetTimestamp, nullable: false, optional: false}
+        targetAuthorAci: {name: targetAuthorAci, nullable: false, optional: false}
+        authorAci: {name: authorAci, nullable: false, optional: false}
+        emoji: {name: emoji, nullable: false, optional: false}
+  - name: archive-pin
+    type: mock
+    spec:
+      fields: [t, conversationId, targetTimestamp, targetAuthorAci]
+      wire:
+        t: {name: t, nullable: false, optional: false}
+        conversationId: {name: conversationId, nullable: false, optional: false}
+        targetTimestamp: {name: targetTimestamp, nullable: false, optional: false}
+        targetAuthorAci: {name: targetAuthorAci, nullable: false, optional: false}
+
+# MSGR-9.1-SERVER publishes no contract record yet (shapes checked against msgr-server src/backups/routes.ts and its
+# contract.test.ts vector), so nothing is declared as a dependency.

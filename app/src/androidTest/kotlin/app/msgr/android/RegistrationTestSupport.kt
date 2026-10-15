@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.platform.app.InstrumentationRegistry
 import app.msgr.android.device.DeviceCredentialStore
@@ -205,6 +206,15 @@ fun ComposeTestRule.scrollListToNode(
     } catch (timeout: ComposeTimeoutException) {
         throw AssertionError("could not scroll $listTag to ${target.description}", lastFailure ?: timeout)
     }
+}
+
+/**
+ * Registration now ends on the "Restore from backup" offer (MSGR-9.2-ANDROID): waits for it and taps "Not now", the
+ * path a user with no backup takes to the chat shell.
+ */
+fun ComposeTestRule.skipRestoreOffer() {
+    awaitNode(hasText("Not now"))
+    onNode(hasText("Not now")).performClick()
 }
 
 /** Matcher for a registration input field by its test tag. */

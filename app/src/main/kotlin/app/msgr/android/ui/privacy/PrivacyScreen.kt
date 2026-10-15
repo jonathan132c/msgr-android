@@ -72,6 +72,9 @@ interface PrivacyActions {
 
     /** The Default timer for new chats row tapped: opens the Timer screen for default_timer_s (MSGR-5.2-ANDROID). */
     fun onDefaultTimer() = Unit
+
+    /** The Secure backups row tapped: opens Settings → Privacy → Secure backups (MSGR-9.2-ANDROID). */
+    fun onBackups() = Unit
 }
 
 /** The live data the Privacy screen shows besides the settings themselves. */
@@ -79,6 +82,8 @@ data class PrivacyExtras(
     val username: String? = null,
     val linkedDevices: Int = 1,
     val backupsOn: Boolean = false,
+    /** The last backup's date as the row shows it ("On · last <date>", MSGR-9.2-ANDROID); null before the first. */
+    val lastBackupLabel: String? = null,
     val notice: String? = null,
     val busy: Boolean = false,
     /** False until msgr.db's settings have loaded; the setting rows stay disabled so a tap is never dropped. */
@@ -94,9 +99,9 @@ private const val MAX_LINKED_DEVICES = 5
  * Settings → Privacy, per the Privacy artboard (MSGR-3.8-ANDROID). Pure: renders [state] and [extras] and reports taps
  * through [actions], so an instrumented test drives it with no database or network. The Username row opens the
  * Username screen (MSGR-3.9-ANDROID) and shows the confirmed username or "None"; Blocked users (MSGR-5.6-ANDROID)
- * opens the list of blocked accounts; Default timer opens the Timer screen for new chats (MSGR-5.2-ANDROID). Rows
- * whose destination is a later ticket are value-only: Linked devices (MSGR-7.2-ANDROID) and Secure backups
- * (MSGR-9.2-ANDROID). The rows scroll; a notice is pinned below them, outside
+ * opens the list of blocked accounts; Default timer opens the Timer screen for new chats (MSGR-5.2-ANDROID); Secure
+ * backups (MSGR-9.2-ANDROID) reads "On · last <date>" or "Off" and opens the Backups screen. Linked devices
+ * (MSGR-7.2-ANDROID) is still value-only. The rows scroll; a notice is pinned below them, outside
  * the scroll, so it is always visible however far the rows are scrolled (MSGR-11.15-ANDROID).
  */
 @Composable
@@ -290,10 +295,17 @@ private fun AccountSection(
         value = stringResource(R.string.privacy_linked_devices_value, extras.linkedDevices, MAX_LINKED_DEVICES),
         modifier = Modifier.testTag(PrivacyTags.LINKED_DEVICES),
     )
+    val lastBackup = extras.lastBackupLabel
     ValueRow(
         label = stringResource(R.string.privacy_secure_backups),
-        value = if (extras.backupsOn) on else off,
+        value =
+        when {
+            !extras.backupsOn -> off
+            lastBackup != null -> stringResource(R.string.privacy_backups_on_last, lastBackup)
+            else -> on
+        },
         chevron = true,
+        onClick = actions::onBackups,
         modifier = Modifier.testTag(PrivacyTags.SECURE_BACKUPS),
     )
 }

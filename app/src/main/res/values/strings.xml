@@ -231,6 +231,54 @@
     <string name="privacy_pin_too_long">Use at most 8 digits</string>
     <string name="privacy_pin_not_digits">Use digits only</string>
     <string name="privacy_pin_mismatch">The PINs do not match</string>
+    <!-- MSGR-9.2-ANDROID: the Secure backups row's value while backups are on. -->
+    <string name="privacy_backups_on_last">On · last %1$s</string>
+
+    <!-- Secure backups (MSGR-9.2-ANDROID), copy as drawn on the Backups artboard plus the steps and states it does not
+         draw. None of these strings ever carries the recovery key; the key is rendered from memory only. -->
+    <string name="backups_back">Back to privacy</string>
+    <string name="backups_step">Secure backups · step %1$d of 3</string>
+    <string name="backups_choose_title">Choose what to back up</string>
+    <string name="backups_choose_intro">Backups are sealed on your phone with a key only you hold. Pick what they keep.</string>
+    <string name="backups_continue">Continue</string>
+    <string name="backups_title">Save your recovery key</string>
+    <string name="backups_intro">This key was made on your phone and is the only way to open your backup. We never receive it and cannot reset it.</string>
+    <string name="backups_your_key">Your key · 64 characters</string>
+    <string name="backups_copy">Copy recovery key</string>
+    <string name="backups_copy_label">Recovery key</string>
+    <string name="backups_copied">Recovery key copied. It is cleared from the clipboard in 60 seconds.</string>
+    <string name="backups_password_manager">Password manager</string>
+    <string name="backups_print">Print or write down</string>
+    <string name="backups_print_job">msgr recovery key</string>
+    <string name="backups_free_label">Free</string>
+    <string name="backups_free_title">All text</string>
+    <string name="backups_free_caption">Plus your last 45 days of media</string>
+    <string name="backups_paid_label">US$1.99 a month</string>
+    <string name="backups_paid_title">All media</string>
+    <string name="backups_paid_caption">Full history, up to 100 GB</string>
+    <string name="backups_acknowledge">I understand that if I lose this key, my backup is gone for good and nobody can recover it.</string>
+    <string name="backups_turn_on">Turn on backups</string>
+    <string name="backups_footer">Daily over Wi-Fi. Turning backups off deletes the stored copy.</string>
+    <string name="backups_on_title">Backups are on</string>
+    <string name="backups_on_body">A sealed copy is made once a day over Wi-Fi while your battery is not low.</string>
+    <string name="backups_last">Last backup: %1$s</string>
+    <string name="backups_never">No backup yet</string>
+    <string name="backups_turn_off">Turn off backups</string>
+    <string name="backups_failed">Could not reach the backup service. Check your connection and try again.</string>
+
+    <!-- Restore on a fresh install (MSGR-9.2-ANDROID), offered right after registration succeeds. -->
+    <string name="restore_title">Restore from backup</string>
+    <string name="restore_offer">If you turned on secure backups on your old phone, enter its recovery key to bring back your chats.</string>
+    <string name="restore_start">Restore from backup</string>
+    <string name="restore_skip">Not now</string>
+    <string name="restore_key_label">Recovery key</string>
+    <string name="restore_key_helper">64 characters, in groups of 4. Letters and digits 2–9 only.</string>
+    <string name="restore_submit">Restore</string>
+    <string name="restore_wrong_key">This key does not open a backup</string>
+    <string name="restore_no_archive">That backup holds no chats yet</string>
+    <string name="restore_not_empty">This phone already has chats, so nothing was restored</string>
+    <string name="restore_failed">Could not restore. Check your connection and try again.</string>
+    <string name="restore_working">Restoring your chats…</string>
 
     <!-- Username (MSGR-3.9-ANDROID), copy as drawn on the Username artboard plus the reserve/confirm states it does not
          draw. None of these strings ever carries a phone number. -->

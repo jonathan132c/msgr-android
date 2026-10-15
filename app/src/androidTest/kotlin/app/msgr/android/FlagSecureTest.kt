@@ -65,6 +65,10 @@ class FlagSecureTest {
 
         compose.onNode(field(RegistrationTags.PIN_FIELD)).performTextInput("1234")
         compose.onNode(hasText("Unlock")).performClick()
+        // MSGR-9.2-ANDROID: the restore offer (where a recovery key is typed) is secure too.
+        compose.awaitNode(heading("Restore from backup"))
+        assertTrue("restore offer: FLAG_SECURE not set", compose.secure(activity))
+        compose.skipRestoreOffer()
         compose.awaitNode(heading("Chats"))
         // The registration screens leave the composition after the transition; wait for that, bounded.
         compose.waitUntil(ASYNC_TIMEOUT_MS) { !compose.secure(activity) }

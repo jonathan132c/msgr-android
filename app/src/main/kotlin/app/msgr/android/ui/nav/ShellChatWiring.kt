@@ -22,6 +22,7 @@ import app.msgr.android.calls.CallRequest
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.log.MsgrLogger
 import app.msgr.android.net.MsgrHttp
+import app.msgr.android.ui.backups.BackupsRoute
 import app.msgr.android.ui.chatlist.NewMessageSheet
 import app.msgr.android.ui.chatlist.rememberConversationDao
 import app.msgr.android.ui.contacts.FindContactsRoute
@@ -232,7 +233,12 @@ internal fun NavGraphBuilder.settingsDestinations(navController: NavHostControll
             onOpenUsername = { navController.navigate(MsgrRoutes.SETTINGS_USERNAME) },
             onOpenBlockedUsers = { navController.navigate(MsgrRoutes.SETTINGS_BLOCKED) },
             onOpenDefaultTimer = { navController.navigate(MsgrRoutes.SETTINGS_DEFAULT_TIMER) },
+            onOpenBackups = { navController.navigate(MsgrRoutes.SETTINGS_BACKUPS) },
         )
+    }
+    // MSGR-9.2-ANDROID: "Back to privacy" pops back to the Privacy screen, like the system Back.
+    composable(MsgrRoutes.SETTINGS_BACKUPS) {
+        BackupsRoute(onBack = { navController.popBackStack() })
     }
     // MSGR-5.6-ANDROID: "Back to privacy" pops back to the Privacy screen, like the system Back.
     composable(MsgrRoutes.SETTINGS_BLOCKED) {

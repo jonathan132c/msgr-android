@@ -55,6 +55,7 @@ import app.msgr.android.ui.registration.CodeScreen
 import app.msgr.android.ui.registration.PhoneScreen
 import app.msgr.android.ui.registration.RegistrationLockScreen
 import app.msgr.android.ui.registration.SecureWindowWhen
+import app.msgr.android.ui.restore.RestoreRoute
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
@@ -104,6 +105,9 @@ object MsgrRoutes {
     /** Settings → Privacy → Default timer for new chats (MSGR-5.2-ANDROID): the Timer screen over default_timer_s. */
     const val SETTINGS_DEFAULT_TIMER = "settings/privacy/default-timer"
 
+    /** Settings → Privacy → Secure backups (MSGR-9.2-ANDROID); under "settings/" so the Settings tab stays selected. */
+    const val SETTINGS_BACKUPS = "settings/privacy/backups"
+
     /** Settings → Profile (MSGR-2.8-ANDROID): name, about and photo. */
     const val SETTINGS_PROFILE = "settings/profile"
 
@@ -114,6 +118,12 @@ object MsgrRoutes {
     const val REGISTER_PHONE = "register/phone"
     const val REGISTER_CODE = "register/code"
     const val REGISTER_LOCK = "register/lock"
+
+    /**
+     * The "Restore from backup" offer right after registration succeeds (MSGR-9.2-ANDROID): a restore lands in msgr.db
+     * before the shell — and so the chat list — composes. Under "register/", outside the tab shell.
+     */
+    const val REGISTER_RESTORE = "register/restore"
 
     /** The four-tab chat shell; reachable only with a stored device credential. */
     const val SHELL = "shell"
@@ -134,8 +144,8 @@ internal enum class TopLevelTab(
 /**
  * Root navigation. The registration screens sit OUTSIDE the tab shell (no bottom bar while registering), and the
  * start destination is decided once per composition: the chat shell when a device credential exists, the phone
- * screen otherwise. Completing registration replaces the whole back stack with the shell, so Back cannot return
- * to a registration screen.
+ * screen otherwise. Completing registration replaces the whole back stack with the restore offer (MSGR-9.2-ANDROID)
+ * and that with the shell, so Back cannot return to a registration screen.
  */
 @Composable
 fun MsgrNavHost(
@@ -173,6 +183,16 @@ fun MsgrNavHost(
         }
         composable(MsgrRoutes.REGISTER_LOCK) {
             RegistrationLockScreen(state = flow, onSubmit = { pin -> act { flow.submitPin(pin) } })
+        }
+        composable(MsgrRoutes.REGISTER_RESTORE) {
+            RestoreRoute(
+                onDone = {
+                    navController.navigate(MsgrRoutes.SHELL) {
+                        popUpTo(navController.graph.id) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                },
+            )
         }
         composable(MsgrRoutes.SHELL) {
             // Hoisted above the app-lock gate so the shell's back stack survives a lock: while locked the gate
@@ -236,8 +256,9 @@ private fun NavHostController.goTo(step: RegistrationStep) {
             if (currentDestination?.route != MsgrRoutes.REGISTER_LOCK) {
                 navigate(MsgrRoutes.REGISTER_LOCK) { launchSingleTop = true }
             }
+        // MSGR-9.2-ANDROID: registration succeeded — offer the restore before the chat list exists.
         RegistrationStep.Done ->
-            navigate(MsgrRoutes.SHELL) {
+            navigate(MsgrRoutes.REGISTER_RESTORE) {
                 popUpTo(graph.id) { inclusive = true }
                 launchSingleTop = true
             }

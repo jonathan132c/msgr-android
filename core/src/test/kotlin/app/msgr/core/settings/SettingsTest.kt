@@ -151,6 +151,30 @@ class SettingsTest {
     }
 
     @Test
+    fun `backups on records the tier and the last backup time, and off clears both`() {
+        val storage = MapStorage()
+        val settings = Settings(storage)
+
+        val before = settings.privacy.now()
+        runBlocking {
+            settings.setBackupTier("paid")
+            settings.setLastBackupAt(1_760_000_000_000L)
+        }
+        val on = settings.privacy.now()
+        runBlocking { settings.setBackupTier(null) }
+        val off = settings.privacy.now()
+
+        assertEquals(false, before.backupsOn, "backups on by default")
+        assertEquals("paid", on.backupTier, "tier ${on.backupTier}")
+        assertEquals(1_760_000_000_000L, on.lastBackupAt, "last backup ${on.lastBackupAt}")
+        assertEquals(true, on.backupsOn, "backupsOn after on")
+        assertEquals(null, off.backupTier, "tier after off ${off.backupTier}")
+        assertEquals(null, off.lastBackupAt, "last backup after off ${off.lastBackupAt}")
+        assertEquals("", storage.rows.value["backup_tier"], "stored tier after off: ${storage.rows.value}")
+        assertThrows<IllegalArgumentException> { runBlocking { settings.setBackupTier("gold") } }
+    }
+
+    @Test
     fun `a negative default timer is refused`() {
         val settings = Settings(MapStorage())
         assertThrows<IllegalArgumentException> { runBlocking { settings.setDefaultTimerSeconds(-1) } }

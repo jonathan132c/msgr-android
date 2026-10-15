@@ -185,6 +185,17 @@ object MsgrMigrations {
             ).forEach { db.execSQL(it) }
         }
 
+    /**
+     * 0011 (MSGR-9.2-ANDROID): backup_media — one row per attachment id the paid backup tier already uploaded
+     * re-encrypted under its media key, with when, so each attachment is uploaded once per attachmentId and a second
+     * daily run uploads none. Numbered after 0010 (reactions, edits, pins, blocks), which shipped first; no older table
+     * is touched.
+     */
+    val BACKUP_MEDIA =
+        Migration(11) { db ->
+            db.execSQL("CREATE TABLE backup_media (id TEXT PRIMARY KEY, uploaded_at INT NOT NULL)")
+        }
+
     /** Every migration, in order; what the app's database opens with. */
     val ALL: List<Migration> =
         listOf(
@@ -198,5 +209,6 @@ object MsgrMigrations {
             PROFILES,
             MESSAGE_EXPIRY,
             REACTIONS_EDITS_PINS_BLOCKS,
+            BACKUP_MEDIA,
         )
 }

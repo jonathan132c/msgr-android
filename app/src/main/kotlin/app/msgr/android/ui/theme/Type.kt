@@ -188,6 +188,33 @@ object MsgrTypography {
             fontSize = 34.sp,
         )
 
+    /** The Backups screen's title ("Save your recovery key", MSGR-9.2-ANDROID): Bricolage 700, 24sp, -0.3sp. */
+    val backupsTitle =
+        TextStyle(
+            fontFamily = BricolageGrotesque,
+            fontWeight = FontWeight.Bold,
+            fontSize = 24.sp,
+            letterSpacing = (-0.3).sp,
+        )
+
+    /** The Backups screen's explanation (MSGR-9.2-ANDROID): Hanken 400, 15sp, 1.45 line height. */
+    val backupsIntro =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.Normal,
+            fontSize = 15.sp,
+            lineHeight = 21.75.sp,
+        )
+
+    /** One 4-character group of the recovery key (MSGR-9.2-ANDROID): JetBrains Mono 500, 16sp, 1sp tracking. */
+    val recoveryKey =
+        TextStyle(
+            fontFamily = JetBrainsMono,
+            fontWeight = FontWeight.Medium,
+            fontSize = 16.sp,
+            letterSpacing = 1.sp,
+        )
+
     /** Codes, safety numbers, usernames: JetBrains Mono 500, 14sp. */
     val mono =
         TextStyle(

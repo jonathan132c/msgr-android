@@ -27,6 +27,7 @@ class InMemoryMessageStore(
     private val editRows = mutableListOf<MessageEdit>()
     private val pinRows = LinkedHashMap<Pair<String, String>, Long>()
     private val reportRows = mutableListOf<Pair<String, Long>>()
+    private val backupMedia = HashMap<String, Long>()
 
     /** Inserts or replaces [row] (tests seed conversations with it). */
     @Synchronized
@@ -401,6 +402,36 @@ class InMemoryMessageStore(
         .filter { it.first == aci }
         .map { it.second }
         .sortedDescending()
+
+    @Synchronized
+    override fun allConversations(): List<ConversationRow> = conversations.values.toList()
+
+    @Synchronized
+    override fun importBackup(batch: BackupImport): Boolean {
+        // Synchronized, so the whole batch lands at once: the in-memory counterpart of MessageDao's one transaction.
+        if (conversations.isNotEmpty() || rows.isNotEmpty()) return false
+        batch.conversations.forEach { conversations[it.id] = it }
+        batch.messages.forEach { rows[it.id] = it }
+        batch.reactions.forEach { reactionRows[it.messageId to it.authorAci] = it.emoji }
+        batch.pins.forEach { pinRows.putIfAbsent(it.conversationId to it.messageId, it.pinnedAt) }
+        return true
+    }
+
+    @Synchronized
+    override fun isMediaBackedUp(attachmentId: String): Boolean = attachmentId in backupMedia
+
+    @Synchronized
+    override fun markMediaBackedUp(
+        attachmentId: String,
+        uploadedAt: Long,
+    ) {
+        backupMedia.putIfAbsent(attachmentId, uploadedAt)
+    }
+
+    @Synchronized
+    override fun clearMediaBackups() {
+        backupMedia.clear()
+    }
 
     /** One processed_envelopes row. */
     private class Processed(

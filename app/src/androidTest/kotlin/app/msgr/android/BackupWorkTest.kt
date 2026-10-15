@@ -8,11 +8,13 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
+import app.msgr.android.db.MsgrDb
 import app.msgr.android.device.DeviceCredentialStore
 import app.msgr.android.messaging.BackupRuntime
 import app.msgr.core.backup.BackupResult
 import app.msgr.core.backup.BackupTier
 import app.msgr.core.backup.RecoveryKey
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
@@ -93,6 +95,35 @@ class BackupWorkTest {
         assertNotNull("DELETE /v1/backups was not signed", delete?.getHeader("X-Backup-Signature"))
         assertEquals("work state after off", WorkInfo.State.CANCELLED, workInfo()?.state)
         assertNull("the recovery key survived turning off", DeviceCredentialStore.get(targetContext()).recoveryKey())
+    }
+
+    @Test
+    fun aPaidRestoreTurnsBackupsOnSoTurningOffDeletesTheBackupAndWipesTheRestoredKey() {
+        runBlocking { BackupRuntime.adoptRestored(targetContext(), key, BackupTier.Paid) }
+
+        assertNotNull("the restored key was not kept", DeviceCredentialStore.get(targetContext()).recoveryKey())
+        val tier = runBlocking { MsgrDb.get(targetContext()).privacy.privacy.first().backupTier }
+        assertEquals("tier after a paid restore", BackupTier.Paid.wire, tier)
+        assertEquals("work state after a paid restore", WorkInfo.State.ENQUEUED, workInfo()?.state)
+
+        val result = runBlocking { BackupRuntime.turnOff(targetContext()) }
+
+        assertEquals("turnOff", BackupResult.Success(Unit), result)
+        val sent = server.recorded.map { "${it.method} ${it.path}" }
+        assertTrue("DELETE /v1/backups was not recorded: $sent", "DELETE /v1/backups" in sent)
+        assertNull("the restored key survived turning off", DeviceCredentialStore.get(targetContext()).recoveryKey())
+        val after = runBlocking { MsgrDb.get(targetContext()).privacy.privacy.first().backupTier }
+        assertNull("tier after turning off: $after", after)
+    }
+
+    @Test
+    fun aFreeRestoreKeepsNoKeyAndLeavesBackupsOff() {
+        runBlocking { BackupRuntime.adoptRestored(targetContext(), key, BackupTier.Free) }
+
+        assertNull("a free restore kept the key", DeviceCredentialStore.get(targetContext()).recoveryKey())
+        val tier = runBlocking { MsgrDb.get(targetContext()).privacy.privacy.first().backupTier }
+        assertNull("tier after a free restore: $tier", tier)
+        assertNull("work after a free restore: ${workInfo()?.state}", workInfo())
     }
 
     private companion object {

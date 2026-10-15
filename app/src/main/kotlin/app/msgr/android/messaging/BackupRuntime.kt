@@ -43,7 +43,8 @@ import java.util.concurrent.TimeUnit
  *   auth key, asks for the paid tier when chosen, records the tier, and enqueues the daily work.
  * - [turnOff]: DELETE /backups, then cancels the work, wipes the stored key and forgets uploaded media.
  * - [runOnce]: one backup (the daily [BackupWorker]); records last_backup_at for the Privacy row.
- * - [restore]: on a fresh install, BEFORE the chat list is shown.
+ * - [restore]: on a fresh install, BEFORE the chat list is shown; a paid restore turns backups on under the restored
+ *   key ([adoptRestored]), so the only key ever on the device is one [turnOff] can DELETE and wipe.
  *
  * [http] and [blobs] are test seams; production uses the app's one client.
  */
@@ -106,12 +107,29 @@ object BackupRuntime {
             MsgrLogger.warn(TAG, "backup_turn_on_failed")
             return result
         }
-        withContext(Dispatchers.IO) { check(DeviceCredentialStore.get(app).saveRecoveryKey(key.bytes())) }
+        check(recordOn(app, key, tier)) { "the recovery key was not stored" }
+        return result
+    }
+
+    /**
+     * Records backups as on at [tier] under [key]: the key in msgr.device, the tier in msgr.db, the daily work
+     * enqueued — so [turnOff] (DELETE, cancel, wipe) owns the key from here on. False, recording nothing else, when
+     * the key could not be stored.
+     */
+    // detekt InjectDispatcher: the Keystore-backed write belongs on IO.
+    @Suppress("InjectDispatcher")
+    private suspend fun recordOn(
+        app: Context,
+        key: RecoveryKey,
+        tier: BackupTier,
+    ): Boolean {
+        val saved = withContext(Dispatchers.IO) { DeviceCredentialStore.get(app).saveRecoveryKey(key.bytes()) }
+        if (!saved) return false
         withContext(MsgrDb.dispatcher) { MsgrDb.get(app).privacy }.setBackupTier(tier.wire)
         WorkManager
             .getInstance(app)
             .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, dailyRequest())
-        return result
+        return true
     }
 
     /**
@@ -183,12 +201,24 @@ object BackupRuntime {
         MsgrDb.warm(app)
         val result = withContext(Dispatchers.IO) { client(app, key).restore(DbAccess(app)) }
         MsgrLogger.info(TAG, if (result is BackupResult.Success) "restore_done" else "restore_failed")
-        // A paid backup's media copies open lazily (restoreMedia), signed with this key: keep it where the daily job's
-        // key lives. Backups stay off here (no tier recorded, no work enqueued) until the user turns them on.
-        if (result is BackupResult.Success && result.value.tier == BackupTier.Paid) {
-            withContext(Dispatchers.IO) { DeviceCredentialStore.get(app).saveRecoveryKey(key.bytes()) }
-        }
+        if (result is BackupResult.Success) adoptRestored(app, key, result.value.tier)
         return result
+    }
+
+    /**
+     * After a successful restore of a [tier] backup under [key]. A paid backup's media copies open lazily
+     * ([restoreMedia]), signed with this key, so the key must stay on the device — and a key on the device is only
+     * ever held while backups are on: the paid tier is recorded and the daily work enqueued, so the Privacy row reads
+     * "On", BackupsRoute opens on its On step, and [turnOff] DELETEs the backup and wipes the key. A free backup
+     * keeps nothing on the device and leaves backups off.
+     */
+    internal suspend fun adoptRestored(
+        context: Context,
+        key: RecoveryKey,
+        tier: BackupTier,
+    ) {
+        if (tier != BackupTier.Paid) return
+        if (!recordOn(context.applicationContext, key, tier)) MsgrLogger.warn(TAG, "restore_key_not_kept")
     }
 
     /**

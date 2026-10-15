@@ -12,6 +12,7 @@ import app.msgr.core.calls.CallSnapshot
 import app.msgr.core.calls.CallState
 import app.msgr.core.calls.CallStateMachine
 import app.msgr.core.calls.IceCandidateBatcher
+import app.msgr.core.calls.IceConfig
 import app.msgr.core.calls.IceConfigResult
 import app.msgr.core.calls.SpeakingDetector
 import app.msgr.core.calls.TurnClient
@@ -22,11 +23,15 @@ import app.msgr.core.messaging.ContentSender
 import app.msgr.core.messaging.MessageStore
 import app.msgr.core.messaging.ReceiveResult
 import app.msgr.core.settings.Settings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -122,15 +127,29 @@ class CallRuntime internal constructor(
                 is IceConfigResult.Unavailable -> return false.also { MsgrLogger.warn(TAG, "call_turn_unavailable") }
             }
         closeEngine()
-        val media = WebRtcCallEngine(app, config, Listener()).also { engine = it }
-        media.setCamera(video)
-        val offer = media.createOffer()
+        val media = newEngine(config)
+        // Leave while the offer is being made cancels this call (the screen cancels the job): the media is released
+        // and nothing reaches the peer. Checked right before the offer is sent, so a cancelled start never rings.
+        val offer =
+            try {
+                media.setCamera(video)
+                media.createOffer().also { currentCoroutineContext().ensureActive() }
+            } catch (e: CancellationException) {
+                closeEngine()
+                throw e
+            }
         if (!machine.startOutgoing(peerAci, UUID.randomUUID().toString(), offer, video)) {
             closeEngine()
             return false
         }
-        view.value = CallView(machine.snapshot.value, title(peerAci), selfName(), config.relayed, cameraOn = video)
+        // The offer is out: the rest of the setup always completes, and a Leave from here on hangs up the machine.
+        withContext(NonCancellable) {
+            view.value = CallView(machine.snapshot.value, title(peerAci), selfName(), config.relayed, cameraOn = video)
+        }
+        afterMachine()
         refreshVideo()
+        // Ended meanwhile (Leave, or the peer hung up): finish() already stopped everything; start nothing again.
+        if (!machine.snapshot.value.inProgress) return true
         startTicker()
         CallService.start(app, video)
         return true
@@ -152,7 +171,7 @@ class CallRuntime internal constructor(
                 }
             }
         closeEngine()
-        val media = WebRtcCallEngine(app, config, Listener()).also { engine = it }
+        val media = newEngine(config)
         media.setCamera(call.video && CallPermissions.camera(app))
         media.addRemoteCandidates(synchronized(heldRemote) { heldRemote.toList().also { heldRemote.clear() } })
         val answer = media.answer(offer)
@@ -262,6 +281,15 @@ class CallRuntime internal constructor(
         }
     }
 
+    /** This call's media engine, with a listener that knows which engine it reports for. */
+    private fun newEngine(config: IceConfig): WebRtcCallEngine {
+        val listener = Listener()
+        return WebRtcCallEngine(app, config, listener).also {
+            listener.media = it
+            engine = it
+        }
+    }
+
     private fun closeEngine() {
         engine?.close()
         engine = null
@@ -308,11 +336,22 @@ class CallRuntime internal constructor(
     }
 
     private inner class Listener : CallEngineListener {
+        /** The engine this listener reports for; a late failure of an engine already replaced ends nothing. */
+        @Volatile
+        var media: WebRtcCallEngine? = null
+
         override fun onLocalCandidate(candidate: IceCandidate) = batcher.add(candidate)
 
+        /**
+         * Called on libwebrtc's signaling thread, inside the PeerConnection's own observer: the teardown closes
+         * and disposes that PeerConnection, so it runs on [scope], never on this callback's frame.
+         */
         override fun onMediaFailed() {
-            machine.fail()
-            afterMachine()
+            scope.launch {
+                if (media == null || engine !== media) return@launch
+                machine.fail()
+                afterMachine()
+            }
         }
 
         override fun onRemoteVideo(track: VideoTrack) {

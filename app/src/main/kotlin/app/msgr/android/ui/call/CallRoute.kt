@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import app.msgr.android.R
@@ -33,6 +34,7 @@ import app.msgr.android.messaging.Messaging
 import app.msgr.core.calls.CallState
 import app.msgr.core.chatlist.ChatListFormat
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -73,13 +75,10 @@ fun CallRoute(
         CallLaunch.consume(next)
         runner.begin(ready, next, scope, permissions)
     }
-    // Nothing to show once the call ended (after a moment on "Call ended"), or when none exists and none is coming.
+    // The machine stays Ended after a call until the next one is placed, so a request still being carried out (the
+    // permission dialog, the TURN fetch, the offer) never closes the screen on the last call's Ended state.
     val state = view.call.state
-    LaunchedEffect(state, runner.busy, request, runtime) {
-        val idle = state == CallState.Idle && runtime != null && request == null && !runner.busy
-        if (state == CallState.Ended) delay(ENDED_LINGER_MS)
-        if (state == CallState.Ended || idle) onClose()
-    }
+    CloseWhenDone(state, settled = runtime != null && request == null && !runner.busy, onClose)
     // A connected call auto-enters picture-in-picture when the user leaves the app; nothing else on screen does.
     val connected = state == CallState.Connected
     DisposableEffect(connected) {
@@ -94,11 +93,29 @@ fun CallRoute(
         }
     }
     SecureCallScreen(
-        state = view.toUiState(now, pip),
-        actions = callActions(context, { runtime }, { view }, camera),
+        state = view.toUiState(now, pip, placing = runner.busy),
+        actions = callActions(context, { runtime }, { view }, camera, runner::cancel),
         remoteVideo = view.remoteVideo?.let { track -> @Composable { VideoTile(track, mirror = false) } },
         localVideo = view.localVideo?.let { track -> @Composable { VideoTile(track, mirror = true) } },
     )
+}
+
+/**
+ * Closes the call screen ([onClose]) once there is nothing to show: after a moment on "Call ended", or straight away
+ * when no call exists. Only while [settled] — the runtime is ready and no request is pending or being carried out.
+ */
+@Composable
+private fun CloseWhenDone(
+    state: CallState,
+    settled: Boolean,
+    onClose: () -> Unit,
+) {
+    val close by rememberUpdatedState(onClose)
+    LaunchedEffect(state, settled) {
+        val ended = state == CallState.Ended && settled
+        if (ended) delay(ENDED_LINGER_MS)
+        if (ended || (state == CallState.Idle && settled)) close()
+    }
 }
 
 /**
@@ -111,6 +128,7 @@ private class RequestRunner(
     var busy by mutableStateOf(false)
         private set
     private var awaiting: CallRequest? = null
+    private var job: Job? = null
 
     fun begin(
         runtime: CallRuntime,
@@ -155,18 +173,28 @@ private class RequestRunner(
         request: CallRequest,
         scope: CoroutineScope,
     ) {
-        scope.launch {
-            val ok =
-                Messaging.guarded("call_setup_failed") {
-                    when (request) {
-                        is CallRequest.Outgoing -> runtime.start(request.peerAci, request.video)
-                        CallRequest.Answer -> runtime.answer()
-                        CallRequest.Show -> true
-                    }
-                } == true
-            if (!ok) Toast.makeText(app, R.string.call_start_failed, Toast.LENGTH_LONG).show()
-            busy = false
-        }
+        job =
+            scope.launch {
+                try {
+                    val ok =
+                        Messaging.guarded("call_setup_failed") {
+                            when (request) {
+                                is CallRequest.Outgoing -> runtime.start(request.peerAci, request.video)
+                                CallRequest.Answer -> runtime.answer()
+                                CallRequest.Show -> true
+                            }
+                        } == true
+                    if (!ok) Toast.makeText(app, R.string.call_start_failed, Toast.LENGTH_LONG).show()
+                } finally {
+                    // Cancelled by Leave too: the screen then closes on its own, without a "couldn't start" toast.
+                    busy = false
+                }
+            }
+    }
+
+    /** Leave during setup: cancels the request being carried out (CallRuntime.start sends no offer once cancelled). */
+    fun cancel() {
+        job?.cancel()
     }
 }
 
@@ -176,6 +204,7 @@ private fun callActions(
     runtime: () -> CallRuntime?,
     view: () -> CallView,
     camera: ManagedActivityResultLauncher<String, Boolean>,
+    cancelSetup: () -> Unit,
 ): CallActions = object : CallActions {
     override fun onMinimize() {
         val activity = context.findActivity() ?: return
@@ -195,7 +224,10 @@ private fun callActions(
         }
     }
 
+    // A Leave while the outgoing call is still being set up cancels that setup (no offer is sent); once the offer
+    // is out, the machine is in progress and hangup ends it.
     override fun onLeave() {
+        cancelSetup()
         runtime()?.hangup()
     }
 
@@ -206,10 +238,14 @@ private fun callActions(
     }
 }
 
-/** The runtime's view as the screen's plain state, the duration measured at [now]. */
+/**
+ * The runtime's view as the screen's plain state, the duration measured at [now]. While a new call is still being
+ * [placing] the last call's Ended state reads as Calling, not "Call ended".
+ */
 private fun CallView.toUiState(
     now: Long,
     pip: Boolean,
+    placing: Boolean,
 ): CallUiState = CallUiState(
     peerName = peerTitle,
     phase =
@@ -217,7 +253,7 @@ private fun CallView.toUiState(
         CallState.Idle, CallState.OutgoingRinging -> CallPhase.Calling
         CallState.IncomingRinging -> CallPhase.Incoming
         CallState.Connected -> CallPhase.Connected
-        CallState.Ended -> CallPhase.Ended
+        CallState.Ended -> if (placing) CallPhase.Calling else CallPhase.Ended
     },
     relayed = relayed,
     durationMs = call.connectedAt?.let { (now - it).coerceAtLeast(0L) } ?: 0L,

@@ -116,7 +116,11 @@ object CallNotifier {
         .setImportant(true)
         .build()
 
-    /** Opens MainActivity on the call screen for [action]; explicit and immutable. */
+    /**
+     * Opens MainActivity on the call screen for [action]; explicit and immutable. Answer carries
+     * [CallLaunch.answerToken], so only this PendingIntent — never another app's intent to the exported launcher —
+     * answers a call.
+     */
     private fun activityIntent(
         context: Context,
         action: String,
@@ -125,6 +129,7 @@ object CallNotifier {
             Intent(context, MainActivity::class.java)
                 .putExtra(CallLaunch.EXTRA_CALL_ACTION, action)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        if (action == CallLaunch.ACTION_ANSWER) intent.putExtra(CallLaunch.EXTRA_CALL_TOKEN, CallLaunch.answerToken)
         return PendingIntent.getActivity(
             context,
             action.hashCode(),

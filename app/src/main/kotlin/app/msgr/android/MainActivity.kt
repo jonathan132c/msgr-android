@@ -56,6 +56,11 @@ class MainActivity : FragmentActivity() {
     private fun forwardOpenRequest(intent: Intent?) {
         intent?.getStringExtra(MessageNotifier.EXTRA_CONVERSATION_ID)?.let(PendingOpen::open)
         // MSGR-8.2-ANDROID: a call notification's Answer or tap opens the call screen (an unknown value opens nothing).
-        CallLaunch.fromExtra(intent?.getStringExtra(CallLaunch.EXTRA_CALL_ACTION))?.let(CallLaunch::request)
+        // This activity is exported: Answer needs the notification's per-process token, any other sender only shows.
+        CallLaunch
+            .fromExtra(
+                intent?.getStringExtra(CallLaunch.EXTRA_CALL_ACTION),
+                intent?.getStringExtra(CallLaunch.EXTRA_CALL_TOKEN),
+            )?.let(CallLaunch::request)
     }
 }

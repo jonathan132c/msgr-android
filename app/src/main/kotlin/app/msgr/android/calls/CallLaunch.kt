@@ -3,6 +3,8 @@ package app.msgr.android.calls
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.security.MessageDigest
+import java.security.SecureRandom
 
 /** What the call screen was opened to do (MSGR-8.2-ANDROID); it asks for the microphone (and camera) first. */
 sealed interface CallRequest {
@@ -51,13 +53,42 @@ object CallLaunch {
 
     /** The MainActivity extra a call notification sets: [ACTION_ANSWER] or [ACTION_SHOW]. */
     const val EXTRA_CALL_ACTION = "app.msgr.android.extra.CALL_ACTION"
+
+    /** The extra carrying [answerToken] beside [ACTION_ANSWER]; only the app's own Answer PendingIntent holds it. */
+    const val EXTRA_CALL_TOKEN = "app.msgr.android.extra.CALL_TOKEN"
     const val ACTION_ANSWER = "answer"
     const val ACTION_SHOW = "show"
 
-    /** The request a MainActivity launch extra names, or null for none (an unknown value opens nothing). */
-    fun fromExtra(value: String?): CallRequest? = when (value) {
-        ACTION_ANSWER -> CallRequest.Answer
+    /**
+     * A per-process secret (32 random bytes, hex) that the ringing notification's immutable Answer PendingIntent
+     * carries. MainActivity is the exported launcher, so any app can send it [EXTRA_CALL_ACTION]; without this token an
+     * outside sender could answer a ringing call and stream the microphone and camera to the caller.
+     */
+    val answerToken: String =
+        ByteArray(TOKEN_BYTES).also(SecureRandom()::nextBytes).joinToString("") { byte ->
+            (byte.toInt() and BYTE_MASK).toString(HEX).padStart(2, '0')
+        }
+
+    /**
+     * The request a MainActivity launch extra names, or null for none (an unknown value opens nothing). Answer is
+     * honoured only with [token] equal to [answerToken]; any other answer extra just shows the call screen, where the
+     * user taps Answer.
+     */
+    fun fromExtra(
+        value: String?,
+        token: String? = null,
+    ): CallRequest? = when (value) {
+        ACTION_ANSWER -> if (trusted(token)) CallRequest.Answer else CallRequest.Show
         ACTION_SHOW -> CallRequest.Show
         else -> null
     }
+
+    private fun trusted(token: String?): Boolean {
+        val given = token ?: return false
+        return MessageDigest.isEqual(given.toByteArray(), answerToken.toByteArray())
+    }
+
+    private const val TOKEN_BYTES = 32
+    private const val BYTE_MASK = 0xff
+    private const val HEX = 16
 }

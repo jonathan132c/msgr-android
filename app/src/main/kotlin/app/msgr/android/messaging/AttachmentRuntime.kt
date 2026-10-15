@@ -120,7 +120,16 @@ class AttachmentRuntime internal constructor(
                 downloads.withPermit {
                     Messaging.guarded("attachment_download_failed") {
                         val row = messages.message(messageId) ?: return@guarded
-                        downloader.download(row)
+                        val failed = downloader.download(row).filterValues { it == AttachmentState.Failed }.keys
+                        // MSGR-9.2-ANDROID: a restored attachment the relay no longer holds (past its 45 days) opens
+                        // from the paid backup tier's media copy instead — lazily, on this first open — when a
+                        // restore left its recovery key on the device. Anything else that failed stays Failed.
+                        row.attachments.filter { it.index in failed }.forEach { attachment ->
+                            val id = attachment.pointer.attachmentId
+                            if (BackupRuntime.restoreMedia(app, row.id, attachment.index, id, store)) {
+                                messages.setAttachmentState(row.id, attachment.index, AttachmentState.Ready)
+                            }
+                        }
                     }
                 }
             } finally {

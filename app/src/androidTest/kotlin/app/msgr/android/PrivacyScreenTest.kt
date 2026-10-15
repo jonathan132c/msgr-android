@@ -86,6 +86,10 @@ class PrivacyScreenTest {
             override fun onDefaultTimer() {
                 calls += "default_timer"
             }
+
+            override fun onBackups() {
+                calls += "backups"
+            }
         }
 
     private val sections = listOf("How people reach you", "Messages", "This device", "Account")
@@ -203,6 +207,28 @@ class PrivacyScreenTest {
         compose.waitForIdle()
 
         assertEquals("actions reported: $calls", listOf("default_timer"), calls.toList())
+    }
+
+    /** MSGR-9.2-ANDROID: Secure backups reads "Off" or "On · last <date>" and opens the Backups screen. */
+    @Test
+    fun theSecureBackupsRowShowsItsStateAndOpensTheBackupsScreen() {
+        show(extras = PrivacyExtras(backupsOn = true, lastBackupLabel = "14 Oct"))
+
+        compose
+            .onNode(hasTestTag(PrivacyTags.SECURE_BACKUPS) and hasText("On · last 14 Oct") and hasClickAction())
+            .performScrollTo()
+            .assertHeightIsAtLeast(44.dp)
+            .performClick()
+        compose.waitForIdle()
+
+        assertEquals("actions reported: $calls", listOf("backups"), calls.toList())
+    }
+
+    @Test
+    fun theSecureBackupsRowReadsOffWhileBackupsAreOff() {
+        show()
+
+        compose.onNode(hasTestTag(PrivacyTags.SECURE_BACKUPS) and hasText("Off")).performScrollTo().assertExists()
     }
 
     /** MSGR-5.2-ANDROID: until msgr.db's settings have loaded, the Default timer row is disabled like the others. */

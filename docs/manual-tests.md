@@ -322,3 +322,48 @@ Expected observation:
   /accounts/blocks reconciles it on foreground).
 
 Record: date, device models + Android versions, app commit, and the msgr-server commit in the PR or release notes.
+
+## MSGR-9.2-ANDROID — secure backup recovery-key display and restore
+
+Protects: the whole backup loop against a real MSGR-9.1-SERVER — the signature the server verifies, the sealed
+archive it stores, and the fresh-install restore that must land before the chat list — plus the 60 s clipboard clear
+and the print job, which no instrumented test drives. The unit tests pin the contract against a fake
+(`BackupClientTest`, `BackupArchiveTest`, `BackupAuthTest`, `RecoveryKeyTest`, `BackupSchemaVectorsTest`); the
+instrumented ones pin the screen and the daily work (`BackupsScreenTest`, `BackupWorkTest`).
+
+Preconditions:
+
+- A **real device** (or emulator) with a debug build pointed at a running msgr-server that has MSGR-9.1-SERVER's
+  backup routes and an object store configured (`MSGR_BASE_URL`), registered, with at least one conversation holding a
+  few text messages, one message under a 1-hour timer, one view-once photo and one ordinary photo.
+- Wi-Fi on and the battery above the low threshold (the daily work's constraints).
+
+Actions:
+
+1. Settings → Privacy → **Secure backups** (the row reads "Off"). Pick **Free — All text**, tap **Continue**.
+2. On "Secure backups · step 2 of 3", try a screenshot. Tap **Copy recovery key**; paste it into a note app at once,
+   then again after **60 s**.
+3. Tap **Print or write down**, save as PDF; tap **Password manager** and cancel the share sheet.
+4. Write the key down. Tick "I understand…", tap **Turn on backups**.
+5. Force the daily run: `adb shell cmd jobscheduler run -f app.msgr.android <job id>` (from `adb shell dumpsys
+   jobscheduler app.msgr.android`), or wait for it on Wi-Fi. Re-open Privacy.
+6. Uninstall the app, reinstall, register the same number. On "Restore from backup", tap it and type the key with
+   one character changed; submit. Then type the right key (any case, any spacing); submit.
+7. Open the restored conversation and its ordinary photo.
+8. Settings → Privacy → Secure backups → **Turn off backups**; then on the server, check the backup row and objects.
+
+Expected observation:
+
+- At step 2 the screenshot is blocked (FLAG_SECURE); the first paste shows the 64-character key in 16 groups, and the
+  paste after 60 s finds the clipboard cleared (Android 13+ shows no clipboard preview of the key at all).
+- At step 3 the PDF holds the title and the key in four lines of four groups; nothing is shared.
+- At step 5 the Privacy row reads **"On · last <today>"**; the server log shows `POST /v1/backups/upload-url` and
+  an archive object no larger than 100 MiB, and no request to a backup route carries an `Authorization` header.
+- At step 6 the wrong key reads **"This key does not open a backup"** and the app stays on the restore step; the
+  right key opens the chat list with the conversation and its text messages present at once — but NOT the 1-hour
+  timer message nor the view-once photo.
+- At step 7 the photo downloads on open (from the relay while it holds the object, 45 days).
+- At step 8 the row reads "Off", the server answered `DELETE /v1/backups` with 204 and the backup is gone; `adb shell
+  dumpsys jobscheduler app.msgr.android` lists no msgr-backup job.
+
+Record: date, device model + Android version, app commit, and the msgr-server commit in the PR or release notes.

@@ -158,7 +158,8 @@ data class OutboxEntry(
  * outbox stay pure JVM. [InMemoryMessageStore] backs the unit tests; :app's MessageDao implements it over msgr.db,
  * and the shared MessageStoreContractTest holds the two together.
  *
- * Reactions, edits, pins, message requests and blocks (MSGR-5.6-ANDROID) are the inherited [MessageActionStore].
+ * Reactions, edits, pins, message requests and blocks (MSGR-5.6-ANDROID) are the inherited [MessageActionStore]; the
+ * secure-backup reads, the restore write and backup_media (MSGR-9.2-ANDROID) are the inherited [BackupRowStore].
  *
  * Blocking and not required to be thread-safe beyond each single call: callers serialize (:app runs every call on
  * msgr.db's single-writer dispatcher).
@@ -166,7 +167,9 @@ data class OutboxEntry(
 // detekt TooManyFunctions: one seam for the two tables the messaging rules touch together; splitting it would split
 // the contract test that keeps the in-memory and SQL stores equal.
 @Suppress("TooManyFunctions")
-interface MessageStore : MessageActionStore {
+interface MessageStore :
+    MessageActionStore,
+    BackupRowStore {
     /** The conversation [id], or null when there is none. */
     fun conversation(id: String): ConversationRow?
 

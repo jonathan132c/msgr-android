@@ -35,6 +35,15 @@
          other column - and they are normalized and HMAC-hashed on the device; no raw number or name is uploaded, and
          matches are kept only in the SQLCipher database. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Secure backups (MSGR-9.2-ANDROID): androidx.work runs the daily backup (unique periodic work "msgr-backup",
+         24 h, unmetered network, battery not low) and merges, all normal install-time permissions with no prompt:
+         RECEIVE_BOOT_COMPLETED (re-arms the schedule after a reboot), FOREGROUND_SERVICE (unused: no backup is
+         foreground work), and WAKE_LOCK + ACCESS_NETWORK_STATE, already merged by firebase-messaging above. Its
+         components are SystemAlarmService, SystemForegroundService, room's MultiInstanceInvalidationService and its
+         constraint-proxy / reschedule / force-stop receivers (all exported=false); SystemJobService, exported but
+         guarded by BIND_JOB_SERVICE (only the platform's JobScheduler binds it); DiagnosticsReceiver, exported but
+         guarded by DUMP (adb only); and a WorkManagerInitializer entry on the androidx.startup provider. None reads
+         user data. The backup itself carries no device credential and is sealed under the user's recovery key. -->
 
     <!-- MsgrApp: process-wide triggers (the pre-key refresh, outbox and live delivery on every app foreground;
          MSGR-3.4/3.6/3.7-ANDROID) and the "Messages" notification channel. An Application subclass is not a

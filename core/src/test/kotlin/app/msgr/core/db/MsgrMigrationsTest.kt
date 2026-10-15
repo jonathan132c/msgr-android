@@ -25,6 +25,12 @@ class MsgrMigrationsTest {
 
     private fun run0004(): List<String> = RecordingSql().also { MsgrMigrations.MESSAGES.apply(it) }.statements
 
+    /** Every statement of the migrations numbered below [version]: what a later one must not have edited. */
+    private fun statementsBefore(version: Int): List<String> {
+        val older = MsgrMigrations.ALL.filter { it.version < version }
+        return older.flatMap { m -> RecordingSql().also { m.apply(it) }.statements }
+    }
+
     @Test
     fun `0002 is the second migration`() {
         val second = MsgrMigrations.ALL[1]
@@ -34,10 +40,10 @@ class MsgrMigrationsTest {
     }
 
     @Test
-    fun `0003 settings through 0010 reactions-edits-pins-blocks, contiguous`() {
+    fun `0003 settings through 0011 backup media, contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10), versions, "shipped versions $versions")
+        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
         val fifth = MsgrMigrations.ALL[4]
@@ -51,8 +57,23 @@ class MsgrMigrationsTest {
         val last = MsgrMigrations.ALL.last()
         val ninth = MsgrMigrations.ALL[8]
         assertEquals(MsgrMigrations.MESSAGE_EXPIRY, ninth, "ninth migration $ninth")
-        assertEquals(MsgrMigrations.REACTIONS_EDITS_PINS_BLOCKS, last, "last migration $last")
-        assertEquals(10, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        val tenth = MsgrMigrations.ALL[9]
+        assertEquals(MsgrMigrations.REACTIONS_EDITS_PINS_BLOCKS, tenth, "tenth migration $tenth")
+        assertEquals(MsgrMigrations.BACKUP_MEDIA, last, "last migration $last")
+        assertEquals(11, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+    }
+
+    @Test
+    fun `0011 creates backup_media keyed by attachment id, seeding no rows and editing nothing older`() {
+        val statements = RecordingSql().also { MsgrMigrations.BACKUP_MEDIA.apply(it) }.statements
+
+        assertEquals(
+            listOf("CREATE TABLE backup_media (id TEXT PRIMARY KEY, uploaded_at INT NOT NULL)"),
+            statements,
+            "0011 ran $statements",
+        )
+        val older = statementsBefore(11)
+        assertTrue(older.none { "backup_media" in it }, "an older migration was edited")
     }
 
     @Test
@@ -88,8 +109,7 @@ class MsgrMigrationsTest {
             "0010 ran $statements",
         )
         assertTrue(statements.none { it.startsWith("INSERT") }, "0010 seeds rows: $statements")
-        val older =
-            MsgrMigrations.ALL.dropLast(1).flatMap { m -> RecordingSql().also { m.apply(it) }.statements }
+        val older = statementsBefore(10)
         val names = listOf("reactions", "message_edits", "pins", "reports", "blocked")
         assertTrue(older.none { statement -> names.any { it in statement } }, "an older migration was edited")
     }

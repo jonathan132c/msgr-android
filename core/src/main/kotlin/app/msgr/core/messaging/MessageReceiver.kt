@@ -442,7 +442,13 @@ class MessageReceiver(
         val cipher = SessionCipher(protocol, address)
         val plaintext =
             if (envelope.type == EnvelopeType.PREKEY) {
-                cipher.decrypt(PreKeySignalMessage(bytes))
+                val message = PreKeySignalMessage(bytes)
+                // MSGR-7.2-ANDROID: every linked device shares this account's identity key, so an own-aci PREKEY
+                // under any other key is a forged sibling — refused before libsignal stores a session or identity.
+                if (address.name == selfAci && message.identityKey != protocol.identityKeyPair.publicKey) {
+                    return Decrypted.Failed(DecryptFailure.UntrustedIdentity)
+                }
+                cipher.decrypt(message)
             } else {
                 cipher.decrypt(SignalMessage(bytes))
             }

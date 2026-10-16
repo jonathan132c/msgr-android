@@ -167,7 +167,84 @@ class SelfSyncSendTest {
         assertTrue("msgr.send self_sync_failed" in logger.lines, "log: ${logger.lines}")
     }
 
+    @Test
+    fun `a forged own-aci PREKEY envelope under another identity builds no session and gets no sentSync`() {
+        // An attacker sets up a real session with device 1, then the relay relabels its PREKEY envelope as coming
+        // from own device 3 — and lists device 3 in GET /devices, registered under the attacker's registration id.
+        val attacker = Party(ATTACKER, relay, clock)
+        assertEquals(SendResult.Sent, attacker.sender.send(OWN, Content.Text(now, "hello"), now), "attacker send")
+        val real = relay.drain(OWN, 1).single()
+        assertEquals(EnvelopeType.PREKEY, real.type, "the attacker's first envelope")
+        val forged = real.copy(sourceAci = OWN, sourceDeviceId = 3)
+        relay.register(OWN, 3, attacker.protocol.localRegistrationId)
+
+        val received = phone.receiver.process(forged)
+
+        assertEquals(ReceiveResult.DecryptFailed(DecryptFailure.UntrustedIdentity), received, "forged envelope")
+        assertEquals(null, phone.protocol.loadSession(SignalProtocolAddress(OWN, 3)), "session with the impostor")
+        assertEquals(null, phone.protocol.getIdentity(SignalProtocolAddress(OWN, 3)), "identity row for the impostor")
+        assertTrue("msgr.receive decrypt_failed" in phone.logger.lines, "log: ${phone.logger.lines}")
+
+        ownDevices.refresh()
+        relay.calls.clear()
+        val result = sender.send(MARA, Content.Text(now, "secret"), now)
+
+        assertEquals(SendResult.Sent, result, "send result")
+        val targeted = relay.putsFrom(OWN, OWN).flatMap { batch -> batch.messages.map { it.destinationDeviceId } }
+        assertTrue(3 !in targeted, "sync envelopes addressed device 3: $targeted (${calls()})")
+        assertEquals(emptyList<IncomingEnvelope>(), relay.pending(OWN, 3), "the impostor device's mailbox")
+    }
+
+    @Test
+    fun `a genuine sibling's PREKEY sync builds a session that the next send's sentSync reuses`() {
+        val tablet = Party(OWN, relay, clock, deviceId = 2, identity = ownIdentity)
+        val tabletDevices = OwnDevices(DefaultDevicesClient(tablet.http))
+        tabletDevices.refresh()
+        val tabletSender =
+            MessageSender(tablet.protocol, tablet.http, selfSync = SelfSync(OWN, 2, tabletDevices::deviceIds))
+        assertEquals(SendResult.Sent, tabletSender.send(MARA, Content.Text(now, "from the tablet"), now), "tablet")
+        val fromTablet = relay.pending(OWN, 1).single()
+        assertEquals(EnvelopeType.PREKEY, fromTablet.type, "the tablet's first sync envelope")
+
+        val received = phone.pump().single()
+
+        assertTrue(received is ReceiveResult.Stored, "genuine sibling's sentSync: $received")
+        ownDevices.refresh()
+        now += 1_000
+        relay.calls.clear()
+        assertEquals(SendResult.Sent, sender.send(MARA, Content.Text(now, "from the phone"), now), "phone send")
+        assertEquals(emptyList<String>(), calls().filter { it.startsWith("GET /keys/$OWN") }, "own bundle fetches")
+        assertEquals(listOf(2), relay.putsFrom(OWN, OWN).single().messages.map { it.destinationDeviceId }, "sync")
+        val sync = decryptOnDevice2(tablet, relay.drain(OWN, 2).single())
+        assertTrue(sync is Content.SentSync, "device 2 decrypted $sync")
+    }
+
+    @Test
+    fun `one sibling whose bundle fetch fails does not block the sentSync to a sessioned sibling`() {
+        val tablet = Party(OWN, relay, clock, deviceId = 2, identity = ownIdentity)
+        ownDevices.refresh()
+        assertEquals(SendResult.Sent, sender.send(MARA, Content.Text(now, "first"), now), "first send")
+        relay.drain(OWN, 2)
+        // A stale entry in the cached device list: device 4 was listed, then unlinked; GET /keys/{ownAci}/4 is 404.
+        relay.register(OWN, 4, STALE_REGISTRATION_ID)
+        ownDevices.refresh()
+        relay.unregister(OWN, 4)
+        now += 1_000
+        relay.calls.clear()
+        val second = Content.Text(now, "second")
+
+        assertEquals(SendResult.Sent, sender.send(MARA, second, now), "second send")
+
+        assertTrue("GET /keys/$OWN/4" in calls(), "device 4's bundle was asked for: ${calls()}")
+        assertEquals(listOf(2), relay.putsFrom(OWN, OWN).single().messages.map { it.destinationDeviceId }, "sync")
+        val sync = decryptOnDevice2(tablet, relay.drain(OWN, 2).single())
+        assertEquals(ContentCodec.encodeJson(second), (sync as? Content.SentSync)?.content, "device 2 got $sync")
+        assertTrue("msgr.send self_sync_failed" in logger.lines, "the failed sibling is logged: ${logger.lines}")
+    }
+
     private companion object {
+        const val ATTACKER = "00000000-0000-4000-8000-0000000000e3"
+        const val STALE_REGISTRATION_ID = 77
         const val T0 = 1_700_000_000_000L
         const val OWN = "00000000-0000-4000-8000-0000000000c1"
         const val MARA = "00000000-0000-4000-8000-0000000000d2"

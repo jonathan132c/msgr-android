@@ -162,10 +162,20 @@ class MessageSender(
         val siblings = sync.ownDevices()?.filter { it != sync.ownDeviceId }?.distinct().orEmpty()
         if (siblings.isEmpty()) return
         val sessioned = devices(sync.ownAci).toSet()
-        val failure = siblings.filterNot { it in sessioned }.firstNotNullOfOrNull { fetchBundles(sync.ownAci, "$it") }
+        // One sibling whose bundle cannot be fetched must not block the sync to every other sibling.
+        val failures = siblings.filterNot { it in sessioned }.mapNotNull { fetchBundles(sync.ownAci, "$it") }
         val wrapped = Content.SentSync(peerAci, timestamp, ContentCodec.encodeJson(content))
-        val result = failure ?: deliver(sync.ownAci, ContentCodec.encode(wrapped), timestamp)
-        if (result == SendResult.Sent) logger?.info(TAG, "self_sync_ok") else logger?.warn(TAG, "self_sync_failed")
+        val result =
+            if (devices(sync.ownAci).isEmpty()) {
+                failures.firstOrNull() ?: SendFailure.InvalidResponse
+            } else {
+                deliver(sync.ownAci, ContentCodec.encode(wrapped), timestamp)
+            }
+        if (result == SendResult.Sent && failures.isEmpty()) {
+            logger?.info(TAG, "self_sync_ok")
+        } else {
+            logger?.warn(TAG, "self_sync_failed")
+        }
     }
 
     /** The kinds a linked device must see as sent: never receipts, typing, or a sentSync (which would loop). */
@@ -224,6 +234,7 @@ class MessageSender(
         .sorted()
         .filterNot { device -> selfSync?.let { peerAci == it.ownAci && device == it.ownDeviceId } == true }
         .filter { store.loadSession(SignalProtocolAddress(peerAci, it))?.hasSenderChain() == true }
+        .filter { device -> isOwnIdentity(peerAci, store.getIdentity(SignalProtocolAddress(peerAci, device))) }
 
     private fun encrypt(
         address: SignalProtocolAddress,
@@ -282,7 +293,7 @@ class MessageSender(
      */
     private fun isOwnIdentity(
         aci: String,
-        identity: IdentityKey,
+        identity: IdentityKey?,
     ): Boolean {
         val sync = selfSync ?: return true
         return aci != sync.ownAci || identity == store.identityKeyPair.publicKey

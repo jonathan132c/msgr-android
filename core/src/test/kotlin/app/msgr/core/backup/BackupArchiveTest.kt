@@ -78,6 +78,105 @@ class BackupArchiveTest {
         return store
     }
 
+    /**
+     * One conversation of quotes (MSGR-11.27-ANDROID): an eligible original and a quote of it, plus allowed messages
+     * quoting a one-hour-timer original, a view-once original and an original no stored row holds (expired or
+     * deleted) — each of those three quotes carrying [SECRET] text the archive must not hold.
+     */
+    private fun quoting(): InMemoryMessageStore {
+        val store = InMemoryMessageStore()
+        store.putConversation(ConversationRow(CONVERSATION, ConversationKind.Direct, peerAci = PEER, title = "Ana"))
+        val original = MessageRow("m-ok", CONVERSATION, PEER, T0, body = ELIGIBLE_TEXT, status = MessageStatus.Read)
+        check(store.insertMessage(original, incoming = true))
+        val timer =
+            ExpiryRules.outgoing(MessageRow("timer", CONVERSATION, SELF, T0 + 1, body = "$SECRET hour"), HOUR_SECONDS)
+        check(timer.backupExcluded) { "a one-hour timer is not backup_excluded" }
+        check(store.insertMessage(timer.copy(status = MessageStatus.Sent), incoming = false))
+        val once =
+            MessageRow(
+                "once",
+                CONVERSATION,
+                PEER,
+                T0 + 2,
+                status = MessageStatus.Read,
+                kind = MessageKind.ViewOnce,
+                attachments = listOf(StoredAttachment(0, pointer("once-1", viewOnce = true), AttachmentState.Pending)),
+            )
+        check(store.insertMessage(once, incoming = true))
+        val quotes =
+            mapOf(
+                "q-timer" to Quote(T0 + 1, SELF, "$SECRET hour"),
+                "q-once" to Quote(T0 + 2, PEER, "$SECRET once"),
+                "q-gone" to Quote(GONE_AT, PEER, "$SECRET gone"),
+                "q-ok" to Quote(T0, PEER, ELIGIBLE_TEXT),
+            )
+        quotes.entries.forEachIndexed { i, (id, quote) ->
+            val row = MessageRow(id, CONVERSATION, SELF, T0 + 10 + i, body = "reply $i", quote = quote)
+            check(store.insertMessage(row.copy(status = MessageStatus.Sent), incoming = false))
+        }
+        return store
+    }
+
+    @Test
+    fun `a quote of a timer, view-once or vanished original archives its reference with empty text`() {
+        val store = quoting()
+
+        val lines = gunzipLines(archive.encode(archive.records(store, T0 + 500, BackupTier.Free)))
+
+        assertTrue(lines.none { it.contains(SECRET) }, "excluded quote text archived: ${lines.filter { SECRET in it }}")
+        val json = lines.drop(1).map { Json.parseToJsonElement(it).jsonObject }
+        val messages = json.filter { it["t"].toString() == "\"message\"" }
+        val quotes = messages.associate { it["timestamp"].toString().toLong() to it["quote"]?.jsonObject }
+        val blanked = mapOf(T0 + 10 to (T0 + 1 to SELF), T0 + 11 to (T0 + 2 to PEER), T0 + 12 to (GONE_AT to PEER))
+        blanked.forEach { (at, reference) ->
+            val quote = quotes[at]
+            assertNotNull(quote, "the quoting message at $at was dropped or lost its quote: ${quotes.keys}")
+            assertEquals(setOf("timestamp", "authorAci", "text"), quote?.keys, "quote keys at $at: ${quote?.keys}")
+            assertEquals(reference.first.toString(), quote?.get("timestamp").toString(), "quote timestamp at $at")
+            assertEquals("\"${reference.second}\"", quote?.get("authorAci").toString(), "quote author at $at")
+            assertEquals("\"\"", quote?.get("text").toString(), "quote text at $at")
+        }
+        val kept = quotes[T0 + 13]?.get("text").toString()
+        assertEquals("\"$ELIGIBLE_TEXT\"", kept, "the eligible quote's text $kept")
+        json.forEach { record ->
+            val type = record["t"].toString().trim('"')
+            val allowed = SHAPES.getValue(type)
+            val required = REQUIRED.getValue(type)
+            assertTrue(allowed.containsAll(record.keys), "$type carries ${record.keys - allowed}")
+            assertTrue(record.keys.containsAll(required), "$type lacks ${required - record.keys}")
+        }
+    }
+
+    @Test
+    fun `an eligible quote round-trips unchanged and a blanked one restores as its bare reference`() {
+        val store = quoting()
+        val sealed = ByteArrayOutputStream()
+        val plaintext = archive.encode(archive.records(store, T0 + 500, BackupTier.Paid))
+        val length = archive.seal(plaintext, keys.archiveKey, sealed)
+        val bytes = sealed.toByteArray()
+
+        val opened = archive.open(length, { ByteArrayInputStream(bytes) }, keys.archiveKey)
+        val plain = checkNotNull(opened) { "the archive did not open" }
+        val batch = archive.toImport(checkNotNull(archive.decode(plain)) { "the archive did not parse" })
+        val restored = InMemoryMessageStore()
+        check(restored.importBackup(checkNotNull(batch) { "the archive did not map to rows" }))
+
+        val bySentAt = restored.messages(CONVERSATION).associateBy { it.sentAt }
+        val expected =
+            mapOf(
+                T0 + 10 to Quote(T0 + 1, SELF, ""),
+                T0 + 11 to Quote(T0 + 2, PEER, ""),
+                T0 + 12 to Quote(GONE_AT, PEER, ""),
+                T0 + 13 to Quote(T0, PEER, ELIGIBLE_TEXT),
+            )
+        expected.forEach { (at, quote) ->
+            val actual = bySentAt[at]?.quote
+            assertEquals(quote, actual, "restored quote at $at: ${actual?.authorAci} text '${actual?.text}'")
+        }
+        assertEquals(ELIGIBLE_TEXT, bySentAt[T0]?.body, "the eligible original")
+        assertEquals(setOf(T0, T0 + 10, T0 + 11, T0 + 12, T0 + 13), bySentAt.keys, "restored messages")
+    }
+
     @Test
     fun `the archive holds exactly the ten ordinary messages, every line in a contract shape and no settings`() {
         val store = seeded()
@@ -223,6 +322,8 @@ class BackupArchiveTest {
         const val PEER = "00000000-0000-4000-8000-00000000000b"
         const val BODY_PREFIX = "plaintext-body-marker"
         const val SECRET = "short-lived"
+        const val ELIGIBLE_TEXT = "kept-quote-marker"
+        const val GONE_AT = T0 - 5_000
 
         val SHAPES =
             mapOf(

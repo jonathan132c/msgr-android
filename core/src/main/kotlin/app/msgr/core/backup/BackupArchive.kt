@@ -5,6 +5,7 @@ import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.chatlist.MessagePreview
 import app.msgr.core.content.AttachmentPointer
+import app.msgr.core.content.Quote
 import app.msgr.core.messaging.AttachmentState
 import app.msgr.core.messaging.BackupImport
 import app.msgr.core.messaging.ExpiryRules
@@ -33,6 +34,8 @@ import java.util.zip.GZIPOutputStream
  * What is never archived: a message whose timer is under one day (backup_excluded, MSGR-5.2-ANDROID) and every
  * view-once message; system rows (timer changes, safety-number notices, unreadable documents), which the record shape
  * cannot say; and settings, sessions and pre-keys, which no record exists for — a restored device makes new ones.
+ * Nor is the text of a quoted original that is not itself archived: such a quote keeps its timestamp and authorAci but
+ * archives with empty text (MSGR-11.27-ANDROID).
  *
  * Pure JVM so the round trip is a unit test. The plaintext only ever exists in memory: the gzip is built in a byte
  * array and sealed from there; a restore opens into memory and parses from there.
@@ -54,7 +57,8 @@ class BackupArchive(
         conversations.forEach { records += conversationRecord(it) }
         conversations.forEach { conversation ->
             val archived = store.messages(conversation.id).filter { isArchived(it) }
-            archived.forEach { records += messageRecord(it) }
+            val archivedKeys = archived.mapTo(HashSet()) { it.sentAt to it.senderAci }
+            archived.forEach { records += messageRecord(it, archivedKeys) }
             val byId = archived.associateBy { it.id }
             store.reactions(byId.keys).forEach { (messageId, reactions) ->
                 val target = byId.getValue(messageId)
@@ -167,17 +171,30 @@ class BackupArchive(
         timerSeconds = row.expireTimerSeconds.coerceAtLeast(0),
     )
 
-    private fun messageRecord(row: MessageRow): BackupRecord.Message = BackupRecord.Message(
+    private fun messageRecord(
+        row: MessageRow,
+        archivedKeys: Set<Pair<Long, String>>,
+    ): BackupRecord.Message = BackupRecord.Message(
         conversationId = row.conversationId,
         senderAci = row.senderAci,
         timestamp = row.sentAt,
         // A voice note's body is its duration, which its pointer already carries.
         body = if (row.kind == MessageKind.Voice) null else row.body,
-        quote = row.quote,
+        quote = row.quote?.let { archivedQuote(it, archivedKeys) },
         status = (row.status ?: MessageStatus.Read).sql,
         expireTimerSeconds = row.expireTimerSeconds.takeIf { it > 0 },
         attachments = row.attachments.sortedBy { it.index }.map { it.pointer },
     )
+
+    /**
+     * [quote] as archived: a quote carries a copy of its original's text, so unless that original is itself archived
+     * ([archivedKeys], the same conversation's rows that passed [isArchived]) the text is blanked — the reference
+     * (timestamp, authorAci) stays, and an original that is excluded, deleted or expired leaks nothing (MSGR-11.27).
+     */
+    private fun archivedQuote(
+        quote: Quote,
+        archivedKeys: Set<Pair<Long, String>>,
+    ): Quote = if (quote.timestamp to quote.authorAci in archivedKeys) quote else quote.copy(text = "")
 
     private fun reactionRecord(
         target: MessageRow,

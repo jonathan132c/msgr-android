@@ -64,6 +64,22 @@ sealed interface SendFailure : SendResult {
 }
 
 /**
+ * This device's own account, for multi-device sending (MSGR-7.2-ANDROID): [ownAci], this device's [ownDeviceId], and
+ * [ownDevices] — every device id of the account (this one included) as last listed by GET /devices, or null while
+ * unknown. With no device but this one, nothing is synced. [listGeneration] changes with every successful GET
+ * /devices (OwnDevices.generation), even one that lists the same ids: a sibling that served no keys is asked again
+ * once per listing, not on every send (MSGR-11.31).
+ */
+class SelfSync(
+    val ownAci: String,
+    val ownDeviceId: Int,
+    val ownDevices: () -> List<Int>?,
+    val listGeneration: () -> Long = { 0L },
+) {
+    override fun toString(): String = "SelfSync(ownDeviceId=$ownDeviceId)"
+}
+
+/**
  * Encrypts a content document once per device of the peer and posts the batch (MSGR-3.6-ANDROID):
  *
  * - The peer's devices are those this store holds a usable session with; with none, GET /keys/{aci}/(every device) and
@@ -77,18 +93,40 @@ sealed interface SendFailure : SendResult {
  *
  * A peer the user blocked (MSGR-5.6-ANDROID) gets nothing: [SendResult.Blocked] before any encrypt or request.
  *
+ * Multi-device (MSGR-7.2-ANDROID, with [selfSync]): after a text, reaction, edit, pin or timer update reached the
+ * peer, the same document is wrapped as `{"v":1,"kind":"sentSync","destinationAci","timestamp","content"}` and sent as
+ * ONE more batch, PUT /messages/{ownAci}, to every own device except this one — sessions with a sibling that has none
+ * are built from GET /keys/{ownAci}/{deviceId} (a sibling whose answer built no session is not asked again until the
+ * device list changes, MSGR-11.31), and the batch gets the same 409/410 repair-and-retry-once. A bundle
+ * served for the own aci (either path) must carry this device's own identity key — every linked device shares it — or
+ * no session is built and the sync fails as [SendFailure.UntrustedIdentity]. Receipts,
+ * typing and sentSyncs themselves are never synced; neither is anything when the account has no other device. A failed
+ * sync is logged and does not change the peer's [SendResult]: the message did reach the peer.
+ *
  * All cryptography is libsignal's. Blocking and NOT thread-safe — callers serialize every use of [store] (:app holds
  * one protocol mutex). Logs event names only, never content.
  */
 // detekt ReturnCount: send/attempt/fetchBundles are guard-clause sequences; each early return is one typed failure.
-@Suppress("ReturnCount")
+// TooManyFunctions: the one sender owns the whole batch protocol (peer batch, sentSync batch, repair); each private
+// helper is one step of it, and splitting them out would hand two classes the same store and lock discipline.
+@Suppress("ReturnCount", "TooManyFunctions")
 class MessageSender(
     private val store: SignalProtocolStore,
     private val http: HttpTransport,
     private val logger: Logger? = null,
     /** True when the user blocked [peerAci] (MSGR-5.6-ANDROID): nothing is encrypted or posted to a blocked peer. */
     private val isBlocked: (peerAci: String) -> Boolean = { false },
+    /** This account's other devices get a sentSync copy of each sent message (MSGR-7.2-ANDROID); null: none. */
+    private val selfSync: SelfSync? = null,
 ) : ContentSender {
+    /**
+     * Own siblings of the listing [unservedFor] (ids + [SelfSync.listGeneration]) whose GET /keys/{ownAci}/{id}
+     * answered but built no session (MSGR-11.31): not fetched again on every synced send, only after the next GET
+     * /devices. A fetch with no answer at all (offline) is not remembered, so it is retried on the next send.
+     */
+    private val unserved = mutableSetOf<Int>()
+    private var unservedFor: Pair<List<Int>?, Long>? = null
+
     override fun send(
         peerAci: String,
         content: Content,
@@ -100,14 +138,95 @@ class MessageSender(
         }
         val plaintext = ContentCodec.encode(content)
         if (devices(peerAci).isEmpty()) fetchBundles(peerAci, ALL_DEVICES)?.let { return fail(it) }
+        val result = deliver(peerAci, plaintext, timestamp, call = content is Content.Call)
+        if (result != SendResult.Sent) return fail(result)
+        logger?.info(TAG, "send_ok")
+        syncToOwnDevices(peerAci, content, timestamp)
+        return result
+    }
+
+    /**
+     * Encrypts [plaintext] for every sessioned device of [aci] and posts it, with the one 409/410 retry. [call] tags
+     * every envelope [EnvelopeType.CALL] (MSGR-8.2-ANDROID); a sentSync batch never is one.
+     */
+    private fun deliver(
+        aci: String,
+        plaintext: ByteArray,
+        timestamp: Long,
+        call: Boolean = false,
+    ): SendResult {
         var result: SendResult = SendFailure.InvalidResponse
         for (attempt in 0..MAX_RETRIES) {
-            val outcome = attempt(peerAci, plaintext, timestamp, content is Content.Call)
+            val outcome = attempt(aci, plaintext, timestamp, call)
             result = outcome.result
             if (outcome.retry == null || attempt == MAX_RETRIES) break
-            outcome.retry.invoke()?.let { return fail(it) }
+            outcome.retry.invoke()?.let { return it }
         }
-        return if (result == SendResult.Sent) result.also { logger?.info(TAG, "send_ok") } else fail(result)
+        return result
+    }
+
+    /**
+     * The sentSync batch (MSGR-7.2-ANDROID): [content], just delivered to [peerAci], wrapped for every own device
+     * except this one. Does nothing without [selfSync], for a kind that is not synced, or with no other own device.
+     */
+    private fun syncToOwnDevices(
+        peerAci: String,
+        content: Content,
+        timestamp: Long,
+    ) {
+        val sync = selfSync ?: return
+        if (!isSynced(content) || peerAci == sync.ownAci) return
+        val listed = sync.ownDevices()
+        val siblings = listed?.filter { it != sync.ownDeviceId }?.distinct().orEmpty()
+        if (siblings.isEmpty()) return
+        val failures = sessionSiblings(sync.ownAci, listed to sync.listGeneration(), siblings)
+        val wrapped = Content.SentSync(peerAci, timestamp, ContentCodec.encodeJson(content))
+        val result =
+            if (devices(sync.ownAci).isEmpty()) {
+                failures.firstOrNull() ?: SendFailure.InvalidResponse
+            } else {
+                deliver(sync.ownAci, ContentCodec.encode(wrapped), timestamp)
+            }
+        // A sibling skipped as unserved is still a sibling that did not get this message.
+        if (result == SendResult.Sent && failures.isEmpty() && unserved.isEmpty()) {
+            logger?.info(TAG, "self_sync_ok")
+        } else {
+            logger?.warn(TAG, "self_sync_failed")
+        }
+    }
+
+    /**
+     * Builds a session with each of [siblings] (all in [listing]) that has none, from GET /keys/{[ownAci]}/{id}, and
+     * returns why the fetches that failed did. A sibling already in [unserved] for this same [listing] is skipped
+     * (MSGR-11.31); every sibling still without a session afterwards is remembered there, except one whose fetch got
+     * no answer at all.
+     */
+    private fun sessionSiblings(
+        ownAci: String,
+        listing: Pair<List<Int>?, Long>,
+        siblings: List<Int>,
+    ): List<SendFailure> {
+        if (listing != unservedFor) {
+            unservedFor = listing
+            unserved.clear()
+        }
+        val sessioned = devices(ownAci).toSet()
+        val unsessioned = siblings.filterNot { it in sessioned }
+        val offline = mutableSetOf<Int>()
+        // One sibling whose bundle cannot be fetched must not block the sync to every other sibling.
+        val failures =
+            unsessioned.filterNot { it in unserved }.mapNotNull { id ->
+                fetchBundles(ownAci, "$id").also { if (it == SendFailure.NetworkUnavailable) offline += id }
+            }
+        unserved.clear()
+        unserved += unsessioned.toSet() - devices(ownAci).toSet() - offline
+        return failures
+    }
+
+    /** The kinds a linked device must see as sent: never receipts, typing, or a sentSync (which would loop). */
+    private fun isSynced(content: Content): Boolean = when (content) {
+        is Content.Text, is Content.Reaction, is Content.Edit, is Content.Pin, is Content.TimerUpdate -> true
+        else -> false
     }
 
     /**
@@ -155,11 +274,16 @@ class MessageSender(
         }
     }
 
-    /** The peer's devices with a session that can encrypt: device 1 plus every sub-device, archived ones excluded. */
+    /**
+     * The peer's devices with a session that can encrypt: device 1 plus every sub-device, archived ones excluded —
+     * and, for this account's own aci, never this device itself (MSGR-7.2-ANDROID).
+     */
     private fun devices(peerAci: String): List<Int> = (listOf(PRIMARY_DEVICE_ID) + store.getSubDeviceSessions(peerAci))
         .distinct()
         .sorted()
+        .filterNot { device -> selfSync?.let { peerAci == it.ownAci && device == it.ownDeviceId } == true }
         .filter { store.loadSession(SignalProtocolAddress(peerAci, it))?.hasSenderChain() == true }
+        .filter { device -> isOwnIdentity(peerAci, store.getIdentity(SignalProtocolAddress(peerAci, device))) }
 
     private fun encrypt(
         address: SignalProtocolAddress,
@@ -200,6 +324,10 @@ class MessageSender(
         val bundles = parse<KeyBundleResponse>(response) ?: return SendFailure.InvalidResponse
         return try {
             val identity = IdentityKey(unb64(bundles.identityKey))
+            if (!isOwnIdentity(peerAci, identity)) {
+                logger?.warn(TAG, "own_device_identity_mismatch")
+                return SendFailure.UntrustedIdentity
+            }
             bundles.devices.forEach { served ->
                 SessionBuilder(store, SignalProtocolAddress(peerAci, served.deviceId)).process(bundle(identity, served))
             }
@@ -212,6 +340,20 @@ class MessageSender(
             // Not base64, or a Kyber key of the wrong length (kyberPublicKeyFromWire).
             SendFailure.InvalidResponse
         }
+    }
+
+    /**
+     * False when [aci] is this account's own (MSGR-7.2-ANDROID) and [identity] is not this device's identity key:
+     * linking gives every device of an account the same identity key pair, so a genuine sibling always presents it,
+     * and a relay-served device id with any other key would otherwise receive every sentSync copy (TOFU trusts a
+     * first-seen address).
+     */
+    private fun isOwnIdentity(
+        aci: String,
+        identity: IdentityKey?,
+    ): Boolean {
+        val sync = selfSync ?: return true
+        return aci != sync.ownAci || identity == store.identityKeyPair.publicKey
     }
 
     private fun bundle(

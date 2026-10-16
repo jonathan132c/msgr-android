@@ -474,6 +474,12 @@ class MessageReceiver(
                 EnvelopeType.CALL -> preKeyMessageOrNull(bytes)
                 else -> null
             }
+        // MSGR-7.2-ANDROID: every linked device shares this account's identity key, so an own-aci
+        // PreKeySignalMessage (prekey or call envelope) under any other key is a forged sibling — refused before
+        // libsignal stores a session or identity.
+        if (preKey != null && address.name == selfAci && preKey.identityKey != protocol.identityKeyPair.publicKey) {
+            return Decrypted.Failed(DecryptFailure.UntrustedIdentity)
+        }
         val plaintext = if (preKey != null) cipher.decrypt(preKey) else cipher.decrypt(SignalMessage(bytes))
         Decrypted.Bytes(plaintext)
     } catch (_: IllegalArgumentException) {

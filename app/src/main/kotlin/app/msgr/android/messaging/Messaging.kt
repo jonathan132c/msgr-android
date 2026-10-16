@@ -34,6 +34,7 @@ import app.msgr.core.messaging.MessageStore
 import app.msgr.core.messaging.MessagingPrefs
 import app.msgr.core.messaging.Outbox
 import app.msgr.core.messaging.ReceiveResult
+import app.msgr.core.messaging.SelfSync
 import app.msgr.core.messaging.SendResult
 import app.msgr.core.messaging.SettingsMessagingPrefs
 import app.msgr.core.messaging.TypingSender
@@ -110,7 +111,7 @@ object Messaging {
         val db = withContext(MsgrDb.dispatcher) { MsgrDb.get(app) }
         return building.withLock {
             runtime?.takeIf { it.db === db && it.selfAci == self.aci }
-                ?: build(app, db, self.aci).also {
+                ?: build(app, db, self.aci, self.deviceId).also {
                     runtime?.close()
                     runtime = it
                     // MSGR-5.2-ANDROID: the expiry job runs while a runtime lives, however it was first asked for.
@@ -127,6 +128,7 @@ object Messaging {
         app: Context,
         db: MsgrDb,
         selfAci: String,
+        selfDeviceId: Int,
     ): MessagingRuntime {
         val credentials = DeviceCredentialStore.get(app)
         MsgrHttp.setAuthHeaderSupplier { credentials.load()?.basicAuthHeader() }
@@ -144,7 +146,11 @@ object Messaging {
         val settingsScope = settingsScope()
         val settings = SettingsMessagingPrefs.follow(db.privacy, settingsScope)
         val clock: () -> Long = System::currentTimeMillis
-        val sender = MessageSender(protocol, MsgrHttp, MsgrLogger, blockedPeers(messages))
+        // MSGR-7.2-ANDROID: own linked devices get a sentSync copy of each sent message (LinkedDevices' list); a
+        // sibling serving no keys is asked again once per GET /devices, not on every send (MSGR-11.31).
+        val linked = LinkedDevices.ownDevices
+        val selfSync = SelfSync(selfAci, selfDeviceId, linked::deviceIds, linked::generation)
+        val sender = MessageSender(protocol, MsgrHttp, MsgrLogger, blockedPeers(messages), selfSync)
         val typing = TypingState(clock).also { it.onChange = { typingChanges.update { v -> v + 1 } } }
         val profiles = profileRuntime(app, db, selfAci, clock)
         val receiver =

@@ -12,12 +12,14 @@ import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.ui.call.CallActions
 import app.msgr.android.ui.call.CallPhase
+import app.msgr.android.ui.call.CallTags
 import app.msgr.android.ui.call.CallUiState
 import app.msgr.android.ui.call.SecureCallScreen
 import app.msgr.android.ui.theme.MsgrTheme
@@ -131,6 +133,18 @@ class CallScreenTest {
         compose.onNodeWithContentDescription("Turn camera off").assertTouchSize()
         compose.onNode(hasText("Mara · speaking")).assertIsDisplayed()
         compose.onNode(hasText("muted")).assertIsDisplayed()
+    }
+
+    @Test
+    fun pictureInPictureShowsOnlyThePeersTile() {
+        var state by mutableStateOf(connected)
+        compose.setContent { MsgrTheme { SecureCallScreen(state, actions) } }
+        compose.onNodeWithTag(CallTags.SELF_TILE).assertIsDisplayed()
+
+        state = connected.copy(compact = true)
+
+        compose.onNodeWithTag(CallTags.REMOTE_TILE).assertIsDisplayed()
+        compose.onNodeWithTag(CallTags.SELF_TILE).assertDoesNotExist()
     }
 
     @Test

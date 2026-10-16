@@ -47,20 +47,23 @@ internal fun CallTiles(
             initialsColor = MsgrColors.callRemoteInitials,
             modifier = Modifier.fillMaxSize().testTag(CallTags.REMOTE_TILE),
         )
-        Tile(
-            initials = state.selfInitials.ifBlank { stringResource(R.string.call_self) },
-            speaking = state.localSpeaking,
-            label = selfLabel(state),
-            video = localVideo.takeIf { state.cameraOn },
-            background = MsgrColors.surface2,
-            initialsColor = MsgrColors.text,
-            modifier =
-            Modifier
-                .align(Alignment.BottomEnd)
-                .padding(MsgrDimens.callSelfTileInset)
-                .size(MsgrDimens.callSelfTileWidth, MsgrDimens.callSelfTileHeight)
-                .testTag(CallTags.SELF_TILE),
-        )
+        // Picture-in-picture shows only the peer: the fixed-size self tile would cover most of so small a window.
+        if (!state.compact) {
+            Tile(
+                initials = state.selfInitials.ifBlank { stringResource(R.string.call_self) },
+                speaking = state.localSpeaking,
+                label = selfLabel(state),
+                video = localVideo.takeIf { state.cameraOn },
+                background = MsgrColors.surface2,
+                initialsColor = MsgrColors.text,
+                modifier =
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(MsgrDimens.callSelfTileInset)
+                    .size(MsgrDimens.callSelfTileWidth, MsgrDimens.callSelfTileHeight)
+                    .testTag(CallTags.SELF_TILE),
+            )
+        }
     }
 }
 

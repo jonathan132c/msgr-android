@@ -121,6 +121,10 @@ class CallRuntime internal constructor(
         video: Boolean,
     ): Boolean {
         if (machine.snapshot.value.inProgress) return false
+        // A fresh view naming this callee, as ring() does: nothing of the last call (its peer, mute, relay, camera)
+        // shows on "Calling…" while TURN and the offer are fetched and made.
+        view.value = CallView(machine.snapshot.value, cameraOn = video)
+        view.update { it.copy(peerTitle = title(peerAci), selfName = selfName()) }
         val config =
             when (val result = iceConfig()) {
                 is IceConfigResult.Ready -> result.config

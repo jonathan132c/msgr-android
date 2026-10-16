@@ -42,6 +42,10 @@ import java.util.UUID
  * MSGR-2.5-SERVER's block list too (MSGR-5.6-ANDROID): PUT and DELETE /accounts/blocks/{aci} (204, idempotent) and
  * GET /accounts/blocks `{blocks}`, per caller account. Like the other routes it only records and answers; it does not
  * drop a blocked sender's batches, so a test can still deliver one to prove the client drops it.
+ *
+ * MSGR-7.1-SERVER's device list too (MSGR-7.2-ANDROID): GET /devices lists the caller account's registered devices.
+ * A PUT /messages to the caller's OWN aci leaves the calling device out of the expected set, as the server does, so a
+ * sentSync batch addresses every own device except the sender.
  */
 // detekt ReturnCount: each route handler refuses with an early HTTP answer, as the server's handlers do.
 @Suppress("ReturnCount")
@@ -234,6 +238,7 @@ class FakeRelay {
             request.method == HttpMethod.PUT && parts.size == 2 && parts[0] == "messages" ->
                 scriptedPuts.removeFirstOrNull()?.invoke() ?: submit(callerAci, callerDevice, parts[1], request)
             request.method == HttpMethod.GET && request.path == "/messages" -> page(callerAci, callerDevice)
+            request.method == HttpMethod.GET && request.path == "/devices" -> listDevices(callerAci)
             request.method == HttpMethod.DELETE && parts.size == 2 && parts[0] == "messages" ->
                 deleteEnvelope(callerAci, callerDevice, parts[1])
             parts.size == 3 && parts[0] == "accounts" && parts[1] == "blocks" ->
@@ -319,6 +324,17 @@ class FakeRelay {
                 )
         }
         return HttpResponse(200, "{}")
+    }
+
+    /** GET /devices (MSGR-7.1-SERVER's shape): every registered device of [aci], by id. */
+    private fun listDevices(aci: String): HttpResponse {
+        val rows =
+            devices.keys
+                .filter { it.first == aci }
+                .map { it.second }
+                .sorted()
+                .joinToString(",") { """{"deviceId":$it,"name":null,"created":0,"lastSeen":0}""" }
+        return HttpResponse(200, """{"devices":[$rows]}""")
     }
 
     private fun page(
@@ -462,7 +478,8 @@ class Party(
     val messages = InMemoryMessageStore()
     val http: HttpTransport = relay.transport(aci, deviceId)
     val blobs: BlobTransport = relay.blobTransport(aci, deviceId)
-    val sender = MessageSender(protocol, http, logger) { messages.findDirectConversation(it)?.blocked == true }
+    val sender =
+        MessageSender(protocol, http, logger, isBlocked = { messages.findDirectConversation(it)?.blocked == true })
     val typing = TypingState(clock)
 
     /** Which conversation is on screen; none unless a test says so. */

@@ -236,8 +236,10 @@ internal fun NavGraphBuilder.settingsDestinations(navController: NavHostControll
             onOpenBlockedUsers = { navController.navigate(MsgrRoutes.SETTINGS_BLOCKED) },
             onOpenDefaultTimer = { navController.navigate(MsgrRoutes.SETTINGS_DEFAULT_TIMER) },
             onOpenBackups = { navController.navigate(MsgrRoutes.SETTINGS_BACKUPS) },
+            onOpenLinkedDevices = { navController.navigate(MsgrRoutes.SETTINGS_LINKED_DEVICES) },
         )
     }
+    linkedDevicesDestinations(navController)
     // MSGR-9.2-ANDROID: "Back to privacy" pops back to the Privacy screen, like the system Back.
     composable(MsgrRoutes.SETTINGS_BACKUPS) {
         BackupsRoute(onBack = { navController.popBackStack() })

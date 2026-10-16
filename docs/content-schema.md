@@ -175,7 +175,8 @@ archiveKey or any plaintext.
    - `{"t":"conversation","id","kind":"direct|group|self","peerAci"?,"groupId"?,"title","pinned","muted","timerSeconds"}`
    - `{"t":"message","conversationId","senderAci","timestamp","body"?,"quote"?,"status","expireTimerSeconds"?,
      "attachments"?}` — `quote` is the content document's `{timestamp, authorAci, text}`, `attachments` its pointer
-     array; a voice note carries no `body` (its pointer's `duration` is the length); `status` is
+     array; a quote whose original (same conversation, `timestamp` + `authorAci`) is not itself an archived message
+     — excluded above, deleted or expired — keeps `timestamp` and `authorAci` with `"text":""`; a voice note carries no `body` (its pointer's `duration` is the length); `status` is
      `sending|sent|delivered|read|failed`.
    - `{"t":"reaction","conversationId","targetTimestamp","targetAuthorAci","authorAci","emoji"}`
    - `{"t":"pin","conversationId","targetTimestamp","targetAuthorAci"}` — pins in pin order, oldest first.

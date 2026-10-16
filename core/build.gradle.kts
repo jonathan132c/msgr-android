@@ -75,6 +75,11 @@ tasks.test {
     val safetyNumber = rootProject.file("docs/safety-number.md")
     inputs.file(safetyNumber)
     systemProperty("msgr.safetyNumber", safetyNumber.path)
+    // ProvisioningVectorsTest (MSGR-7.2-ANDROID) checks the device-linking vector in docs/provisioning.md, the contract
+    // iOS and the new-device side reproduce; an input for the same reason.
+    val provisioning = rootProject.file("docs/provisioning.md")
+    inputs.file(provisioning)
+    systemProperty("msgr.provisioning", provisioning.path)
 }
 
 // Coverage includes every compiled production class, including classes no test loads.

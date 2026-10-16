@@ -3,7 +3,9 @@ package app.msgr.core.backup
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.content.AttachmentPointer
+import app.msgr.core.content.Quote
 import app.msgr.core.messaging.AttachmentState
+import app.msgr.core.messaging.ExpiryRules
 import app.msgr.core.messaging.InMemoryMessageStore
 import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageRow
@@ -12,11 +14,14 @@ import app.msgr.core.messaging.StoredAttachment
 import app.msgr.core.registration.HttpMethod
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.zip.GZIPInputStream
 
 /** The secure-backup client over [FakeBackupServer] (MSGR-9.2-ANDROID): tier limits, media dedup, restore. */
 class BackupClientTest {
@@ -176,6 +181,50 @@ class BackupClientTest {
     }
 
     @Test
+    fun `free and paid uploads keep a quoting message but none of an excluded original's quoted text`() {
+        val store = seeded()
+        val timer =
+            ExpiryRules.outgoing(MessageRow("timer", CONVERSATION, SELF, T0 + 50, body = "$SECRET hour"), HOUR_SECONDS)
+        check(store.insertMessage(timer.copy(status = MessageStatus.Sent), incoming = false))
+        val once = StoredAttachment(0, pointer("once-1").copy(viewOnce = true), AttachmentState.Pending)
+        val viewOnce =
+            MessageRow("once", CONVERSATION, PEER, T0 + 51, kind = MessageKind.ViewOnce, attachments = listOf(once))
+        check(store.insertMessage(viewOnce.copy(status = MessageStatus.Read), incoming = true))
+        val quotes =
+            listOf(
+                Quote(T0 + 50, SELF, "$SECRET hour"),
+                Quote(T0 + 51, PEER, "$SECRET once"),
+                Quote(T0 - 1, PEER, "$SECRET gone"),
+                Quote(T0, PEER, "hello 0"),
+            )
+        quotes.forEachIndexed { i, quote ->
+            val row = MessageRow("q$i", CONVERSATION, SELF, T0 + 60 + i, body = "reply $i", quote = quote)
+            check(store.insertMessage(row.copy(status = MessageStatus.Sent), incoming = false))
+        }
+        val client = client()
+        check(client.register() is BackupResult.Success)
+
+        listOf(BackupTier.Free, BackupTier.Paid).forEach { tier ->
+            check(client.setTier(tier) is BackupResult.Success) { "setTier $tier" }
+            val result = client.backUp(FakeBackupServer.Inline(store), tier)
+            assertTrue(result is BackupResult.Success, "$tier backup $result")
+            val sealed = checkNotNull(server.archiveOf(keys)) { "no $tier archive stored" }
+            val opened = BackupArchive().open(sealed.size.toLong(), { ByteArrayInputStream(sealed) }, keys.archiveKey)
+            val plaintext = checkNotNull(opened) { "the $tier archive did not open" }
+            val text = String(GZIPInputStream(ByteArrayInputStream(plaintext)).readBytes(), Charsets.UTF_8)
+            val records = checkNotNull(BackupArchive().decode(plaintext)) { "the $tier archive did not parse" }
+
+            assertFalse(text.contains(SECRET), "the $tier archive holds excluded quoted text")
+            val quoted = records.filterIsInstance<BackupRecord.Message>().associate { it.timestamp to it.quote }
+            val expected =
+                quotes.mapIndexed { i, quote ->
+                    T0 + 60 + i to if (i == quotes.lastIndex) quote else quote.copy(text = "")
+                }
+            assertEquals(expected.toMap(), quoted.filterKeys { it >= T0 + 60 }, "$tier quoting messages")
+        }
+    }
+
+    @Test
     fun `delete calls DELETE backups and a backup already gone counts as deleted`() {
         val client = client()
         check(client.register() is BackupResult.Success)
@@ -213,5 +262,7 @@ class BackupClientTest {
         const val CONVERSATION = "conv-ana"
         const val SELF = "00000000-0000-4000-8000-00000000000a"
         const val PEER = "00000000-0000-4000-8000-00000000000b"
+        const val HOUR_SECONDS = 3_600
+        const val SECRET = "short-lived"
     }
 }

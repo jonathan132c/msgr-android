@@ -92,7 +92,9 @@ class SelfSync(
  * Multi-device (MSGR-7.2-ANDROID, with [selfSync]): after a text, reaction, edit, pin or timer update reached the
  * peer, the same document is wrapped as `{"v":1,"kind":"sentSync","destinationAci","timestamp","content"}` and sent as
  * ONE more batch, PUT /messages/{ownAci}, to every own device except this one — sessions with a sibling that has none
- * are built from GET /keys/{ownAci}/{deviceId}, and the batch gets the same 409/410 repair-and-retry-once. Receipts,
+ * are built from GET /keys/{ownAci}/{deviceId}, and the batch gets the same 409/410 repair-and-retry-once. A bundle
+ * served for the own aci (either path) must carry this device's own identity key — every linked device shares it — or
+ * no session is built and the sync fails as [SendFailure.UntrustedIdentity]. Receipts,
  * typing and sentSyncs themselves are never synced; neither is anything when the account has no other device. A failed
  * sync is logged and does not change the peer's [SendResult]: the message did reach the peer.
  *
@@ -254,6 +256,10 @@ class MessageSender(
         val bundles = parse<KeyBundleResponse>(response) ?: return SendFailure.InvalidResponse
         return try {
             val identity = IdentityKey(unb64(bundles.identityKey))
+            if (!isOwnIdentity(peerAci, identity)) {
+                logger?.warn(TAG, "own_device_identity_mismatch")
+                return SendFailure.UntrustedIdentity
+            }
             bundles.devices.forEach { served ->
                 SessionBuilder(store, SignalProtocolAddress(peerAci, served.deviceId)).process(bundle(identity, served))
             }
@@ -266,6 +272,20 @@ class MessageSender(
             // Not base64, or a Kyber key of the wrong length (kyberPublicKeyFromWire).
             SendFailure.InvalidResponse
         }
+    }
+
+    /**
+     * False when [aci] is this account's own (MSGR-7.2-ANDROID) and [identity] is not this device's identity key:
+     * linking gives every device of an account the same identity key pair, so a genuine sibling always presents it,
+     * and a relay-served device id with any other key would otherwise receive every sentSync copy (TOFU trusts a
+     * first-seen address).
+     */
+    private fun isOwnIdentity(
+        aci: String,
+        identity: IdentityKey,
+    ): Boolean {
+        val sync = selfSync ?: return true
+        return aci != sync.ownAci || identity == store.identityKeyPair.publicKey
     }
 
     private fun bundle(

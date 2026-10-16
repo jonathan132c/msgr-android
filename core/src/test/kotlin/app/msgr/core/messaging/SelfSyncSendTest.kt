@@ -132,6 +132,41 @@ class SelfSyncSendTest {
         assertTrue("msgr.send self_sync_failed" in logger.lines, "log: ${logger.lines}")
     }
 
+    @Test
+    fun `an own-aci device listed by GET devices whose identity key is not this account's gets no sentSync`() {
+        // A relay that lists an extra own-aci device and serves its own identity key for it.
+        Party(OWN, relay, clock, deviceId = 3, identity = IdentityKeyPair.generate())
+        ownDevices.refresh()
+        relay.calls.clear()
+
+        val result = sender.send(MARA, Content.Text(now, "secret"), now)
+
+        assertEquals(SendResult.Sent, result, "send result")
+        assertEquals(emptyList<SubmitMessagesRequest>(), relay.putsFrom(OWN, OWN), "self batches: ${calls()}")
+        assertEquals(emptyList<IncomingEnvelope>(), relay.pending(OWN, 3), "the impostor device's mailbox")
+        assertEquals(null, phone.protocol.loadSession(SignalProtocolAddress(OWN, 3)), "session with the impostor")
+        assertTrue("msgr.send self_sync_failed" in logger.lines, "log: ${logger.lines}")
+    }
+
+    @Test
+    fun `a 409 missingDevices own-aci device whose identity key is not this account's gets no sentSync`() {
+        Party(OWN, relay, clock, deviceId = 2, identity = ownIdentity)
+        ownDevices.refresh()
+        assertEquals(SendResult.Sent, sender.send(MARA, Content.Text(now, "first"), now), "first send")
+        // The relay now adds device 3 (not in the cached device list) and answers the sync batch with a 409 for it.
+        Party(OWN, relay, clock, deviceId = 3, identity = IdentityKeyPair.generate())
+        relay.drain(OWN, 2)
+        now += 1_000
+        relay.calls.clear()
+
+        val result = sender.send(MARA, Content.Text(now, "second"), now)
+
+        assertEquals(SendResult.Sent, result, "send result")
+        assertEquals(emptyList<IncomingEnvelope>(), relay.pending(OWN, 3), "the impostor device's mailbox")
+        assertEquals(null, phone.protocol.loadSession(SignalProtocolAddress(OWN, 3)), "session with the impostor")
+        assertTrue("msgr.send self_sync_failed" in logger.lines, "log: ${logger.lines}")
+    }
+
     private companion object {
         const val T0 = 1_700_000_000_000L
         const val OWN = "00000000-0000-4000-8000-0000000000c1"

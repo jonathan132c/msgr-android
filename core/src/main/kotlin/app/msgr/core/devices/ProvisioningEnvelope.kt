@@ -24,19 +24,35 @@ import javax.crypto.spec.SecretKeySpec
  * This is the one deliberate exception to "identity keys never leave Keystore-backed storage": the key pair exists here
  * in memory only, for the length of one link, sealed to the new device before anything is sent. toString prints
  * nothing of it, and nothing in this package logs.
+ *
+ * [close] zeroes this object's copy (MSGR-11.31); [DeviceLinker] closes it once the plaintext is built, and
+ * [ProvisioningEnvelope.plaintext] zeroes the copy it reads. What no ByteArray fill can reach stays until collected:
+ * the base64 String inside the plaintext's JSON text, and libsignal's own IdentityKeyPair object the caller read.
  */
 class ProvisioningSecrets(
     val aci: String,
     identityKeyPair: ByteArray,
     val linkCode: String,
     val profileKey: ProfileKey? = null,
-) {
+) : AutoCloseable {
     private val keyPair = identityKeyPair.copyOf()
 
-    /** A copy of the serialized identity key pair. */
+    /** A copy of the serialized identity key pair; the reader zeroes it. */
     val identityKeyPair: ByteArray get() = keyPair.copyOf()
 
+    /** Zeroes the held key pair; idempotent. */
+    override fun close() {
+        keyPair.fill(0)
+    }
+
+    /** True once every byte of the held key pair is zero — what the MSGR-11.31 tests check, without exposing it. */
+    internal fun isZeroed(): Boolean = keyPair.all { it == ZERO }
+
     override fun toString(): String = "ProvisioningSecrets(profileKey=${profileKey != null})"
+
+    private companion object {
+        const val ZERO: Byte = 0
+    }
 }
 
 /**
@@ -93,14 +109,21 @@ object ProvisioningEnvelope {
     private const val TAG_BITS = TAG_BYTES * 8
     private val random = SecureRandom()
 
-    /** The contract's plaintext for [secrets], as UTF-8 bytes. */
-    fun plaintext(secrets: ProvisioningSecrets): ByteArray = buildJsonObject {
-        put("v", VERSION)
-        put("aci", secrets.aci)
-        put("identityKeyPair", b64(secrets.identityKeyPair))
-        put("linkCode", secrets.linkCode)
-        secrets.profileKey?.let { put("profileKey", it.toBase64()) }
-    }.toString().toByteArray(Charsets.UTF_8)
+    /** The contract's plaintext for [secrets], as UTF-8 bytes; the key-pair copy it reads is zeroed (MSGR-11.31). */
+    fun plaintext(secrets: ProvisioningSecrets): ByteArray {
+        val keyPair = secrets.identityKeyPair
+        return try {
+            buildJsonObject {
+                put("v", VERSION)
+                put("aci", secrets.aci)
+                put("identityKeyPair", b64(keyPair))
+                put("linkCode", secrets.linkCode)
+                secrets.profileKey?.let { put("profileKey", it.toBase64()) }
+            }.toString().toByteArray(Charsets.UTF_8)
+        } finally {
+            keyPair.fill(0)
+        }
+    }
 
     /**
      * Seals [plaintext] to the new device's 33-byte [newDevicePublicKey] with [ephemeral] and [nonce] (fresh random

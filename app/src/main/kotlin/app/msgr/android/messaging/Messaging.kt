@@ -145,8 +145,10 @@ object Messaging {
         val settingsScope = settingsScope()
         val settings = SettingsMessagingPrefs.follow(db.privacy, settingsScope)
         val clock: () -> Long = System::currentTimeMillis
-        // MSGR-7.2-ANDROID: own linked devices get a sentSync copy of each sent message (LinkedDevices' list).
-        val selfSync = SelfSync(selfAci, selfDeviceId, LinkedDevices.ownDevices::deviceIds)
+        // MSGR-7.2-ANDROID: own linked devices get a sentSync copy of each sent message (LinkedDevices' list); a
+        // sibling serving no keys is asked again once per GET /devices, not on every send (MSGR-11.31).
+        val linked = LinkedDevices.ownDevices
+        val selfSync = SelfSync(selfAci, selfDeviceId, linked::deviceIds, linked::generation)
         val sender = MessageSender(protocol, MsgrHttp, MsgrLogger, blockedPeers(messages), selfSync)
         val typing = TypingState(clock).also { it.onChange = { typingChanges.update { v -> v + 1 } } }
         val profiles = profileRuntime(app, db, selfAci, clock)

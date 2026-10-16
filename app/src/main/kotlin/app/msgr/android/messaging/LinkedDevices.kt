@@ -29,8 +29,8 @@ import kotlinx.coroutines.withContext
  * Every call first builds the messaging runtime ([Messaging.get]), which installs the device credential on MsgrHttp;
  * without a credential nothing is sent and the call returns null. HTTP runs on IO. [link] reads the identity key pair
  * from msgr.db's protocol store on its single-writer dispatcher (MsgrDb.withStore) and the profile key through the
- * profile store's hop; the pair lives only in [AccountSecrets] for the length of that one link and never reaches the
- * Logger.
+ * profile store's hop; the pair lives only in [AccountSecrets] for the length of that one link, is zeroed when it ends
+ * (MSGR-11.31), and never reaches the Logger.
  */
 object LinkedDevices {
     private const val TAG = "msgr.devices"
@@ -85,21 +85,31 @@ object LinkedDevices {
 
     /**
      * Links the device [target] names (POST /devices/link-code, then PUT /provisioning/{address}); the list is
-     * re-read after a success. Null without a credential.
+     * re-read after a success, and the device it added shows [name] (the confirm screen's "Device name", a local
+     * label — the envelope carries no name; MSGR-11.31) until the server lists one for it. Null without a credential.
      */
     // detekt InjectDispatcher: the blocking HTTP leg belongs on IO.
     @Suppress("InjectDispatcher")
     suspend fun link(
         context: Context,
         target: ProvisioningTarget,
+        name: String,
     ): LinkResult? {
         val runtime = Messaging.get(context) ?: return null
         val identityKeyPair = runtime.db.withStore { it.getIdentityKeyPair().serialize() }
-        val profileKey = Messaging.storeWork { runtime.profiles.store.selfProfileKey() }
-        val secrets = AccountSecrets(runtime.selfAci, identityKeyPair, profileKey)
-        identityKeyPair.fill(0)
-        val result = withContext(Dispatchers.IO) { DeviceLinker(client, MsgrLogger).link(target, secrets) }
-        if (result == LinkResult.Linked) withContext(Dispatchers.IO) { ownDevices.refresh() }
+        // MSGR-11.31: every ByteArray copy of the key pair is zeroed in a finally — the serialized buffer once
+        // AccountSecrets holds its own copy (or the profile read failed), and AccountSecrets' copy when the link is
+        // over, whichever way it ends. libsignal's IdentityKeyPair object and the base64 text in the sealed JSON are
+        // not ByteArrays and stay until collected.
+        val secrets =
+            try {
+                val profileKey = Messaging.storeWork { runtime.profiles.store.selfProfileKey() }
+                AccountSecrets(runtime.selfAci, identityKeyPair, profileKey)
+            } finally {
+                identityKeyPair.fill(0)
+            }
+        val result = secrets.use { withContext(Dispatchers.IO) { DeviceLinker(client, MsgrLogger).link(target, it) } }
+        if (result == LinkResult.Linked) withContext(Dispatchers.IO) { ownDevices.refreshAfterLink(name) }
         return result
     }
 }

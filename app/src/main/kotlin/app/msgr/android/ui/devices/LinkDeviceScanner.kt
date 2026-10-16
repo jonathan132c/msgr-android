@@ -1,8 +1,12 @@
 package app.msgr.android.ui.devices
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
@@ -12,7 +16,9 @@ import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -41,6 +48,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import app.msgr.android.R
 import app.msgr.android.log.MsgrLogger
+import app.msgr.android.ui.backups.PrimaryButton
+import app.msgr.android.ui.backups.SecondaryButton
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
@@ -61,8 +70,9 @@ import java.util.concurrent.Executors
  * The route depends only on [onScanned], so tests inject payloads without a camera.
  *
  * Asks for CAMERA at first use when it is not granted (the same runtime ask as the safety-number scan); refused, it
- * explains why the camera is needed. The grant is re-read on every resume of [lifecycleOwner], so allowing it in
- * Settings and coming back opens the camera; a camera that cannot be bound shows an error, not a blank viewfinder.
+ * explains why the camera is needed and offers "Allow camera" and "Open Settings" ([LinkCameraExplanation],
+ * MSGR-11.31). The grant is re-read on every resume of [lifecycleOwner], so allowing it in Settings and coming back
+ * opens the camera; a camera that cannot be bound shows an error with "Try again", not a blank viewfinder.
  */
 @Composable
 fun LinkDeviceScanner(
@@ -94,8 +104,69 @@ fun LinkDeviceScanner(
     }
     when {
         granted -> CameraPreview(lifecycleOwner, onScanned, modifier)
-        refused -> Explanation(R.string.link_camera_rationale, LinkedDevicesTags.CAMERA_DENIED, modifier)
+        refused ->
+            LinkCameraExplanation(
+                problem = CameraProblem.Denied,
+                onGrant = { launcher.launch(Manifest.permission.CAMERA) },
+                onOpenSettings = { context.openAppSettings() },
+                modifier = modifier,
+            )
         else -> Unit // the permission dialog is up
+    }
+}
+
+/** Why the viewfinder is not showing (MSGR-11.31): the CAMERA grant was refused, or the camera could not be bound. */
+enum class CameraProblem {
+    Denied,
+    Unavailable,
+}
+
+/**
+ * The scanner's place when there is no viewfinder (MSGR-11.31): the reason, and a way out — for [CameraProblem.Denied]
+ * "Allow camera" ([onGrant], the runtime ask again) and "Open Settings" ([onOpenSettings], the app's details page; the
+ * grant is re-read on return), for [CameraProblem.Unavailable] "Try again" ([onRetry], a fresh bind). Pure, so a test
+ * drives it without a camera.
+ */
+@Composable
+fun LinkCameraExplanation(
+    problem: CameraProblem,
+    modifier: Modifier = Modifier,
+    onGrant: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onRetry: () -> Unit = {},
+) {
+    val (text, tag) =
+        when (problem) {
+            CameraProblem.Denied -> R.string.link_camera_rationale to LinkedDevicesTags.CAMERA_DENIED
+            CameraProblem.Unavailable -> R.string.link_camera_unavailable to LinkedDevicesTags.CAMERA_FAILED
+        }
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(MsgrDimens.settingsRowGap),
+    ) {
+        Explanation(text, tag)
+        when (problem) {
+            CameraProblem.Denied -> {
+                PrimaryButton(
+                    label = stringResource(R.string.link_camera_allow),
+                    enabled = true,
+                    onClick = onGrant,
+                    tag = LinkedDevicesTags.CAMERA_ALLOW,
+                )
+                SecondaryButton(
+                    label = stringResource(R.string.link_camera_settings),
+                    onClick = onOpenSettings,
+                    modifier = Modifier.fillMaxWidth().testTag(LinkedDevicesTags.CAMERA_SETTINGS),
+                )
+            }
+            CameraProblem.Unavailable ->
+                PrimaryButton(
+                    label = stringResource(R.string.link_camera_retry),
+                    enabled = true,
+                    onClick = onRetry,
+                    tag = LinkedDevicesTags.CAMERA_RETRY,
+                )
+        }
     }
 }
 
@@ -103,13 +174,12 @@ fun LinkDeviceScanner(
 private fun Explanation(
     @StringRes text: Int,
     tag: String,
-    modifier: Modifier,
 ) {
     Text(
         text = stringResource(text),
         style = MsgrTypography.body,
         color = MsgrColors.muted,
-        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag(tag),
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag(tag),
     )
 }
 
@@ -123,13 +193,22 @@ private fun CameraPreview(
     val currentOnScanned by rememberUpdatedState(onScanned)
     val previewView = remember { PreviewView(context) }
     var failed by remember { mutableStateOf(false) }
-    DisposableEffect(lifecycleOwner) {
+    // MSGR-11.31: "Try again" bumps the attempt, which closes the failed session and binds a fresh one.
+    var attempt by remember { mutableIntStateOf(0) }
+    DisposableEffect(lifecycleOwner, attempt) {
         val session = LinkScanSession(context, previewView, { failed = true }) { currentOnScanned(it) }
         session.bind(lifecycleOwner)
         onDispose { session.close() }
     }
     if (failed) {
-        Explanation(R.string.link_camera_unavailable, LinkedDevicesTags.CAMERA_FAILED, modifier)
+        LinkCameraExplanation(
+            problem = CameraProblem.Unavailable,
+            onRetry = {
+                failed = false
+                attempt += 1
+            },
+            modifier = modifier,
+        )
         return
     }
     val description = stringResource(R.string.link_scanner)
@@ -231,6 +310,19 @@ private class LinkScanSession(
 
     private companion object {
         const val TAG = "msgr.devices"
+    }
+}
+
+/** This app's system details page, where a refused CAMERA can be allowed; the scanner re-reads the grant on resume. */
+private fun Context.openAppSettings() {
+    val intent =
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        // A device without a Settings app: the rationale and "Allow camera" stay on screen.
+        MsgrLogger.warn("msgr.devices", "camera_settings_unavailable")
     }
 }
 

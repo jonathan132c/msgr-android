@@ -23,6 +23,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Settings → Privacy → Linked devices (MSGR-7.2-ANDROID AC5) over a TLS MockWebServer playing msgr-server's device
@@ -94,5 +95,52 @@ class LinkedDevicesScreenTest {
         compose.onNode(heading("Linked devices 5 of 5")).assertExists()
         compose.onNode(hasTestTag(LinkedDevicesTags.LINK)).assertIsNotEnabled()
         compose.onNode(hasText("Limit reached")).assertExists()
+    }
+
+    /** Records "Try again" taps (MSGR-11.31); every other action is a no-op. */
+    private class RetryActions : LinkedDevicesActions {
+        val retries = AtomicInteger()
+
+        override fun onBack() = Unit
+
+        override fun onUnlink(device: LinkedDevice) = Unit
+
+        override fun onLink() = Unit
+
+        override fun onRetry() {
+            retries.incrementAndGet()
+        }
+    }
+
+    @Test
+    fun whileTheFirstListLoadsTheScreenShowsASpinnerNoCountAndWhyLinkIsDisabled() {
+        compose.setContent {
+            MsgrTheme { LinkedDevicesScreen(LinkedDevicesUiState(devices = null, now = 0), RetryActions()) }
+        }
+
+        compose.onNode(hasTestTag(LinkedDevicesTags.LOADING)).assertExists()
+        compose.onNode(heading("Linked devices")).assertExists()
+        compose.onAllNodes(hasText("1 of 5", substring = true)).assertCountEquals(0)
+        compose.onAllNodes(hasTestTag(LinkedDevicesTags.LOAD_FAILED)).assertCountEquals(0)
+        compose.onNode(hasTestTag(LinkedDevicesTags.LINK)).assertIsNotEnabled()
+        val reason = hasText("once your devices have loaded", substring = true)
+        compose.onNode(hasTestTag(LinkedDevicesTags.LINK_REASON) and reason).assertExists()
+    }
+
+    @Test
+    fun aFailedFirstLoadSaysSoAndTryAgainAsksForTheListAgain() {
+        val actions = RetryActions()
+        val state = LinkedDevicesUiState(devices = null, now = 0, notice = "unused", loadFailed = true)
+        compose.setContent { MsgrTheme { LinkedDevicesScreen(state, actions) } }
+
+        compose.onNode(hasTestTag(LinkedDevicesTags.LOAD_FAILED)).assertExists()
+        compose.onNode(hasText("Could not load your devices", substring = true)).assertExists()
+        compose.onAllNodes(hasTestTag(LinkedDevicesTags.LOADING)).assertCountEquals(0)
+        compose.onAllNodes(hasTestTag(LinkedDevicesTags.NOTICE)).assertCountEquals(0)
+        compose.onNode(hasTestTag(LinkedDevicesTags.LINK)).assertIsNotEnabled()
+        compose.onNode(hasTestTag(LinkedDevicesTags.RETRY)).assertHeightIsAtLeast(44.dp).performClick()
+
+        compose.waitUntil(ASYNC_TIMEOUT_MS) { actions.retries.get() == 1 }
+        assertEquals("retries", 1, actions.retries.get())
     }
 }

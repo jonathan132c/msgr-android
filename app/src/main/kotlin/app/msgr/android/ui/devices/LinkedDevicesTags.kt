@@ -10,6 +10,12 @@ object LinkedDevicesTags {
     const val UNLINK_CONFIRM = "devices.unlink.confirm"
     const val UNLINK_CANCEL = "devices.unlink.cancel"
 
+    // MSGR-11.31: the list's loading and failed-to-load states, and why "Link a device" is disabled.
+    const val LOADING = "devices.loading"
+    const val LOAD_FAILED = "devices.load.failed"
+    const val RETRY = "devices.retry"
+    const val LINK_REASON = "devices.link.reason"
+
     /** Device [id]'s row. */
     fun row(id: Int): String = "devices.row.$id"
 
@@ -23,6 +29,11 @@ object LinkedDevicesTags {
     const val SCAN_NOTICE = "link.scan.notice"
     const val CAMERA_DENIED = "link.camera.denied"
     const val CAMERA_FAILED = "link.camera.failed"
+
+    // MSGR-11.31: the ways out of a refused or unavailable camera.
+    const val CAMERA_ALLOW = "link.camera.allow"
+    const val CAMERA_SETTINGS = "link.camera.settings"
+    const val CAMERA_RETRY = "link.camera.retry"
     const val CONFIRM_ROOT = "link.confirm.root"
     const val DEVICE_NAME = "link.confirm.name"
     const val CONFIRM = "link.confirm"

@@ -27,6 +27,7 @@ import app.msgr.android.R
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.core.devices.LinkedDevice
 import app.msgr.core.settings.FindByNumber
 import app.msgr.core.settings.NumberVisibility
 import app.msgr.core.settings.PrivacySettings
@@ -94,9 +95,6 @@ data class PrivacyExtras(
     /** How many accounts are blocked (MSGR-5.6-ANDROID), the Blocked users row's value. */
     val blockedCount: Int = 0,
 )
-
-/** The Linked devices row's denominator: the account's device limit. */
-private const val MAX_LINKED_DEVICES = 5
 
 /**
  * Settings → Privacy, per the Privacy artboard (MSGR-3.8-ANDROID). Pure: renders [state] and [extras] and reports taps
@@ -295,7 +293,7 @@ private fun AccountSection(
     )
     ValueRow(
         label = stringResource(R.string.privacy_linked_devices),
-        value = stringResource(R.string.privacy_linked_devices_value, extras.linkedDevices, MAX_LINKED_DEVICES),
+        value = stringResource(R.string.privacy_linked_devices_value, extras.linkedDevices, LinkedDevice.MAX_DEVICES),
         chevron = true,
         onClick = actions::onLinkedDevices,
         modifier = Modifier.testTag(PrivacyTags.LINKED_DEVICES),

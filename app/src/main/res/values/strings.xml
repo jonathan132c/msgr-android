@@ -240,6 +240,11 @@
     <string name="devices_load_failed">Could not load your devices. Check your connection and try again.</string>
     <string name="devices_link">Link a device</string>
     <string name="devices_limit_reached">Limit reached</string>
+    <!-- MSGR-11.31: before the first GET /devices answers, and when it failed with no list to show. -->
+    <string name="devices_title_unknown">Linked devices</string>
+    <string name="devices_loading">Loading your devices</string>
+    <string name="devices_retry">Try again</string>
+    <string name="devices_link_needs_list">You can link a device once your devices have loaded.</string>
     <string name="link_scan_title">Link a device</string>
     <string name="link_scan_back">Back to linked devices</string>
     <string name="link_scan_hint">Scan the code shown on your tablet or computer.</string>
@@ -247,6 +252,10 @@
     <string name="link_scan_invalid">That is not a msgr link code. Scan the code shown on the new device.</string>
     <string name="link_camera_rationale">The camera is needed to scan the code shown on the new device.</string>
     <string name="link_camera_unavailable">The camera could not be started.</string>
+    <!-- MSGR-11.31: the ways out of a refused or unavailable camera. -->
+    <string name="link_camera_allow">Allow camera</string>
+    <string name="link_camera_settings">Open Settings</string>
+    <string name="link_camera_retry">Try again</string>
     <string name="link_confirm_title">Link this device?</string>
     <string name="link_confirm_body">It will receive your identity key and profile key, encrypted so only it can read them, and will see every message you send from now on.</string>
     <string name="link_device_name">Device name</string>

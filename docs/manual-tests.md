@@ -375,7 +375,7 @@ QR the camera sees, the FLAG_SECURE confirm screen, the link code, the provision
 provisioning socket, and the list refresh that follows — which no unit or instrumented test can drive end to end. The
 unit tests pin the contract against fakes (`ProvisioningQrTest`, `ProvisioningEnvelopeTest`,
 `ProvisioningVectorsTest` reading `docs/provisioning.md`, `DeviceLinkFlowTest`, `SelfSyncSendTest`); the
-instrumented ones pin the screens (`LinkedDevicesScreenTest`, `LinkDeviceFlowTest`).
+instrumented ones pin the screens (`LinkedDevicesScreenTest`, `LinkDeviceFlowTest`, `LinkCameraExplanationTest`).
 
 Preconditions:
 
@@ -391,7 +391,9 @@ Actions:
 
 1. Settings → Privacy. Note the **Linked devices** row's value. Tap it: the screen reads "Linked devices 1 of 5", one
    row marked "This phone" with no Unlink.
-2. Tap **Link a device**. Allow the camera when asked (first use only).
+2. Tap **Link a device**. **Deny** the camera when asked (first use only): the scanner explains why and shows
+   **Allow camera** and **Open Settings** (MSGR-11.31). Tap **Open Settings**, allow Camera there, press **Back**: the
+   viewfinder opens without leaving the screen. (Alternatively tap **Allow camera** and allow it in the prompt.)
 3. Point the camera at the non-link QR.
 4. Point the camera at the new device's QR. On the confirm screen, try a screenshot; keep the name "New device" and tap
    **Link this device**.

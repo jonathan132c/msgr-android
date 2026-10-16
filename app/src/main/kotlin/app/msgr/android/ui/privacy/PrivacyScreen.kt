@@ -75,6 +75,9 @@ interface PrivacyActions {
 
     /** The Secure backups row tapped: opens Settings → Privacy → Secure backups (MSGR-9.2-ANDROID). */
     fun onBackups() = Unit
+
+    /** The Linked devices row tapped: opens Settings → Privacy → Linked devices (MSGR-7.2-ANDROID). */
+    fun onLinkedDevices() = Unit
 }
 
 /** The live data the Privacy screen shows besides the settings themselves. */
@@ -101,8 +104,8 @@ private const val MAX_LINKED_DEVICES = 5
  * Username screen (MSGR-3.9-ANDROID) and shows the confirmed username or "None"; Blocked users (MSGR-5.6-ANDROID)
  * opens the list of blocked accounts; Default timer opens the Timer screen for new chats (MSGR-5.2-ANDROID); Secure
  * backups (MSGR-9.2-ANDROID) reads "On · last <date>" or "Off" and opens the Backups screen. Linked devices
- * (MSGR-7.2-ANDROID) is still value-only. The rows scroll; a notice is pinned below them, outside
- * the scroll, so it is always visible however far the rows are scrolled (MSGR-11.15-ANDROID).
+ * (MSGR-7.2-ANDROID) reads "N of 5" and opens the Linked devices screen. The rows scroll; a notice is pinned below
+ * them, outside the scroll, so it is always visible however far the rows are scrolled (MSGR-11.15-ANDROID).
  */
 @Composable
 fun PrivacyScreen(
@@ -293,6 +296,8 @@ private fun AccountSection(
     ValueRow(
         label = stringResource(R.string.privacy_linked_devices),
         value = stringResource(R.string.privacy_linked_devices_value, extras.linkedDevices, MAX_LINKED_DEVICES),
+        chevron = true,
+        onClick = actions::onLinkedDevices,
         modifier = Modifier.testTag(PrivacyTags.LINKED_DEVICES),
     )
     val lastBackup = extras.lastBackupLabel

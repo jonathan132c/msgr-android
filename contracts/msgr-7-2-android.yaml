@@ -1,0 +1,85 @@
+# MSGR-7.2-ANDROID — linked devices: what this client sends to and reads from msgr-server's device and provisioning
+# routes (MSGR-7.1-SERVER, checked against src/devices/routes.ts and src/provisioning/routes.ts), the device-linking QR
+# and provisioning envelope (shared with MSGR-7.3-IOS and the new-device side MSGR-10.1-XREPO; construction and vector
+# in docs/provisioning.md), and the sentSync document sent to this account's own devices (docs/content-schema.md).
+# Implementations: core/.../devices/ (ProvisioningQr, ProvisioningEnvelope, DevicesClient, DeviceLinker) and
+# core/.../messaging/MessageSender.kt (SelfSync).
+#
+# link-qr: msgr://link?address=<[A-Za-z0-9_-]{1,128}>&key=<unpadded base64url of 33 bytes: 0x05 + X25519 key>; any
+#   other scheme or host, a path, a missing or repeated parameter, or another key is refused before anything is sent.
+# device-list-response: GET /v1/devices (primary only) → {devices: [{deviceId, name (string|null), created, lastSeen}]}
+#   with created / lastSeen in epoch ms; device 1 is the primary ("This phone").
+# device-unlink: DELETE /v1/devices/{deviceId}, authenticated, NO body; 204. Device 1 is refused before any request.
+# link-code-request: POST /v1/devices/link-code, authenticated, body "{}" → {linkCode}; 409 = five devices
+#   (LimitReached: no provisioning call follows).
+# provisioning-put: PUT /v1/provisioning/{address}, authenticated, body {ephemeralPublicKey (base64, 33 bytes), nonce
+#   (base64, 12 bytes), ciphertext (base64 of AES-256-GCM ciphertext || 16-byte tag)}, at most 16 KiB; 204, 404 = the
+#   provisioning socket is gone.
+# provisioning-plaintext: the sealed UTF-8 JSON {v: 1, aci, identityKeyPair (base64 of IdentityKeyPair.serialize()),
+#   linkCode, profileKey? (base64 of 32 bytes, omitted when none)} — never a phone number.
+# content-document-sent-sync: {v, kind: "sentSync", destinationAci, timestamp, content (the original document, as a
+#   nested object)} sent in PUT /v1/messages/{ownAci} to every own device except the sender after a text, reaction,
+#   edit, pin or timerUpdate reached the peer; never for receipts, typing or a sentSync.
+key: MSGR-7.2-ANDROID
+
+exposes:
+  - name: link-qr
+    type: mock
+    spec:
+      fields: [address, key]
+      wire:
+        address: {name: address, nullable: false, optional: false}
+        key: {name: key, nullable: false, optional: false}
+  - name: device-list-response
+    type: mock
+    spec:
+      fields: [devices, deviceId, name, created, lastSeen]
+      wire:
+        devices: {name: devices, nullable: false, optional: false}
+        deviceId: {name: deviceId, nullable: false, optional: false}
+        name: {name: name, nullable: true, optional: false}
+        created: {name: created, nullable: false, optional: false}
+        lastSeen: {name: lastSeen, nullable: false, optional: false}
+  - name: device-unlink
+    type: mock
+    spec:
+      fields: [deviceId]
+      wire:
+        deviceId: {name: deviceId, nullable: false, optional: false}
+  - name: link-code-response
+    type: mock
+    spec:
+      fields: [linkCode]
+      wire:
+        linkCode: {name: linkCode, nullable: false, optional: false}
+  - name: provisioning-put
+    type: mock
+    spec:
+      fields: [ephemeralPublicKey, nonce, ciphertext]
+      wire:
+        ephemeralPublicKey: {name: ephemeralPublicKey, nullable: false, optional: false}
+        nonce: {name: nonce, nullable: false, optional: false}
+        ciphertext: {name: ciphertext, nullable: false, optional: false}
+  - name: provisioning-plaintext
+    type: mock
+    spec:
+      fields: [v, aci, identityKeyPair, linkCode, profileKey]
+      wire:
+        v: {name: v, nullable: false, optional: false}
+        aci: {name: aci, nullable: false, optional: false}
+        identityKeyPair: {name: identityKeyPair, nullable: false, optional: false}
+        linkCode: {name: linkCode, nullable: false, optional: false}
+        profileKey: {name: profileKey, nullable: false, optional: true}
+  - name: content-document-sent-sync
+    type: mock
+    spec:
+      fields: [v, kind, destinationAci, timestamp, content]
+      wire:
+        v: {name: v, nullable: false, optional: false}
+        kind: {name: kind, nullable: false, optional: false}
+        destinationAci: {name: destinationAci, nullable: false, optional: false}
+        timestamp: {name: timestamp, nullable: false, optional: false}
+        content: {name: content, nullable: false, optional: false}
+
+# MSGR-7.1-SERVER publishes no contract record yet (shapes checked against msgr-server src/devices/routes.ts and
+# src/provisioning/routes.ts), so nothing is declared as a dependency.

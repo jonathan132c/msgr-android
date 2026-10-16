@@ -20,6 +20,7 @@ object LinkedDevicesTags {
     const val SCAN_BACK = "link.scan.back"
     const val SCANNER = "link.scanner"
     const val SCAN_INVALID = "link.scan.invalid"
+    const val SCAN_NOTICE = "link.scan.notice"
     const val CAMERA_DENIED = "link.camera.denied"
     const val CAMERA_FAILED = "link.camera.failed"
     const val CONFIRM_ROOT = "link.confirm.root"

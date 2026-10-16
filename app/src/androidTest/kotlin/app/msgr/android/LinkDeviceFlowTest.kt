@@ -44,7 +44,8 @@ class LinkDeviceFlowTest {
 
     private val fakeScanner: @Composable ((String) -> Unit) -> Unit = { callback -> onScanned.set(callback) }
 
-    private fun showRoute(answer: LinkResult) {
+    /** Shows the route; the n-th link call answers `answers[n]` (the last answer repeats). */
+    private fun showRoute(vararg answers: LinkResult?) {
         compose.setContent {
             MsgrTheme {
                 LinkDeviceRoute(
@@ -54,13 +55,16 @@ class LinkDeviceFlowTest {
                     scanner = fakeScanner,
                     link = { _, target ->
                         linked += target
-                        answer
+                        answers[minOf(linked.size - 1, answers.lastIndex)]
                     },
                 )
             }
         }
         compose.waitUntil(ASYNC_TIMEOUT_MS) { onScanned.get() != null }
     }
+
+    private fun linkCode(address: String, key: ByteArray): String = "msgr://link?address=$address&key=" +
+        Base64.getUrlEncoder().withoutPadding().encodeToString(key)
 
     private fun scan(text: String) {
         compose.runOnUiThread { onScanned.get().invoke(text) }
@@ -102,5 +106,30 @@ class LinkDeviceFlowTest {
         compose.onNode(hasTestTag(LinkedDevicesTags.CONFIRM)).performClick()
 
         compose.awaitNode(hasText("You already have 5 devices"))
+    }
+
+    @Test
+    fun aFailedLinkReturnsToTheScannerAndTheRetryLinksTheFreshCode() {
+        showRoute(null, LinkResult.Linked)
+        scan(code)
+        compose.awaitNode(hasTestTag(LinkedDevicesTags.CONFIRM))
+
+        compose.onNode(hasTestTag(LinkedDevicesTags.CONFIRM)).performClick()
+
+        compose.awaitNode(hasTestTag(LinkedDevicesTags.SCAN_ROOT))
+        compose.awaitNode(hasTestTag(LinkedDevicesTags.SCAN_NOTICE) and hasText("fresh code", substring = true))
+        compose.onNode(hasTestTag(LinkedDevicesTags.CONFIRM_ROOT)).assertDoesNotExist()
+
+        val freshKey = ECKeyPair.generate().publicKey.serialize()
+        scan(linkCode("fresh456", freshKey))
+        compose.awaitNode(hasTestTag(LinkedDevicesTags.CONFIRM))
+        compose.onNode(hasTestTag(LinkedDevicesTags.CONFIRM)).performClick()
+
+        compose.waitUntil(ASYNC_TIMEOUT_MS) { linked.size == 2 }
+        assertEquals(
+            "linked targets",
+            listOf(ProvisioningTarget("abc123", newDeviceKey), ProvisioningTarget("fresh456", freshKey)),
+            linked.toList(),
+        )
     }
 }

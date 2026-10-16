@@ -38,11 +38,15 @@ import app.msgr.android.ui.theme.MsgrTypography
 // The link flow's two pure screens (MSGR-7.2-ANDROID): the scanner page and the confirm page. LinkDeviceRoute owns
 // the state; these only render it, so instrumented tests drive them without a camera or a network.
 
-/** "Link a device": the viewfinder [scanner] slot, a hint, and — after a code that is not a link code — why. */
+/**
+ * "Link a device": the viewfinder [scanner] slot, a hint, a [notice] after a failed link (asking for a fresh code), and
+ * — after a code that is not a link code — why.
+ */
 @Composable
 fun LinkDeviceScanScreen(
     invalid: Boolean,
     onBack: () -> Unit,
+    notice: String? = null,
     scanner: @Composable () -> Unit,
 ) {
     Column(
@@ -59,6 +63,17 @@ fun LinkDeviceScanScreen(
         ) {
             Text(stringResource(R.string.link_scan_hint), style = MsgrTypography.body, color = MsgrColors.muted)
             scanner()
+            notice?.let {
+                Text(
+                    text = it,
+                    style = MsgrTypography.caption,
+                    color = MsgrColors.warn,
+                    modifier =
+                    Modifier
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                        .testTag(LinkedDevicesTags.SCAN_NOTICE),
+                )
+            }
             if (invalid) {
                 Text(
                     text = stringResource(R.string.link_scan_invalid),

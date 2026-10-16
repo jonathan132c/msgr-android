@@ -24,8 +24,9 @@ import kotlinx.coroutines.launch
  * Privacy → Linked devices → "Link a device" (MSGR-7.2-ANDROID): the scanner, then — on a code [ProvisioningQr] accepts
  * — the confirm screen under [SecureWindow] (FLAG_SECURE). "Link this device" runs [link] (POST /devices/link-code,
  * then PUT /provisioning/{address} with the envelope); success calls [onLinked], a 409 shows "You already have 5
- * devices", any other failure asks for a fresh code. The scanned target stays in this composition's memory only — never
- * in a route argument, never logged.
+ * devices", any other failure returns to the viewfinder and asks for a fresh code (the old target is dropped, so a
+ * retry never re-sends to it). The scanned target stays in this composition's memory only — never in a route argument,
+ * never logged.
  *
  * The device name defaults to "New device" and is the user's label for the confirmation; the contract's envelope has no
  * name field, so the list shows the name the new device itself registers with (PUT /devices/link).
@@ -51,12 +52,15 @@ fun LinkDeviceRoute(
     val scope = rememberCoroutineScope()
     val scanned = target
     if (scanned == null) {
-        LinkDeviceScanScreen(invalid = invalid, onBack = onBack) {
+        LinkDeviceScanScreen(invalid = invalid, notice = notice?.let { stringResource(it) }, onBack = onBack) {
             scanner { text ->
                 // Only the first link code counts; anything else keeps the viewfinder open and says why.
                 if (target == null) {
                     when (val result = ProvisioningQr.parse(text)) {
-                        is ProvisioningQrResult.Parsed -> target = result.target
+                        is ProvisioningQrResult.Parsed -> {
+                            notice = null
+                            target = result.target
+                        }
                         ProvisioningQrResult.Invalid -> invalid = true
                     }
                 }
@@ -77,7 +81,13 @@ fun LinkDeviceRoute(
                         when (result) {
                             LinkResult.Linked -> onLinked()
                             LinkResult.LimitReached -> notice = R.string.link_limit_reached
-                            else -> notice = R.string.link_failed
+                            // A fresh code carries a new address and key, so a retry must rescan: back to the
+                            // viewfinder, which shows the notice until the next scan.
+                            else -> {
+                                notice = R.string.link_failed
+                                invalid = false
+                                target = null
+                            }
                         }
                     }
                 }

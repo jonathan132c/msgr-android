@@ -11,6 +11,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.signal.libsignal.protocol.IdentityKeyPair
@@ -122,6 +123,55 @@ class DeviceLinkFlowTest {
         val logged = logger.lines.joinToString("\n")
         assertEquals(listOf("msgr.devices link_provisioned"), logger.lines, "log lines")
         listOf("abc123", CODE, ACI).forEach { assertFalse(logged.contains(it), "the log carries $it: $logged") }
+    }
+
+    @Test
+    fun `closing AccountSecrets after a link zeroes its copy of the key pair and refuses another use`() {
+        val transport =
+            RecordingTransport(
+                mapOf(
+                    "POST /devices/link-code" to { HttpResponse(200, """{"linkCode":"$CODE"}""") },
+                    "PUT /provisioning/abc123" to { HttpResponse(204, "") },
+                ),
+            )
+        val buffer = identity.serialize()
+        val held = AccountSecrets(ACI, buffer, null)
+        buffer.fill(0)
+
+        val result = held.use { DeviceLinker(DefaultDevicesClient(transport)).link(target, it) }
+
+        assertEquals(LinkResult.Linked, result, "result")
+        assertTrue(held.isZeroed(), "AccountSecrets still holds a non-zero key pair after close")
+        val refused = assertThrows(IllegalStateException::class.java) { held.withLinkCode(CODE) }
+        assertEquals("AccountSecrets used after close", refused.message, "refusal")
+    }
+
+    @Test
+    fun `the caller's own buffer zeroed after construction leaves the held copy intact until close`() {
+        val buffer = identity.serialize()
+        val held = AccountSecrets(ACI, buffer, null)
+        buffer.fill(0)
+
+        assertFalse(held.isZeroed(), "AccountSecrets shares the caller's buffer instead of copying it")
+        val document = held.withLinkCode(CODE).use { String(ProvisioningEnvelope.plaintext(it), Charsets.UTF_8) }
+        val keyPair = Json.parseToJsonElement(document).jsonObject["identityKeyPair"]?.jsonPrimitive?.content
+        assertArrayEquals(identity.serialize(), Base64.getDecoder().decode(keyPair), "identityKeyPair in the plaintext")
+        held.close()
+        assertTrue(held.isZeroed(), "AccountSecrets still holds a non-zero key pair after close")
+    }
+
+    @Test
+    fun `ProvisioningSecrets close zeroes its copy, and building the plaintext does not consume it`() {
+        val provisioning = ProvisioningSecrets(ACI, identity.serialize(), CODE)
+
+        ProvisioningEnvelope.plaintext(provisioning)
+
+        assertFalse(provisioning.isZeroed(), "plaintext() zeroed the secrets' own copy, not just its read copy")
+        assertArrayEquals(identity.serialize(), provisioning.identityKeyPair, "key pair after plaintext()")
+        provisioning.close()
+        assertTrue(provisioning.isZeroed(), "ProvisioningSecrets still holds a non-zero key pair after close")
+        val after = provisioning.identityKeyPair
+        assertTrue(after.all { it == 0.toByte() }, "key pair read after close: ${after.toList()}")
     }
 
     private companion object {

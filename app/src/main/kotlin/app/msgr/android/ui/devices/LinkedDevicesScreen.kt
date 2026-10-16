@@ -57,14 +57,21 @@ interface LinkedDevicesActions {
 
     /** "Link a device": opens the scanner. */
     fun onLink()
+
+    /** "Try again" after GET /devices failed with no list to show (MSGR-11.31). */
+    fun onRetry() = Unit
 }
 
-/** What the Linked devices screen shows: [devices] (null while the first GET /devices runs) as of [now]. */
+/**
+ * What the Linked devices screen shows: [devices] (null while the first GET /devices runs) as of [now]. [loadFailed]
+ * (MSGR-11.31) is true once that GET failed; with no cached list the screen says so and offers "Try again".
+ */
 data class LinkedDevicesUiState(
     val devices: List<LinkedDevice>?,
     val now: Long,
     val notice: String? = null,
     val busy: Boolean = false,
+    val loadFailed: Boolean = false,
 )
 
 /**
@@ -72,6 +79,9 @@ data class LinkedDevicesUiState(
  * so an instrumented test drives it without a network. The heading reads "Linked devices N of 5"; each row shows the
  * device's name, "Linked <date>" and "Last seen <relative>"; the primary row is marked "This phone" and has no action,
  * every other row has Unlink, which asks first. "Link a device" is disabled with "Limit reached" at five devices.
+ *
+ * With no list yet (MSGR-11.31) the heading reads just "Linked devices": a progress indicator while the first GET
+ * /devices runs, or — once it failed — why, with "Try again"; "Link a device" stays disabled and says why.
  */
 @Composable
 fun LinkedDevicesScreen(
@@ -88,11 +98,18 @@ fun LinkedDevicesScreen(
             .background(MsgrColors.background)
             .testTag(LinkedDevicesTags.ROOT),
     ) {
-        DevicesHeader(count = devices?.let(DeviceListFormat::count) ?: 1, onBack = actions::onBack)
-        state.notice?.let { Notice(it) }
-        LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            items(devices.orEmpty(), key = { it.id }) { device ->
-                DeviceRow(device, state.now, enabled = !state.busy, onUnlink = { confirming = device })
+        DevicesHeader(count = devices?.let(DeviceListFormat::count), onBack = actions::onBack)
+        if (devices != null) state.notice?.let { Notice(it) }
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            when {
+                devices != null ->
+                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        items(devices, key = { it.id }) { device ->
+                            DeviceRow(device, state.now, enabled = !state.busy, onUnlink = { confirming = device })
+                        }
+                    }
+                state.loadFailed -> LoadFailed(onRetry = actions::onRetry)
+                else -> Loading()
             }
         }
         LinkButton(devices = devices, busy = state.busy, onLink = actions::onLink)
@@ -109,9 +126,10 @@ fun LinkedDevicesScreen(
     }
 }
 
+/** "Linked devices N of 5", or just "Linked devices" while no list is known ([count] null, MSGR-11.31). */
 @Composable
 private fun DevicesHeader(
-    count: Int,
+    count: Int?,
     onBack: () -> Unit,
 ) {
     Row(
@@ -139,7 +157,12 @@ private fun DevicesHeader(
             )
         }
         Text(
-            text = stringResource(R.string.devices_title, count, LinkedDevice.MAX_DEVICES),
+            text =
+            if (count == null) {
+                stringResource(R.string.devices_title_unknown)
+            } else {
+                stringResource(R.string.devices_title, count, LinkedDevice.MAX_DEVICES)
+            },
             style = MsgrTypography.screenTitle,
             color = MsgrColors.text,
             modifier = Modifier.semantics { heading() }.testTag(LinkedDevicesTags.TITLE),
@@ -219,7 +242,10 @@ private fun DeviceRow(
     }
 }
 
-/** "Link a device", disabled with "Limit reached" under it at five devices (and while the list loads). */
+/**
+ * "Link a device", disabled with "Limit reached" under it at five devices, and while no list is known with why
+ * (MSGR-11.31): the limit cannot be checked yet.
+ */
 @Composable
 private fun LinkButton(
     devices: List<LinkedDevice>?,
@@ -227,6 +253,12 @@ private fun LinkButton(
     onLink: () -> Unit,
 ) {
     val atLimit = devices != null && !DeviceListFormat.canLinkMore(devices)
+    val reason =
+        when {
+            devices == null -> R.string.devices_link_needs_list
+            atLimit -> R.string.devices_limit_reached
+            else -> null
+        }
     Column(
         modifier =
         Modifier
@@ -240,12 +272,12 @@ private fun LinkButton(
             onClick = onLink,
             tag = LinkedDevicesTags.LINK,
         )
-        if (atLimit) {
+        reason?.let {
             Text(
-                text = stringResource(R.string.devices_limit_reached),
+                text = stringResource(it),
                 style = MsgrTypography.caption,
                 color = MsgrColors.muted,
-                modifier = Modifier.padding(top = MsgrDimens.rowCaptionGap),
+                modifier = Modifier.padding(top = MsgrDimens.rowCaptionGap).testTag(LinkedDevicesTags.LINK_REASON),
             )
         }
     }

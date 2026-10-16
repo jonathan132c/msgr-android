@@ -7,7 +7,9 @@ import app.msgr.core.content.TypingAction
 import app.msgr.core.devices.DefaultDevicesClient
 import app.msgr.core.devices.OwnDevices
 import app.msgr.core.registration.HttpMethod
+import app.msgr.core.registration.HttpRequest
 import app.msgr.core.registration.HttpResponse
+import app.msgr.core.registration.HttpTransport
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -16,6 +18,7 @@ import org.signal.libsignal.protocol.SessionCipher
 import org.signal.libsignal.protocol.SignalProtocolAddress
 import org.signal.libsignal.protocol.message.PreKeySignalMessage
 import org.signal.libsignal.protocol.message.SignalMessage
+import java.io.IOException
 import java.util.Base64
 
 /**
@@ -34,7 +37,12 @@ class SelfSyncSendTest {
     private val logger = RecordingLogger()
     private val ownDevices = OwnDevices(DefaultDevicesClient(phone.http))
     private val sender =
-        MessageSender(phone.protocol, phone.http, logger, selfSync = SelfSync(OWN, 1, ownDevices::deviceIds))
+        MessageSender(
+            phone.protocol,
+            phone.http,
+            logger,
+            selfSync = SelfSync(OWN, 1, ownDevices::deviceIds, ownDevices::generation),
+        )
 
     private fun calls(): List<String> = relay.calls.filter { it.callerAci == OWN }.map { "${it.method} ${it.path}" }
 
@@ -240,6 +248,92 @@ class SelfSyncSendTest {
         val sync = decryptOnDevice2(tablet, relay.drain(OWN, 2).single())
         assertEquals(ContentCodec.encodeJson(second), (sync as? Content.SentSync)?.content, "device 2 got $sync")
         assertTrue("msgr.send self_sync_failed" in logger.lines, "the failed sibling is logged: ${logger.lines}")
+    }
+
+    /**
+     * Device 2 sessioned, then device 4 listed by GET /devices but serving no keys (GET /keys/{ownAci}/4 is 404), and
+     * one send that asks for device 4's bundle and remembers it as unserved (MSGR-11.31).
+     */
+    private fun sendOnceWithUnservedDevice4(): Party {
+        val tablet = Party(OWN, relay, clock, deviceId = 2, identity = ownIdentity)
+        ownDevices.refresh()
+        assertEquals(SendResult.Sent, sender.send(MARA, Content.Text(now, "first"), now), "first send")
+        relay.register(OWN, 4, STALE_REGISTRATION_ID)
+        ownDevices.refresh()
+        relay.unregister(OWN, 4)
+        now += 1_000
+        relay.calls.clear()
+        assertEquals(SendResult.Sent, sender.send(MARA, Content.Text(now, "second"), now), "second send")
+        val asked = calls().filter { it.startsWith("GET /keys/$OWN") }
+        assertEquals(listOf("GET /keys/$OWN/4"), asked, "own bundle fetches on the second send")
+        relay.drain(OWN, 2)
+        now += 1_000
+        relay.calls.clear()
+        return tablet
+    }
+
+    @Test
+    fun `a listed sibling that serves no keys is not asked again on the next send of the same listing`() {
+        val tablet = sendOnceWithUnservedDevice4()
+        val third = Content.Text(now, "third")
+
+        assertEquals(SendResult.Sent, sender.send(MARA, third, now), "third send")
+
+        val asked = calls().filter { it.startsWith("GET /keys/$OWN") }
+        assertEquals(emptyList<String>(), asked, "own bundle fetches on the third send: ${calls()}")
+        assertEquals(listOf(2), relay.putsFrom(OWN, OWN).single().messages.map { it.destinationDeviceId }, "sync")
+        val sync = decryptOnDevice2(tablet, relay.drain(OWN, 2).single())
+        assertEquals(ContentCodec.encodeJson(third), (sync as? Content.SentSync)?.content, "device 2 got $sync")
+        assertEquals(
+            "msgr.send self_sync_failed",
+            logger.lines.last(),
+            "the skipped sibling is logged: ${logger.lines}",
+        )
+    }
+
+    @Test
+    fun `after the next GET devices, even one listing the same ids, the sibling is asked again`() {
+        sendOnceWithUnservedDevice4()
+        // Device 4 finishes linking and uploads its keys; the next listing reads 1, 2, 4 again.
+        Party(OWN, relay, clock, deviceId = 4, identity = ownIdentity)
+        ownDevices.refresh()
+        relay.calls.clear()
+
+        assertEquals(SendResult.Sent, sender.send(MARA, Content.Text(now, "third"), now), "third send")
+
+        val asked = calls().filter { it.startsWith("GET /keys/$OWN") }
+        assertEquals(listOf("GET /keys/$OWN/4"), asked, "own bundle fetches after the new listing: ${calls()}")
+        val targeted = relay.putsFrom(OWN, OWN).single().messages.map { it.destinationDeviceId }.sorted()
+        assertEquals(listOf(2, 4), targeted, "sync envelope devices")
+        assertEquals(1, relay.pending(OWN, 4).size, "device 4's mailbox")
+    }
+
+    @Test
+    fun `a sibling whose bundle request got no answer at all is asked again on the next send`() {
+        Party(OWN, relay, clock, deviceId = 2, identity = ownIdentity)
+        Party(OWN, relay, clock, deviceId = 4, identity = ownIdentity)
+        ownDevices.refresh()
+        var device4Offline = true
+        val flaky =
+            object : HttpTransport {
+                override fun execute(request: HttpRequest): HttpResponse {
+                    if (device4Offline && request.path == "/keys/$OWN/4") throw IOException("offline")
+                    return phone.http.execute(request)
+                }
+            }
+        val selfSync = SelfSync(OWN, 1, ownDevices::deviceIds, ownDevices::generation)
+        val flakySender = MessageSender(phone.protocol, flaky, logger, selfSync = selfSync)
+        assertEquals(SendResult.Sent, flakySender.send(MARA, Content.Text(now, "first"), now), "first send")
+        device4Offline = false
+        now += 1_000
+        relay.calls.clear()
+
+        assertEquals(SendResult.Sent, flakySender.send(MARA, Content.Text(now, "second"), now), "second send")
+
+        val asked = calls().filter { it.startsWith("GET /keys/$OWN") }
+        assertEquals(listOf("GET /keys/$OWN/4"), asked, "own bundle fetches on the second send: ${calls()}")
+        val targeted = relay.putsFrom(OWN, OWN).single().messages.map { it.destinationDeviceId }.sorted()
+        assertEquals(listOf(2, 4), targeted, "sync envelope devices")
     }
 
     private companion object {

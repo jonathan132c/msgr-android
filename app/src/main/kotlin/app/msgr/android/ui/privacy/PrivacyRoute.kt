@@ -16,6 +16,7 @@ import app.msgr.android.net.MsgrHttp
 import app.msgr.android.privacy.AppLockController
 import app.msgr.android.ui.chatlist.rememberConversationDao
 import app.msgr.android.ui.nav.rememberPrivacySettings
+import app.msgr.core.devices.DeviceListFormat
 import app.msgr.core.discovery.DefaultDiscoveryClient
 import app.msgr.core.discovery.DiscoverabilityResult
 import app.msgr.core.discovery.DiscoverabilitySync
@@ -154,8 +155,9 @@ fun PrivacyRoute(
             busy = busy,
             ready = loaded != null,
             blockedCount = blockedCount,
-            // MSGR-7.2-ANDROID: the last GET /devices count (this phone alone until one arrives).
-            linkedDevices = linkedDevices?.size ?: 1,
+            // MSGR-7.2-ANDROID: the last GET /devices count (this phone alone until one arrives), by the same rule as
+            // the Linked devices title (MSGR-11.31).
+            linkedDevices = linkedDevices?.let(DeviceListFormat::count) ?: 1,
             backupsOn = state.backupsOn,
             lastBackupLabel = state.lastBackupAt?.let(::backupDate),
         ),

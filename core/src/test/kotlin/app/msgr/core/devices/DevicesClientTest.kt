@@ -107,6 +107,54 @@ class DevicesClientTest {
     }
 
     @Test
+    fun `the name typed when linking labels the one device the link added, until the server names it`() {
+        val before = """{"devices":[{"deviceId":1,"created":0,"lastSeen":0},{"deviceId":2,"created":0,"lastSeen":0}]}"""
+        val after =
+            """{"devices":[{"deviceId":1,"created":0,"lastSeen":0},{"deviceId":2,"created":0,"lastSeen":0},""" +
+                """{"deviceId":3,"created":0,"lastSeen":0}]}"""
+        val fake = Fake(HttpResponse(200, before))
+        val own = OwnDevices(DefaultDevicesClient(fake))
+        own.refresh()
+
+        fake.reply = HttpResponse(200, after)
+        own.refreshAfterLink("  Work laptop ")
+
+        val names = own.devices.value?.associate { it.id to it.name }
+        assertEquals(mapOf(1 to null, 2 to null, 3 to "Work laptop"), names, "after the link")
+        own.refresh()
+        assertEquals("Work laptop", own.devices.value?.single { it.id == 3 }?.name, "kept across a refresh")
+
+        fake.reply = HttpResponse(200, after.replace("""{"deviceId":3,""", """{"deviceId":3,"name":"Pixel","""))
+        own.refresh()
+        assertEquals("Pixel", own.devices.value?.single { it.id == 3 }?.name, "the server's name wins")
+
+        own.forget(3)
+        fake.reply = HttpResponse(200, after)
+        own.refresh()
+        assertNull(own.devices.value?.single { it.id == 3 }?.name, "an unlinked id loses its label")
+    }
+
+    @Test
+    fun `a blank name, or more than one new unnamed device, labels nothing`() {
+        val one = """{"devices":[{"deviceId":1,"created":0,"lastSeen":0}]}"""
+        val three =
+            """{"devices":[{"deviceId":1,"created":0,"lastSeen":0},{"deviceId":2,"created":0,"lastSeen":0},""" +
+                """{"deviceId":3,"created":0,"lastSeen":0}]}"""
+        val fake = Fake(HttpResponse(200, one))
+        val own = OwnDevices(DefaultDevicesClient(fake))
+        own.refresh()
+
+        fake.reply = HttpResponse(200, three)
+        own.refreshAfterLink("Tablet")
+        assertEquals(listOf(null, null, null), own.devices.value?.map { it.name }, "ambiguous")
+
+        val blank = OwnDevices(DefaultDevicesClient(Fake(HttpResponse(200, one))))
+        blank.refresh()
+        blank.refreshAfterLink("   ")
+        assertEquals(listOf<String?>(null), blank.devices.value?.map { it.name }, "blank")
+    }
+
+    @Test
     fun `OwnDevices never retries per read after a failed first fetch`() {
         val fake = Fake(HttpResponse(403, "{}"))
         val own = OwnDevices(DefaultDevicesClient(fake))

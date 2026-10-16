@@ -6,6 +6,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.ui.devices.LinkDeviceRoute
 import app.msgr.android.ui.devices.LinkedDevicesTags
@@ -27,7 +28,8 @@ import java.util.concurrent.atomic.AtomicReference
 /**
  * The link flow (MSGR-7.2-ANDROID) through the scanner seam — no camera: a code that is not a link code keeps the
  * viewfinder and says so; a valid one opens the confirm screen under FLAG_SECURE with the device-name field defaulting
- * to "New device"; "Link this device" links exactly the scanned target, and a 409 shows "You already have 5 devices".
+ * to "New device"; "Link this device" links exactly the scanned target with the typed name (MSGR-11.31), and a 409
+ * shows "You already have 5 devices".
  */
 @RunWith(AndroidJUnit4::class)
 class LinkDeviceFlowTest {
@@ -38,6 +40,7 @@ class LinkDeviceFlowTest {
 
     private val onScanned = AtomicReference<(String) -> Unit>()
     private val linked = CopyOnWriteArrayList<ProvisioningTarget>()
+    private val names = CopyOnWriteArrayList<String>()
     private val newDeviceKey = ECKeyPair.generate().publicKey.serialize()
     private val code =
         "msgr://link?address=abc123&key=" + Base64.getUrlEncoder().withoutPadding().encodeToString(newDeviceKey)
@@ -53,7 +56,8 @@ class LinkDeviceFlowTest {
                     onLinked = {},
                     lifecycleOwner = compose.activity,
                     scanner = fakeScanner,
-                    link = { _, target ->
+                    link = { _, target, name ->
+                        names += name
                         linked += target
                         answers[minOf(linked.size - 1, answers.lastIndex)]
                     },
@@ -95,6 +99,21 @@ class LinkDeviceFlowTest {
         compose.onNode(hasTestTag(LinkedDevicesTags.CONFIRM) and hasText("Link this device")).performClick()
         compose.waitUntil(ASYNC_TIMEOUT_MS) { linked.isNotEmpty() }
         assertEquals("linked targets", listOf(ProvisioningTarget("abc123", newDeviceKey)), linked.toList())
+        assertEquals("device names", listOf("New device"), names.toList())
+    }
+
+    @Test
+    fun theTypedDeviceNameIsHandedToTheLink() {
+        showRoute(LinkResult.Linked)
+        scan(code)
+        compose.awaitNode(hasTestTag(LinkedDevicesTags.DEVICE_NAME))
+
+        compose.onNode(hasTestTag(LinkedDevicesTags.DEVICE_NAME)).performTextReplacement("Work laptop")
+        compose.awaitNode(hasTestTag(LinkedDevicesTags.DEVICE_NAME) and hasText("Work laptop"))
+        compose.onNode(hasTestTag(LinkedDevicesTags.CONFIRM)).performClick()
+
+        compose.waitUntil(ASYNC_TIMEOUT_MS) { names.isNotEmpty() }
+        assertEquals("device names", listOf("Work laptop"), names.toList())
     }
 
     @Test

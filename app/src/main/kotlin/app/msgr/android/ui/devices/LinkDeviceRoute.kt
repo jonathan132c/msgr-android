@@ -28,8 +28,9 @@ import kotlinx.coroutines.launch
  * retry never re-sends to it). The scanned target stays in this composition's memory only — never in a route argument,
  * never logged.
  *
- * The device name defaults to "New device" and is the user's label for the confirmation; the contract's envelope has no
- * name field, so the list shows the name the new device itself registers with (PUT /devices/link).
+ * The device name defaults to "New device"; what the user types is handed to [link] with the target (MSGR-11.31). The
+ * contract's envelope has no name field, so it stays on this phone as the linked device's label in the list until the
+ * server lists a name the new device registered with (PUT /devices/link).
  *
  * [scanner] is the viewfinder slot: production passes [LinkDeviceScanner] bound to [lifecycleOwner]; tests pass one
  * that hands payloads to its callback.
@@ -40,7 +41,7 @@ fun LinkDeviceRoute(
     onLinked: () -> Unit,
     lifecycleOwner: LifecycleOwner,
     scanner: @Composable (onScanned: (String) -> Unit) -> Unit = { LinkDeviceScanner(lifecycleOwner, it) },
-    link: suspend (Context, ProvisioningTarget) -> LinkResult? = LinkedDevices::link,
+    link: suspend (Context, ProvisioningTarget, String) -> LinkResult? = LinkedDevices::link,
 ) {
     val context = LocalContext.current.applicationContext
     var target by remember { mutableStateOf<ProvisioningTarget?>(null) }
@@ -76,7 +77,7 @@ fun LinkDeviceRoute(
                     busy = true
                     notice = null
                     scope.launch {
-                        val result = Messaging.guarded("link_failed") { link(context, scanned) }
+                        val result = Messaging.guarded("link_failed") { link(context, scanned, name) }
                         busy = false
                         when (result) {
                             LinkResult.Linked -> onLinked()

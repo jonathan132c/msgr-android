@@ -367,3 +367,50 @@ Expected observation:
   dumpsys jobscheduler app.msgr.android` lists no msgr-backup job.
 
 Record: date, device model + Android version, app commit, and the msgr-server commit in the PR or release notes.
+
+## MSGR-7.2-ANDROID — link a device
+
+Protects: the phone's half of device linking against a real MSGR-7.1-SERVER and a real camera — the ZXing scan of a
+QR the camera sees, the FLAG_SECURE confirm screen, the link code, the provisioning envelope relayed to a live
+provisioning socket, and the list refresh that follows — which no unit or instrumented test can drive end to end. The
+unit tests pin the contract against fakes (`ProvisioningQrTest`, `ProvisioningEnvelopeTest`,
+`ProvisioningVectorsTest` reading `docs/provisioning.md`, `DeviceLinkFlowTest`, `SelfSyncSendTest`); the
+instrumented ones pin the screens (`LinkedDevicesScreenTest`, `LinkDeviceFlowTest`).
+
+Preconditions:
+
+- A **real device** with a debug build pointed at a running msgr-server that has MSGR-7.1-SERVER's device and
+  provisioning routes (`MSGR_BASE_URL`), registered as device 1, with no other device linked (Privacy → Linked devices
+  reads "1 of 5").
+- A QR shown by a **test image or a desktop build** of the new-device side (MSGR-10.1-XREPO): it opened the
+  provisioning socket (`/v1/provisioning/address`), and its code is
+  `msgr://link?address=<address>&key=<unpadded base64url of its 33-byte public key>` (`docs/provisioning.md`).
+- A second QR that is NOT a link code (any URL), for step 3.
+
+Actions:
+
+1. Settings → Privacy. Note the **Linked devices** row's value. Tap it: the screen reads "Linked devices 1 of 5", one
+   row marked "This phone" with no Unlink.
+2. Tap **Link a device**. Allow the camera when asked (first use only).
+3. Point the camera at the non-link QR.
+4. Point the camera at the new device's QR. On the confirm screen, try a screenshot; keep the name "New device" and tap
+   **Link this device**.
+5. Let the new device finish linking (it opens the envelope and calls `PUT /v1/devices/link`), then come back to the
+   Linked devices screen (it re-reads the list; leave and reopen it once if the new device was slower).
+6. Go back to Privacy and read the Linked devices row.
+7. Send a text to any contact from the phone, then read the new device.
+
+Expected observation:
+
+- At step 3 the viewfinder stays open and reads "That is not a msgr link code. Scan the code shown on the new device."
+- At step 4 the screenshot is blocked (FLAG_SECURE); the server log shows `POST /v1/devices/link-code` then `PUT
+  /v1/provisioning/<address>` answered 204, and no log line (`adb logcat --pid=…`) carries the address, the link code
+  or any key.
+- At step 5 the new device appears in the list **within one refresh** — "Linked devices 2 of 5", its row with its name,
+  "Linked <today>", "Last seen today" and an **Unlink** action.
+- At step 6 the Privacy row reads **"2 of 5"**.
+- At step 7 the new device shows the sent text as an outgoing message (the phone's sentSync batch, `PUT
+  /v1/messages/<own aci>`, one envelope for device 2 and none for device 1).
+
+Record: date, device model + Android version, app commit, the new-device build, and the msgr-server commit in the PR
+or release notes.

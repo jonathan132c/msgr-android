@@ -53,6 +53,15 @@ object SettingKeys {
      * route for the current username, so this is what the Privacy screen's Username row and the Username screen show.
      */
     const val USERNAME = "username"
+
+    /**
+     * The secure-backup tier while backups are on (MSGR-9.2-ANDROID): "free" or "paid"; "" once they are turned off.
+     * The recovery key itself is never here — only DeviceCredentialStore's msgr.device holds it.
+     */
+    const val BACKUP_TIER = "backup_tier"
+
+    /** When the last secure backup finished, epoch ms (MSGR-9.2-ANDROID): the Privacy row's "On · last <date>". */
+    const val LAST_BACKUP_AT = "last_backup_at"
 }
 
 /** Who sees this account's phone number in what the app shares; stored as the lowercase name. */
@@ -108,7 +117,14 @@ data class PrivacySettings(
     val alwaysRelayCalls: Boolean = false,
     val registrationLock: Boolean = false,
     val username: String? = null,
+    /** The secure-backup tier ("free" / "paid") while backups are on, null while off (MSGR-9.2-ANDROID). */
+    val backupTier: String? = null,
+    /** When the last secure backup finished (epoch ms), or null when none has (MSGR-9.2-ANDROID). */
+    val lastBackupAt: Long? = null,
 ) {
+    /** True while secure backups are on. */
+    val backupsOn: Boolean get() = backupTier != null
+
     /** Defaults and parsing of the stored rows. */
     companion object {
         /**
@@ -133,7 +149,12 @@ data class PrivacySettings(
             registrationLock = rows.bool(SettingKeys.REGISTRATION_LOCK, DEFAULTS.registrationLock),
             // Blank means "none"; anything that is not a canonical nickname.NN is read as none rather than shown.
             username = rows[SettingKeys.USERNAME]?.takeIf(UsernameRules::isUsername),
+            backupTier = rows[SettingKeys.BACKUP_TIER]?.takeIf { it in BACKUP_TIERS },
+            lastBackupAt = rows[SettingKeys.LAST_BACKUP_AT]?.toLongOrNull()?.takeIf { it > 0 },
         )
+
+        /** The stored backup tiers; anything else (including "") reads as off. */
+        private val BACKUP_TIERS = setOf("free", "paid")
 
         private fun Map<String, String?>.bool(
             key: String,
@@ -238,6 +259,19 @@ class Settings(
         require(value == null || UsernameRules.isUsername(value)) { "username must be canonical nickname.NN" }
         storage.put(SettingKeys.USERNAME, value.orEmpty())
     }
+
+    /**
+     * Records secure backups on at [tier] ("free" or "paid"), or off (null, stored as "") — MSGR-9.2-ANDROID. Turning
+     * them off also forgets the last backup time: the stored copy is gone.
+     */
+    suspend fun setBackupTier(tier: String?) {
+        require(tier == null || tier == "free" || tier == "paid") { "backup tier must be free or paid" }
+        storage.put(SettingKeys.BACKUP_TIER, tier.orEmpty())
+        if (tier == null) storage.put(SettingKeys.LAST_BACKUP_AT, "")
+    }
+
+    /** Records that a secure backup finished at [at] (epoch ms). */
+    suspend fun setLastBackupAt(at: Long) = storage.put(SettingKeys.LAST_BACKUP_AT, at.toString())
 
     private fun <T> field(select: (PrivacySettings) -> T): Flow<T> = privacy.map(select).distinctUntilChanged()
 }

@@ -25,6 +25,12 @@ class MsgrMigrationsTest {
 
     private fun run0004(): List<String> = RecordingSql().also { MsgrMigrations.MESSAGES.apply(it) }.statements
 
+    /** Every statement of the migrations numbered below [version]: what a later one must not have edited. */
+    private fun statementsBefore(version: Int): List<String> {
+        val older = MsgrMigrations.ALL.filter { it.version < version }
+        return older.flatMap { m -> RecordingSql().also { m.apply(it) }.statements }
+    }
+
     @Test
     fun `0002 is the second migration`() {
         val second = MsgrMigrations.ALL[1]
@@ -34,10 +40,10 @@ class MsgrMigrationsTest {
     }
 
     @Test
-    fun `0003 settings through 0011 groups, contiguous`() {
+    fun `0003 settings through 0012 groups, contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11), versions, "shipped versions $versions")
+        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
         val fifth = MsgrMigrations.ALL[4]
@@ -54,16 +60,32 @@ class MsgrMigrationsTest {
         val tenth = MsgrMigrations.ALL[9]
         assertEquals(MsgrMigrations.REACTIONS_EDITS_PINS_BLOCKS, tenth, "tenth migration $tenth")
         assertEquals(10, MsgrMigrations.REACTIONS_EDITS_PINS_BLOCKS.version, "0010's version")
+        val eleventh = MsgrMigrations.ALL[10]
+        assertEquals(MsgrMigrations.BACKUP_MEDIA, eleventh, "eleventh migration $eleventh")
+        assertEquals(11, MsgrMigrations.BACKUP_MEDIA.version, "0011's version")
         assertEquals(MsgrMigrations.GROUPS, last, "last migration $last")
-        assertEquals(11, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        assertEquals(12, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+    }
+
+    @Test
+    fun `0011 creates backup_media keyed by attachment id, seeding no rows and editing nothing older`() {
+        val statements = RecordingSql().also { MsgrMigrations.BACKUP_MEDIA.apply(it) }.statements
+
+        assertEquals(
+            listOf("CREATE TABLE backup_media (id TEXT PRIMARY KEY, uploaded_at INT NOT NULL)"),
+            statements,
+            "0011 ran $statements",
+        )
+        val older = statementsBefore(11)
+        assertTrue(older.none { "backup_media" in it }, "an older migration was edited")
     }
 
     /** MSGR-6.2-ANDROID: the groups and roster tables, with the status and role checks, and no older edit. */
     @Test
-    fun `0011 creates groups and group_members with their checks without touching an older migration`() {
+    fun `0012 creates groups and group_members with their checks without touching an older migration`() {
         val statements = RecordingSql().also { MsgrMigrations.GROUPS.apply(it) }.statements
 
-        assertEquals(2, statements.size, "0011 ran $statements")
+        assertEquals(2, statements.size, "0012 ran $statements")
         val groups = statements.single { it.startsWith("CREATE TABLE groups") }
         listOf(
             "id TEXT PRIMARY KEY",
@@ -76,11 +98,8 @@ class MsgrMigrationsTest {
         val members = statements.single { it.startsWith("CREATE TABLE group_members") }
         assertTrue("CHECK(role IN ('admin','member','pending'))" in members, "role check: $members")
         assertTrue("PRIMARY KEY (group_id, aci)" in members, "roster key: $members")
-        assertEquals(11, MsgrMigrations.GROUPS.version, "0011's version")
-        val older =
-            MsgrMigrations.ALL.takeWhile { it != MsgrMigrations.GROUPS }.flatMap { m ->
-                RecordingSql().also { m.apply(it) }.statements
-            }
+        assertEquals(12, MsgrMigrations.GROUPS.version, "0012's version")
+        val older = statementsBefore(12)
         assertTrue(older.none { "group_members" in it || "CREATE TABLE groups" in it }, "an older migration was edited")
     }
 
@@ -118,10 +137,7 @@ class MsgrMigrationsTest {
             "0010 ran $statements",
         )
         assertTrue(statements.none { it.startsWith("INSERT") }, "0010 seeds rows: $statements")
-        val older =
-            MsgrMigrations.ALL.takeWhile { it != MsgrMigrations.REACTIONS_EDITS_PINS_BLOCKS }.flatMap { m ->
-                RecordingSql().also { m.apply(it) }.statements
-            }
+        val older = statementsBefore(10)
         val names = listOf("reactions", "message_edits", "pins", "reports", "blocked")
         assertTrue(older.none { statement -> names.any { it in statement } }, "an older migration was edited")
     }

@@ -7,6 +7,7 @@ import app.msgr.core.chatlist.MessagePreview
 import app.msgr.core.chatlist.MessagePreviewLine
 import app.msgr.core.content.Quote
 import app.msgr.core.messaging.AttachmentState
+import app.msgr.core.messaging.BackupImport
 import app.msgr.core.messaging.ExpiryRules
 import app.msgr.core.messaging.MessageActionStore
 import app.msgr.core.messaging.MessageEdit
@@ -26,7 +27,8 @@ import kotlinx.coroutines.withContext
  * msgr.db's messages and outbox tables (migration 0004, MSGR-3.6-ANDROID), processed_envelopes (0005,
  * MSGR-3.7-ANDROID), attachments (0006, MSGR-5.4-ANDROID, through [AttachmentRows]), the disappearing-message
  * columns (0009, MSGR-5.2-ANDROID: read_at, the per-row timer, backup_excluded) and reactions, edits, pins and
- * reports (0010, MSGR-5.6-ANDROID, through [ActionRows]) as :core's [MessageStore], so the sender, receiver, outbox
+ * reports (0010, MSGR-5.6-ANDROID, through [ActionRows]), and the secure-backup reads, restore write and backup_media
+ * (0011, MSGR-9.2-ANDROID) as :core's [MessageStore], so the sender, receiver, outbox
  * and expiry rules run unchanged over SQLCipher; held equal to the in-memory store by MessageStoreContractTest and
  * MessageExpiryContractTest (androidTest SqlMessageStoreContractTest, SqlMessageExpiryContractTest).
  *
@@ -146,6 +148,15 @@ class MessageDao internal constructor(
                     arrayOf<Any?>(row.id, row.conversationId, row.senderAci, row.sentAt, row.kind.sql),
                 ).use { it.moveToFirst() }
         if (duplicate) return false
+        writeRow(row)
+        val sender = if (incoming) conversations.conversationNow(row.conversationId)?.title else null
+        val preview = MessagePreview.of(row, sender)
+        if (preview != null) conversations.recordMessageNow(row.conversationId, preview, row.sentAt, incoming)
+        return true
+    }
+
+    /** The row and its attachments, exactly as given; the caller owns previews, unread counts and the transaction. */
+    private fun writeRow(row: MessageRow) {
         sql.execSQL(
             """INSERT INTO messages (id, conversation_id, sender_aci, sent_at, received_at, body, status,
                 quote_author_aci, quote_sent_at, quote_text, edited_at, expire_at, kind, read_at, expire_timer_seconds,
@@ -172,11 +183,37 @@ class MessageDao internal constructor(
         )
         attachments.insert(row.id, row.attachments)
         changed()
-        val sender = if (incoming) conversations.conversationNow(row.conversationId)?.title else null
-        val preview = MessagePreview.of(row, sender)
-        if (preview != null) conversations.recordMessageNow(row.conversationId, preview, row.sentAt, incoming)
-        return true
     }
+
+    override fun allConversations(): List<ConversationRow> = conversations.allNow()
+
+    override fun importBackup(batch: BackupImport): Boolean {
+        // MSGR-9.2-ANDROID: the whole restore is ONE transaction, and only into a store holding nothing yet, so a
+        // restore either lands completely before the chat list opens or leaves msgr.db as it was.
+        var imported = false
+        inTransaction {
+            val empty =
+                conversations.isEmptyNow() && sql.query("SELECT 1 FROM messages LIMIT 1").use { !it.moveToFirst() }
+            if (empty) {
+                conversations.importNow(batch.conversations)
+                batch.messages.forEach(::writeRow)
+                batch.reactions.forEach { actions.putReaction(it.messageId, it.authorAci, it.emoji) }
+                batch.pins.forEach { actions.putPin(it.conversationId, it.messageId, it.pinnedAt) }
+                imported = true
+            }
+        }
+        if (imported) changed()
+        return imported
+    }
+
+    override fun isMediaBackedUp(attachmentId: String): Boolean = actions.isMediaBackedUp(attachmentId)
+
+    override fun markMediaBackedUp(
+        attachmentId: String,
+        uploadedAt: Long,
+    ) = actions.markMediaBackedUp(attachmentId, uploadedAt)
+
+    override fun clearMediaBackups() = actions.clearMediaBackups()
 
     override fun message(id: String): MessageRow? = sql
         .query("$SELECT_MESSAGES WHERE id = ?", arrayOf<Any?>(id))

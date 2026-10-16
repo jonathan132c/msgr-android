@@ -72,6 +72,11 @@ object MsgrColors {
 
     /** "Leave group": the destructive button's dark red, behind [warn] text. */
     val destructiveSurface = Color(0xFF3A1F18)
+
+    // Secure backups (MSGR-9.2-ANDROID, Backups artboard): every other value it draws is an existing token above.
+
+    /** The selected tier card's background (#1F2A14), the same dark accent tint as a selected timer row. */
+    val tierSelected = timerSelectedRow
 }
 
 /** Layout measurements from the design canvas (390-wide artboard); dp values, named for where they apply. */
@@ -450,6 +455,46 @@ object MsgrDimens {
     val leaveButtonHeight = 48.dp
     val leaveButtonCorner = 16.dp
     val leaveButtonBottom = 24.dp
+
+    // Secure backups (MSGR-9.2-ANDROID, Backups artboard).
+
+    /** The screen: 20dp side inset (screenHorizontalPadding), 14dp between its blocks, 24dp below the footer. */
+    val backupsGap = 14.dp
+    val backupsBottomPadding = 24.dp
+
+    /** The key card: 20dp corners, 16dp inset, 12dp between its caption row and the key grid. */
+    val keyCardCorner = 20.dp
+    val keyCardPadding = 16.dp
+    val keyCardGap = 12.dp
+
+    /** The key grid: four 4-character groups per row, 10dp between rows and 8dp between groups. */
+    val keyGridRowGap = 10.dp
+    val keyGridColumnGap = 8.dp
+
+    /** The key card's copy button: a 44dp target around a 20dp glyph. */
+    val keyCopyGlyphSize = 20.dp
+
+    /** The two action buttons (Password manager, Print): 48dp tall, 16dp corners, 8dp apart. */
+    val backupsActionGap = 8.dp
+
+    /** A tier card: 18dp corners, a 2dp border, 14dp inset, 4dp between its three lines. */
+    val tierCardCorner = 18.dp
+    val tierCardBorder = 2.dp
+    val tierCardPadding = 14.dp
+    val tierCardGap = 4.dp
+
+    /** The acknowledgement card: 16dp corners, 14dp inset, a 22dp checkbox 12dp from the text. */
+    val acknowledgeCorner = 16.dp
+    val acknowledgePadding = 14.dp
+    val acknowledgeGap = 12.dp
+    val checkboxSize = 22.dp
+    val checkboxCorner = 6.dp
+    val checkboxBorder = 2.dp
+
+    /** "Turn on backups": 52dp tall, 18dp corners, 8dp above the footer. */
+    val primaryButtonHeight = 52.dp
+    val primaryButtonCorner = 18.dp
+    val footerGap = 8.dp
 }
 
 /**

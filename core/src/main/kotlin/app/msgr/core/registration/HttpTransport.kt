@@ -22,12 +22,17 @@ enum class HttpMethod { GET, POST, PUT, PATCH, DELETE }
  * One request to the msgr API. [path] is relative to the versioned base (e.g. "/registration/session"; the
  * transport prepends `<MSGR_BASE_URL>/v1`), and [authenticated] asks the transport to attach the device's Basic
  * credential — false for every registration route, which run before a credential exists.
+ *
+ * [headers] are extra request headers sent exactly as given (MSGR-9.2-ANDROID: the secure-backup routes' X-Backup-Id,
+ * X-Backup-Timestamp and X-Backup-Signature, which travel with `authenticated = false` so no device credential ever
+ * reaches a backup route). Empty for every other route.
  */
 data class HttpRequest(
     val method: HttpMethod,
     val path: String,
     val jsonBody: String?,
     val authenticated: Boolean,
+    val headers: Map<String, String> = emptyMap(),
 )
 
 /** The status and raw body of a response; the body is never logged anywhere. */

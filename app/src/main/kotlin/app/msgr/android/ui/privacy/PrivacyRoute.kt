@@ -33,6 +33,8 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.DateFormat
+import java.util.Date
 
 /**
  * Settings → Privacy wired to msgr.db's [Settings] (MSGR-3.8-ANDROID). Each switch writes through Settings; App lock
@@ -42,7 +44,8 @@ import kotlinx.coroutines.withContext
  * number" (MSGR-2.8-ANDROID) calls PUT /accounts/discoverability {byNumber} through [discoveryClient] first and stores
  * the choice only after the server accepted it, so the row never shows a value the server does not hold. Blocked
  * users (MSGR-5.6-ANDROID) counts the blocked conversations in msgr.db and [onOpenBlockedUsers] opens their list. The
- * Default timer row opens [onOpenDefaultTimer] (MSGR-5.2-ANDROID), the Timer screen over default_timer_s.
+ * Default timer row opens [onOpenDefaultTimer] (MSGR-5.2-ANDROID), the Timer screen over default_timer_s. Secure
+ * backups (MSGR-9.2-ANDROID) shows backup_tier / last_backup_at from the settings table and opens [onOpenBackups].
  */
 // detekt LongParameterList: the destination's navigation callbacks plus defaulted test seams (clients, dispatcher).
 @Suppress("LongParameterList")
@@ -52,6 +55,7 @@ fun PrivacyRoute(
     onOpenUsername: () -> Unit,
     onOpenBlockedUsers: () -> Unit = {},
     onOpenDefaultTimer: () -> Unit = {},
+    onOpenBackups: () -> Unit = {},
     lockClient: RegistrationLockClient = remember { DefaultRegistrationLockClient(MsgrHttp) },
     io: CoroutineDispatcher = Dispatchers.IO,
     discoveryClient: DiscoveryClient = remember { DefaultDiscoveryClient(MsgrHttp) },
@@ -130,6 +134,8 @@ fun PrivacyRoute(
             override fun onBlockedUsers() = onOpenBlockedUsers()
 
             override fun onDefaultTimer() = onOpenDefaultTimer()
+
+            override fun onBackups() = onOpenBackups()
         }
 
     PrivacyScreen(
@@ -141,6 +147,8 @@ fun PrivacyRoute(
             busy = busy,
             ready = loaded != null,
             blockedCount = blockedCount,
+            backupsOn = state.backupsOn,
+            lastBackupLabel = state.lastBackupAt?.let(::backupDate),
         ),
         actions = actions,
     )
@@ -190,5 +198,8 @@ private fun write(
     val target = settings ?: return
     scope.launch { target.block() }
 }
+
+/** The last backup's date in the device's locale ("14 Oct 2026"), for the Secure backups row (MSGR-9.2-ANDROID). */
+internal fun backupDate(at: Long): String = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(at))
 
 private const val LOG_TAG = "msgr.privacy"

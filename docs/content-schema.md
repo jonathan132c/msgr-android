@@ -147,6 +147,82 @@ b8e5658809a9dd8f3c5f3d99b53b959f8ba1cf796c9646a13ef7cad6f4cfaecff617d315fba63590
 189e17cf20b3335249af5d5b0afff32c61b6281ba14cedd537270643
 ```
 
+### Secure backups
+
+The secure-backup contract (MSGR-9.2-ANDROID; identical in MSGR-9.1-SERVER and MSGR-9.3-IOS, so a backup made on
+either client restores on the other; `core/src/main/kotlin/app/msgr/core/backup/`). The server never sees the key, an
+archiveKey or any plaintext.
+
+1. **Recovery key**: 40 random bytes written as 64 characters, 5 bits per character most-significant first, over the
+   alphabet `abcdefghijkmnpqrstuvwxyz23456789` (index = value), displayed in 16 groups of 4. Input is
+   case-insensitive and ignores spaces; anything else outside the alphabet is refused. The key material is the 40
+   decoded bytes (`RecoveryKey`).
+2. **Derivation** (`BackupKeys`): HKDF-SHA256 with an EMPTY salt over the 40 bytes (libsignal `HKDF.deriveSecrets`):
+   `backupId` = 16 bytes, info `msgr-backup-id`; the auth private key = 32 bytes, info `msgr-backup-auth`, used as a
+   libsignal private key (XEdDSA signatures; its public key is `0x05` ‖ the X25519 key, 33 bytes); `archiveKey` = 32
+   bytes, info `msgr-backup-archive`. An attachment's media key = HKDF-SHA256 over `archiveKey`, info
+   `msgr-backup-media:<attachmentId>`, 32 bytes.
+3. **Signing** (`BackupAuth`): every request after `PUT /v1/backups/auth {publicKey}` carries `X-Backup-Id` (standard
+   padded base64 of `backupId`), `X-Backup-Timestamp` (epoch ms) and `X-Backup-Signature` = base64 of the signature
+   over UTF-8 `<METHOD>\n<path and query>\n<timestamp>\n<lowercase hex SHA-256 of the body bytes>`. The path is the one
+   the server sees, **`/v1` included**; no body hashes the empty string. The server answers 401 to a bad signature or
+   a timestamp more than 5 minutes off, and 404 to a fresh request naming no live backup. No device credential is
+   ever sent to a backup route.
+4. **Archive**: gzip of UTF-8 JSON lines, each ending in `\n`: first the header `{"v":1,"createdAt":<epoch ms>,
+   "tier":"free|paid"}`, then the records below, fields in this order, optional fields OMITTED when absent (never
+   `null`). Excluded: a message whose timer is under one day, every view-once message, system rows (timer changes,
+   safety-number notices, unreadable documents); settings, sessions and pre-keys are never archived.
+   - `{"t":"conversation","id","kind":"direct|group|self","peerAci"?,"groupId"?,"title","pinned","muted","timerSeconds"}`
+   - `{"t":"message","conversationId","senderAci","timestamp","body"?,"quote"?,"status","expireTimerSeconds"?,
+     "attachments"?}` — `quote` is the content document's `{timestamp, authorAci, text}`, `attachments` its pointer
+     array; a voice note carries no `body` (its pointer's `duration` is the length); `status` is
+     `sending|sent|delivered|read|failed`.
+   - `{"t":"reaction","conversationId","targetTimestamp","targetAuthorAci","authorAci","emoji"}`
+   - `{"t":"pin","conversationId","targetTimestamp","targetAuthorAci"}` — pins in pin order, oldest first.
+5. **Sealed object** (archive and media alike): the 12-byte random base nonce, then the chunked-AEAD ciphertext above
+   under `archiveKey` (the archive) or the media key (a media copy). There is no separate digest: every chunk's tag is
+   the check, so a flipped bit, a dropped chunk or another key fails before anything is imported.
+6. **Tiers**: free = the archive only, at most **104 857 600** bytes of sealed object (refused on the device above
+   that, before any request); its attachment pointers restore while the relay still holds the object (45 days). Paid =
+   the archive plus each attachment's plaintext re-encrypted under its media key, uploaded once per attachmentId
+   (`POST /v1/backups/media/upload-url {mediaId = attachmentId, contentLength}`).
+7. **Restore**: signed `GET /v1/backups/info` → `archiveDownloadUrl` → open → parse → import every row in one
+   transaction, into an empty store only, before the chat list is shown. Conversations keep their `id`; messages get
+   fresh ids, their attachments `Pending` (downloaded on first open).
+
+The vectors below are checked by `BackupSchemaVectorsTest`, which reads this file.
+
+```text backup-vector=keys
+key: aaas ea2e awda qcaj bifs 2diq b6ib cesv cskt nf22 depb yha7 d2ru aijc enuc kjth
+material: 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2021222324252627
+backupId: 1d35735be65c4f316e4f126dfde2c761
+authPublicKey: 05c08c48368553212556fefa28c5fbf52b47d7c2a6f90fe80c55a1dd1699a5d206
+archiveKey: 3e052c884616801865e10b43e26b18f2c32d3c4ee3fa1ef2b6a5b36de2089d7d
+```
+
+The canonical string of `GET /v1/backups/info` at 1760000000000 with no body (the MSGR-9.1-SERVER vector), one line
+per `\n`:
+
+```text backup-vector=canonical
+GET
+/v1/backups/info
+1760000000000
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+```
+
+The archive lines (before gzip) of a header, a direct and a group conversation, a quoting message under a 1-week
+timer, a photo message, a reaction and a pin:
+
+```jsonl backup-vector=archive-lines
+{"v":1,"createdAt":1760000000000,"tier":"free"}
+{"t":"conversation","id":"c1","kind":"direct","peerAci":"2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f","title":"Ana","pinned":true,"muted":false,"timerSeconds":604800}
+{"t":"conversation","id":"g1","kind":"group","groupId":"g1","title":"Team","pinned":false,"muted":true,"timerSeconds":0}
+{"t":"message","conversationId":"c1","senderAci":"7c9e2b4d-1a3f-4e5b-8c6d-0f1e2a3b4c5d","timestamp":1700000120000,"body":"Yes, reading it now.","quote":{"timestamp":1700000000000,"authorAci":"2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f","text":"Did the draft agreement come through?"},"status":"read","expireTimerSeconds":604800}
+{"t":"message","conversationId":"g1","senderAci":"2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f","timestamp":1700000000000,"status":"delivered","attachments":[{"attachmentId":"5b0e4c1a-2f3d-4e6a-9b8c-7d1e0f2a3b4c","key":"ERERERERERERERERERERERERERERERERERERERERERE=","nonce":"IiIiIiIiIiIiIiIi","digest":"MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM=","size":48213,"contentType":"image/jpeg","viewOnce":false,"width":1600,"height":1200}]}
+{"t":"reaction","conversationId":"c1","targetTimestamp":1700000120000,"targetAuthorAci":"7c9e2b4d-1a3f-4e5b-8c6d-0f1e2a3b4c5d","authorAci":"2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f","emoji":"👍"}
+{"t":"pin","conversationId":"c1","targetTimestamp":1700000120000,"targetAuthorAci":"7c9e2b4d-1a3f-4e5b-8c6d-0f1e2a3b4c5d"}
+```
+
 ## Padding
 
 Before `SessionCipher.encrypt`, the UTF-8 bytes are padded with `0x00` up to the next multiple of **160** bytes:

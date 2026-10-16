@@ -20,7 +20,7 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 
 /**
- * msgr.db's groups and group_members tables (migration 0010, MSGR-6.2-ANDROID) as :core's [GroupStore], so the group
+ * msgr.db's groups and group_members tables (migration 0012, MSGR-6.2-ANDROID) as :core's [GroupStore], so the group
  * rules run unchanged over SQLCipher — the group key and the decrypted state included, which is why they live only
  * here, inside the encrypted database. Held equal to the in-memory store by GroupStoreContractTest (androidTest
  * SqlGroupStoreContractTest).

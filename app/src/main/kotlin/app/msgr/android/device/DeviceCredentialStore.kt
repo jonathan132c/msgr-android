@@ -24,7 +24,8 @@ import java.util.Base64
  * in EncryptedSharedPreferences "msgr.device", whose keys and values are encrypted under an Android-Keystore
  * MasterKey (AES256_GCM). Nothing else in the app opens that file, so the credential never touches disk in
  * plaintext. Since MSGR-3.3-ANDROID it also holds msgr.db's Keystore-WRAPPED database key, and the identity key
- * pair + registration id only until MsgrDb moves them into the protocol store's key_meta on first open.
+ * pair + registration id only until MsgrDb moves them into the protocol store's key_meta on first open. Since
+ * MSGR-9.2-ANDROID it holds the secure-backup recovery key while backups are on.
  */
 // detekt TooManyFunctions: the ONLY reader/writer of msgr.device by design (every key in one file, one MasterKey);
 // MSGR-3.7-ANDROID's invalid flag belongs with the credential it qualifies.
@@ -147,6 +148,24 @@ class DeviceCredentialStore private constructor(
         .remove(KEY_INVALID)
         .commit()
 
+    /**
+     * The secure-backup recovery key's 40 bytes (MSGR-9.2-ANDROID), or null while backups are off. Kept here — and
+     * only here, under the Keystore MasterKey — so the daily backup job can derive its signing key and archiveKey;
+     * the copy the user saved is the only recovery path. Never in msgr.db, which the backup itself archives.
+     */
+    fun recoveryKey(): ByteArray? = prefs.getString(KEY_RECOVERY_KEY, null)?.let { Base64.getDecoder().decode(it) }
+
+    /** Stores the recovery key's [bytes] when backups turn on; commit() so the job never runs without it. */
+    @SuppressLint("UseKtx") // same reason as save(): the commit() result is returned
+    fun saveRecoveryKey(bytes: ByteArray): Boolean = prefs
+        .edit()
+        .putString(KEY_RECOVERY_KEY, Base64.getEncoder().encodeToString(bytes))
+        .commit()
+
+    /** Wipes the stored recovery key (backups turned off). */
+    @SuppressLint("UseKtx") // same reason as save(): the commit() result is returned
+    fun wipeRecoveryKey(): Boolean = prefs.edit().remove(KEY_RECOVERY_KEY).commit()
+
     /** Removes msgr.db's wrapped key; only for a database that is being deleted with it (MsgrDb). */
     @SuppressLint("UseKtx") // same reason as save(): the commit() result is returned
     fun removeWrappedDbKey(): Boolean = prefs
@@ -167,6 +186,7 @@ class DeviceCredentialStore private constructor(
         private const val KEY_DB_KEY_WRAPPED = "db.key.wrapped"
         private const val KEY_DB_KEY_IV = "db.key.iv"
         private const val KEY_INVALID = "device.invalid"
+        private const val KEY_RECOVERY_KEY = "backup.recoveryKey"
         private const val NO_DEVICE_ID = 0
         private const val NO_REGISTRATION_ID = 0
 

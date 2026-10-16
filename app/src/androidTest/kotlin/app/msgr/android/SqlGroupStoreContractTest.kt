@@ -15,7 +15,7 @@ import java.util.UUID
 
 /**
  * :core's group-store contract against GroupDao over SQLCipher on a device (MSGR-6.2-ANDROID, instrumented half): each
- * test gets its own throwaway database opened with MsgrDb's exact recipe (pragmas + every migration, so 0010's tables
+ * test gets its own throwaway database opened with MsgrDb's exact recipe (pragmas + every migration, so 0012's tables
  * and CHECKs are what is exercised), its conversations written through the same ConversationDao a MessageDao reads.
  * Each override re-annotates the inherited contract method for JUnit 4, which is what devices run.
  */

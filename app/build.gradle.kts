@@ -351,6 +351,17 @@ dependencies {
     // reads a photo's orientation before it is re-encoded, and proves the re-encoded JPEG holds no GPS tag before upload.
     // It only ever reads in-memory bytes; it never writes a file.
     implementation(libs.androidx.exifinterface)
+    // Secure backups (MSGR-9.2-ANDROID): androidx.work (Apache-2.0) runs the daily backup as unique periodic work
+    // "msgr-backup" (24 h, NetworkType.UNMETERED, battery not low). Security: it merges the normal install-time
+    // permissions RECEIVE_BOOT_COMPLETED (to re-arm the schedule after a reboot) and FOREGROUND_SERVICE (unused: no
+    // backup runs as foreground work), plus WAKE_LOCK and ACCESS_NETWORK_STATE, which firebase-messaging already
+    // merges. Components: SystemAlarmService, SystemForegroundService, room's MultiInstanceInvalidationService and the
+    // constraint-proxy / reschedule / force-stop receivers, all exported=false; SystemJobService exported but guarded by
+    // BIND_JOB_SERVICE (only the platform's JobScheduler binds it); DiagnosticsReceiver exported but guarded by DUMP
+    // (adb only); a WorkManagerInitializer entry on the existing androidx.startup provider. Its job database holds work
+    // specs only (never a key) and, like every app file, is excluded by allowBackup=false and the extraction rules.
+    // Nothing it adds reads user data; the backup it runs is sealed under the user's recovery key.
+    implementation(libs.androidx.work.runtime.ktx)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     testImplementation(libs.junit.jupiter)
@@ -362,6 +373,8 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.okhttp.mockwebserver)
     androidTestImplementation(libs.okhttp.tls)
+    // MSGR-9.2-ANDROID: WorkManagerTestInitHelper, so BackupWorkTest inspects the enqueued periodic request.
+    androidTestImplementation(libs.androidx.work.testing)
     // ProtocolStoreContractTest (MSGR-3.3-ANDROID), run on a device against SqlCipherProtocolStore.
     androidTestImplementation(testFixtures(project(":core")))
     debugImplementation(libs.androidx.compose.ui.test.manifest)

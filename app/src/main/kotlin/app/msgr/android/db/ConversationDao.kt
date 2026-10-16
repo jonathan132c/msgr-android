@@ -336,6 +336,46 @@ class ConversationDao internal constructor(
         changed()
     }
 
+    /** Every conversation in creation (rowid) order: what a secure backup archives (MSGR-9.2-ANDROID). */
+    internal fun allNow(): List<ConversationRow> = sql
+        .query("$SELECT_CONVERSATIONS ORDER BY rowid")
+        .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toRow()) } }
+
+    /** True when there is no conversation at all: the only store a restore writes into. */
+    internal fun isEmptyNow(): Boolean = sql.query("SELECT 1 FROM conversations LIMIT 1").use { !it.moveToFirst() }
+
+    /**
+     * Inserts every restored conversation of [rows] exactly as given (MSGR-9.2-ANDROID: archived id, kind, peer,
+     * title, pinned, muted, timer and the importer's preview), with ONE [version] bump. Call on [MsgrDb.dispatcher],
+     * inside MessageDao's restore transaction so the conversations commit with their messages.
+     */
+    internal fun importNow(rows: List<ConversationRow>) {
+        rows.forEach { row ->
+            sql.execSQL(
+                """INSERT INTO conversations (id, kind, peer_aci, title, pinned, muted, request, unread_count,
+                    preview_kind, preview_text, preview_meta, last_message_at, expire_timer_seconds, blocked)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                arrayOf<Any?>(
+                    row.id,
+                    row.kind.sql,
+                    row.peerAci,
+                    row.title,
+                    row.pinned.asInt(),
+                    row.muted.asInt(),
+                    row.request.asInt(),
+                    row.unreadCount,
+                    row.previewKind,
+                    row.previewText,
+                    row.previewMeta,
+                    row.lastMessageAt,
+                    row.expireTimerSeconds,
+                    row.blocked.asInt(),
+                ),
+            )
+        }
+        changed()
+    }
+
     /**
      * Something the conversation rows DERIVE changed outside this class — a peer's identity was verified, un-verified
      * or accepted (MSGR-2.6-ANDROID) — so the chat list and the header re-read. Writes nothing.

@@ -186,16 +186,27 @@ object MsgrMigrations {
         }
 
     /**
-     * 0011 (MSGR-6.2-ANDROID): groups. `groups` is one row per group this device knows: the relay's revision,
+     * 0011 (MSGR-9.2-ANDROID): backup_media — one row per attachment id the paid backup tier already uploaded
+     * re-encrypted under its media key, with when, so each attachment is uploaded once per attachmentId and a second
+     * daily run uploads none. Numbered after 0010 (reactions, edits, pins, blocks), which shipped first; no older table
+     * is touched.
+     */
+    val BACKUP_MEDIA =
+        Migration(11) { db ->
+            db.execSQL("CREATE TABLE backup_media (id TEXT PRIMARY KEY, uploaded_at INT NOT NULL)")
+        }
+
+    /**
+     * 0012 (MSGR-6.2-ANDROID): groups. `groups` is one row per group this device knows: the relay's revision,
      * permissions (admins|members each) and invite-link approval; the decrypted state (name, description, avatar id,
      * timer — `has_state` 0 until the group key arrived); the 32-byte group key; this device's sender-key
      * `distribution_id` and the ACIs already sent it (`sender_key_sent_to`, newline-separated); `status`
      * active|pending|left; the last minted invite link id. `group_members` is the roster in relay order. The group's
      * conversation is the conversations row whose id is the group id (kind 'group', allowed since 0002), and sender
-     * keys live in 0001's sender_keys. Numbered after 0010 (reactions, edits, pins, blocks), which shipped first.
+     * keys live in 0001's sender_keys. Numbered after 0011 (backup media), which shipped first.
      */
     val GROUPS =
-        Migration(11) { db ->
+        Migration(12) { db ->
             listOf(
                 """CREATE TABLE groups (
                     id TEXT PRIMARY KEY, revision INT NOT NULL, add_members TEXT NOT NULL, send_messages TEXT NOT NULL,
@@ -223,6 +234,7 @@ object MsgrMigrations {
             PROFILES,
             MESSAGE_EXPIRY,
             REACTIONS_EDITS_PINS_BLOCKS,
+            BACKUP_MEDIA,
             GROUPS,
         )
 }

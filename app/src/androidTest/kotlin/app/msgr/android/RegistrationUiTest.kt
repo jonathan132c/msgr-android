@@ -171,6 +171,7 @@ class RegistrationUiTest {
 
         compose.onNode(hasText("Verify")).performClick()
 
+        compose.skipRestoreOffer()
         compose.awaitNode(heading("Chats"))
         assertEquals("credentials persisted", 1, persisted.size)
         assertEquals("verify requests sent", 1, transport.requests.count { it.path.endsWith("/verify") })

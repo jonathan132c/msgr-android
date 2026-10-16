@@ -56,7 +56,9 @@ class RegistrationE2eTest {
             compose.onNode(field(RegistrationTags.CODE_FIELD)).performTextInput("123456")
             compose.onNode(hasText("Verify")).performClick()
 
-            // Registration ends on the chat shell; its arrival is the signal that the credential was persisted.
+            // Registration ends on the restore offer (MSGR-9.2-ANDROID), then the chat shell; the shell's arrival is
+            // the signal that the credential was persisted.
+            compose.skipRestoreOffer()
             compose.awaitNode(heading("Chats"))
         }
 

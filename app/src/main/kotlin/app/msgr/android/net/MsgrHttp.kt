@@ -72,6 +72,11 @@ object MsgrHttp : HttpTransport {
             HttpMethod.PATCH -> builder.patch(body)
             HttpMethod.DELETE -> if (request.jsonBody == null) builder.delete() else builder.delete(body)
         }
+        // MSGR-9.2-ANDROID: the backup routes' signature headers, sent as given. Never an Authorization header — that
+        // is only ever the device credential below, and a backup request (authenticated = false) carries none.
+        request.headers.filterKeys { !it.equals(AUTHORIZATION, ignoreCase = true) }.forEach { (name, value) ->
+            builder.header(name, value)
+        }
         if (request.authenticated) {
             val header = authHeader() ?: throw IOException("no device credential for an authenticated request")
             builder.header(AUTHORIZATION, header)

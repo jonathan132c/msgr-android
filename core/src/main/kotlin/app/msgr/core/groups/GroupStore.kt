@@ -8,7 +8,7 @@ import app.msgr.core.messaging.InMemoryMessageStore
  * The groups seam (MSGR-6.2-ANDROID): what this device knows about each group, and the group conversation every group
  * message lands in. A group's conversation id IS its group id, so a group envelope's groupId tag names the
  * conversation with no lookup table. [InMemoryGroupStore] backs the :core tests; :app's GroupDao implements it over
- * msgr.db (migration 0010), and the shared GroupStoreContractTest holds the two together.
+ * msgr.db (migration 0012), and the shared GroupStoreContractTest holds the two together.
  *
  * Blocking; callers serialize (:app runs every call on msgr.db's single-writer dispatcher).
  */

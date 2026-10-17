@@ -3,6 +3,7 @@ package app.msgr.core.groups
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.content.Content
 import app.msgr.core.content.ContentCodec
+import app.msgr.core.messaging.ExpiryWorker
 import app.msgr.core.messaging.FakeRelay
 import app.msgr.core.messaging.IncomingEnvelope
 import app.msgr.core.messaging.Party
@@ -228,7 +229,35 @@ class GroupMessagingTest {
         assertFalse(ChatListFormat.hasMention(other), "C got an @ badge for A's mention")
     }
 
+    /**
+     * A timed group text starts its countdown when the group is on screen, like a 1:1 one: the screen's mark-read
+     * (no read receipt) sets read_at + the row's timer, so ExpiryWorker deletes it once the timer has run.
+     */
+    @Test
+    fun `a timed group message read on screen is deleted once its timer has run`() {
+        val groupId = createGroup()
+        val timerSet = a.manager.setTimer(groupId, TIMER_SECONDS)
+        assertTrue(timerSet is GroupOutcome.Patched, "A's timer change answered $timerSet")
+        assertEquals(GroupOutcome.Done, a.manager.send(groupId, "self-destructs"), "A's timed send")
+        assertTrue(b.pump().last() is ReceiveResult.Stored, "B stored the timed message")
+        val stored = b.party.messages.messages(groupId).single()
+        assertEquals(TIMER_SECONDS, stored.expireTimerSeconds, "B's row timer")
+        assertEquals(null, stored.expireAt, "B's unread row is already counting down")
+        now += 1_000
+        val readAt = now
+
+        b.party.messages.markConversationRead(groupId, B, readAt)
+        now += TIMER_SECONDS * 1_000L + 1
+        ExpiryWorker(b.party.messages, B, clock).runOnce()
+
+        assertTrue(
+            b.party.messages.messages(groupId).isEmpty(),
+            "B's timed group row outlived its timer: ${b.party.messages.messages(groupId).map { it.expireAt }}",
+        )
+    }
+
     private companion object {
+        const val TIMER_SECONDS = 30
         const val T0 = 1_700_000_000_000L
         const val A = "0a000000-0000-4000-8000-00000000000a"
         const val B = "0b000000-0000-4000-8000-00000000000b"

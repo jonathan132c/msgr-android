@@ -29,7 +29,6 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import app.msgr.android.R
-import app.msgr.android.db.ConversationDao
 import app.msgr.android.messaging.Messaging
 import app.msgr.android.messaging.MessagingRuntime
 import app.msgr.android.ui.chatlist.rememberConversationDao
@@ -190,15 +189,14 @@ internal fun CoroutineScope.sendToGroup(
 
 /**
  * [row] is on screen with unread messages: a direct chat is marked displayed (read receipts as allowed); a group sends
- * no read receipts (MSGR-6.2-ANDROID), so its unread count simply clears.
+ * no read receipts (MSGR-6.2-ANDROID), but its messages are still read, so each timed one starts its countdown.
  */
 internal suspend fun markOnScreen(
     runtime: MessagingRuntime,
     row: ConversationRow,
-    conversations: ConversationDao?,
 ) {
     if (row.kind == ConversationKind.Group) {
-        Messaging.guarded("group_mark_read_failed") { conversations?.markRead(row.id) }
+        Messaging.guarded("group_mark_read_failed") { runtime.markGroupDisplayed(row) }
     } else {
         Messaging.guarded("mark_displayed_failed") { runtime.markDisplayed(row) }
     }

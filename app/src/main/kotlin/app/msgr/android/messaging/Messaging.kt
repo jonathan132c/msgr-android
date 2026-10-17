@@ -409,6 +409,16 @@ class MessagingRuntime internal constructor(
         ExpiryRunner.wake()
     }
 
+    /**
+     * Group [conversation] is on screen (MSGR-6.2-ANDROID): every member's unread message becomes read, each timed one
+     * starting its countdown, and the unread count clears. Groups send no read receipts, so this is store-only work
+     * off the protocol lock ([Messaging.storeWork]).
+     */
+    suspend fun markGroupDisplayed(conversation: ConversationRow) {
+        Messaging.storeWork { messages.markConversationRead(conversation.id, selfAci, clock()) }
+        ExpiryRunner.wake()
+    }
+
     /** Decrypts and applies one envelope without the guid bookkeeping (tests; live delivery uses [processEnvelope]). */
     suspend fun receive(envelope: IncomingEnvelope): ReceiveResult = Messaging
         .protocolWork { receiver.process(envelope) }

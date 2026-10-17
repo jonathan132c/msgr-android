@@ -289,6 +289,17 @@ interface MessageStore :
         now: Long,
     ): List<Long>
 
+    /**
+     * [markIncomingRead] for a conversation with many senders (a group, MSGR-6.2-ANDROID): every unread (Delivered)
+     * message of [conversationId] not sent by [selfAci] is marked Read at [now], each starting its countdown there
+     * ([ExpiryRules.onRead]), and the unread count clears. Returns their sentAts, oldest first.
+     */
+    fun markConversationRead(
+        conversationId: String,
+        selfAci: String,
+        now: Long,
+    ): List<Long>
+
     /** Sets [conversationId]'s disappearing-message timer (0 = off). */
     fun setExpireTimer(
         conversationId: String,

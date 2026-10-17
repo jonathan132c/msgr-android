@@ -134,7 +134,7 @@ fun ConversationRoute(
     LaunchedEffect(runtime, conversation?.unreadCount, conversation?.request, resumed) {
         val row = conversation ?: return@LaunchedEffect
         val ready = runtime ?: return@LaunchedEffect
-        if (resumed && row.unreadCount > 0) markOnScreen(ready, row, conversationDao)
+        if (resumed && row.unreadCount > 0) markOnScreen(ready, row)
     }
 
     val actions =

@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -12,13 +14,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import app.msgr.android.R
 import app.msgr.android.messaging.BackupRuntime
-import app.msgr.android.ui.nav.rememberPrivacySettings
+import app.msgr.android.ui.nav.openSettings
 import app.msgr.android.ui.privacy.backupDate
 import app.msgr.android.ui.registration.SecureWindow
 import app.msgr.core.backup.BackupResult
 import app.msgr.core.backup.BackupTier
 import app.msgr.core.backup.RecoveryKey
 import app.msgr.core.settings.PrivacySettings
+import app.msgr.core.settings.Settings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
@@ -31,7 +34,11 @@ import kotlinx.coroutines.launch
  * share sheet; Print is a PrintManager job of the key page. Backups on shows the last backup and "Turn off backups"
  * ([BackupRuntime.turnOff]: DELETE /backups, cancel the daily work, wipe the key).
  *
- * [newKey], [turnOn] and [turnOff] are test seams with production defaults.
+ * msgr.db's settings are opened here through [load] (MSGR-11.30-ANDROID), so a read still running
+ * ([BackupsStep.Loading], a spinner) is told apart from one that finished without a store ([BackupsStep.Error],
+ * whose "Try again" re-runs [load]).
+ *
+ * [newKey], [turnOn], [turnOff] and [load] are test seams with production defaults.
  */
 // detekt LongParameterList: the destination's navigation callback plus defaulted test seams.
 @Suppress("LongParameterList")
@@ -41,10 +48,19 @@ fun BackupsRoute(
     newKey: () -> RecoveryKey = { RecoveryKey.generate() },
     turnOn: suspend (Context, RecoveryKey, BackupTier) -> BackupResult<Unit> = BackupRuntime::turnOn,
     turnOff: suspend (Context) -> BackupResult<Unit> = BackupRuntime::turnOff,
+    load: suspend (Context) -> Settings? = ::openSettings,
 ) {
     SecureWindow()
     val context = LocalContext.current
-    val settings = rememberPrivacySettings()
+    // "Try again" bumps the attempt, which re-runs the open below; null from a FINISHED open is the failure.
+    var attempt by remember { mutableIntStateOf(0) }
+    var loadFailed by remember { mutableStateOf(false) }
+    val settings by produceState<Settings?>(initialValue = null, attempt) {
+        loadFailed = false
+        val opened = load(context.applicationContext)
+        loadFailed = opened == null
+        value = opened
+    }
     val privacy by remember(settings) { settings?.privacy ?: emptyFlow() }
         .collectAsState(initial = null as PrivacySettings?)
     // Not saveable on purpose: a saved-state Bundle can outlive the process; the key must not.
@@ -59,7 +75,7 @@ fun BackupsRoute(
     val printJob = stringResource(R.string.backups_print_job)
     val printTitle = stringResource(R.string.backups_title)
     val copied = R.string.backups_copied
-    val shown = shownStep(step, privacy)
+    val shown = shownStep(step, privacy, loadFailed)
 
     val actions =
         object : BackupsActions {
@@ -121,6 +137,11 @@ fun BackupsRoute(
                     }
                 }
             }
+
+            override fun onRetry() {
+                if (!loadFailed) return
+                attempt += 1
+            }
         }
 
     BackupsScreen(
@@ -139,14 +160,17 @@ fun BackupsRoute(
 }
 
 /**
- * Which step shows: a step the user moved to, else what msgr.db says. Null [privacy] means not read yet (or the
- * database could not open), never "backups off" — so it is [BackupsStep.Loading], which offers no Continue: reaching
- * the key step from there would let "Turn on backups" overwrite the stored recovery key of backups already on.
+ * Which step shows: a step the user moved to, else what msgr.db says. Null [privacy] is never "backups off": while the
+ * open is still running it is [BackupsStep.Loading], and once it finished without a store ([loadFailed]) it is
+ * [BackupsStep.Error] (MSGR-11.30-ANDROID). Neither offers Continue: reaching the key step from there would let
+ * "Turn on backups" overwrite the stored recovery key of backups already on.
  */
 internal fun shownStep(
     step: BackupsStep?,
     privacy: PrivacySettings?,
+    loadFailed: Boolean = false,
 ): BackupsStep = step ?: when {
+    privacy == null && loadFailed -> BackupsStep.Error
     privacy == null -> BackupsStep.Loading
     privacy.backupsOn -> BackupsStep.On
     else -> BackupsStep.Tier

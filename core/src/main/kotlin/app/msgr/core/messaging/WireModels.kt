@@ -88,6 +88,11 @@ data class IncomingEnvelope(
     val sourceDeviceId: Int?,
     val timestamp: Long,
     val content: String,
+    /**
+     * The group this envelope was fanned out for (MSGR-6.1-SERVER tags every PUT /groups/{id}/messages envelope); null
+     * for 1:1 mail. A tagged envelope is a sender-key message, decrypted by app.msgr.core.groups.GroupReceiver.
+     */
+    val groupId: String? = null,
 ) {
     /** Never prints the sender, the ciphertext or the guid (MSGR-3.7-ANDROID: logcat must never carry a guid). */
     override fun toString(): String = "IncomingEnvelope(type=$type)"
@@ -106,9 +111,14 @@ internal data class WireEnvelope(
     val sourceDeviceId: Int?,
     val timestamp: Long,
     val content: String,
+    /** MSGR-6.1-SERVER: present only on group fan-out; absent (not null) on 1:1 mail, so it stays optional here. */
+    val groupId: String? = null,
 ) {
     /** The seam value [MessageReceiver] decrypts. */
-    fun toIncoming(): IncomingEnvelope = IncomingEnvelope(guid, type, sourceAci, sourceDeviceId, timestamp, content)
+    fun toIncoming(): IncomingEnvelope {
+        val source = sourceAci
+        return IncomingEnvelope(guid, type, source, sourceDeviceId, timestamp, content, groupId)
+    }
 
     /** Never prints the sender or the ciphertext (the guid stays out too: it must not reach a log). */
     override fun toString(): String = "WireEnvelope(type=$type)"

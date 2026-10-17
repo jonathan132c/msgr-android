@@ -45,6 +45,7 @@ import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.conversation.ConversationFormat
+import app.msgr.core.groups.GroupComposerMode
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
@@ -80,6 +81,7 @@ fun ConversationScreen(
             state.pinned?.let { PinnedBannerRow(it, actions) }
             MessageList(state, format, actions, Modifier.weight(1f))
             state.notice?.let { Notice(it) }
+            val group = state.group
             when {
                 // MSGR-5.6-ANDROID: a request has no composer until Accept; a blocked chat has none at all.
                 state.requestState is RequestState.Blocked ->
@@ -87,7 +89,12 @@ fun ConversationScreen(
                 state.requestState == RequestState.Request -> RequestBar(state.title, actions)
                 // MSGR-2.6-ANDROID: a verified contact's new key blocks sending until the user accepts it.
                 state.safetyNumberChanged -> SafetyNumberGate(state.title, actions)
-                else -> Composer(composer, state, actions)
+                // MSGR-6.2-ANDROID: a group's composer gives way to its reason when this account may not send.
+                group != null && group.composer != GroupComposerMode.Open -> GroupComposerNotice(group.composer)
+                else -> {
+                    group?.let { MentionPicker(composer, it, actions) }
+                    Composer(composer, state, actions)
+                }
             }
         }
         // MSGR-5.6-ANDROID: the long-press menu over everything but the viewer.
@@ -113,14 +120,16 @@ private fun ConversationHeader(
     ) {
         HeaderButton(ConversationIcons.back, stringResource(R.string.conversation_back), true, actions::onBack)
         InitialsTile(state.title)
-        // Tapping the name opens "Verify safety number" (MSGR-2.6-ANDROID).
-        val openLabel = stringResource(R.string.safety_number_open)
+        // Tapping the name opens "Verify safety number" (MSGR-2.6-ANDROID); in a group, Group info (MSGR-6.2-ANDROID).
+        val isGroup = state.group != null
+        val openLabel = stringResource(if (isGroup) R.string.group_open_info else R.string.safety_number_open)
+        val open = if (isGroup) actions::onOpenGroupInfo else actions::onOpenSafetyNumber
         TitleColumn(
             state,
             actions::onOpenTimer,
             Modifier
                 .weight(1f)
-                .clickable(onClickLabel = openLabel, role = Role.Button, onClick = actions::onOpenSafetyNumber)
+                .clickable(onClickLabel = openLabel, role = Role.Button, onClick = open)
                 .testTag(ConversationTags.OPEN_SAFETY_NUMBER),
         )
         // MSGR-8.2-ANDROID: each starts a 1:1 call (video or voice) through the call screen.

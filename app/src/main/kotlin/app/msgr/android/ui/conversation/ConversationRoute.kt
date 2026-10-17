@@ -25,9 +25,11 @@ import app.msgr.android.messaging.MessagingRuntime
 import app.msgr.android.ui.chatlist.rememberConversationDao
 import app.msgr.android.ui.registration.SecureWindow
 import app.msgr.core.chatlist.ChatListFormat
+import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.content.Quote
 import app.msgr.core.conversation.ConversationFormat
+import app.msgr.core.groups.MemberRowState
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.PinnedBannerModel
 import app.msgr.core.messaging.TYPING_WINDOW_MS
@@ -59,8 +61,9 @@ import kotlinx.coroutines.withContext
  */
 // flatMapLatest is the window's switch to a wider query; it is stable in practice but still marked experimental.
 // detekt LongParameterList: the destination's wiring; format and clock are defaulted test seams.
-// LongMethod: the body is one ConversationActions object literal over the destination's state; its attachment and
-// MSGR-5.6 halves already live in AttachmentController and MessageActionsController.
+// LongMethod: the body is one ConversationActions object literal over the destination's state (1:1 and,
+// MSGR-6.2-ANDROID, group); its attachment and MSGR-5.6 halves already live in AttachmentController and
+// MessageActionsController.
 @Suppress("LongParameterList", "LongMethod")
 @OptIn(ExperimentalCoroutinesApi::class)
 @Composable
@@ -70,6 +73,8 @@ fun ConversationRoute(
     onBack: () -> Unit,
     onOpenSafetyNumber: () -> Unit = {},
     onOpenTimer: () -> Unit = {},
+    onOpenGroupInfo: () -> Unit = {},
+    onOpenGroupTimer: () -> Unit = {},
     onStartCall: (peerAci: String, video: Boolean) -> Unit = { _, _ -> },
     format: ConversationFormat = remember { ConversationFormat() },
     clock: () -> Long = System::currentTimeMillis,
@@ -115,6 +120,11 @@ fun ConversationRoute(
     }
     val safetyNumberChanged = gate.changed
     val attachments = rememberAttachmentController({ runtime }, { conversation })
+    // MSGR-6.2-ANDROID: a group conversation's composer mode and "@" candidates, named by contact titles.
+    val names = rememberContactTitles()
+    val group = rememberGroupConversation(runtime, conversation, names::get)
+    val openGroupInfo = onOpenGroupInfo
+    val openGroupTimer = onOpenGroupTimer
     val messageActions = rememberMessageActionsController({ runtime }, { conversation }, clock)
     val banner =
         PinnedBannerModel.of(
@@ -128,7 +138,7 @@ fun ConversationRoute(
     LaunchedEffect(runtime, conversation?.unreadCount, conversation?.request, resumed) {
         val row = conversation ?: return@LaunchedEffect
         val ready = runtime ?: return@LaunchedEffect
-        if (resumed && row.unreadCount > 0) Messaging.guarded("mark_displayed_failed") { ready.markDisplayed(row) }
+        if (resumed && row.unreadCount > 0) markOnScreen(ready, row)
     }
 
     val actions =
@@ -159,9 +169,15 @@ fun ConversationRoute(
                     messageActions.saveEdit(target, body)
                     return
                 }
-                val quote = composer.replyTo?.let { Quote(it.sentAt, it.senderAci, it.body.orEmpty()) }
+                val draft = composer
                 composer = ComposerState()
-                scope.launch { Messaging.guarded("send_failed") { ready.send(context, row, body, quote) } }
+                // MSGR-6.2-ANDROID: a group message is a sender-key send carrying the mentions still in the text.
+                if (row.kind == ConversationKind.Group) {
+                    scope.sendToGroup(ready, row.id, body, group.mentions(draft, body))
+                } else {
+                    val quote = draft.replyTo?.let { Quote(it.sentAt, it.senderAci, it.body.orEmpty()) }
+                    scope.launch { Messaging.guarded("send_failed") { ready.send(context, row, body, quote) } }
+                }
             }
 
             override fun onReply(message: MessageRow) {
@@ -248,7 +264,13 @@ fun ConversationRoute(
 
             override fun onReportRequest() = messageActions.report()
 
-            override fun onOpenTimer() = openTimer()
+            override fun onOpenTimer() = if (group != null) openGroupTimer() else openTimer()
+
+            override fun onOpenGroupInfo() = openGroupInfo()
+
+            override fun onMention(member: MemberRowState) {
+                composer = composer.withMention(member)
+            }
 
             override fun onAcceptSafetyNumber() {
                 val ready = runtime
@@ -270,6 +292,7 @@ fun ConversationRoute(
             voice = attachments.voice,
             viewOnceOpen = attachments.viewOnceOpen,
             images = attachments.images,
+            group = group,
             pinned = banner?.let(PinnedBanner::of),
             requestState = requestState(conversation, messageActions.reported),
             reactions = extras.reactions,

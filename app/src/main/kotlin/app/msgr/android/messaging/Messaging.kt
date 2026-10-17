@@ -122,7 +122,8 @@ object Messaging {
 
     // detekt InjectDispatcher: the settings follower is a runtime-lifetime scope, like [scope]; its reads hop onto
     // MsgrDb.dispatcher inside SettingsDao. LongMethod: the runtime's one wiring point — each line is one collaborator
-    // (MSGR-5.2's disappearing runtime and MSGR-5.6's actions runtime among them), already built by its own helper.
+    // (MSGR-5.2's disappearing runtime, MSGR-5.6's actions runtime and MSGR-6.2's group runtime among them), already
+    // built by its own helper.
     @Suppress("InjectDispatcher", "LongMethod")
     private suspend fun build(
         app: Context,
@@ -153,6 +154,7 @@ object Messaging {
         val sender = MessageSender(protocol, MsgrHttp, MsgrLogger, blockedPeers(messages), selfSync)
         val typing = TypingState(clock).also { it.onChange = { typingChanges.update { v -> v + 1 } } }
         val profiles = profileRuntime(app, db, selfAci, clock)
+        val groups = groupRuntime(app, db, protocol, messages, sender, selfAci, clock)
         val receiver =
             MessageReceiver(
                 protocol,
@@ -166,6 +168,7 @@ object Messaging {
                 { it == visible.value },
                 MsgrLogger,
                 profiles::onProfileKey,
+                groups.inbound,
             )
         // MSGR-3.7-ANDROID: the one idempotent door for socket and mailbox envelopes. Guids older than 30 days are
         // pruned once per runtime (each process start, or a reopened database); a failure is logged, never thrown.
@@ -195,6 +198,7 @@ object Messaging {
             disappearing = disappearingRuntime(app, messages, identities, outbox, store, selfAci, clock),
             attachments = attachments,
             profiles = profiles,
+            groups = groups,
             actions = ConversationActionsRuntime.build(messages, sender, selfAci, clock),
             // MSGR-8.2-ANDROID: signaling under the protocol lock, media off it; built here so an offer that wakes the
             // process (socket, mailbox drain or FCM) always has a runtime to ring.
@@ -335,6 +339,8 @@ class MessagingRuntime internal constructor(
     val attachments: AttachmentRuntime,
     /** This account's profile and contacts' profiles (MSGR-2.8-ANDROID). */
     val profiles: ProfileRuntime,
+    /** Groups: create, Group info actions, invite links and group sends (MSGR-6.2-ANDROID). */
+    val groups: GroupRuntime,
     /** Reactions, edits, pins, message requests and blocking (MSGR-5.6-ANDROID). */
     val actions: ConversationActionsRuntime,
     /** 1:1 voice and video calls (MSGR-8.2-ANDROID). */
@@ -409,6 +415,16 @@ class MessagingRuntime internal constructor(
                 if (result != SendResult.Sent) MsgrLogger.warn(TAG, "read_receipt_send_failed")
             }
         }
+        ExpiryRunner.wake()
+    }
+
+    /**
+     * Group [conversation] is on screen (MSGR-6.2-ANDROID): every member's unread message becomes read, each timed one
+     * starting its countdown, and the unread count clears. Groups send no read receipts, so this is store-only work
+     * off the protocol lock ([Messaging.storeWork]).
+     */
+    suspend fun markGroupDisplayed(conversation: ConversationRow) {
+        Messaging.storeWork { messages.markConversationRead(conversation.id, selfAci, clock()) }
         ExpiryRunner.wake()
     }
 

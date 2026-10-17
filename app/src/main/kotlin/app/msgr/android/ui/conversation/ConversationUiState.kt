@@ -2,6 +2,7 @@ package app.msgr.android.ui.conversation
 
 import androidx.compose.ui.graphics.ImageBitmap
 import app.msgr.core.conversation.VoiceSpeed
+import app.msgr.core.groups.MemberRowState
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.PinnedBannerModel
 import app.msgr.core.messaging.StoredReaction
@@ -82,6 +83,8 @@ data class ConversationUiState(
     val viewOnceOpen: String? = null,
     /** Decrypts stored photos for display; the route backs it with the encrypted attachment store. */
     val images: AttachmentImages = AttachmentImages.None,
+    /** A group conversation's composer mode and "@" candidates (MSGR-6.2-ANDROID); null for a direct one. */
+    val group: GroupConversation? = null,
     /** Whether this is a message request or a blocked chat, which replace the composer (MSGR-5.6-ANDROID). */
     val requestState: RequestState = RequestState.None,
     /** Every reaction on the shown messages, by message id (MSGR-5.6-ANDROID). */
@@ -143,6 +146,8 @@ data class ComposerState(
     val attachMenuOpen: Boolean = false,
     val picked: PickedPhoto? = null,
     val recording: Boolean = false,
+    /** The ACIs picked in the "@" picker for this draft (MSGR-6.2-ANDROID), in pick order. */
+    val mentions: List<String> = emptyList(),
     /** This account's own message being edited (MSGR-5.6-ANDROID): Send saves the field as its new text. */
     val editing: MessageRow? = null,
 ) {
@@ -233,6 +238,12 @@ interface ConversationActions {
 
     /** "Accept new safety number" on the gate: trust the peer's new key so sending works again. A no-op by default. */
     fun onAcceptSafetyNumber() = Unit
+
+    /** A group's header was tapped: open Group info (MSGR-6.2-ANDROID). A no-op by default. */
+    fun onOpenGroupInfo() = Unit
+
+    /** A member was picked in the "@" picker: complete the mention (MSGR-6.2-ANDROID). A no-op by default. */
+    fun onMention(member: MemberRowState) = Unit
 
     // MSGR-5.6-ANDROID: reactions, edits, pins, message requests. Defaulted like the attachment events.
 

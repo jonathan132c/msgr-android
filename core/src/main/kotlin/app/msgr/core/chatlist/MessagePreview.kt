@@ -29,6 +29,8 @@ data class MessagePreviewLine(
  * - only images → [PreviewKind.Photos] with `sender` (incoming only) and `count` ("Mara sent 3 photos");
  * - any other attachment → [PreviewKind.File] with the first file's `fileName` ("File" when it has none);
  * - text → its body; an unreadable document → "Unsupported message";
+ * - a text that mentions this account (MSGR-6.2-ANDROID) → "@you: " before the body, and `mention: true` in the meta,
+ *   which the chat list draws as the "@" badge;
  * - a call row (MSGR-8.2-ANDROID) → [PreviewKind.MissedCall] or [PreviewKind.EndedCall] ("Voice call · 1:05").
  *
  * A timer change and a safety-number change notice (MSGR-2.6-ANDROID) have no preview (null): neither ever
@@ -41,6 +43,11 @@ object MessagePreview {
     /** The text of a file attachment that carries no name. */
     const val FILE_TEXT = "File"
 
+    /** What a preview that mentions this account starts with (MSGR-6.2-ANDROID). */
+    const val MENTION_PREFIX = "@you: "
+
+    private val MENTION_META = buildJsonObject { put("mention", true) }.toString()
+
     /** The preview [row] gives; [senderName] names an incoming row's sender (null for this device's own messages). */
     fun of(
         row: MessageRow,
@@ -48,7 +55,12 @@ object MessagePreview {
     ): MessagePreviewLine? = when (row.kind) {
         MessageKind.TimerUpdate -> null
         MessageKind.SafetyNumberChange -> null
-        MessageKind.Text -> MessagePreviewLine(PreviewKind.Text, row.body.orEmpty())
+        MessageKind.Text ->
+            if (row.mentionsSelf) {
+                MessagePreviewLine(PreviewKind.Text, MENTION_PREFIX + row.body.orEmpty(), MENTION_META)
+            } else {
+                MessagePreviewLine(PreviewKind.Text, row.body.orEmpty())
+            }
         MessageKind.Unsupported -> MessagePreviewLine(PreviewKind.Text, MessageKind.UNSUPPORTED_TEXT)
         MessageKind.ViewOnce -> MessagePreviewLine(PreviewKind.Text, VIEW_ONCE_TEXT)
         MessageKind.Voice -> {

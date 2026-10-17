@@ -1,0 +1,90 @@
+# MSGR-6.2-ANDROID — groups: what this client sends on msgr-server's group routes (MSGR-6.1-SERVER, checked against
+# src/groups/routes.ts) and the two new content kinds plus the text's `mentions` (shared byte for byte with iOS,
+# MSGR-6.3-IOS; docs/content-schema.md "Group state" and vectors group-key, sender-key-distribution, text-mentions).
+# Field names are the wire's JSON keys (core/.../groups/GroupWireModels.kt; core/.../content/ContentCodec.kt).
+#
+# create-group-request: POST /v1/groups {members: [{aci, role}], stateCiphertext, permissions, inviteLinkApproval?};
+#   stateCiphertext is base64 of nonce(12) ‖ AES-256-GCM(state JSON) ‖ tag(16) under the 32-byte group key, refused by
+#   the client over 64 KiB before any request. Reply {id, revision}.
+# patch-group-request: PATCH /v1/groups/{id} {revision, members?, permissions?, stateCiphertext?, inviteLinkApproval?};
+#   members is the FULL roster. A 409 {revision} is adopted and the same change retried exactly once; a second 409 is
+#   RevisionConflict. Reply {revision}.
+# group-messages-request: PUT /v1/groups/{id}/messages {timestamp, messages: [{destinationAci, destinationDeviceId,
+#   destinationRegistrationId, type: ciphertext, content}]}: one GroupCipher ciphertext, the same for every member
+#   device; 409 {missingDevices, extraDevices} / 410 {staleDevices} of {aci, deviceId} are repaired and retried once;
+#   403 marks the group left. Delivered copies carry groupId (WireEnvelope.groupId, optional).
+# invite-link: POST /v1/groups/{id}/invite-link (no body) → {linkId}; join: POST /v1/groups/join/{linkId} (no body) →
+#   {id, role: member|pending, revision}. A bodiless POST carries no Content-Type.
+# distributionId: UUID(groupId) at first; a fresh random UUID after any member removal.
+key: MSGR-6.2-ANDROID
+
+exposes:
+  - name: create-group-request
+    type: mock
+    spec:
+      fields: [members, stateCiphertext, permissions, inviteLinkApproval]
+      wire:
+        members: {name: members, nullable: false, optional: false}
+        stateCiphertext: {name: stateCiphertext, nullable: false, optional: false}
+        permissions: {name: permissions, nullable: false, optional: false}
+        inviteLinkApproval: {name: inviteLinkApproval, nullable: false, optional: true}
+  - name: patch-group-request
+    type: mock
+    spec:
+      fields: [revision, members, permissions, stateCiphertext, inviteLinkApproval]
+      wire:
+        revision: {name: revision, nullable: false, optional: false}
+        members: {name: members, nullable: false, optional: true}
+        permissions: {name: permissions, nullable: false, optional: true}
+        stateCiphertext: {name: stateCiphertext, nullable: false, optional: true}
+        inviteLinkApproval: {name: inviteLinkApproval, nullable: false, optional: true}
+  - name: group-messages-request
+    type: mock
+    spec:
+      fields: [timestamp, messages]
+      wire:
+        timestamp: {name: timestamp, nullable: false, optional: false}
+        messages: {name: messages, nullable: false, optional: false}
+        messages.destinationAci: {name: destinationAci, nullable: false, optional: false}
+        messages.destinationDeviceId: {name: destinationDeviceId, nullable: false, optional: false}
+        messages.destinationRegistrationId: {name: destinationRegistrationId, nullable: false, optional: false}
+        messages.type: {name: type, nullable: false, optional: false}
+        messages.content: {name: content, nullable: false, optional: false}
+  - name: group-state
+    type: mock
+    spec:
+      fields: [name, description, avatarAttachmentId, timerSeconds]
+      wire:
+        name: {name: name, nullable: false, optional: false}
+        description: {name: description, nullable: false, optional: false}
+        avatarAttachmentId: {name: avatarAttachmentId, nullable: false, optional: true}
+        timerSeconds: {name: timerSeconds, nullable: false, optional: false}
+  - name: content-document-group-key
+    type: mock
+    spec:
+      fields: [v, kind, groupId, key, revision]
+      wire:
+        v: {name: v, nullable: false, optional: false}
+        kind: {name: kind, nullable: false, optional: false}
+        groupId: {name: groupId, nullable: false, optional: false}
+        key: {name: key, nullable: false, optional: false}
+        revision: {name: revision, nullable: false, optional: false}
+  - name: content-document-sender-key-distribution
+    type: mock
+    spec:
+      fields: [v, kind, groupId, distributionMessage]
+      wire:
+        v: {name: v, nullable: false, optional: false}
+        kind: {name: kind, nullable: false, optional: false}
+        groupId: {name: groupId, nullable: false, optional: false}
+        distributionMessage: {name: distributionMessage, nullable: false, optional: false}
+  - name: content-document-text-mentions
+    type: mock
+    spec:
+      fields: [mentions]
+      wire:
+        mentions: {name: mentions, nullable: false, optional: true}
+
+# MSGR-6.1-SERVER publishes no contract record yet (shapes checked against msgr-server src/groups/routes.ts), so
+# nothing is declared as a dependency.
+dependsOn: []

@@ -1,0 +1,53 @@
+package app.msgr.android.ui.group
+
+/** Test tags for the Group info screen (MSGR-6.2-ANDROID), shared by the screen and its instrumented tests. */
+object GroupInfoTags {
+    const val ROOT = "group_info"
+    const val BACK = "group_info_back"
+    const val EDIT = "group_info_edit"
+    const val TITLE = "group_info_title"
+    const val SUBTITLE = "group_info_subtitle"
+    const val CHIP_CALL = "group_chip_call"
+    const val CHIP_MENTIONS = "group_chip_mentions"
+    const val CHIP_SEARCH = "group_chip_search"
+    const val CHIP_POLL = "group_chip_poll"
+    const val INVITE_LINK = "group_invite_link"
+    const val INVITE_APPROVAL = "group_invite_approval"
+    const val INVITE_CREATE = "group_invite_create"
+    const val INVITE_SHARE = "group_invite_share"
+    const val INVITE_COPY = "group_invite_copy"
+    const val DISAPPEARING = "group_disappearing"
+    const val REQUESTS = "group_requests"
+    const val LEAVE = "group_leave"
+    const val LEAVE_CONFIRM = "group_leave_confirm"
+    const val CHOOSER = "group_permission_chooser"
+
+    /** A Permissions row, by its [app.msgr.core.groups.GroupPermission] name. */
+    fun permission(name: String): String = "group_permission_$name"
+
+    /** A member row, by its ACI. */
+    fun member(aci: String): String = "group_member_$aci"
+
+    /** Every row the 44dp floor is asserted on, in screen order (members are added by ACI). */
+    val ROWS: List<String> =
+        listOf(
+            permission("EditInfo"),
+            permission("AddMembers"),
+            permission("SendMessages"),
+            permission("PinMessages"),
+            INVITE_LINK,
+            DISAPPEARING,
+            LEAVE,
+        )
+}
+
+/** Test tags for the New group screen (MSGR-6.2-ANDROID). */
+object CreateGroupTags {
+    const val ROOT = "create_group"
+    const val NAME = "create_group_name"
+    const val CREATE = "create_group_create"
+    const val PROBLEM = "create_group_problem"
+
+    /** A member-picker row, by the candidate's ACI. */
+    fun candidate(aci: String): String = "create_group_candidate_$aci"
+}

@@ -311,6 +311,10 @@
     <string name="backups_never">No backup yet</string>
     <string name="backups_turn_off">Turn off backups</string>
     <string name="backups_failed">Could not reach the backup service. Check your connection and try again.</string>
+    <string name="backups_loading">Loading your backup settings</string>
+    <string name="backups_error_title">Could not open backup settings</string>
+    <string name="backups_error_body">Your settings on this phone could not be read, so backups cannot be set up yet. Nothing was changed. Try again, or restart msgr if it keeps happening.</string>
+    <string name="backups_retry">Try again</string>
 
     <!-- Restore on a fresh install (MSGR-9.2-ANDROID), offered right after registration succeeds. -->
     <string name="restore_title">Restore from backup</string>
@@ -427,6 +431,83 @@
     <string name="safety_number_view">View</string>
     <string name="camera_permission_rationale">Without the camera you can still compare the 60 digits above with the other person.</string>
     <string name="camera_unavailable">The camera could not be started. You can still compare the 60 digits above with the other person.</string>
+    <!-- Groups (MSGR-6.2-ANDROID): the Group info artboard, create, invite links, mentions. msgr branding only. -->
+    <string name="group_back">Back to chats</string>
+    <string name="group_edit">Edit</string>
+    <plurals name="group_member_count">
+        <item quantity="one">%1$d member</item>
+        <item quantity="other">%1$d members</item>
+    </plurals>
+    <plurals name="group_member_count_description">
+        <item quantity="one">%1$d member · %2$s</item>
+        <item quantity="other">%1$d members · %2$s</item>
+    </plurals>
+    <string name="group_chip_call">Call</string>
+    <string name="group_chip_mentions">Mentions</string>
+    <string name="group_chip_search">Search</string>
+    <string name="group_chip_poll">Poll</string>
+    <string name="group_coming_soon">Coming soon</string>
+    <string name="group_permissions">Permissions</string>
+    <string name="group_permission_edit_info">Edit group info</string>
+    <string name="group_permission_add_members">Add members</string>
+    <string name="group_permission_send_messages">Send messages</string>
+    <string name="group_permission_pin_messages">Pin messages</string>
+    <string name="group_level_admins">Admins only</string>
+    <string name="group_level_members">All members</string>
+    <string name="group_invite_link">Invite link</string>
+    <string name="group_invite_approval_on">Admin approval on</string>
+    <string name="group_invite_approval_off">Admin approval off</string>
+    <string name="group_invite_approval">Admin approval</string>
+    <string name="group_invite_create">Create link</string>
+    <string name="group_invite_share">Share</string>
+    <string name="group_invite_copy">Copy</string>
+    <string name="group_disappearing">Disappearing messages</string>
+    <string name="group_disappearing_off">Off</string>
+    <string name="group_members">Members</string>
+    <string name="group_member_you">You</string>
+    <string name="group_member_admin">Admin</string>
+    <string name="group_member_role_admin">Admin</string>
+    <string name="group_member_role_member">Member</string>
+    <string name="group_member_make_admin">Make admin</string>
+    <string name="group_member_remove">Remove</string>
+    <plurals name="group_requests">
+        <item quantity="one">%1$d request</item>
+        <item quantity="other">%1$d requests</item>
+    </plurals>
+    <string name="group_request_approve">Approve</string>
+    <string name="group_request_reject">Reject</string>
+    <string name="group_leave">Leave group</string>
+    <string name="group_leave_title">Leave %1$s?</string>
+    <string name="group_leave_body">You will stop getting this group\'s messages. The chat stays on this device.</string>
+    <string name="group_leave_confirm">Leave</string>
+    <string name="group_cancel">Cancel</string>
+    <string name="group_save">Save</string>
+    <string name="group_edit_title">Edit group</string>
+    <string name="group_name">Group name</string>
+    <string name="group_description">Description</string>
+    <string name="group_mentions_title">Mentions</string>
+    <string name="group_mentions_empty">No messages mention you yet</string>
+    <string name="group_search_title">Search this group</string>
+    <string name="group_search_field">Search messages on this device</string>
+    <string name="group_search_empty">No messages match</string>
+    <string name="group_close">Close</string>
+    <string name="group_action_failed">That did not go through. Check your connection and try again.</string>
+    <string name="group_composer_admins_only">Only admins can send messages</string>
+    <string name="group_composer_pending">Waiting for an admin to approve</string>
+    <string name="group_composer_left">You are no longer in this group</string>
+    <string name="group_open_info">Group info</string>
+    <string name="group_mention_picker">Mention a member</string>
+    <string name="group_new">New group</string>
+    <string name="group_create_title">New group</string>
+    <string name="group_create_members">Members</string>
+    <string name="group_create_no_chats">Start a chat with someone first, then add them to a group.</string>
+    <string name="group_create">Create</string>
+    <string name="group_create_failed">The group could not be created. Check your connection and try again.</string>
+    <string name="group_join_failed">That invite link did not work. Ask for a new one.</string>
+    <!-- An invite link (from any page, app or QR code) joins only after the user confirms here. -->
+    <string name="group_join_title">Join this group?</string>
+    <string name="group_join_body">Its members will see that you joined and will be able to message you in the group.</string>
+    <string name="group_join_confirm">Join</string>
     <!-- 1:1 calls (MSGR-8.2-ANDROID, Call artboard's in-call layout). The status line names how the call is routed;
          nothing here names the peer's network address. -->
     <string name="call_minimize">Minimize call</string>

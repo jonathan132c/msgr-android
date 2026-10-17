@@ -2,6 +2,11 @@ package app.msgr.android
 
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -9,12 +14,15 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.ui.call.CallActions
@@ -22,12 +30,14 @@ import app.msgr.android.ui.call.CallPhase
 import app.msgr.android.ui.call.CallTags
 import app.msgr.android.ui.call.CallUiState
 import app.msgr.android.ui.call.SecureCallScreen
+import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.math.abs
 
 /**
  * The call screen (MSGR-8.2-ANDROID AC4) rendered from a fake connected call with relay forced: every named node exists
@@ -158,5 +168,39 @@ class CallScreenTest {
         compose.onNodeWithText("Decline").assertTouchSize().performClick()
         compose.onNodeWithText("Leave").assertDoesNotExist()
         assertEquals("actions", listOf("answer", "decline"), clicks)
+    }
+
+    /**
+     * MSGR-11.33-ANDROID: edge to edge (as MainActivity runs), the screen fills the window under both system bars and
+     * pads each bar exactly once itself — the shell gives the call route no insets of its own.
+     */
+    @Test
+    fun edgeToEdgeTheScreenPadsTheStatusBarAndTheNavigationBarOnceEach() {
+        compose.runOnUiThread { compose.activity.enableEdgeToEdge() }
+        var statusBar = 0.dp
+        var navigationBar = 0.dp
+        compose.setContent {
+            statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            navigationBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            MsgrTheme { SecureCallScreen(connected, actions) }
+        }
+        compose.waitForIdle()
+
+        val root = compose.onRoot().getUnclippedBoundsInRoot()
+        val remoteTop = compose.onNodeWithTag(CallTags.REMOTE_TILE).getUnclippedBoundsInRoot().top
+        val header = MsgrDimens.callTopPadding + MsgrDimens.callHeaderHeight + MsgrDimens.callGap
+        assertNear("remote tile top (status bar $statusBar)", root.top + statusBar + header, remoteTop)
+        val controlsBottom = compose.onNodeWithTag(CallTags.CONTROLS).getUnclippedBoundsInRoot().bottom
+        val footer = MsgrDimens.callBottomPadding + MsgrDimens.callControlBarPadding
+        val expectedBottom = root.bottom - navigationBar - footer
+        assertNear("controls bottom (navigation bar $navigationBar)", expectedBottom, controlsBottom)
+    }
+
+    private fun assertNear(
+        what: String,
+        expected: Dp,
+        actual: Dp,
+    ) {
+        assertTrue("$what: expected $expected, was $actual", abs(expected.value - actual.value) <= 1f)
     }
 }

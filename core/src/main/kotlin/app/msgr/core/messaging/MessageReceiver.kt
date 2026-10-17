@@ -1,6 +1,7 @@
 package app.msgr.core.messaging
 
 import app.msgr.core.chatlist.ConversationRow
+import app.msgr.core.content.CallMessageType
 import app.msgr.core.content.Content
 import app.msgr.core.content.ContentCodec
 import app.msgr.core.content.ReceiptType
@@ -47,7 +48,8 @@ import java.util.UUID
  * - reaction / edit / pin (MSGR-5.6-ANDROID) → [MessageMutations] / [Pins] against a message of the sender's
  *   conversation; an unknown target or a refused edit is [ReceiveResult.Dropped], never stored or queued;
  * - call (MSGR-8.2-ANDROID, envelope type `call`) → [ReceiveResult.CallSignal], nothing stored; ignored from an
- *   account with no conversation or a message request;
+ *   account with no conversation or a message request, and an offer is ignored while the sender's changed safety
+ *   number waits to be accepted (MSGR-11.33-ANDROID);
  * - anything unreadable → an "Unsupported message" row; the envelope is never dropped. From an account with no
  *   conversation the row lands in a new conversation that is a message request, so content no one can read never
  *   adds a chat to the top of the main list (MSGR-11.18-ANDROID).
@@ -173,7 +175,14 @@ class MessageReceiver(
      * Call signaling (MSGR-8.2-ANDROID) is never stored: it is handed back as [ReceiveResult.CallSignal]. Only an
      * account the user already talks to may ring this device — from one with no conversation, or a message request,
      * it is [ReceiveResult.Ignored], so a stranger can never start a call.
+     *
+     * An OFFER from a peer whose changed safety number is still waiting to be accepted
+     * ([IdentityVerificationStore.isFlagged]) is [ReceiveResult.Ignored] too (MSGR-11.33-ANDROID): the same gate that
+     * turns off the outgoing call buttons, so neither direction starts a call on an unaccepted key. Answer, ICE and
+     * hangup still pass, so a call already in progress can finish.
      */
+    // detekt ReturnCount: two guard clauses (a stranger, a flagged peer's offer), each a typed result.
+    @Suppress("ReturnCount")
     private fun onCall(
         source: String,
         call: Content.Call,
@@ -181,6 +190,10 @@ class MessageReceiver(
         val conversation = messages.findDirectConversation(source)
         if (conversation == null || conversation.request) {
             logger?.info(TAG, "call_from_stranger_ignored")
+            return ReceiveResult.Ignored
+        }
+        if (call.type == CallMessageType.Offer && identities.isFlagged(source)) {
+            logger?.info(TAG, "call_offer_changed_key_ignored")
             return ReceiveResult.Ignored
         }
         return ReceiveResult.CallSignal(source, call)

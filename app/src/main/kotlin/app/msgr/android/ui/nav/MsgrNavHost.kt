@@ -3,6 +3,7 @@ package app.msgr.android.ui.nav
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -13,6 +14,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -306,6 +308,14 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
     Scaffold(
         containerColor = MsgrColors.background,
         contentColor = MsgrColors.text,
+        // The call screen draws edge to edge and pads both system bars itself (MSGR-11.33-ANDROID): with the default
+        // insets here its background stopped short of the bars and the navigation bar was padded twice.
+        contentWindowInsets =
+        if (backStackEntry?.destination?.route == MsgrRoutes.CALL) {
+            WindowInsets(0, 0, 0, 0)
+        } else {
+            ScaffoldDefaults.contentWindowInsets
+        },
         bottomBar = {
             // A conversation is full screen on the artboard: its composer sits where the tab bar would. So is its
             // safety-number screen.

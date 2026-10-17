@@ -2,6 +2,7 @@ package app.msgr.android
 
 import android.app.Activity
 import android.view.WindowManager
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -16,8 +17,10 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -30,6 +33,8 @@ import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.msgr.android.db.MessageDao
+import app.msgr.android.db.MsgrDb
 import app.msgr.android.ui.chatlist.ChatListTags
 import app.msgr.android.ui.conversation.ComposerState
 import app.msgr.android.ui.conversation.ConversationActions
@@ -46,6 +51,8 @@ import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.MessageStatus
 import app.msgr.core.messaging.StoredAttachment
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -418,6 +425,197 @@ class ConversationScreenTest {
         compose.waitForIdle()
         assertEquals("retried", listOf("failed"), retries)
     }
+
+    /** The state the auto-scroll tests push new values into, as the route's Flow would (MSGR-3.10-ANDROID). */
+    private var live by mutableStateOf(seeded(emptyList()))
+
+    /** [count] text rows from Mara, ids "[prefix]0".."[prefix]N", one minute apart from [startHour]:00. */
+    private fun page(
+        prefix: String,
+        count: Int,
+        startHour: Int,
+    ): List<MessageRow> = List(count) { i ->
+        MessageRow(
+            id = "$prefix$i",
+            conversationId = "mara",
+            senderAci = ConversationFixture.MARA_ACI,
+            sentAt = ConversationFixture.at(startHour, 0) + i * 60_000L,
+            body = "$prefix message $i",
+            status = MessageStatus.Delivered,
+        )
+    }
+
+    /**
+     * [live] on screen, scrolled far up to "m message 5", with a composer whose Send appends an outgoing row to [live]
+     * the way the route's send surfaces through msgr.db's Flow.
+     */
+    private fun showLiveScrolledAway(peerTyping: Boolean) {
+        live = seeded(messages = page("m", 60, startHour = 10)).copy(peerTyping = peerTyping)
+        compose.setContent {
+            var composer by remember { mutableStateOf(ComposerState()) }
+            val actions =
+                object : ConversationActions {
+                    override fun onBack() = Unit
+
+                    override fun onComposerChange(text: String) {
+                        composer = composer.copy(text = text)
+                    }
+
+                    override fun onSend() {
+                        val outgoing =
+                            MessageRow(
+                                id = "sent",
+                                conversationId = "mara",
+                                senderAci = self,
+                                sentAt = ConversationFixture.at(12, 0),
+                                body = composer.text,
+                                status = MessageStatus.Sending,
+                            )
+                        live = live.copy(messages = live.messages + outgoing)
+                        composer = ComposerState()
+                    }
+
+                    override fun onReply(message: MessageRow) = Unit
+
+                    override fun onCancelReply() = Unit
+
+                    override fun onRetry(message: MessageRow) = Unit
+                }
+            MsgrTheme { ConversationScreen(live, composer, actions, ConversationFormat(ZoneOffset.UTC)) }
+        }
+        compose.onNodeWithTag(ConversationTags.LIST).performScrollToNode(hasText("m message 5"))
+        compose.onNodeWithText("m message 5").assertIsDisplayed()
+        assertEquals("newest row fully visible before any new message", false, fullyInList("m59"))
+    }
+
+    /**
+     * True when message [id]'s row lies wholly inside the list's viewport. Unclipped position + size, because a
+     * semantics node's boundsInRoot is clipped to the list and would call a half-hidden bubble "inside".
+     */
+    private fun fullyInList(id: String): Boolean {
+        val row =
+            compose
+                .onAllNodesWithTag(ConversationTags.message(id))
+                .fetchSemanticsNodes()
+                .singleOrNull() ?: return false
+        val list = compose.onNodeWithTag(ConversationTags.LIST).fetchSemanticsNode()
+        val top = row.positionInRoot.y
+        val listTop = list.positionInRoot.y
+        return top >= listTop && top + row.size.height <= listTop + list.size.height
+    }
+
+    /** Waits (bounded) for the animated scroll to bring message [id] fully into view, naming it on a timeout. */
+    private fun awaitFullyInList(id: String) {
+        runCatching { compose.waitUntil(ASYNC_TIMEOUT_MS) { fullyInList(id) } }
+        assertEquals("message $id fully visible in the list", true, fullyInList(id))
+    }
+
+    /** MSGR-3.10-ANDROID AC1: sending from far up the history scrolls the new message fully into view at the bottom. */
+    @Test
+    fun sendingWhileScrolledAwayScrollsTheSentMessageFullyIntoView() {
+        showLiveScrolledAway(peerTyping = false)
+
+        compose.onNodeWithTag(ConversationTags.COMPOSER_FIELD).performTextInput("On my way")
+        compose.onNodeWithContentDescription("Send").performClick()
+
+        awaitFullyInList("sent")
+        assertEquals("newest row", "sent", live.messages.last().id)
+        compose.onNode(hasText("m message 5")).assertDoesNotExist()
+    }
+
+    /** MSGR-3.10-ANDROID AC2: a message from the peer scrolls it fully into view at the bottom. */
+    @Test
+    fun receivingWhileScrolledAwayScrollsTheNewMessageFullyIntoView() {
+        showLiveScrolledAway(peerTyping = false)
+
+        live = live.copy(messages = live.messages + page("in", 1, startHour = 12))
+
+        awaitFullyInList("in0")
+        compose.onNode(hasText("m message 5")).assertDoesNotExist()
+    }
+
+    /** AC2 with the typing row shown: it is the list's bottom item, and the newest message is fully visible above it. */
+    @Test
+    fun receivingWhilePeerTypesKeepsTheNewMessageFullyVisibleAboveTheTypingRow() {
+        showLiveScrolledAway(peerTyping = true)
+
+        live = live.copy(messages = live.messages + page("in", 1, startHour = 12))
+
+        awaitFullyInList("in0")
+        compose.onNodeWithText("Mara is typing").assertIsDisplayed()
+    }
+
+    /**
+     * MSGR-3.10-ANDROID: the scroll is keyed on the NEWEST message, so an older page arriving or a status change on an
+     * existing row (both re-emit a different list) leaves the user where they were reading. Red if the scroll were
+     * keyed on the list's size or identity.
+     */
+    @Test
+    fun anOlderPageOrAStatusChangeDoesNotScrollTheList() {
+        showLiveScrolledAway(peerTyping = false)
+
+        live = live.copy(messages = page("o", 20, startHour = 8) + live.messages)
+        compose.waitForIdle()
+        compose.onNodeWithText("m message 5").assertIsDisplayed()
+        assertEquals("newest row after an older page", false, fullyInList("m59"))
+
+        live = live.copy(messages = live.messages.map { if (it.id == "m59") it.copy(status = MessageStatus.Read) else it })
+        compose.waitForIdle()
+        compose.onNodeWithText("m message 5").assertIsDisplayed()
+        assertEquals("newest row after a status change", false, fullyInList("m59"))
+    }
+
+    /** MSGR-3.10-ANDROID: the newest row expiring (a disappearing message) makes an older row newest; no scroll. */
+    @Test
+    fun theNewestRowExpiringDoesNotScrollTheList() {
+        showLiveScrolledAway(peerTyping = false)
+
+        live = live.copy(messages = live.messages.dropLast(1))
+        compose.waitForIdle()
+
+        compose.onNodeWithText("m message 5").assertIsDisplayed()
+        assertEquals("new newest row after the old one expired", false, fullyInList("m58"))
+    }
+
+    /**
+     * MSGR-3.10-ANDROID: the list re-entering composition (back from the timer screen, a rotation) restores its
+     * position; the route's empty-then-loaded emission must not scroll it back to the bottom.
+     */
+    @Test
+    fun reEnteringCompositionKeepsTheRestoredPosition() {
+        live = seeded(messages = page("m", 60, startHour = 10)).copy(peerTyping = false)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            // As ConversationRoute: every (re)entry starts from an empty list, then the loaded rows arrive.
+            var loaded by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { loaded = true }
+            val shown = if (loaded) live else live.copy(messages = emptyList())
+            MsgrTheme { ConversationScreen(shown, ComposerState(), noActions, ConversationFormat(ZoneOffset.UTC)) }
+        }
+        compose.onNodeWithTag(ConversationTags.LIST).performScrollToNode(hasText("m message 5"))
+        compose.onNodeWithText("m message 5").assertIsDisplayed()
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("m message 5").assertIsDisplayed()
+        assertEquals("newest row after re-entering composition", false, fullyInList("m59"))
+    }
+
+    private val noActions =
+        object : ConversationActions {
+            override fun onBack() = Unit
+
+            override fun onComposerChange(text: String) = Unit
+
+            override fun onSend() = Unit
+
+            override fun onReply(message: MessageRow) = Unit
+
+            override fun onCancelReply() = Unit
+
+            override fun onRetry(message: MessageRow) = Unit
+        }
 }
 
 /**
@@ -465,5 +663,70 @@ class ConversationRouteTest {
             }
             compose.onNode(hasTestTag(ChatListTags.CONVERSATION)).assertDoesNotExist()
         }
+    }
+
+    /**
+     * MSGR-3.10-ANDROID AC3 over the real msgr.db: a message stored into ANOTHER conversation bumps the same change
+     * counter (so the open list re-emits an equal window) yet does not move the open conversation's scroll. A later
+     * status change on the row being read is the signal that every earlier write has reached the screen.
+     */
+    @Test
+    fun aMessageForAnotherConversationDoesNotMoveTheOpenOne() {
+        seedConversationFixture()
+        val sentinel = outgoing("sentinel", ConversationFixture.at(13, 51), "Sentinel row", MessageStatus.Sent)
+        // Enough newer rows that the sentinel, near the oldest end, is far from the bottom.
+        val newer = List(40) { i -> outgoing("n$i", ConversationFixture.at(15, i), "Newer row $i", MessageStatus.Read) }
+        store { messages -> (newer + sentinel).forEach { messages.insertMessage(it, incoming = false) } }
+        val other = ConversationFixture.conversation("other").copy(peerAci = OTHER_ACI, title = "Theo Lane")
+        seedConversations(other)
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.awaitNode(chatRow("mara"))
+            compose.onNode(chatRow("mara")).performClick()
+            compose.awaitNode(hasText("Newer row 39"))
+            compose.scrollListToNode(ConversationTags.LIST, hasText("Sentinel row"))
+            compose.onNode(hasText("Sentinel row")).assertIsDisplayed()
+            compose.onNode(hasText("Newer row 39")).assertDoesNotExist()
+
+            val elsewhere =
+                MessageRow(
+                    id = "elsewhere",
+                    conversationId = other.id,
+                    senderAci = OTHER_ACI,
+                    sentAt = ConversationFixture.at(16, 0),
+                    body = "Message for another chat",
+                    status = MessageStatus.Read,
+                )
+            store { messages -> messages.insertMessage(elsewhere, incoming = false) }
+            store { messages -> messages.advanceStatus("sentinel", MessageStatus.Delivered) }
+            compose.awaitNode(hasText("Delivered", substring = true))
+
+            compose.onNode(hasText("Sentinel row")).assertIsDisplayed()
+            compose.onNode(hasText("Newer row 39")).assertDoesNotExist()
+            compose.onNode(hasText("Message for another chat")).assertDoesNotExist()
+        }
+    }
+
+    private fun outgoing(
+        id: String,
+        sentAt: Long,
+        body: String,
+        status: MessageStatus,
+    ) = MessageRow(
+        id = id,
+        conversationId = "mara",
+        senderAci = SERVED_ACI,
+        sentAt = sentAt,
+        body = body,
+        status = status,
+    )
+
+    /** Runs [block] on the app's own MessageDao, on the single-writer dispatcher, as production writes do. */
+    private fun store(block: (MessageDao) -> Unit) = runBlocking {
+        withContext(MsgrDb.dispatcher) { block(MsgrDb.get(targetContext()).messages) }
+    }
+
+    private companion object {
+        const val OTHER_ACI = "00000000-0000-4000-8000-0000000000b1"
     }
 }

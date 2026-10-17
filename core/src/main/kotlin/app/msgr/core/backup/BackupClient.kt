@@ -1,6 +1,5 @@
 package app.msgr.core.backup
 
-import app.msgr.core.attachments.AttachmentCipher
 import app.msgr.core.attachments.BlobTransport
 import app.msgr.core.log.Logger
 import app.msgr.core.registration.HttpMethod
@@ -21,14 +20,19 @@ import java.util.UUID
  * Every request is built by [BackupAuth]: no device credential, the signature headers on every route but
  * PUT /backups/auth. The archive and each media object go to presigned URLs through [blobs].
  *
- * - [backUp]: build the archive from the store, refuse a free-tier one over [FREE_ARCHIVE_MAX_BYTES] BEFORE any
- *   request, register the auth key, POST /backups/upload-url, PUT the sealed object; on the paid tier, then upload
- *   each archived attachment once per attachmentId (backup_media).
- * - [restore]: signed GET /backups/info (401/404 = [BackupFailure.WrongKey], the store untouched), download, open
- *   under archiveKey, parse, import in one transaction.
+ * - [backUp]: stream the store's archive through gzip and the chunked AEAD into a sealed temp file, refuse a free-tier
+ *   one over [FREE_ARCHIVE_MAX_BYTES] BEFORE any request, register the auth key, POST /backups/upload-url, PUT the
+ *   sealed object; on the paid tier, then upload each archived attachment once per attachmentId (backup_media).
+ * - [restore]: signed GET /backups/info (401/404 = [BackupFailure.WrongKey], the store untouched), download, prove
+ *   every chunk opens under archiveKey (else WrongKey, nothing parsed), then stream it line by line into the store's
+ *   one import transaction ([BackupArchive.restore]).
  * - [setTier], [info], [delete]: PUT /backups/tier, GET /backups/info, DELETE /backups.
  *
- * Temporary files (sealed ciphertext only — never plaintext) live in [workDir] and are deleted before returning.
+ * Memory (MSGR-11.28-ANDROID): working memory is fixed, whatever the archive's length ([BACKUP_MEMORY_BUDGET_BYTES]):
+ * plaintext exists only in fixed-size buffers drawn from the archive's [BackupBuffers], the backup holds one store page
+ * of at most [BACKUP_PAGE_ROWS] rows, and the restore one line — never a whole archive, nor a list of its records or
+ * rows. Temporary files hold sealed ciphertext only — never plaintext — live in [workDir], and are deleted before
+ * returning on every path, a failure or a throw included.
  */
 // detekt TooManyFunctions: one client for the seven routes the backup feature calls, each a small typed wrapper.
 // LongParameterList: the two transports, the keys and the work dir, plus defaulted seams (clock, logger, archive).
@@ -45,6 +49,9 @@ class BackupClient(
     private val auth = BackupAuth(keys, clock)
     private val archiveKey = keys.archiveKey
     private val media = BackupMediaTransfer(http, auth, blobs, keys, workDir, logger)
+
+    /** The free tier's cap the device enforces: [FREE_ARCHIVE_MAX_BYTES]; a test lowers it to reach it cheaply. */
+    internal var freeArchiveCap: Long = FREE_ARCHIVE_MAX_BYTES
 
     /** PUT /backups/auth: registers this key's auth public key under its backupId (idempotent for the same key). */
     fun register(): BackupResult<Unit> = call(auth.registration()) { BackupResult.Success(Unit) }
@@ -81,30 +88,32 @@ class BackupClient(
         tier: BackupTier,
         source: BackupMediaSource? = null,
     ): BackupResult<BackupReport> {
-        val records = access.withStore { archive.records(it, clock(), tier) }
-        val plaintext = archive.encode(records)
-        val sealedLength = AttachmentCipher.NONCE_BYTES + AttachmentCipher.ciphertextLength(plaintext.size.toLong())
-        if (tier == BackupTier.Free && sealedLength > FREE_ARCHIVE_MAX_BYTES) return BackupFailure.TooLargeForTier
+        val createdAt = clock()
         val file = File(workDir, "backup-${UUID.randomUUID()}")
-        try {
-            val length =
-                try {
-                    workDir.mkdirs()
-                    file.outputStream().use { archive.seal(plaintext, archiveKey, it) }
-                } catch (_: IOException) {
-                    logger?.warn(TAG, "backup_archive_unwritable")
-                    return BackupFailure.InvalidResponse
-                }
-            val registered = register()
-            if (registered is BackupFailure) return registered
-            val uploaded = uploadArchive(SealedObject(length) { file.inputStream() }, tier)
-            if (uploaded is BackupFailure) return uploaded
-        } finally {
-            file.delete()
-        }
+        val sealedLength =
+            try {
+                val length =
+                    try {
+                        workDir.mkdirs()
+                        // The store is scanned page by page as the archive is sealed (MSGR-11.28-ANDROID): no list of
+                        // its records is built.
+                        file.outputStream().use { archive.write(access, createdAt, tier, archiveKey, it) }
+                    } catch (_: IOException) {
+                        logger?.warn(TAG, "backup_archive_unwritable")
+                        return BackupFailure.InvalidResponse
+                    }
+                // The sealed length is known only once it is sealed: refused here, still before any request.
+                if (tier == BackupTier.Free && length > freeArchiveCap) return BackupFailure.TooLargeForTier
+                val registered = register()
+                if (registered is BackupFailure) return registered
+                val uploaded = uploadArchive(SealedObject(length) { file.inputStream() }, tier)
+                if (uploaded is BackupFailure) return uploaded
+                length
+            } finally {
+                file.delete()
+            }
         if (tier != BackupTier.Paid || source == null) return BackupResult.Success(BackupReport(sealedLength, 0))
-        val items = access.withStore { archive.mediaOf(it) }
-        return when (val sent = media.upload(items, access, source, clock)) {
+        return when (val sent = media.upload({ emit -> archive.forEachMedia(access, emit) }, access, source, clock)) {
             is BackupResult.Success -> BackupResult.Success(BackupReport(sealedLength, sent.value))
             is BackupFailure -> sent
         }
@@ -120,7 +129,7 @@ class BackupClient(
         sealed: SealedObject,
         tier: BackupTier,
     ): BackupResult<Unit> {
-        if (tier == BackupTier.Free && sealed.length > FREE_ARCHIVE_MAX_BYTES) return BackupFailure.TooLargeForTier
+        if (tier == BackupTier.Free && sealed.length > freeArchiveCap) return BackupFailure.TooLargeForTier
         val request = ArchiveUploadUrlRequest(sealed.length)
         val body = BackupJson.encodeToString(ArchiveUploadUrlRequest.serializer(), request)
         val slot =
@@ -150,21 +159,30 @@ class BackupClient(
         val url = archiveUrl ?: return BackupFailure.NoArchive
         if (!url.startsWith(HTTPS)) return BackupFailure.InvalidResponse
         val file = File(workDir, "restore-${UUID.randomUUID()}")
-        val plaintext =
+        val restored =
             try {
                 workDir.mkdirs()
                 val status = file.outputStream().use { blobs.get(url, it) }
                 if (status !in HTTP_OK) return BackupFailure.Rejected(status)
-                archive.open(file.length(), { file.inputStream() }, archiveKey) ?: return BackupFailure.WrongKey
+                val length = file.length()
+                // Every chunk of the sealed temp file is proven first, so a corrupt final chunk refuses the archive
+                // before one line is parsed; then it is streamed into the store's one import transaction
+                // (MSGR-11.28-ANDROID), each row written as it is read, and committed only when every line was.
+                if (!archive.authenticate(length, { file.inputStream() }, archiveKey)) return BackupFailure.WrongKey
+                archive.restore(length, { file.inputStream() }, archiveKey, access)
             } catch (_: IOException) {
                 return BackupFailure.NetworkUnavailable
             } finally {
                 file.delete()
             }
-        val batch = archive.decode(plaintext)?.let(archive::toImport) ?: return BackupFailure.InvalidResponse
-        if (!access.withStore { it.importBackup(batch) }) return BackupFailure.StoreNotEmpty
-        logger?.info(TAG, "backup_restored")
-        return BackupResult.Success(RestoreReport(batch.conversations.size, batch.messages.size, info.tier))
+        return when (restored) {
+            is ArchiveRestore.Imported -> {
+                logger?.info(TAG, "backup_restored")
+                BackupResult.Success(RestoreReport(restored.conversations, restored.messages, info.tier))
+            }
+            ArchiveRestore.Unreadable -> BackupFailure.InvalidResponse
+            ArchiveRestore.StoreNotEmpty -> BackupFailure.StoreNotEmpty
+        }
     }
 
     /**

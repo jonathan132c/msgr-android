@@ -40,13 +40,39 @@ class SqlBackupRowStoreContractTest : BackupRowStoreContractTest() {
     }
 
     @Test
-    override fun importBackupWritesEveryRowAsGivenAndAllConversationsReadsThemInOrder() = super.importBackupWritesEveryRowAsGivenAndAllConversationsReadsThemInOrder()
+    override fun importBackupWritesEveryRowAsGivenAndAllConversationsReadsThemInOrder() {
+        super.importBackupWritesEveryRowAsGivenAndAllConversationsReadsThemInOrder()
+    }
 
     @Test
-    override fun importBackupRefusesAStoreThatAlreadyHoldsAConversation() = super.importBackupRefusesAStoreThatAlreadyHoldsAConversation()
+    override fun importBackupRefusesAStoreThatAlreadyHoldsAConversation() {
+        super.importBackupRefusesAStoreThatAlreadyHoldsAConversation()
+    }
 
     @Test
-    override fun mediaBackupsAreRecordedOnceAndCleared() = super.mediaBackupsAreRecordedOnceAndCleared()
+    override fun importBackupStreamWritesNothingWhenTheFillRefusesOrThrows() {
+        super.importBackupStreamWritesNothingWhenTheFillRefusesOrThrows()
+    }
+
+    @Test
+    override fun messagesPageReadsBoundedPagesInSentAtThenIdOrder() {
+        super.messagesPageReadsBoundedPagesInSentAtThenIdOrder()
+    }
+
+    @Test
+    override fun archiveImportKeepsCreationOrderAndUpdatesPreviewsWithoutUnreadChanges() {
+        super.archiveImportKeepsCreationOrderAndUpdatesPreviewsWithoutUnreadChanges()
+    }
+
+    @Test
+    override fun reactionsPageReadsEveryAuthorOnceWithBoundedPages() {
+        super.reactionsPageReadsEveryAuthorOnceWithBoundedPages()
+    }
+
+    @Test
+    override fun mediaBackupsAreRecordedOnceAndCleared() {
+        super.mediaBackupsAreRecordedOnceAndCleared()
+    }
 
     private companion object {
         const val KEY_BYTES = 32

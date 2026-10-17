@@ -10,6 +10,7 @@ import app.msgr.core.messaging.InMemoryMessageStore
 import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.MessageStatus
+import app.msgr.core.messaging.MessageStore
 import app.msgr.core.messaging.StoredAttachment
 import app.msgr.core.registration.HttpMethod
 import org.junit.jupiter.api.Assertions.assertArrayEquals
@@ -107,6 +108,68 @@ class BackupClientTest {
         assertEquals(3, afterSecond, "the second run requested media upload URLs again")
         assertTrue((0 until 3).all { store.isMediaBackedUp("att-$it") }, "backup_media rows missing")
         assertEquals(2, server.callsTo(BackupClient.UPLOAD_URL_PATH).size, "one archive upload per run")
+    }
+
+    @Test
+    fun `a stored cross-conversation pin never becomes an archive pin on a different target`() {
+        val store = seeded()
+        store.putConversation(ConversationRow("other", ConversationKind.Direct, peerAci = SELF, title = "Other"))
+        check(
+            store.insertMessage(
+                MessageRow("other-target", "other", PEER, T0, body = "other", status = MessageStatus.Read),
+                incoming = true,
+            ),
+        )
+        store.putPin("other", "t0", T0 + 1)
+
+        val pins = BackupArchive().records(store, T0, BackupTier.Free).filterIsInstance<BackupRecord.Pin>()
+
+        assertEquals(emptyList<BackupRecord.Pin>(), pins, "cross-conversation pin leaked into archive")
+    }
+
+    @Test
+    fun `paid media uses a later available duplicate across conversations without retaining a seen set`() {
+        val store = seeded(attachments = 1)
+        store.putConversation(ConversationRow("second", ConversationKind.Direct, peerAci = SELF, title = "Other"))
+        check(
+            store.insertMessage(
+                MessageRow(
+                    "fallback",
+                    "second",
+                    SELF,
+                    T0 + 99,
+                    status = MessageStatus.Sent,
+                    kind = MessageKind.Attachment,
+                    attachments = listOf(StoredAttachment(0, pointer("att-0"), AttachmentState.Ready)),
+                ),
+                incoming = false,
+            ),
+        )
+        var insideStore = false
+        val access = object : BackupStoreAccess {
+            override fun <T> withStore(block: (MessageStore) -> T): T {
+                insideStore = true
+                return try {
+                    block(store)
+                } finally {
+                    insideStore = false
+                }
+            }
+        }
+        val source = BackupMediaSource { messageId, _ ->
+            check(!insideStore) { "media IO holds the store lock" }
+            if (messageId == "fallback") ByteArray(PHOTO_BYTES).inputStream() else null
+        }
+        val client = client()
+        check(client.register() is BackupResult.Success)
+        check(client.setTier(BackupTier.Paid) is BackupResult.Success)
+
+        val first = client.backUp(access, BackupTier.Paid, source)
+        val again = client.backUp(access, BackupTier.Paid, source)
+
+        assertEquals(1, (first as? BackupResult.Success)?.value?.mediaUploaded, "fallback was skipped: $first")
+        assertEquals(0, (again as? BackupResult.Success)?.value?.mediaUploaded, "persisted dedup was lost: $again")
+        assertEquals(1, server.callsTo(BackupClient.MEDIA_UPLOAD_URL_PATH).size, "duplicate media requests")
     }
 
     @Test

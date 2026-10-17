@@ -407,14 +407,98 @@ class InMemoryMessageStore(
     override fun allConversations(): List<ConversationRow> = conversations.values.toList()
 
     @Synchronized
-    override fun importBackup(batch: BackupImport): Boolean {
-        // Synchronized, so the whole batch lands at once: the in-memory counterpart of MessageDao's one transaction.
+    override fun conversationsPage(after: Long, limit: Int): List<ConversationScanRow> {
+        require(limit > 0)
+        return conversations.values.asSequence().withIndex()
+            .filter { it.index.toLong() + 1 > after }.take(limit)
+            .map { ConversationScanRow(it.index.toLong() + 1, it.value) }.toList()
+    }
+
+    @Synchronized
+    override fun reactionsPage(messageId: String, afterAuthor: String?, limit: Int): List<StoredReaction> {
+        require(limit > 0)
+        val candidates = reactionRows.entries.asSequence()
+            .filter { it.key.first == messageId && (afterAuthor == null || it.key.second > afterAuthor) }
+        return backupPage(candidates, limit, compareBy { it.key.second })
+            .map { StoredReaction(it.key.first, it.key.second, it.value) }
+    }
+
+    @Synchronized
+    override fun pinsPage(conversationId: String, after: PinCursor?, limit: Int): List<StoredPin> {
+        val candidates = pinRows.entries.asSequence()
+            .filter { it.key.first == conversationId }
+            .filter {
+                after == null ||
+                    it.value > after.pinnedAt ||
+                    (it.value == after.pinnedAt && it.key.second > after.messageId)
+            }
+        return backupPage(candidates, limit, compareBy({ it.value }, { it.key.second }))
+            .map { StoredPin(it.key.first, it.key.second, it.value) }
+    }
+
+    @Synchronized
+    override fun messagesPage(
+        conversationId: String,
+        after: MessageCursor?,
+        limit: Int,
+    ): List<MessageRow> {
+        require(limit > 0) { "limit must be positive, was $limit" }
+        val candidates = rows.values.asSequence()
+            .filter { it.conversationId == conversationId }
+            .filter { after == null || it.sentAt > after.sentAt || (it.sentAt == after.sentAt && it.id > after.id) }
+        return backupPage(candidates, limit, compareBy<MessageRow>({ it.sentAt }, { it.id }))
+    }
+
+    @Synchronized
+    override fun importBackupStream(fill: (BackupImportSink) -> Boolean): Boolean {
+        // Synchronized, so the whole import lands at once: the in-memory counterpart of MessageDao's one transaction.
+        // The store holds no conversation or message here, so a rollback empties those again.
         if (conversations.isNotEmpty() || rows.isNotEmpty()) return false
-        batch.conversations.forEach { conversations[it.id] = it }
-        batch.messages.forEach { rows[it.id] = it }
-        batch.reactions.forEach { reactionRows[it.messageId to it.authorAci] = it.emoji }
-        batch.pins.forEach { pinRows.putIfAbsent(it.conversationId to it.messageId, it.pinnedAt) }
-        return true
+        val reactionsBefore = LinkedHashMap(reactionRows)
+        val pinsBefore = LinkedHashMap(pinRows)
+        var committed = false
+        try {
+            committed = fill(ImportSink())
+        } finally {
+            if (!committed) {
+                conversations.clear()
+                rows.clear()
+                reactionRows.clear()
+                reactionRows.putAll(reactionsBefore)
+                pinRows.clear()
+                pinRows.putAll(pinsBefore)
+            }
+        }
+        return committed
+    }
+
+    /** [importBackupStream]'s raw writes, under the store's lock. */
+    private inner class ImportSink : BackupImportSink {
+        override fun conversation(id: String): ConversationRow? = conversations[id]
+
+        override fun conversationCount(): Int = conversations.size
+
+        override fun conversation(row: ConversationRow) {
+            conversations[row.id] = row
+        }
+
+        override fun message(row: MessageRow) {
+            rows[row.id] = row
+        }
+
+        override fun findMessage(
+            conversationId: String,
+            senderAci: String,
+            sentAt: Long,
+        ): MessageRow? = this@InMemoryMessageStore.findMessage(conversationId, senderAci, sentAt)
+
+        override fun reaction(reaction: StoredReaction) {
+            reactionRows[reaction.messageId to reaction.authorAci] = reaction.emoji
+        }
+
+        override fun pin(pin: StoredPin) {
+            pinRows.putIfAbsent(pin.conversationId to pin.messageId, pin.pinnedAt)
+        }
     }
 
     @Synchronized

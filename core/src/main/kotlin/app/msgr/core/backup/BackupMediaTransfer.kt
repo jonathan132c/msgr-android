@@ -30,27 +30,31 @@ internal class BackupMediaTransfer(
 ) {
     /**
      * Uploads every one of [items] that backup_media does not list and [source] holds, recording each as it lands;
-     * returns how many were uploaded. Stops at the first failure (what landed stays recorded; the rest go next run).
+     * returns how many were uploaded. A missing local source does not mark its id, so a later available duplicate
+     * may supply it. Successful uploads are deduplicated persistently, without an archive-sized seen set.
+     * Stops at the first failure (what landed stays recorded; the rest go next run).
      */
     fun upload(
-        items: List<BackupArchive.ArchivedMedia>,
+        items: ((BackupArchive.ArchivedMedia) -> Boolean) -> Unit,
         access: BackupStoreAccess,
         source: BackupMediaSource,
         clock: () -> Long,
     ): BackupResult<Int> {
         var uploaded = 0
-        for (item in items) {
+        var failure: BackupFailure? = null
+        items { item ->
             val id = item.pointer.attachmentId
             val pending = isMediaId(id) && !access.withStore { it.isMediaBackedUp(id) }
             val input = if (pending) source.open(item.messageId, item.index) else null
             val result = input?.use { uploadOne(id, it) }
-            if (result is BackupFailure) return result
+            if (result is BackupFailure) failure = result
             if (result is BackupResult.Success && result.value) {
                 access.withStore { it.markMediaBackedUp(id, clock()) }
                 uploaded++
             }
+            failure == null
         }
-        return BackupResult.Success(uploaded)
+        return failure ?: BackupResult.Success(uploaded)
     }
 
     /** Downloads the media object at [url] and opens it under [attachmentId]'s media key into [sink]. */

@@ -122,6 +122,118 @@ abstract class BackupRowStoreContractTest {
     }
 
     @Test
+    open fun importBackupStreamWritesNothingWhenTheFillRefusesOrThrows() {
+        val store = newStore()
+        val batch = batch()
+        val partial: (BackupImportSink) -> Unit = { sink ->
+            batch.conversations.forEach(sink::conversation)
+            sink.message(batch.messages.first())
+            sink.reaction(batch.reactions.single())
+        }
+
+        val refused = store.importBackupStream { sink -> partial(sink).let { false } }
+        val thrown = runCatching { store.importBackupStream { sink -> partial(sink).let { error("cancelled") } } }
+        val found = mutableListOf<String?>()
+        val imported =
+            store.importBackupStream { sink ->
+                batch.conversations.forEach(sink::conversation)
+                batch.messages.forEach(sink::message)
+                found += sink.findMessage("c-direct", PEER, T0)?.id
+                found += sink.findMessage("c-direct", PEER, T0 + 9)?.id
+                true
+            }
+
+        check(!refused) { "a refused fill reported an import" }
+        check(thrown.exceptionOrNull()?.message == "cancelled") { "the fill's throw did not propagate: $thrown" }
+        check(imported) { "an empty store refused the import after two rolled-back fills" }
+        check(found == listOf("m1", null)) { "findMessage inside the import $found" }
+        check(store.allConversations().map { it.id } == listOf("c-direct", "c-group")) {
+            "conversations after the rollbacks ${store.allConversations().map { it.id }}"
+        }
+        val reactions = store.reactions(listOf("m1"))
+        check(reactions.isEmpty()) { "a rolled-back reaction survived $reactions" }
+    }
+
+    @Test
+    open fun messagesPageReadsBoundedPagesInSentAtThenIdOrder() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        // "a" and "b" share a timestamp (different senders, so neither is a duplicate): id breaks the tie.
+        val seeded = listOf(Triple("b", PEER, T0 + 1), Triple("a", SELF, T0 + 1), Triple("c", PEER, T0))
+        (seeded + listOf(Triple("d", PEER, T0 + 2), Triple("e", PEER, T0 + 3))).forEach { (id, sender, at) ->
+            val row = MessageRow(id, conversation.id, sender, at, body = id, status = MessageStatus.Read)
+            check(store.insertMessage(row, incoming = true)) { "insert $id" }
+        }
+        val other = store.directConversation(OTHER, T0)
+        val elsewhere = MessageRow("x", other.id, OTHER, T0, body = "x", status = MessageStatus.Read)
+        check(store.insertMessage(elsewhere, incoming = true)) { "insert x" }
+
+        val pages = mutableListOf<List<String>>()
+        var after: MessageCursor? = null
+        do {
+            val page = store.messagesPage(conversation.id, after, 2)
+            pages += page.map { it.id }
+            after = page.lastOrNull()?.takeIf { page.size == 2 }?.let { MessageCursor(it.sentAt, it.id) }
+        } while (after != null)
+
+        check(pages == listOf(listOf("c", "a"), listOf("b", "d"), listOf("e"))) { "pages $pages" }
+    }
+
+    @Test
+    open fun archiveImportKeepsCreationOrderAndUpdatesPreviewsWithoutUnreadChanges() {
+        val store = newStore()
+        val first = ConversationRow("first", ConversationKind.Direct, peerAci = PEER, title = "Original")
+        val second = ConversationRow("second", ConversationKind.Group, title = "Group")
+        check(
+            store.importBackupStream { sink ->
+                sink.conversation(first)
+                sink.conversation(second)
+                sink.conversation(first.copy(title = "Updated"))
+                check(sink.conversationCount() == 2)
+                val message = MessageRow(
+                    "first-message",
+                    first.id,
+                    PEER,
+                    T0,
+                    body = "first",
+                    status = MessageStatus.Read,
+                )
+                check(sink.archiveMessage(message))
+                check(sink.archiveMessage(message.copy(id = "tie", body = "tie")))
+                check(sink.conversation(first.id)?.previewText == "first") { "equal timestamp replaced first preview" }
+                check(sink.archiveMessage(message.copy(id = "new", sentAt = T0 + 1, body = "new")))
+                check(sink.archiveMessage(message.copy(id = "old", sentAt = T0 - 1, body = "old")))
+                true
+            },
+        )
+        val page1 = store.conversationsPage(0, 1)
+        val page2 = store.conversationsPage(page1.single().cursor, 1)
+        check(page1.single().row.id == first.id && page2.single().row.id == second.id) { "duplicate changed order" }
+        check(store.conversationsPage(page2.single().cursor, 1).isEmpty())
+        val restored = checkNotNull(store.conversation(first.id))
+        check(restored.title == "Updated" && restored.previewText == "new" && restored.lastMessageAt == T0 + 1)
+        check(restored.unreadCount == 0) { "archive import incremented unread count" }
+    }
+
+    @Test
+    open fun reactionsPageReadsEveryAuthorOnceWithBoundedPages() {
+        val store = newStore()
+        check(store.importBackup(batch()))
+        val authors = listOf("") + (1..40).map { "author-%03d".format(it) }
+        authors.reversed().forEach { store.putReaction("m1", it, "ok") }
+        val expected = store.reactions(listOf("m1")).getValue("m1").map { it.authorAci }
+        val actual = mutableListOf<String>()
+        var after: String? = null
+        do {
+            val page = store.reactionsPage("m1", after, 1)
+            check(page.size <= 1)
+            actual += page.map { it.authorAci }
+            after = page.lastOrNull()?.authorAci
+        } while (page.isNotEmpty())
+        check(actual == expected) { "reaction page skipped or repeated authors: $actual / $expected" }
+    }
+
+    @Test
     open fun mediaBackupsAreRecordedOnceAndCleared() {
         val store = newStore()
 

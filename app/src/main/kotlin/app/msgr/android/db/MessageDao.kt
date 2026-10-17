@@ -7,16 +7,20 @@ import app.msgr.core.chatlist.MessagePreview
 import app.msgr.core.chatlist.MessagePreviewLine
 import app.msgr.core.content.Quote
 import app.msgr.core.messaging.AttachmentState
-import app.msgr.core.messaging.BackupImport
+import app.msgr.core.messaging.BackupImportSink
+import app.msgr.core.messaging.ConversationScanRow
 import app.msgr.core.messaging.ExpiryRules
 import app.msgr.core.messaging.MessageActionStore
+import app.msgr.core.messaging.MessageCursor
 import app.msgr.core.messaging.MessageEdit
 import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.MessageStatus
 import app.msgr.core.messaging.MessageStore
 import app.msgr.core.messaging.OutboxEntry
+import app.msgr.core.messaging.PinCursor
 import app.msgr.core.messaging.StoredPin
+import app.msgr.core.messaging.StoredReaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -185,25 +189,95 @@ class MessageDao internal constructor(
         changed()
     }
 
+    override fun pinsPage(
+        conversationId: String,
+        after: PinCursor?,
+        limit: Int,
+    ): List<StoredPin> = actions.pinsPage(conversationId, after, limit)
+
     override fun allConversations(): List<ConversationRow> = conversations.allNow()
 
-    override fun importBackup(batch: BackupImport): Boolean {
+    override fun conversationsPage(
+        after: Long,
+        limit: Int,
+    ): List<ConversationScanRow> = conversations.pageNow(after, limit)
+
+    override fun reactionsPage(
+        messageId: String,
+        afterAuthor: String?,
+        limit: Int,
+    ): List<StoredReaction> = actions.reactionsPage(messageId, afterAuthor, limit)
+
+    override fun messagesPage(
+        conversationId: String,
+        after: MessageCursor?,
+        limit: Int,
+    ): List<MessageRow> {
+        require(limit > 0) { "limit must be positive, was $limit" }
+        // MSGR-11.28-ANDROID: keyset paging, so each archive-scan call reads at most [limit] rows (and only their
+        // attachments), never the conversation's whole history.
+        val (where, args) =
+            if (after == null) {
+                "conversation_id = ?" to listOf<Any?>(conversationId, limit)
+            } else {
+                "conversation_id = ? AND (sent_at > ? OR (sent_at = ? AND id > ?))" to
+                    listOf<Any?>(conversationId, after.sentAt, after.sentAt, after.id, limit)
+            }
+        val rows =
+            sql
+                .query("$SELECT_MESSAGES WHERE $where ORDER BY sent_at, id LIMIT ?", args.toTypedArray())
+                .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toMessage()) } }
+        val byMessage = attachments.ofMessages(rows.map { it.id })
+        return rows.map { it.copy(attachments = byMessage[it.id].orEmpty()) }
+    }
+
+    override fun importBackupStream(fill: (BackupImportSink) -> Boolean): Boolean {
         // MSGR-9.2-ANDROID: the whole restore is ONE transaction, and only into a store holding nothing yet, so a
-        // restore either lands completely before the chat list opens or leaves msgr.db as it was.
+        // restore either lands completely before the chat list opens or leaves msgr.db as it was. MSGR-11.28-ANDROID:
+        // the rows arrive one at a time from [fill] as the archive is read; a false or a throw rolls everything back.
         var imported = false
-        inTransaction {
+        sql.beginTransaction()
+        try {
             val empty =
                 conversations.isEmptyNow() && sql.query("SELECT 1 FROM messages LIMIT 1").use { !it.moveToFirst() }
-            if (empty) {
-                conversations.importNow(batch.conversations)
-                batch.messages.forEach(::writeRow)
-                batch.reactions.forEach { actions.putReaction(it.messageId, it.authorAci, it.emoji) }
-                batch.pins.forEach { actions.putPin(it.conversationId, it.messageId, it.pinnedAt) }
+            if (empty && fill(ImportSink())) {
+                sql.setTransactionSuccessful()
                 imported = true
             }
+        } finally {
+            sql.endTransaction()
         }
         if (imported) changed()
         return imported
+    }
+
+    /** [importBackupStream]'s raw writes, inside its transaction. */
+    private inner class ImportSink : BackupImportSink {
+        override fun conversation(id: String): ConversationRow? = conversations.conversationNow(id)
+
+        override fun conversationCount(): Int = sql.query("SELECT COUNT(*) FROM conversations")
+            .use {
+                it.moveToFirst()
+                it.getInt(0)
+            }
+
+        override fun conversation(row: ConversationRow) = conversations.importNow(listOf(row))
+
+        override fun message(row: MessageRow) = writeRow(row)
+
+        override fun findMessage(
+            conversationId: String,
+            senderAci: String,
+            sentAt: Long,
+        ): MessageRow? = this@MessageDao.findMessage(conversationId, senderAci, sentAt)
+
+        override fun reaction(reaction: StoredReaction) = actions.putReaction(
+            reaction.messageId,
+            reaction.authorAci,
+            reaction.emoji,
+        )
+
+        override fun pin(pin: StoredPin) = actions.putPin(pin.conversationId, pin.messageId, pin.pinnedAt)
     }
 
     override fun isMediaBackedUp(attachmentId: String): Boolean = actions.isMediaBackedUp(attachmentId)

@@ -6,7 +6,10 @@ import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
-/** Which Backups step shows before and after msgr.db's privacy settings are read (MSGR-9.2-ANDROID). */
+/**
+ * Which Backups step shows before and after msgr.db's privacy settings are read (MSGR-9.2-ANDROID), and a failed open
+ * told apart from one still running (MSGR-11.30-ANDROID).
+ */
 class BackupsStepTest {
     @Test
     fun `before the settings are read the tier step and its Continue never show`() {
@@ -44,5 +47,29 @@ class BackupsStepTest {
         val shown = shownStep(step = null, privacy = PrivacySettings())
 
         assertEquals(BackupsStep.Tier, shown, "shown $shown")
+    }
+
+    @Test
+    fun `an open still running is loading, not an error`() {
+        val shown = shownStep(step = null, privacy = null, loadFailed = false)
+
+        assertEquals(BackupsStep.Loading, shown, "shown $shown")
+    }
+
+    @Test
+    fun `an open that finished without a store is the error step, never the tier or key step`() {
+        val shown = shownStep(step = null, privacy = null, loadFailed = true)
+
+        assertEquals(BackupsStep.Error, shown, "shown $shown")
+        assertNull(continueStep(privacy = null), "a failed open offered Continue")
+    }
+
+    @Test
+    fun `settings read after a retry win over the earlier failure`() {
+        val off = shownStep(step = null, privacy = PrivacySettings(), loadFailed = true)
+        val on = shownStep(step = null, privacy = PrivacySettings(backupTier = "free"), loadFailed = true)
+
+        assertEquals(BackupsStep.Tier, off, "off shown $off")
+        assertEquals(BackupsStep.On, on, "on shown $on")
     }
 }

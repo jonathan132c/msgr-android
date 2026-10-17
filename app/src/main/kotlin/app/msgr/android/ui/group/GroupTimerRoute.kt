@@ -17,7 +17,9 @@ import app.msgr.android.ui.conversation.TimerMode
 import app.msgr.android.ui.conversation.TimerScreen
 import app.msgr.android.ui.conversation.TimerUiState
 import app.msgr.android.ui.registration.SecureWindow
+import app.msgr.core.groups.GroupInfoRules
 import app.msgr.core.groups.GroupOutcome
+import app.msgr.core.groups.GroupRecord
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.emptyFlow
@@ -47,8 +49,10 @@ fun GroupTimerRoute(
     LaunchedEffect(stored) { if (stored != null && stored == pending) pending = null }
     val scope = rememberCoroutineScope()
     val back = onBack
-    TimerScreen(
-        state = TimerUiState(pending ?: stored, TimerMode.Conversation, enabled = runtime != null && stored != null),
+    GroupTimerContent(
+        record = record,
+        selfAci = runtime?.selfAci,
+        selected = pending ?: stored,
         actions =
         object : TimerActions {
             override fun onBack() = back()
@@ -65,6 +69,27 @@ fun GroupTimerRoute(
                         if (outcome !is GroupOutcome.Patched) pending = null
                     }
                 }
+            }
+        },
+    )
+}
+
+/** The route-owned screen: the same permission gates both the rendered choices and their action callback. */
+@Composable
+internal fun GroupTimerContent(
+    record: GroupRecord?,
+    selfAci: String?,
+    selected: Int?,
+    actions: TimerActions,
+) {
+    val enabled = record != null && selfAci != null && GroupInfoRules.state(record, selfAci).timerEnabled
+    TimerScreen(
+        state = TimerUiState(selected, TimerMode.Conversation, enabled = enabled),
+        actions = object : TimerActions {
+            override fun onBack() = actions.onBack()
+
+            override fun onSelect(seconds: Int) {
+                if (enabled) actions.onSelect(seconds)
             }
         },
     )

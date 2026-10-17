@@ -311,6 +311,10 @@
     <string name="backups_never">No backup yet</string>
     <string name="backups_turn_off">Turn off backups</string>
     <string name="backups_failed">Could not reach the backup service. Check your connection and try again.</string>
+    <string name="backups_loading">Loading your backup settings</string>
+    <string name="backups_error_title">Could not open backup settings</string>
+    <string name="backups_error_body">Your settings on this phone could not be read, so backups cannot be set up yet. Nothing was changed. Try again, or restart msgr if it keeps happening.</string>
+    <string name="backups_retry">Try again</string>
 
     <!-- Restore on a fresh install (MSGR-9.2-ANDROID), offered right after registration succeeds. -->
     <string name="restore_title">Restore from backup</string>

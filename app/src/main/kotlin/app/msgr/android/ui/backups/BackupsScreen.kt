@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -49,10 +50,10 @@ import app.msgr.core.backup.BackupTier
 import java.util.Locale
 
 /**
- * Which part of the Backups artboard shows: nothing but the header while the settings are unread, the tier choice, the
- * key (with its acknowledgement), or backups on.
+ * Which part of the Backups artboard shows: a spinner while the settings are being read, an error with "Try again"
+ * once msgr.db could not open (MSGR-11.30-ANDROID), the tier choice, the key (with its acknowledgement), or backups on.
  */
-enum class BackupsStep { Loading, Tier, Key, On }
+enum class BackupsStep { Loading, Error, Tier, Key, On }
 
 /** What the Backups screen renders; [keyGroups] are the recovery key's 16 groups, held only in memory. */
 data class BackupsUiState(
@@ -96,6 +97,9 @@ interface BackupsActions {
 
     /** "Turn off backups": deletes the stored copy. */
     fun onTurnOff()
+
+    /** "Try again" after msgr.db could not open (MSGR-11.30-ANDROID): reads the settings again. */
+    fun onRetry()
 }
 
 /**
@@ -104,8 +108,9 @@ interface BackupsActions {
  * artboard itself — the explanation, the key card in mono 4-character groups, Password manager / Print or write down,
  * the tier cards, and the acknowledgement that gates "Turn on backups" (step 3 once ticked) — and, while backups are
  * on, the last backup and "Turn off backups". The bottom action and the footer stay pinned below the scrolling content,
- * as the artboard's margin-top:auto puts them. Pure: [BackupsRoute] holds the key and runs FLAG_SECURE. Every value
- * comes from the theme tokens.
+ * as the artboard's margin-top:auto puts them. Before any step, a spinner while msgr.db's settings are read and, if it
+ * could not open, an error with "Try again" (MSGR-11.30-ANDROID). Pure: [BackupsRoute] holds the key and runs
+ * FLAG_SECURE. Every value comes from the theme tokens.
  */
 @Composable
 fun BackupsScreen(
@@ -129,12 +134,15 @@ fun BackupsScreen(
             verticalArrangement = Arrangement.spacedBy(MsgrDimens.backupsGap),
         ) {
             when (state.step) {
-                BackupsStep.Loading ->
-                    Header(
-                        stringResource(R.string.privacy_secure_backups),
-                        stringResource(R.string.backups_title),
-                        actions::onBack,
-                    )
+                // MSGR-11.30-ANDROID: not "Save your recovery key" — nothing about the key is known yet.
+                BackupsStep.Loading -> {
+                    Header(null, stringResource(R.string.privacy_secure_backups), actions::onBack)
+                    LoadingStep()
+                }
+                BackupsStep.Error -> {
+                    Header(null, stringResource(R.string.privacy_secure_backups), actions::onBack)
+                    ErrorStep()
+                }
                 BackupsStep.Tier -> TierStep(state, actions)
                 BackupsStep.Key -> KeyStep(state, actions)
                 BackupsStep.On -> OnStep(state, actions)
@@ -202,7 +210,7 @@ private fun ColumnScope.OnStep(
 
 @Composable
 private fun Header(
-    caption: String,
+    caption: String?,
     title: String,
     onBack: () -> Unit,
 ) {
@@ -231,7 +239,7 @@ private fun Header(
             )
         }
         Column {
-            Text(text = caption, style = MsgrTypography.caption, color = MsgrColors.muted)
+            caption?.let { Text(text = it, style = MsgrTypography.caption, color = MsgrColors.muted) }
             Text(
                 text = title,
                 style = MsgrTypography.backupsTitle,
@@ -316,8 +324,13 @@ private fun TierCards(
     selected: BackupTier,
     onSelect: (BackupTier) -> Unit,
 ) {
+    // MSGR-11.30-ANDROID: selectableGroup makes the two radio cards one group, so TalkBack reads "1 of 2".
     Row(
-        modifier = Modifier.padding(horizontal = MsgrDimens.screenHorizontalPadding),
+        modifier =
+        Modifier
+            .padding(horizontal = MsgrDimens.screenHorizontalPadding)
+            .selectableGroup()
+            .testTag(BackupsTags.TIERS),
         horizontalArrangement = Arrangement.spacedBy(MsgrDimens.backupsActionGap),
     ) {
         TierCard(
@@ -430,6 +443,14 @@ private fun BottomActions(
         when (state.step) {
             // No action until the settings are read: neither Continue nor Turn off can be right yet.
             BackupsStep.Loading -> Unit
+            // The one action when msgr.db could not open: read it again (MSGR-11.30-ANDROID). Never Continue.
+            BackupsStep.Error ->
+                PrimaryButton(
+                    stringResource(R.string.backups_retry),
+                    true,
+                    actions::onRetry,
+                    BackupsTags.RETRY,
+                )
             BackupsStep.Tier ->
                 PrimaryButton(
                     stringResource(R.string.backups_continue),

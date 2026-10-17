@@ -17,6 +17,12 @@ object BackupsTags {
     const val TURN_OFF = "backups.turn_off"
     const val NOTICE = "backups.notice"
 
+    /** MSGR-11.30-ANDROID: the settings-loading spinner, the could-not-open message, and its "Try again". */
+    const val LOADING = "backups.loading"
+    const val ERROR = "backups.error"
+    const val RETRY = "backups.retry"
+    const val TIERS = "backups.tiers"
+
     const val RESTORE_START = "restore.start"
     const val RESTORE_SKIP = "restore.skip"
     const val RESTORE_FIELD = "restore.field"

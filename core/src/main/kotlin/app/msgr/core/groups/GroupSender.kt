@@ -48,28 +48,34 @@ class GroupSender(
 
     /**
      * Sends this device's current sender key to every active member not in [GroupRecord.senderKeySentTo], records
-     * who got it, and returns the updated record — or the failure of the first member it could not reach.
+     * who received both keys when a group-state key exists; failures are reported after every pending member.
      */
     fun distribute(
         record: GroupRecord,
         timestamp: Long,
+        groupKeys: ContentSender = oneToOne,
     ): Pair<GroupRecord, GroupFailure?> {
         val pending = record.activeMembers.map { it.aci }.filter { it != selfAci && it !in record.senderKeySentTo }
         if (pending.isEmpty()) return record to null
         val message = GroupSessionBuilder(protocol).create(self, record.distributionId)
         val content = Content.SenderKeyDistribution(record.id, message.serialize())
         var updated = record
+        var failure: GroupFailure? = null
         for (aci in pending) {
-            val result = oneToOne.send(aci, content, timestamp)
+            val groupKey = record.key?.let { Content.GroupKey(record.id, it, record.revision) }
+            val keyResult = groupKey?.let { groupKeys.send(aci, it, timestamp) } ?: SendResult.Sent
+            val result = if (keyResult == SendResult.Sent) oneToOne.send(aci, content, timestamp) else keyResult
             if (result != SendResult.Sent) {
-                store.putGroup(updated)
-                return updated to GroupFailure.Undelivered(result as? SendFailure ?: SendFailure.InvalidResponse)
+                if (failure == null) {
+                    failure = GroupFailure.Undelivered(result as? SendFailure ?: SendFailure.InvalidResponse)
+                }
+                continue
             }
             updated = updated.copy(senderKeySentTo = updated.senderKeySentTo + aci)
         }
         store.putGroup(updated)
         logger?.info(TAG, "sender_key_distributed")
-        return updated to null
+        return updated to failure
     }
 
     /**

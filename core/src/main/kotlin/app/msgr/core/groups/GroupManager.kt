@@ -8,8 +8,6 @@ import app.msgr.core.messaging.ExpiryRules
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.MessageStatus
 import app.msgr.core.messaging.MessageStore
-import app.msgr.core.messaging.SendFailure
-import app.msgr.core.messaging.SendResult
 import java.security.SecureRandom
 import java.util.UUID
 
@@ -73,7 +71,9 @@ class GroupManager(
             )
         save(record)
         logger?.info(TAG, "group_created")
-        return shareKeys(record, record.activeMembers.map { it.aci }) ?: created
+        // Creation is committed; pending key delivery must not invite a second POST /groups.
+        shareKeys(record, record.activeMembers.map { it.aci })
+        return created
     }
 
     /** Sets [permission] to [level] (admins only). */
@@ -240,7 +240,7 @@ class GroupManager(
         logger?.info(TAG, if (joined.pending) "group_join_pending" else "group_joined")
         if (!joined.pending) {
             val fresh = refresh(joined.groupId) ?: return joined
-            sender.distribute(fresh, clock()).second?.let { return it }
+            sender.distribute(fresh, clock())
         }
         return joined
     }
@@ -432,19 +432,9 @@ class GroupManager(
         record: GroupRecord,
         acis: List<String>,
     ): GroupFailure? {
-        val key = record.key
-        val now = clock()
-        var failure: GroupFailure? = null
-        if (key != null) {
-            val document = Content.GroupKey(record.id, key, record.revision)
-            acis.filter { it != selfAci }.forEach { aci ->
-                val result = oneToOne.send(aci, document, now)
-                if (result != SendResult.Sent && failure == null) {
-                    failure = GroupFailure.Undelivered(result as? SendFailure ?: SendFailure.InvalidResponse)
-                }
-            }
-        }
-        return failure ?: sender.distribute(record, now).second
+        // A member is marked delivered only after both its state key and SKDM have landed.
+        val pending = record.copy(senderKeySentTo = record.senderKeySentTo - acis.toSet())
+        return sender.distribute(pending, clock(), oneToOne).second
     }
 
     private fun save(record: GroupRecord) {

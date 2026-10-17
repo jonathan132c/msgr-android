@@ -47,11 +47,31 @@ class FakeBackupServer(
     /** When set, GET /backups/info answers this status instead of its usual reply. */
     var infoStatus: Int? = null
 
+    /** When set, every object-store PUT reads part of its body and then throws this (MSGR-11.28: upload failure). */
+    var putFailure: Exception? = null
+
+    /** When set, every object-store GET writes part of the object and then throws this (download failure). */
+    var getFailure: Exception? = null
+
+    /** When set, every object-store GET answers this status, writing nothing. */
+    var getStatus: Int? = null
+
     /** The msgr API calls to [path], in order. */
     fun callsTo(path: String): List<Call> = calls.filter { it.path == path }
 
     /** A copy of the archive object stored for [keys], or null. */
     fun archiveOf(keys: BackupKeys): ByteArray? = archives[b64(keys.backupId)]?.copyOf()
+
+    /** Replaces the archive object stored for [keys] with [bytes], as a corrupted or foreign upload would. */
+    fun replaceArchive(
+        keys: BackupKeys,
+        bytes: ByteArray,
+    ) {
+        val id = b64(keys.backupId)
+        check(id in archives) { "no archive stored to replace" }
+        archives[id] = bytes
+        objects["$OBJECTS/archive/$id"] = bytes
+    }
 
     override fun execute(request: HttpRequest): HttpResponse {
         calls += Call(request.method, request.path, request.jsonBody, request.headers)
@@ -167,6 +187,10 @@ class FakeBackupServer(
         open: () -> InputStream,
     ): Int {
         blobCalls += "PUT $url"
+        putFailure?.let { failure ->
+            open().use { it.read(ByteArray(PARTIAL)) }
+            throw failure
+        }
         val bytes = open().use { it.readBytes() }
         check(bytes.size.toLong() == contentLength) { "PUT of ${bytes.size} bytes declared $contentLength" }
         objects[url] = bytes
@@ -179,7 +203,12 @@ class FakeBackupServer(
         sink: OutputStream,
     ): Int {
         blobCalls += "GET $url"
+        getStatus?.let { return it }
         val bytes = objects[url] ?: return NOT_FOUND
+        getFailure?.let { failure ->
+            sink.write(bytes, 0, minOf(PARTIAL, bytes.size))
+            throw failure
+        }
         sink.write(bytes)
         return OK
     }
@@ -216,5 +245,6 @@ class FakeBackupServer(
         const val TOO_LARGE = 413
         const val SKEW_MS = 300_000L
         const val PAID_CAP = 5_368_709_120L
+        const val PARTIAL = 64
     }
 }

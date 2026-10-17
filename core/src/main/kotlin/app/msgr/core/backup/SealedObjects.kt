@@ -31,6 +31,73 @@ internal object SealedObjects {
     }
 
     /**
+     * Starts a sealed object in [output]: writes [nonce] and returns the stream that seals what is written to it under
+     * [key] (MSGR-11.28-ANDROID) — [SealingStream.finish] ends it, [SealingStream.close] gives its buffers back. The
+     * same bytes [seal] writes for the same plaintext, without the plaintext ever being whole in memory.
+     */
+    fun sealingStream(
+        cipher: AttachmentCipher,
+        key: ByteArray,
+        nonce: ByteArray,
+        output: OutputStream,
+        buffers: BackupBuffers,
+    ): SealingStream {
+        AttachmentCipher.checkKey(key, nonce)
+        output.write(nonce)
+        return SealingStream(cipher.newChunkCipher(), key, nonce, output, buffers)
+    }
+
+    /**
+     * The plaintext of an object of [length] bytes read from [input] (owned: closed with the stream, or here on a
+     * refusal) under [key], chunk by chunk, each tag checked before its bytes are served (MSGR-11.28-ANDROID). Throws
+     * [UnopenableObjectException] for an object no chunked-AEAD output can be; a bad tag throws it while reading.
+     */
+    // detekt ThrowsCount: too short, no nonce and an impossible length are three distinct refusals.
+    @Suppress("ThrowsCount")
+    fun openingStream(
+        cipher: AttachmentCipher,
+        length: Long,
+        input: InputStream,
+        key: ByteArray,
+        buffers: BackupBuffers,
+    ): OpeningStream {
+        val nonceBytes = AttachmentCipher.NONCE_BYTES
+        var opened: OpeningStream? = null
+        try {
+            if (length <= nonceBytes) throw UnopenableObjectException("too short for a sealed object")
+            val nonce = ByteArray(nonceBytes)
+            if (!readFully(input, nonce)) throw UnopenableObjectException("the object ended inside its nonce")
+            AttachmentCipher.checkKey(key, nonce)
+            val ciphertext = length - nonceBytes
+            val chunks =
+                AttachmentCipher.chunkCount(ciphertext) ?: throw UnopenableObjectException("not a chunked-AEAD length")
+            opened = OpeningStream(cipher.newChunkCipher(), key, nonce, input, ciphertext, chunks, buffers)
+            return opened
+        } finally {
+            // A refusal, or any throw (a cancelled allocation included), closes the input it was handed.
+            if (opened == null) input.close()
+        }
+    }
+
+    /**
+     * True when the whole object of [length] bytes ([open] reads it from the start) opens under [key]: every chunk's
+     * tag, the final flag on the last, nothing missing (MSGR-11.28-ANDROID). Nothing is kept; a restore runs this
+     * BEFORE parsing a single line, so a corrupted final chunk refuses the archive before any row exists.
+     */
+    fun authenticate(
+        cipher: AttachmentCipher,
+        length: Long,
+        open: () -> InputStream,
+        key: ByteArray,
+        buffers: BackupBuffers,
+    ): Boolean = try {
+        openingStream(cipher, length, open(), key, buffers).use { it.drain() }
+        true
+    } catch (_: IOException) {
+        false
+    }
+
+    /**
      * Opens an object of [length] bytes ([open] reads it from the start) under [key] into [output] (not closed). False
      * when it does not open; [output] may then hold earlier chunks, so the caller discards it.
      */

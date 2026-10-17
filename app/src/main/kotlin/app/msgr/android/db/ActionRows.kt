@@ -2,6 +2,7 @@ package app.msgr.android.db
 
 import androidx.sqlite.db.SupportSQLiteDatabase
 import app.msgr.core.messaging.MessageEdit
+import app.msgr.core.messaging.PinCursor
 import app.msgr.core.messaging.StoredPin
 import app.msgr.core.messaging.StoredReaction
 
@@ -51,6 +52,35 @@ internal class ActionRows(
                 }
         }.sortedBy { it.authorAci }
         .groupBy { it.messageId }
+
+    /** Bounded backup scan; the primary key gives each author a unique cursor per message. */
+    fun reactionsPage(messageId: String, afterAuthor: String?, limit: Int): List<StoredReaction> {
+        require(limit > 0)
+        return sql.query(
+            "SELECT author_aci, emoji FROM reactions WHERE message_id = ? AND (? IS NULL OR author_aci > ?) " +
+                "ORDER BY author_aci LIMIT ?",
+            arrayOf<Any?>(messageId, afterAuthor, afterAuthor, limit),
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(StoredReaction(messageId, cursor.getString(0), cursor.getString(1)))
+            }
+        }
+    }
+
+    /** Bounded pin scan, including timestamp ties. */
+    fun pinsPage(conversationId: String, after: PinCursor?, limit: Int): List<StoredPin> {
+        require(limit > 0)
+        return sql.query(
+            "SELECT message_id, pinned_at FROM pins WHERE conversation_id = ? AND " +
+                "(? IS NULL OR pinned_at > ? OR (pinned_at = ? AND message_id > ?)) " +
+                "ORDER BY pinned_at, message_id LIMIT ?",
+            arrayOf<Any?>(conversationId, after?.pinnedAt, after?.pinnedAt, after?.pinnedAt, after?.messageId, limit),
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(StoredPin(conversationId, cursor.getString(0), cursor.getLong(1)))
+            }
+        }
+    }
 
     /** Archives [oldBody] of [messageId] as replaced at [replacedAt]; called inside the edit's transaction. */
     fun archiveBody(

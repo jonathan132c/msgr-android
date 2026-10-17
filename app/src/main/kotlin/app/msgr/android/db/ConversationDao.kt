@@ -5,6 +5,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.chatlist.MessagePreviewLine
+import app.msgr.core.messaging.ConversationScanRow
 import app.msgr.core.settings.SettingKeys
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -341,6 +342,22 @@ class ConversationDao internal constructor(
         .query("$SELECT_CONVERSATIONS ORDER BY rowid")
         .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toRow()) } }
 
+    /** A bounded creation-order scan; rowids survive updates of restored duplicate ids. */
+    internal fun pageNow(after: Long, limit: Int): List<ConversationScanRow> {
+        require(limit > 0)
+        return sql.query(
+            "${SELECT_CONVERSATIONS.replace("FROM conversations", " , rowid FROM conversations")} " +
+                "WHERE rowid > ? ORDER BY rowid LIMIT ?",
+            arrayOf<Any?>(after, limit),
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    add(ConversationScanRow(cursor.getLong(cursor.columnCount - 1), cursor.toRow()))
+                }
+            }
+        }
+    }
+
     /** True when there is no conversation at all: the only store a restore writes into. */
     internal fun isEmptyNow(): Boolean = sql.query("SELECT 1 FROM conversations LIMIT 1").use { !it.moveToFirst() }
 
@@ -351,27 +368,46 @@ class ConversationDao internal constructor(
      */
     internal fun importNow(rows: List<ConversationRow>) {
         rows.forEach { row ->
-            sql.execSQL(
-                """INSERT INTO conversations (id, kind, peer_aci, title, pinned, muted, request, unread_count,
+            if (conversationNow(row.id) != null) {
+                val values = android.content.ContentValues().apply {
+                    put("kind", row.kind.sql)
+                    put("peer_aci", row.peerAci)
+                    put("title", row.title)
+                    put("pinned", row.pinned.asInt())
+                    put("muted", row.muted.asInt())
+                    put("request", row.request.asInt())
+                    put("unread_count", row.unreadCount)
+                    put("preview_kind", row.previewKind)
+                    put("preview_text", row.previewText)
+                    put("preview_meta", row.previewMeta)
+                    put("last_message_at", row.lastMessageAt)
+                    put("expire_timer_seconds", row.expireTimerSeconds)
+                    put("blocked", row.blocked.asInt())
+                }
+                sql.update("conversations", 0, values, "id = ?", arrayOf<Any?>(row.id))
+            } else {
+                sql.execSQL(
+                    """INSERT INTO conversations (id, kind, peer_aci, title, pinned, muted, request, unread_count,
                     preview_kind, preview_text, preview_meta, last_message_at, expire_timer_seconds, blocked)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                arrayOf<Any?>(
-                    row.id,
-                    row.kind.sql,
-                    row.peerAci,
-                    row.title,
-                    row.pinned.asInt(),
-                    row.muted.asInt(),
-                    row.request.asInt(),
-                    row.unreadCount,
-                    row.previewKind,
-                    row.previewText,
-                    row.previewMeta,
-                    row.lastMessageAt,
-                    row.expireTimerSeconds,
-                    row.blocked.asInt(),
-                ),
-            )
+                    arrayOf<Any?>(
+                        row.id,
+                        row.kind.sql,
+                        row.peerAci,
+                        row.title,
+                        row.pinned.asInt(),
+                        row.muted.asInt(),
+                        row.request.asInt(),
+                        row.unreadCount,
+                        row.previewKind,
+                        row.previewText,
+                        row.previewMeta,
+                        row.lastMessageAt,
+                        row.expireTimerSeconds,
+                        row.blocked.asInt(),
+                    ),
+                )
+            }
         }
         changed()
     }

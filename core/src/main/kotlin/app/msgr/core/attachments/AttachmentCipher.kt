@@ -79,10 +79,8 @@ class AttachmentCipher internal constructor(
             // A short chunk means the input ended; a full one is final only when nothing follows it.
             val next = if (current.size == CHUNK_SIZE) readChunk(input) else EMPTY
             val final = next.isEmpty()
-            val spec = GCMParameterSpec(TAG_BITS, chunkNonce(nonce, index))
-            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, AES), spec)
-            cipher.updateAAD(aad(index, final))
-            val sealed = cipher.doFinal(current)
+            val sealed = ByteArray(current.size + TAG_BYTES)
+            sealChunk(cipher, key, nonce, index, final, current, current.size, sealed)
             output.write(sealed)
             digest.update(sealed)
             plaintext += current.size
@@ -125,16 +123,17 @@ class AttachmentCipher internal constructor(
                 val size = if (final) ciphertextLength - index * SEALED_CHUNK_SIZE else SEALED_CHUNK_SIZE.toLong()
                 val sealed = ByteArray(size.toInt())
                 if (!readFully(input, sealed)) return AttachmentDecryptResult.Malformed
-                val spec = GCMParameterSpec(TAG_BITS, chunkNonce(nonce, index))
-                cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, AES), spec)
-                cipher.updateAAD(aad(index, final))
-                val plain = cipher.doFinal(sealed)
-                output.write(plain)
-                written += plain.size
+                val plain = ByteArray(sealed.size - TAG_BYTES)
+                val opened = openChunk(cipher, key, nonce, index, final, sealed, sealed.size, plain)
+                output.write(plain, 0, opened)
+                written += opened
             }
         }
         return AttachmentDecryptResult.Decrypted(written)
     }
+
+    /** A fresh javax Cipher from the seam, for a caller that runs the per-chunk steps itself (the backup streams). */
+    internal fun newChunkCipher(): Cipher = cipherFactory()
 
     private class Hashed(
         val length: Long,
@@ -155,6 +154,8 @@ class AttachmentCipher internal constructor(
     }
 
     /** The contract's sizes and the fresh per-attachment secrets. */
+    // detekt TooManyFunctions: the contract's small per-chunk steps live together so no caller re-implements one.
+    @Suppress("TooManyFunctions")
     companion object {
         /** Plaintext bytes per chunk: 1 MiB. */
         const val CHUNK_SIZE = 1_048_576
@@ -171,7 +172,8 @@ class AttachmentCipher internal constructor(
         /** SHA-256 digest bytes. */
         const val DIGEST_BYTES = 32
 
-        private const val SEALED_CHUNK_SIZE = CHUNK_SIZE + TAG_BYTES
+        /** One full chunk as sealed: [CHUNK_SIZE] bytes of ciphertext then its tag. */
+        internal const val SEALED_CHUNK_SIZE = CHUNK_SIZE + TAG_BYTES
         private const val TAG_BITS = TAG_BYTES * 8
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val AES = "AES"
@@ -222,6 +224,52 @@ class AttachmentCipher internal constructor(
             }
         }
 
+        /**
+         * Seals chunk [index] — the first [length] bytes of [plain] — into [sealed] (at least [length] + [TAG_BYTES]
+         * bytes) under [key] and base [nonce], with the final-chunk AAD flag when [final]; returns the bytes written.
+         * The ONE per-chunk encryption step: [encrypt] and the streaming backup sealer both run it.
+         */
+        // detekt LongParameterList: the contract's per-chunk inputs (key, nonce, index, final flag) plus the buffers.
+        @Suppress("LongParameterList")
+        internal fun sealChunk(
+            cipher: Cipher,
+            key: ByteArray,
+            nonce: ByteArray,
+            index: Long,
+            final: Boolean,
+            plain: ByteArray,
+            length: Int,
+            sealed: ByteArray,
+        ): Int {
+            val spec = GCMParameterSpec(TAG_BITS, chunkNonce(nonce, index))
+            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, AES), spec)
+            cipher.updateAAD(aad(index, final))
+            return cipher.doFinal(plain, 0, length, sealed, 0)
+        }
+
+        /**
+         * Opens chunk [index] — the first [length] bytes of [sealed], its tag last — into [plain] (at least
+         * [length] - [TAG_BYTES] bytes); returns the bytes written. A tag failure throws AEADBadTagException. The ONE
+         * per-chunk decryption step: [decrypt] and the streaming backup opener both run it.
+         */
+        // detekt LongParameterList: the contract's per-chunk inputs (key, nonce, index, final flag) plus the buffers.
+        @Suppress("LongParameterList")
+        internal fun openChunk(
+            cipher: Cipher,
+            key: ByteArray,
+            nonce: ByteArray,
+            index: Long,
+            final: Boolean,
+            sealed: ByteArray,
+            length: Int,
+            plain: ByteArray,
+        ): Int {
+            val spec = GCMParameterSpec(TAG_BITS, chunkNonce(nonce, index))
+            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, AES), spec)
+            cipher.updateAAD(aad(index, final))
+            return cipher.doFinal(sealed, 0, length, plain, 0)
+        }
+
         /** [index] as a big-endian uint32, then 0x01 for the final chunk or 0x00. */
         internal fun aad(
             index: Long,
@@ -232,7 +280,8 @@ class AttachmentCipher internal constructor(
             .put(if (final) FINAL else NOT_FINAL)
             .array()
 
-        private fun checkKey(
+        /** Requires a 32-byte key and a 12-byte base nonce. */
+        internal fun checkKey(
             key: ByteArray,
             nonce: ByteArray,
         ) {

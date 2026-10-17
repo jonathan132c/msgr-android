@@ -3,6 +3,7 @@ package app.msgr.android.ui.nav
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -13,6 +14,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -64,14 +66,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * Destinations drawn without the tab bar: a conversation, its safety-number screen and its Timer screen, the
- * link-a-device scanner / confirm flow (MSGR-7.2-ANDROID), and a call (MSGR-8.2-ANDROID).
+ * Destinations drawn without the tab bar: a conversation, its safety-number screen and its Timer screen, the group
+ * screens (MSGR-6.2-ANDROID: New group, Group info and the group's timer), the link-a-device scanner / confirm flow
+ * (MSGR-7.2-ANDROID), and a call (MSGR-8.2-ANDROID).
  */
 private val FULL_SCREEN_ROUTES =
     setOf(
         MsgrRoutes.CONVERSATION,
         MsgrRoutes.SAFETY_NUMBER,
         MsgrRoutes.TIMER,
+        MsgrRoutes.CREATE_GROUP,
+        MsgrRoutes.GROUP_INFO,
+        MsgrRoutes.GROUP_TIMER,
         MsgrRoutes.SETTINGS_LINK_DEVICE,
         MsgrRoutes.CALL,
     )
@@ -92,6 +98,15 @@ object MsgrRoutes {
 
     /** "Disappearing messages" for a conversation (MSGR-5.2-ANDROID), opened from the header's timer subtitle. */
     const val TIMER = "chats/{conversationId}/timer"
+
+    /** New group (MSGR-6.2-ANDROID), from the New-message sheet; under "chats/" so the Chats tab stays selected. */
+    const val CREATE_GROUP = "chats/new-group"
+
+    /** Group info for a group conversation (MSGR-6.2-ANDROID), opened from its header; the id is the group id. */
+    const val GROUP_INFO = "chats/{conversationId}/group"
+
+    /** A group's disappearing-message timer (MSGR-6.2-ANDROID), from Group info; the value lives in the group state. */
+    const val GROUP_TIMER = "chats/{conversationId}/group/timer"
 
     /** The call screen (MSGR-8.2-ANDROID): the conversation header's call buttons and call notifications open it. */
     const val CALL = "call"
@@ -293,6 +308,14 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
     Scaffold(
         containerColor = MsgrColors.background,
         contentColor = MsgrColors.text,
+        // The call screen draws edge to edge and pads both system bars itself (MSGR-11.33-ANDROID): with the default
+        // insets here its background stopped short of the bars and the navigation bar was padded twice.
+        contentWindowInsets =
+        if (backStackEntry?.destination?.route == MsgrRoutes.CALL) {
+            WindowInsets(0, 0, 0, 0)
+        } else {
+            ScaffoldDefaults.contentWindowInsets
+        },
         bottomBar = {
             // A conversation is full screen on the artboard: its composer sits where the tab bar would. So is its
             // safety-number screen.
@@ -324,6 +347,7 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
             settingsDestinations(navController)
             contactsDestinations(navController)
             conversationDestinations(navController)
+            groupDestinations(navController)
             callDestinations(navController)
             // MSGR-5.6-ANDROID: the requests behind the banner; each opens its conversation (Accept / Block / Report).
             composable(MsgrRoutes.MESSAGE_REQUESTS) {
@@ -333,6 +357,7 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
     }
     if (composing) NewConversation(navController, onClose = { composing = false })
     NotificationEffects(navController)
+    GroupJoinEffects(navController)
     CallLaunchEffect(navController)
 }
 

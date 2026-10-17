@@ -161,9 +161,22 @@ class InMemoryMessageStore(
         conversationId: String,
         peerAci: String,
         now: Long,
+    ): List<Long> = markUnreadRead(conversationId, now) { it == peerAci }
+
+    @Synchronized
+    override fun markConversationRead(
+        conversationId: String,
+        selfAci: String,
+        now: Long,
+    ): List<Long> = markUnreadRead(conversationId, now) { it != selfAci }
+
+    private fun markUnreadRead(
+        conversationId: String,
+        now: Long,
+        fromSender: (String) -> Boolean,
     ): List<Long> {
         val unread =
-            messages(conversationId).filter { it.senderAci == peerAci && it.status == MessageStatus.Delivered }
+            messages(conversationId).filter { fromSender(it.senderAci) && it.status == MessageStatus.Delivered }
         unread.forEach { rows[it.id] = ExpiryRules.onRead(it, now).copy(status = MessageStatus.Read) }
         conversations[conversationId]?.let { conversations[conversationId] = it.copy(unreadCount = 0) }
         return unread.map { it.sentAt }

@@ -60,6 +60,11 @@ android {
         // Blank pin => the committed no-pin baseline; otherwise the generated config that adds the <pin-set>.
         manifestPlaceholders["networkSecurityConfig"] =
             if (msgrHostPins.isEmpty()) "@xml/network_security_config" else "@xml/network_security_config_pinned"
+        // MSGR-6.2-ANDROID: the group invite App Link <MSGR_PUBLIC_BASE_URL>/g/<linkId> is filtered on exactly this host
+        // and path prefix (verifyMsgrBaseUrl already refuses a base that is not https:// with a host).
+        val publicLink = runCatching { URI(msgrPublicBaseUrl.get()) }.getOrNull()
+        manifestPlaceholders["msgrPublicHost"] = publicLink?.host.orEmpty()
+        manifestPlaceholders["msgrGroupLinkPrefix"] = publicLink?.path.orEmpty().trimEnd('/') + "/g/"
     }
 
     signingConfigs {

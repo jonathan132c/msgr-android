@@ -19,6 +19,11 @@ sealed interface Content {
         val expireTimerSeconds: Int? = null,
         /** The sender's profile key, shared in its first message to this peer (MSGR-2.8-ANDROID); never printed. */
         val profileKey: ProfileKey? = null,
+        /**
+         * The ACIs a group message mentions (MSGR-6.2-ANDROID), in the order picked; empty for none. A receiver whose
+         * own ACI is listed shows the "@" badge on the chat-list row and "@you" in its preview.
+         */
+        val mentions: List<String> = emptyList(),
     ) : Content {
         override fun toString(): String = "Text(timestamp=$timestamp)"
     }
@@ -67,6 +72,46 @@ sealed interface Content {
         val profileKey: ProfileKey? = null,
     ) : Content {
         override fun toString(): String = "Attachment(timestamp=$timestamp, count=${attachments.size})"
+    }
+
+    /**
+     * A group's 32-byte state key and the [revision] it was issued at (MSGR-6.2-ANDROID), sent 1:1 to each member: the
+     * key opens the group's stateCiphertext (name, description, avatar, timer — app.msgr.core.groups.GroupStateCipher),
+     * which the relay stores but cannot read. Holds a key, so equality compares bytes and toString prints the id only.
+     */
+    data class GroupKey(
+        val groupId: String,
+        val key: ByteArray,
+        val revision: Int,
+    ) : Content {
+        override fun equals(other: Any?): Boolean = other is GroupKey &&
+            groupId == other.groupId &&
+            key.contentEquals(other.key) &&
+            revision == other.revision
+
+        override fun hashCode(): Int {
+            val idAndKey = groupId.hashCode() * CONTENT_HASH + key.contentHashCode()
+            return idAndKey * CONTENT_HASH + revision
+        }
+
+        override fun toString(): String = "GroupKey(revision=$revision)"
+    }
+
+    /**
+     * The sender's libsignal SenderKeyDistributionMessage for group [groupId] (MSGR-6.2-ANDROID), sent 1:1 to each
+     * member device; [distributionMessage] is its serialize() bytes, which GroupSessionBuilder.process reads.
+     */
+    data class SenderKeyDistribution(
+        val groupId: String,
+        val distributionMessage: ByteArray,
+    ) : Content {
+        override fun equals(other: Any?): Boolean = other is SenderKeyDistribution &&
+            groupId == other.groupId &&
+            distributionMessage.contentEquals(other.distributionMessage)
+
+        override fun hashCode(): Int = groupId.hashCode() * CONTENT_HASH + distributionMessage.contentHashCode()
+
+        override fun toString(): String = "SenderKeyDistribution"
     }
 
     /**
@@ -127,6 +172,9 @@ sealed interface Content {
         val kind: String?,
     ) : Content
 }
+
+/** The multiplier the byte-holding content kinds' hashCodes combine fields with. */
+private const val CONTENT_HASH = 31
 
 /** A quoted earlier message: its timestamp, author and (an excerpt of) its text. */
 data class Quote(

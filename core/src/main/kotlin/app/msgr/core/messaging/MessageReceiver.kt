@@ -1,6 +1,7 @@
 package app.msgr.core.messaging
 
 import app.msgr.core.chatlist.ConversationRow
+import app.msgr.core.content.CallMessageType
 import app.msgr.core.content.Content
 import app.msgr.core.content.ContentCodec
 import app.msgr.core.content.ReceiptType
@@ -47,10 +48,14 @@ import java.util.UUID
  * - reaction / edit / pin (MSGR-5.6-ANDROID) → [MessageMutations] / [Pins] against a message of the sender's
  *   conversation; an unknown target or a refused edit is [ReceiveResult.Dropped], never stored or queued;
  * - call (MSGR-8.2-ANDROID, envelope type `call`) → [ReceiveResult.CallSignal], nothing stored; ignored from an
- *   account with no conversation or a message request;
+ *   account with no conversation or a message request, and an offer is ignored while the sender's changed safety
+ *   number waits to be accepted (MSGR-11.33-ANDROID);
  * - anything unreadable → an "Unsupported message" row; the envelope is never dropped. From an account with no
  *   conversation the row lands in a new conversation that is a message request, so content no one can read never
  *   adds a chat to the top of the main list (MSGR-11.18-ANDROID).
+ *
+ * Groups (MSGR-6.2-ANDROID): an envelope tagged with a group id is a sender-key message and goes to [GroupInbound]
+ * undecrypted; the groupKey and senderKeyDistribution documents, which arrive 1:1, are decrypted here and handed over.
  *
  * A sender the user blocked (MSGR-5.6-ANDROID) is checked BEFORE decryption: its envelope is [ReceiveResult.Blocked]
  * — SessionCipher.decrypt never runs, nothing is stored — and [EnvelopeProcessor] acknowledges it like any other.
@@ -86,20 +91,19 @@ class MessageReceiver(
      * profile off the protocol lock. Never called for this account's own ACI.
      */
     private val onProfileKey: (sourceAci: String, key: ProfileKey) -> Unit = { _, _ -> },
+    /** Groups (MSGR-6.2-ANDROID): group-tagged envelopes and the groupKey / senderKeyDistribution documents. */
+    private val groups: GroupInbound? = null,
 ) : EnvelopeReceiver {
     /**
      * Decrypts [envelope] and applies its content. Every row it stores records [IncomingEnvelope.guid] as processed
      * in the same transaction (MSGR-3.7-ANDROID), so a replay of the envelope is never decrypted again.
      */
-    // detekt ReturnCount: three guard clauses (no sender, a blocked sender, no plaintext), each a typed result, then
-    // the dispatch.
+    // detekt ReturnCount: three guard clauses (no sender, a group or blocked sender's envelope, no plaintext), each a
+    // typed result, then the dispatch.
     @Suppress("ReturnCount")
     override fun process(envelope: IncomingEnvelope): ReceiveResult {
         val source = envelope.sourceAci ?: return ReceiveResult.DecryptFailed(DecryptFailure.Malformed)
-        if (messages.findDirectConversation(source)?.blocked == true) {
-            logger?.info(TAG, "envelope_from_blocked_dropped")
-            return ReceiveResult.Blocked
-        }
+        beforeDecrypt(envelope, source)?.let { return it }
         val address = SignalProtocolAddress(source, envelope.sourceDeviceId ?: PRIMARY_DEVICE_ID)
         val before = keyOnRecord(source, address)
         val wasVerified = identities.isVerified(source)
@@ -112,9 +116,20 @@ class MessageReceiver(
                 }
             }
         val now = clock()
-        val guid = envelope.guid
         val content = ContentCodec.decode(plaintext)
         checkIdentity(source, address, before, wasVerified, content.sentAt(envelope.timestamp, now), now)
+        return dispatch(source, address.deviceId, content, envelope, now)
+    }
+
+    /** Hands the decrypted [content] from [source]'s device [deviceId] to the handler for its kind. */
+    private fun dispatch(
+        source: String,
+        deviceId: Int,
+        content: Content,
+        envelope: IncomingEnvelope,
+        now: Long,
+    ): ReceiveResult {
+        val guid = envelope.guid
         return when (content) {
             is Content.Text -> onText(source, content, now, guid)
             is Content.Receipt -> onReceipt(source, content)
@@ -125,10 +140,29 @@ class MessageReceiver(
             is Content.TimerUpdate -> onTimer(source, content, now, guid)
             is Content.SentSync -> onSentSync(source, content, now, guid)
             is Content.Attachment -> onAttachment(source, content, now, guid)
+            is Content.GroupKey, is Content.SenderKeyDistribution -> onGroupDocument(source, deviceId, content)
             // MSGR-5.6 mutations and MSGR-8.2 call signaling: content that acts on state, stored as no new row.
             is Content.Reaction, is Content.Edit, is Content.Pin, is Content.Call -> actOn(source, content)
             is Content.Unsupported -> onUnsupported(source, envelope.timestamp, now, guid)
         }
+    }
+
+    /**
+     * The results settled before this receiver decrypts anything: a blocked sender's envelope — 1:1 or group — is
+     * dropped as [ReceiveResult.Blocked] (MSGR-5.6-ANDROID), checked FIRST so a blocked member of a shared group is
+     * never decrypted or stored either; then a group envelope goes to [GroupInbound] undecrypted (MSGR-6.2-ANDROID).
+     * Null when [envelope] is a 1:1 envelope to decrypt here.
+     */
+    private fun beforeDecrypt(
+        envelope: IncomingEnvelope,
+        source: String,
+    ): ReceiveResult? = when {
+        messages.findDirectConversation(source)?.blocked == true -> {
+            logger?.info(TAG, "envelope_from_blocked_dropped")
+            ReceiveResult.Blocked
+        }
+        envelope.groupId != null -> onGroupEnvelope(envelope)
+        else -> null
     }
 
     /** A reaction, edit or pin ([mutation]) or call signaling ([onCall]): kept out of [process] to keep it flat. */
@@ -141,7 +175,14 @@ class MessageReceiver(
      * Call signaling (MSGR-8.2-ANDROID) is never stored: it is handed back as [ReceiveResult.CallSignal]. Only an
      * account the user already talks to may ring this device — from one with no conversation, or a message request,
      * it is [ReceiveResult.Ignored], so a stranger can never start a call.
+     *
+     * An OFFER from a peer whose changed safety number is still waiting to be accepted
+     * ([IdentityVerificationStore.isFlagged]) is [ReceiveResult.Ignored] too (MSGR-11.33-ANDROID): the same gate that
+     * turns off the outgoing call buttons, so neither direction starts a call on an unaccepted key. Answer, ICE and
+     * hangup still pass, so a call already in progress can finish.
      */
+    // detekt ReturnCount: two guard clauses (a stranger, a flagged peer's offer), each a typed result.
+    @Suppress("ReturnCount")
     private fun onCall(
         source: String,
         call: Content.Call,
@@ -149,6 +190,10 @@ class MessageReceiver(
         val conversation = messages.findDirectConversation(source)
         if (conversation == null || conversation.request) {
             logger?.info(TAG, "call_from_stranger_ignored")
+            return ReceiveResult.Ignored
+        }
+        if (call.type == CallMessageType.Offer && identities.isFlagged(source)) {
+            logger?.info(TAG, "call_offer_changed_key_ignored")
             return ReceiveResult.Ignored
         }
         return ReceiveResult.CallSignal(source, call)
@@ -252,6 +297,26 @@ class MessageReceiver(
                 kind = MessageKind.SafetyNumberChange,
             )
         messages.insertMessage(notice, incoming = false)
+    }
+
+    /** A sender-key message: the group half decrypts it; without one (no groups wired) it is ignored. */
+    private fun onGroupEnvelope(envelope: IncomingEnvelope): ReceiveResult {
+        val inbound = groups ?: return ReceiveResult.Ignored
+        return inbound.onGroupEnvelope(envelope)
+    }
+
+    /** A groupKey or senderKeyDistribution document, handed to the group half. */
+    private fun onGroupDocument(
+        source: String,
+        deviceId: Int,
+        content: Content,
+    ): ReceiveResult {
+        val inbound = groups ?: return ReceiveResult.Ignored
+        return when (content) {
+            is Content.GroupKey -> inbound.onGroupKey(source, content)
+            is Content.SenderKeyDistribution -> inbound.onSenderKeyDistribution(source, deviceId, content)
+            else -> ReceiveResult.Ignored
+        }
     }
 
     private fun onAttachment(
@@ -569,6 +634,8 @@ private fun Content.sentAt(
     is Content.Attachment -> timestamp
     is Content.Typing -> now
     is Content.Receipt -> now
+    is Content.GroupKey -> now
+    is Content.SenderKeyDistribution -> now
     is Content.Reaction -> now
     is Content.Edit -> now
     is Content.Pin -> now

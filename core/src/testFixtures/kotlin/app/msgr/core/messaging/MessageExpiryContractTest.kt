@@ -75,6 +75,45 @@ abstract class MessageExpiryContractTest {
         check(readUntimed.expireAt == null) { "untimed expire_at ${readUntimed.expireAt}" }
     }
 
+    /**
+     * MSGR-6.2-ANDROID: a conversation with many senders (a group) is read whoever sent each row — every incoming
+     * unread row starts its own countdown, this account's own rows are left as they are, and unread clears.
+     */
+    @Test
+    open fun markConversationReadStartsTheCountdownOfEverySendersRows() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        val unread = { sentAt: Long, sender: String ->
+            row(conversation.id, sentAt, senderAci = sender, status = MessageStatus.Delivered)
+        }
+        val fromPeer = ExpiryRules.incoming(unread(T0 + 1, PEER), 30)
+        val fromOther = ExpiryRules.incoming(unread(T0 + 2, OTHER), HOUR_SECONDS)
+        val own = row(conversation.id, T0 + 3, expireAt = T0 + 3 + 60_000, timer = 60)
+        store.insertMessage(fromPeer, incoming = true)
+        store.insertMessage(fromOther, incoming = true)
+        store.insertMessage(own, incoming = false)
+
+        val read = store.markConversationRead(conversation.id, SELF, T0 + 500)
+
+        check(read == listOf(fromPeer.sentAt, fromOther.sentAt)) { "marked sentAts $read" }
+        val peerRow = checkNotNull(store.message(fromPeer.id))
+        val otherRow = checkNotNull(store.message(fromOther.id))
+        check(peerRow.status == MessageStatus.Read && peerRow.readAt == T0 + 500) {
+            "peer row ${peerRow.status} read_at ${peerRow.readAt}"
+        }
+        check(peerRow.expireAt == T0 + 500 + 30_000) { "peer row expire_at ${peerRow.expireAt}" }
+        check(otherRow.status == MessageStatus.Read && otherRow.readAt == T0 + 500) {
+            "other row ${otherRow.status} read_at ${otherRow.readAt}"
+        }
+        check(otherRow.expireAt == T0 + 500 + HOUR_SECONDS * 1_000L) { "other row expire_at ${otherRow.expireAt}" }
+        val ownRow = checkNotNull(store.message(own.id))
+        check(ownRow.status == MessageStatus.Sent && ownRow.readAt == null && ownRow.expireAt == own.expireAt) {
+            "own row ${ownRow.status} read_at ${ownRow.readAt} expire_at ${ownRow.expireAt}"
+        }
+        val unreadCount = store.conversation(conversation.id)?.unreadCount
+        check(unreadCount == 0) { "unread after mark-read $unreadCount" }
+    }
+
     /** A delivery or read receipt for an outgoing row never moves its expire_at. */
     @Test
     open fun aReceiptLeavesAnOutgoingExpireAtAlone() {

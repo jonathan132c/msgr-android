@@ -402,15 +402,30 @@ class MessageDao internal constructor(
         conversationId: String,
         peerAci: String,
         now: Long,
+    ): List<Long> = markUnreadRead(conversationId, "sender_aci = ?", peerAci, now)
+
+    // A group's unread rows come from many senders (MSGR-6.2-ANDROID): every row not this account's own.
+    override fun markConversationRead(
+        conversationId: String,
+        selfAci: String,
+        now: Long,
+    ): List<Long> = markUnreadRead(conversationId, "sender_aci <> ?", selfAci, now)
+
+    /** Marks the Delivered rows of [conversationId] matching [senderClause] over [senderAci] Read at [now]. */
+    private fun markUnreadRead(
+        conversationId: String,
+        senderClause: String,
+        senderAci: String,
+        now: Long,
     ): List<Long> {
         // Only the unread rows are read, and they are marked in one transaction with one version bump
         // (MSGR-11.18-ANDROID). Each starts its own countdown from [now] by :core's rule (MSGR-5.2-ANDROID).
         val unread =
             sql
                 .query(
-                    """$SELECT_MESSAGES WHERE conversation_id = ? AND sender_aci = ? AND status = ?
+                    """$SELECT_MESSAGES WHERE conversation_id = ? AND $senderClause AND status = ?
                         ORDER BY sent_at, rowid""",
-                    arrayOf<Any?>(conversationId, peerAci, MessageStatus.Delivered.sql),
+                    arrayOf<Any?>(conversationId, senderAci, MessageStatus.Delivered.sql),
                 ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toMessage()) } }
         if (unread.isNotEmpty()) {
             inTransaction {

@@ -60,6 +60,19 @@ object MsgrColors {
      */
     val radioRingOff = Color(0xFF66737A)
 
+    // Groups (MSGR-6.2-ANDROID, Group artboard). Its other colors are the shared ones: background #0F1315 (also the
+    // card row rules), surface #171C1F (chips, cards), muted #9BA7A6, accent #C8F169 and warn #FFB199.
+
+    /** The group's 68dp initials avatar: warm brown behind [warn] initials. */
+    val groupAvatarTile = Color(0xFF3A2A1C)
+
+    /** Another member's 40dp initials tile, and its light-blue initials ("IV" on the artboard). */
+    val memberAvatarTile = Color(0xFF1C2F3A)
+    val memberAvatarText = Color(0xFF9BD3F5)
+
+    /** "Leave group": the destructive button's dark red, behind [warn] text. */
+    val destructiveSurface = Color(0xFF3A1F18)
+
     // Calls (MSGR-8.2-ANDROID, Call artboard — its 1:1 in-call layout).
 
     /** The call screen's background, darker than every other screen's. */
@@ -405,6 +418,64 @@ object MsgrDimens {
     val timerNoteHorizontalPadding = 16.dp
     val timerNoteGap = 10.dp
     val timerNoteLabelWidth = 64.dp
+
+    // Groups (MSGR-6.2-ANDROID, Group artboard).
+
+    /** The Group info screen: 10dp between its blocks; the header row is 44dp with 8dp side inset, Edit 12dp inset. */
+    val groupScreenGap = 10.dp
+    val groupHeaderHeight = 44.dp
+    val groupHeaderPadding = 8.dp
+    val groupEditPadding = 12.dp
+
+    /** The identity block: a 68dp avatar with 22dp corners, 14dp to the name, 2dp between name and member line. */
+    val groupAvatarSize = 68.dp
+    val groupAvatarCorner = 22.dp
+    val groupIdentityGap = 14.dp
+    val groupTitleGap = 2.dp
+
+    /** The action chips: 60dp tall, 16dp corners, 8dp apart, 4dp glyph-to-label, 4dp above the row; 20dp glyphs. */
+    val groupChipHeight = 60.dp
+    val groupChipCorner = 16.dp
+    val groupChipGap = 8.dp
+    val groupChipInnerGap = 4.dp
+    val groupChipTopPadding = 4.dp
+    val groupGlyphSize = 20.dp
+
+    /** A section header ("PERMISSIONS", "MEMBERS"): 28dp tall. */
+    val groupSectionHeaderHeight = 28.dp
+
+    /** Cards: 16dp corners; rows 14dp inset with a 1dp background-colored rule between them, 12dp glyph-to-label. */
+    val groupCardCorner = 16.dp
+    val groupRowPadding = 14.dp
+    val groupRowDivider = 1.dp
+    val groupRowGap = 12.dp
+
+    /** A Permissions row is 48dp; the invite-link and disappearing rows 52dp; a member row 56dp. */
+    val groupPermissionRowHeight = 48.dp
+    val groupLinkRowHeight = 52.dp
+    val groupMemberRowHeight = 56.dp
+
+    /**
+     * The conversation's "@" picker shows at most four 48dp rows and scrolls past them, so a large roster
+     * never squeezes the composer below it.
+     */
+    val mentionPickerMaxHeight = groupPermissionRowHeight * 4
+
+    /** A member's initials tile: 40dp with 13dp corners; 1dp between name and role line. */
+    val memberAvatarSize = 40.dp
+    val memberAvatarCorner = 13.dp
+    val memberLineGap = 1.dp
+
+    /** The outlined "Admin" badge: 24dp tall pill, 10dp side padding, 1dp accent outline. */
+    val adminBadgeHeight = 24.dp
+    val adminBadgeCorner = 12.dp
+    val adminBadgePadding = 10.dp
+    val adminBadgeBorder = 1.dp
+
+    /** "Leave group": 48dp tall, 16dp corners, 24dp above the bottom. */
+    val leaveButtonHeight = 48.dp
+    val leaveButtonCorner = 16.dp
+    val leaveButtonBottom = 24.dp
 
     // Calls (MSGR-8.2-ANDROID, Call artboard).
 

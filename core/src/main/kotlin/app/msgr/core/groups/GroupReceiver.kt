@@ -1,0 +1,190 @@
+package app.msgr.core.groups
+
+import app.msgr.core.content.Content
+import app.msgr.core.content.ContentCodec
+import app.msgr.core.log.Logger
+import app.msgr.core.messaging.DecryptFailure
+import app.msgr.core.messaging.ExpiryRules
+import app.msgr.core.messaging.GroupInbound
+import app.msgr.core.messaging.IncomingEnvelope
+import app.msgr.core.messaging.MessageKind
+import app.msgr.core.messaging.MessageRow
+import app.msgr.core.messaging.MessageStatus
+import app.msgr.core.messaging.MessageStore
+import app.msgr.core.messaging.ReceiveResult
+import org.signal.libsignal.protocol.DuplicateMessageException
+import org.signal.libsignal.protocol.InvalidKeyException
+import org.signal.libsignal.protocol.InvalidMessageException
+import org.signal.libsignal.protocol.InvalidVersionException
+import org.signal.libsignal.protocol.LegacyMessageException
+import org.signal.libsignal.protocol.NoSessionException
+import org.signal.libsignal.protocol.SignalProtocolAddress
+import org.signal.libsignal.protocol.groups.GroupCipher
+import org.signal.libsignal.protocol.groups.GroupSessionBuilder
+import org.signal.libsignal.protocol.message.SenderKeyDistributionMessage
+import org.signal.libsignal.protocol.state.SignalProtocolStore
+import java.util.Base64
+import java.util.UUID
+
+/**
+ * Sender-key group messaging, receiving side (MSGR-6.2-ANDROID), all cryptography libsignal's:
+ *
+ * - a groupKey document is checked against the relay (GET /groups/{id}: the sender must be an active member, and the
+ *   key must open the current state) and then adopted — roster, permissions, revision, the decrypted state, and the
+ *   group conversation titled by its name. A key older than the revision on record, or one that cannot be checked
+ *   because GET /groups/{id} failed, is ignored and never stored;
+ * - a senderKeyDistribution document is processed with GroupSessionBuilder, so that member's group messages open;
+ * - a group-tagged envelope is decrypted with GroupCipher under the sender's sender key and stored in the group's
+ *   conversation (whose id is the group id). A sender not on the roster on record triggers one re-read of the roster;
+ *   still not a member, the envelope is ignored. A text that lists this account in `mentions` is stored with
+ *   [MessageRow.mentionsSelf], which puts the "@" badge and "@you" on the chat-list row.
+ *
+ * Group messages send no delivery receipts (each would be one 1:1 send per member). Blocking and NOT thread-safe.
+ */
+// detekt LongParameterList: each collaborator is a distinct seam the tests replace.
+// ReturnCount: each handler is a guard-clause sequence ending in one typed result.
+@Suppress("LongParameterList", "ReturnCount")
+class GroupReceiver(
+    private val protocol: SignalProtocolStore,
+    private val store: GroupStore,
+    private val messages: MessageStore,
+    private val manager: GroupManager,
+    private val client: GroupClient,
+    private val selfAci: String,
+    private val clock: () -> Long,
+    private val logger: Logger? = null,
+) : GroupInbound {
+    override fun onGroupKey(
+        sourceAci: String,
+        document: Content.GroupKey,
+    ): ReceiveResult {
+        val existing = store.group(document.groupId)
+        if (existing != null && document.revision < existing.revision) return ReceiveResult.Ignored
+        // A key is only ever stored once checked against a fetched snapshot: when the relay cannot be asked (offline,
+        // 5xx, 403, 404) the sender's word is all there is, and any 1:1 sender could otherwise replace the key.
+        val snapshot =
+            (client.fetch(document.groupId) as? GroupOutcome.Fetched)?.snapshot
+                ?: return ReceiveResult.Ignored.also { logger?.warn(TAG, "group_key_unverified") }
+        val sender = snapshot.members.firstOrNull { it.aci == sourceAci }
+        val opens = GroupStateCipher.open(snapshot.stateCiphertext, document.key) != null
+        if (sender == null || !sender.role.isActive || !opens) {
+            logger?.warn(TAG, "group_key_refused")
+            return ReceiveResult.Ignored
+        }
+        manager.adopt(snapshot, document.key)
+        logger?.info(TAG, "group_key_adopted")
+        return ReceiveResult.GroupUpdated
+    }
+
+    override fun onSenderKeyDistribution(
+        sourceAci: String,
+        sourceDeviceId: Int,
+        document: Content.SenderKeyDistribution,
+    ): ReceiveResult {
+        val message =
+            try {
+                SenderKeyDistributionMessage(document.distributionMessage)
+            } catch (_: InvalidMessageException) {
+                null
+            } catch (_: InvalidVersionException) {
+                null
+            } catch (_: LegacyMessageException) {
+                null
+            } catch (_: InvalidKeyException) {
+                null
+            } ?: return ReceiveResult.Ignored.also { logger?.warn(TAG, "sender_key_unreadable") }
+        GroupSessionBuilder(protocol).process(SignalProtocolAddress(sourceAci, sourceDeviceId), message)
+        return ReceiveResult.GroupUpdated
+    }
+
+    override fun onGroupEnvelope(envelope: IncomingEnvelope): ReceiveResult {
+        val source = envelope.sourceAci ?: return ReceiveResult.DecryptFailed(DecryptFailure.Malformed)
+        val groupId = envelope.groupId?.lowercase() ?: return ReceiveResult.Ignored
+        val record = memberRecord(groupId, source) ?: return ReceiveResult.Ignored
+        val address = SignalProtocolAddress(source, envelope.sourceDeviceId ?: PRIMARY_DEVICE_ID)
+        val plaintext =
+            when (val decrypted = decrypt(address, envelope.content)) {
+                is Decrypted.Bytes -> decrypted.bytes
+                is Decrypted.Failed -> {
+                    logger?.warn(TAG, "group_decrypt_failed")
+                    return ReceiveResult.DecryptFailed(decrypted.reason)
+                }
+            }
+        val now = clock()
+        val conversation = store.groupConversation(groupId, record.title, record.state?.timerSeconds ?: 0, now)
+        val content = ContentCodec.decode(plaintext)
+        val row =
+            when (content) {
+                is Content.Text ->
+                    message(conversation.id, source, content.timestamp, now)
+                        .copy(body = content.body, quote = content.quote, mentionsSelf = selfAci in content.mentions)
+                        .let { ExpiryRules.incoming(it, content.expireTimerSeconds) }
+                // Group attachments, receipts and the rest are a later ticket's: shown, never dropped.
+                else -> message(conversation.id, source, envelope.timestamp, now).copy(kind = MessageKind.Unsupported)
+            }
+        if (!messages.insertMessage(row, incoming = true, envelopeGuid = envelope.guid)) return ReceiveResult.Duplicate
+        return if (row.kind == MessageKind.Unsupported) {
+            ReceiveResult.Unsupported(row.id)
+        } else {
+            ReceiveResult.Stored(row.id, startedCountdown = false)
+        }
+    }
+
+    /** Group [groupId] when [source] is an active member of it, re-reading the roster once when it is not. */
+    private fun memberRecord(
+        groupId: String,
+        source: String,
+    ): GroupRecord? {
+        val onRecord = store.group(groupId)
+        if (onRecord != null && onRecord.status == GroupStatus.Left) return null
+        if (onRecord?.roleOf(source)?.isActive == true) return onRecord
+        val fresh = manager.refresh(groupId) ?: return null
+        return fresh.takeIf { it.status != GroupStatus.Left && it.roleOf(source)?.isActive == true }
+    }
+
+    private fun message(
+        conversationId: String,
+        source: String,
+        sentAt: Long,
+        now: Long,
+    ): MessageRow = MessageRow(
+        id = UUID.randomUUID().toString(),
+        conversationId = conversationId,
+        senderAci = source,
+        sentAt = sentAt,
+        receivedAt = now,
+        status = MessageStatus.Delivered,
+    )
+
+    private fun decrypt(
+        address: SignalProtocolAddress,
+        content: String,
+    ): Decrypted = try {
+        Decrypted.Bytes(GroupCipher(protocol, address).decrypt(Base64.getDecoder().decode(content)))
+    } catch (_: IllegalArgumentException) {
+        Decrypted.Failed(DecryptFailure.Malformed)
+    } catch (_: DuplicateMessageException) {
+        Decrypted.Failed(DecryptFailure.Duplicate)
+    } catch (_: NoSessionException) {
+        Decrypted.Failed(DecryptFailure.NoSession)
+    } catch (_: InvalidMessageException) {
+        Decrypted.Failed(DecryptFailure.Invalid)
+    } catch (_: LegacyMessageException) {
+        Decrypted.Failed(DecryptFailure.Invalid)
+    }
+
+    private sealed interface Decrypted {
+        class Bytes(
+            val bytes: ByteArray,
+        ) : Decrypted
+
+        class Failed(
+            val reason: DecryptFailure,
+        ) : Decrypted
+    }
+
+    private companion object {
+        const val TAG = "msgr.groups"
+        const val PRIMARY_DEVICE_ID = 1
+    }
+}

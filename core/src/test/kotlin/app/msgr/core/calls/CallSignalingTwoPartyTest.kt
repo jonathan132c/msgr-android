@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.signal.libsignal.protocol.SignalProtocolAddress
 import java.util.Base64
 
 /**
@@ -19,7 +20,7 @@ import java.util.Base64
  * PreKeySignalMessage under envelope type `call`; the answer rides a SignalMessage under the same type.
  */
 class CallSignalingTwoPartyTest {
-    private val now = T0
+    private var now = T0
     private val clock = { now }
     private val relay = FakeRelay()
     private val alice = Party(ALICE, relay, clock)
@@ -89,6 +90,54 @@ class CallSignalingTwoPartyTest {
         val received = bob.pump().single()
         assertEquals(ReceiveResult.Ignored, received, "bob processed a stranger's offer as $received")
         assertEquals(null, bob.messages.findDirectConversation(ALICE), "a stranger's offer opened a conversation")
+    }
+
+    /**
+     * bob, whose key alice VERIFIED, reinstalls with a new identity key and writes to alice: she stores the message,
+     * and bob stays flagged until she accepts the new key (as in SafetyNumberChangeTest). Returns the re-keyed bob.
+     */
+    private fun flaggedBob(): Party {
+        alice.messages.directConversation(BOB, now)
+        bob.messages.directConversation(ALICE, now)
+        alice.sender.send(BOB, Content.Text(now, "hi"), now)
+        bob.pump()
+        bob.sender.send(ALICE, Content.Text(now, "hello"), now)
+        alice.pump()
+        val oldKey = checkNotNull(alice.protocol.getIdentity(SignalProtocolAddress(BOB, 1))).serialize()
+        assertTrue(alice.protocol.setVerified(BOB, oldKey, true), "alice could not verify bob's key on record")
+        now += 60_000
+        val newBob = Party(BOB, relay, clock)
+        newBob.messages.directConversation(ALICE, now)
+        assertEquals(SendResult.Sent, newBob.sender.send(ALICE, Content.Text(now, "new phone"), now), "re-keyed send")
+        val results = alice.pump()
+        assertTrue(results.single() is ReceiveResult.Stored, "alice processed the re-keyed message as $results")
+        assertTrue(alice.protocol.isFlagged(BOB), "bob's changed key was not left flagged")
+        return newBob
+    }
+
+    @Test
+    fun `an offer from a peer whose verified safety number changed is ignored and never rings`() {
+        val newBob = flaggedBob()
+
+        CallSignaling(newBob.sender, clock).send(ALICE, Content.Call(CALL_ID, CallMessageType.Offer, sdp = OFFER_SDP))
+
+        val received = alice.pump().single()
+        assertEquals(ReceiveResult.Ignored, received, "alice processed a flagged peer's offer as $received")
+        assertTrue(
+            alice.logger.lines.contains("msgr.receive call_offer_changed_key_ignored"),
+            "lines: ${alice.logger.lines}",
+        )
+    }
+
+    @Test
+    fun `a hangup from a flagged peer still reaches the call, so a call in progress can end`() {
+        val newBob = flaggedBob()
+
+        CallSignaling(newBob.sender, clock).send(ALICE, Content.Call(CALL_ID, CallMessageType.Hangup))
+
+        val received = alice.pump().single()
+        val signal = received as? ReceiveResult.CallSignal
+        assertEquals(CallMessageType.Hangup, signal?.call?.type, "alice processed a flagged peer's hangup as $received")
     }
 
     private companion object {

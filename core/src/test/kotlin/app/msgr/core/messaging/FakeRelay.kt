@@ -95,6 +95,26 @@ class FakeRelay {
     /** Every request, in order. */
     val calls = mutableListOf<Call>()
 
+    /**
+     * MSGR-6.2-ANDROID: routes answered before the relay's own (the fake group server's); null from it falls through.
+     */
+    var extraRoutes: ((callerAci: String, callerDevice: Int, request: HttpRequest) -> HttpResponse?)? = null
+
+    /** The registration id of every device of [aci], by device id (the fake group server's device checks). */
+    fun registrationIds(aci: String): Map<Int, Int> {
+        val owned = devices.filterKeys { it.first == aci }
+        return owned.map { (key, device) -> key.second to device.registrationId }.toMap()
+    }
+
+    /** Puts [envelope] in device [deviceId] of [aci]'s mailbox, as an accepted batch does. */
+    fun deliver(
+        aci: String,
+        deviceId: Int,
+        envelope: IncomingEnvelope,
+    ) {
+        mailboxes.getOrPut(aci to deviceId) { ArrayDeque() } += envelope
+    }
+
     /** Every socket ack frame recorded by [recordSocketAck], as (aci.deviceId, frame text), in order. */
     val socketAcks = mutableListOf<Pair<String, String>>()
 
@@ -209,6 +229,7 @@ class FakeRelay {
         callerDevice: Int,
         request: HttpRequest,
     ): HttpResponse {
+        extraRoutes?.invoke(callerAci, callerDevice, request)?.let { return it }
         val parts = request.path.trim('/').split('/')
         return when {
             request.method == HttpMethod.PUT && request.path == "/keys" -> uploadKeys(callerAci, callerDevice, request)
@@ -367,7 +388,10 @@ class FakeRelay {
         HttpResponse(404, """{"error":{"code":"NOT_FOUND"}}""")
     }
 
-    private fun IncomingEnvelope.toWire() = WireEnvelope(guid, type, sourceAci, sourceDeviceId, timestamp, content)
+    private fun IncomingEnvelope.toWire(): WireEnvelope {
+        val source = sourceAci
+        return WireEnvelope(guid, type, source, sourceDeviceId, timestamp, content, groupId)
+    }
 
     /** Reply builders shared with tests that script answers. */
     companion object {

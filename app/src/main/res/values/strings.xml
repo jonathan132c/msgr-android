@@ -500,4 +500,8 @@
     <string name="group_create">Create</string>
     <string name="group_create_failed">The group could not be created. Check your connection and try again.</string>
     <string name="group_join_failed">That invite link did not work. Ask for a new one.</string>
+    <!-- An invite link (from any page, app or QR code) joins only after the user confirms here. -->
+    <string name="group_join_title">Join this group?</string>
+    <string name="group_join_body">Its members will see that you joined and will be able to message you in the group.</string>
+    <string name="group_join_confirm">Join</string>
 </resources>

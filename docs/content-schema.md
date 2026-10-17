@@ -28,8 +28,8 @@ Implementation: `core/src/main/kotlin/app/msgr/core/content/` (`Content`, `Conte
 | `timerUpdate` | `timestamp`, `expireTimerSeconds` (0 = off) |
 | `sentSync` | `destinationAci`, `timestamp`, `content` (the original document, verbatim, as a nested object) |
 | `attachment` | `timestamp`, `attachments` (non-empty array of pointers, below), optional `expireTimerSeconds`, optional `profileKey` |
-| `groupKey` | `groupId`, `key` (32 bytes, standard padded base64), `revision` (integer ≥ 0) |
-| `senderKeyDistribution` | `groupId`, `distributionMessage` (libsignal `SenderKeyDistributionMessage.serialize()`, standard padded base64, non-empty) |
+| `groupKey` | `groupId` (1–128 of `A-Z a-z 0-9 _ -`, one path segment), `key` (32 bytes, standard padded base64), `revision` (integer ≥ 0) |
+| `senderKeyDistribution` | `groupId` (as for `groupKey`), `distributionMessage` (libsignal `SenderKeyDistributionMessage.serialize()`, standard padded base64, non-empty) |
 | `reaction` | `targetTimestamp`, `targetAuthorAci`, `emoji`, `remove` (always written, `true` or `false`) |
 | `edit` | `targetTimestamp`, `body` |
 | `pin` | `targetTimestamp`, `targetAuthorAci`, `unpin` (always written, `true` or `false`) |

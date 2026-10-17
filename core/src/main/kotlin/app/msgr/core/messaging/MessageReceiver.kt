@@ -143,19 +143,20 @@ class MessageReceiver(
     }
 
     /**
-     * The results settled before this receiver decrypts anything: a group envelope goes to [GroupInbound] undecrypted
-     * (MSGR-6.2-ANDROID), and a blocked sender's envelope is dropped as [ReceiveResult.Blocked] (MSGR-5.6-ANDROID).
+     * The results settled before this receiver decrypts anything: a blocked sender's envelope — 1:1 or group — is
+     * dropped as [ReceiveResult.Blocked] (MSGR-5.6-ANDROID), checked FIRST so a blocked member of a shared group is
+     * never decrypted or stored either; then a group envelope goes to [GroupInbound] undecrypted (MSGR-6.2-ANDROID).
      * Null when [envelope] is a 1:1 envelope to decrypt here.
      */
     private fun beforeDecrypt(
         envelope: IncomingEnvelope,
         source: String,
     ): ReceiveResult? = when {
-        envelope.groupId != null -> onGroupEnvelope(envelope)
         messages.findDirectConversation(source)?.blocked == true -> {
             logger?.info(TAG, "envelope_from_blocked_dropped")
             ReceiveResult.Blocked
         }
+        envelope.groupId != null -> onGroupEnvelope(envelope)
         else -> null
     }
 

@@ -306,6 +306,21 @@ class ContentCodecTest {
         }
     }
 
+    /** A peer's groupId becomes a request path segment (GET /groups/{id}), so it must be exactly one safe segment. */
+    @Test
+    fun `a group document whose groupId is not one path segment is Unsupported`() {
+        val key = "A".repeat(43) + "="
+        listOf("../accounts", "g?x=1", "a/b", "", "a b").forEach { groupId ->
+            listOf(
+                """{"v":1,"kind":"groupKey","groupId":"$groupId","key":"$key","revision":1}""",
+                """{"v":1,"kind":"senderKeyDistribution","groupId":"$groupId","distributionMessage":"d3d3"}""",
+            ).forEach { document ->
+                val decoded = ContentCodec.decodeJson(document)
+                assertTrue(decoded is Content.Unsupported, "$document decoded as $decoded")
+            }
+        }
+    }
+
     @Test
     fun `a mentions value that is not an array of strings is dropped and the text still reads`() {
         listOf("\"mentions\":\"$ACI\"", "\"mentions\":[1]", "\"mentions\":[null]").forEach { bad ->

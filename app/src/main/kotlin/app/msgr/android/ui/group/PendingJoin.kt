@@ -6,8 +6,9 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * The group invite a link asked to join (MSGR-6.2-ANDROID): MainActivity records the link id parsed by :core's
- * GroupLinks from an App Link or msgr://g/ intent, and the chat shell joins once it is on screen (after any app-lock
- * unlock) and [consume]s it. Only a safe path segment ever gets here, so a crafted intent can name nothing but a link.
+ * GroupLinks from an App Link or msgr://g/ intent, and the chat shell asks "Join this group?" once it is on screen
+ * (after any app-lock unlock), joining only on the user's Join, and [consume]s it either way. Only a safe path
+ * segment ever gets here, so a crafted intent can name nothing but a link.
  */
 object PendingJoin {
     private val pending = MutableStateFlow<String?>(null)

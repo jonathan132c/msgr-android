@@ -270,22 +270,19 @@ class GroupManager(
         return outcome
     }
 
-    /** Stores [snapshot] as this device's view, opening the state with [key] (or the key on record). */
+    /**
+     * Stores [snapshot] as this device's view, opening the state with [key] (or the key on record). An offered [key]
+     * that does not open the snapshot's state is never kept: the key on record (and the state it opened) stays.
+     */
     internal fun adopt(
         snapshot: GroupSnapshot,
         key: ByteArray?,
     ): GroupRecord {
         val existing = store.group(snapshot.id)
-        val groupKey = key ?: existing?.key
-        val state = groupKey?.let { GroupStateCipher.open(snapshot.stateCiphertext, it) } ?: existing?.state
+        val (groupKey, state) = openState(snapshot, key, existing)
         val active = snapshot.members.filter { it.role.isActive }.map { it.aci }.toSet()
         val removed = existing?.activeMembers.orEmpty().any { it.aci !in active }
-        val status =
-            when (snapshot.members.firstOrNull { it.aci == selfAci }?.role) {
-                null -> GroupStatus.Left
-                GroupRole.Pending -> GroupStatus.PendingApproval
-                else -> GroupStatus.Active
-            }
+        val status = selfStatus(snapshot)
         val base = existing ?: GroupRecord(snapshot.id, snapshot.revision, snapshot.members)
         val record =
             base.copy(
@@ -302,6 +299,32 @@ class GroupManager(
         save(record)
         if (removed) logger?.info(TAG, "group_sender_key_rotated")
         return record
+    }
+
+    /**
+     * The key and state [adopt] keeps for [snapshot]: [key] and what it opens when it opens the state, else the key on
+     * record ([existing]) and what that opens, else the state on record.
+     */
+    private fun openState(
+        snapshot: GroupSnapshot,
+        key: ByteArray?,
+        existing: GroupRecord?,
+    ): Pair<ByteArray?, GroupState?> {
+        val offered = key?.let { k -> GroupStateCipher.open(snapshot.stateCiphertext, k)?.let { k to it } }
+        if (key != null && offered == null) logger?.warn(TAG, "group_key_not_adopted")
+        if (offered != null) return offered
+        val state = existing?.key?.let { GroupStateCipher.open(snapshot.stateCiphertext, it) } ?: existing?.state
+        return existing?.key to state
+    }
+
+    /** Where this device stands in [snapshot]: off the roster is Left, pending is PendingApproval. */
+    private fun selfStatus(snapshot: GroupSnapshot): GroupStatus {
+        val role = snapshot.members.firstOrNull { it.aci == selfAci }?.role
+        return when (role) {
+            null -> GroupStatus.Left
+            GroupRole.Pending -> GroupStatus.PendingApproval
+            else -> GroupStatus.Active
+        }
     }
 
     /** A PATCH that needs only [build]'s change, checked against admin or editInfo, then stored. */

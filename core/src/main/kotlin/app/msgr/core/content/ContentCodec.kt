@@ -273,15 +273,21 @@ object ContentCodec {
         return if (acis.all { it != null }) acis.filterNotNull() else emptyList()
     }
 
+    /**
+     * A peer's groupId becomes one request path segment (GET /groups/{id}, PUT /groups/{id}/messages), so it must be
+     * exactly one safe segment — the same rule as an attachment or invite-link id — or the document is unreadable.
+     */
+    private fun groupId(document: JsonObject): String? = document.string("groupId")?.takeIf(AttachmentPointer::isSafeId)
+
     private fun readGroupKey(document: JsonObject): Content? {
-        val groupId = document.string("groupId") ?: return null
+        val groupId = groupId(document) ?: return null
         val key = document.string("key")?.let(::unb64)?.takeIf { it.size == GROUP_KEY_BYTES } ?: return null
         val revision = document.int("revision")?.takeIf { it >= 0 } ?: return null
         return Content.GroupKey(groupId, key, revision)
     }
 
     private fun readSenderKeyDistribution(document: JsonObject): Content? {
-        val groupId = document.string("groupId") ?: return null
+        val groupId = groupId(document) ?: return null
         val message = document.string("distributionMessage")?.let(::unb64)?.takeIf { it.isNotEmpty() } ?: return null
         return Content.SenderKeyDistribution(groupId, message)
     }

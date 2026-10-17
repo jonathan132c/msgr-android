@@ -31,7 +31,8 @@ import java.util.UUID
  *
  * - a groupKey document is checked against the relay (GET /groups/{id}: the sender must be an active member, and the
  *   key must open the current state) and then adopted — roster, permissions, revision, the decrypted state, and the
- *   group conversation titled by its name. A key older than the revision on record is ignored;
+ *   group conversation titled by its name. A key older than the revision on record, or one that cannot be checked
+ *   because GET /groups/{id} failed, is ignored and never stored;
  * - a senderKeyDistribution document is processed with GroupSessionBuilder, so that member's group messages open;
  * - a group-tagged envelope is decrypted with GroupCipher under the sender's sender key and stored in the group's
  *   conversation (whose id is the group id). A sender not on the roster on record triggers one re-read of the roster;
@@ -59,13 +60,11 @@ class GroupReceiver(
     ): ReceiveResult {
         val existing = store.group(document.groupId)
         if (existing != null && document.revision < existing.revision) return ReceiveResult.Ignored
-        val snapshot = (client.fetch(document.groupId) as? GroupOutcome.Fetched)?.snapshot
-        if (snapshot == null) {
-            // The relay could not be asked; keep the key so the state opens on the next refresh.
-            if (existing == null) return ReceiveResult.Ignored
-            store.putGroup(existing.copy(key = document.key))
-            return ReceiveResult.GroupUpdated
-        }
+        // A key is only ever stored once checked against a fetched snapshot: when the relay cannot be asked (offline,
+        // 5xx, 403, 404) the sender's word is all there is, and any 1:1 sender could otherwise replace the key.
+        val snapshot =
+            (client.fetch(document.groupId) as? GroupOutcome.Fetched)?.snapshot
+                ?: return ReceiveResult.Ignored.also { logger?.warn(TAG, "group_key_unverified") }
         val sender = snapshot.members.firstOrNull { it.aci == sourceAci }
         val opens = GroupStateCipher.open(snapshot.stateCiphertext, document.key) != null
         if (sender == null || !sender.role.isActive || !opens) {

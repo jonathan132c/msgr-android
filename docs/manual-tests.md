@@ -341,7 +341,8 @@ Actions:
 1. On A, **New message** → **New group**, name it "Tenants Union", pick B, tap **Create**; send "hello".
 2. On A, open the group's header → Group info; under **Invite link** turn **Admin approval** on, tap **Create link**,
    then **Copy**, and send the link to C by any other means.
-3. On C, open the link (or `adb shell am start -a android.intent.action.VIEW -d "msgr://g/<linkId>"`).
+3. On C, open the link (or `adb shell am start -a android.intent.action.VIEW -d "msgr://g/<linkId>"`); a
+   "Join this group?" dialog appears and nothing is sent until you tap **Join** (Cancel joins nothing).
 4. On A, reopen Group info; tap **1 request** → **Approve**. Send "welcome".
 5. On B, open Group info and check the Permissions rows are disabled (a member); on A set **Send messages** → **Admins only**.
 6. On A, long-press C → **Remove**; send "after".

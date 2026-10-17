@@ -65,21 +65,44 @@ internal fun NavHostController.openGroup(
 }
 
 /**
- * Joins the invite link MainActivity received ([PendingJoin]) once the shell is on screen: POST /groups/join/{linkId}
- * through the messaging runtime, then the group's conversation opens — pending approval or not. A failed join says
+ * Offers the invite link MainActivity received ([PendingJoin]) once the shell is on screen. The msgr://g/ filter is
+ * BROWSABLE and unverified, so any page, app or QR code can fire it: nothing is sent until the user confirms
+ * "Join this group?". Join → POST /groups/join/{linkId} through the messaging runtime, then the group's conversation
+ * opens — pending approval or not; Cancel (or dismissing) drops the link with no request. A failed join says
  * "That invite link did not work".
  */
 @Composable
 internal fun GroupJoinEffects(navController: NavHostController) {
     val context = LocalContext.current.applicationContext
     val linkId by PendingJoin.linkId.collectAsState()
+    var confirmed by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(linkId) {
-        val id = linkId ?: return@LaunchedEffect
+    LaunchedEffect(confirmed) {
+        val id = confirmed ?: return@LaunchedEffect
         val outcome =
             Messaging.guarded("group_join_failed") { Messaging.get(context)?.groups?.joinByLink(id) }
-        PendingJoin.consume(id)
         if (outcome is GroupOutcome.Joined) navController.openConversation(outcome.groupId) else failed = true
+        // Last: resetting the key ends this effect, so the same link can be confirmed again later.
+        confirmed = null
+    }
+    linkId?.let { id ->
+        AlertDialog(
+            onDismissRequest = { PendingJoin.consume(id) },
+            title = { Text(stringResource(R.string.group_join_title)) },
+            text = { Text(stringResource(R.string.group_join_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        PendingJoin.consume(id)
+                        confirmed = id
+                    },
+                ) { Text(stringResource(R.string.group_join_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { PendingJoin.consume(id) }) { Text(stringResource(R.string.group_cancel)) }
+            },
+            containerColor = MsgrColors.surface,
+        )
     }
     if (failed) {
         AlertDialog(

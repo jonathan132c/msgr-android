@@ -1,0 +1,149 @@
+package app.msgr.android.messaging
+
+import android.content.Context
+import app.msgr.android.db.GroupDao
+import app.msgr.android.db.MsgrDb
+import app.msgr.android.device.DeviceCredentialStore
+import app.msgr.android.keys.dbHopping
+import app.msgr.android.log.MsgrLogger
+import app.msgr.android.net.MsgrHttp
+import app.msgr.core.groups.GroupClient
+import app.msgr.core.groups.GroupManager
+import app.msgr.core.groups.GroupOutcome
+import app.msgr.core.groups.GroupPermission
+import app.msgr.core.groups.GroupReceiver
+import app.msgr.core.groups.GroupRecord
+import app.msgr.core.groups.GroupSender
+import app.msgr.core.groups.GroupStore
+import app.msgr.core.groups.PermissionLevel
+import app.msgr.core.messaging.ContentSender
+import app.msgr.core.messaging.GroupInbound
+import app.msgr.core.messaging.MessageStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
+import org.signal.libsignal.protocol.state.SignalProtocolStore
+
+/**
+ * Groups for the UI (MSGR-6.2-ANDROID): :core's [GroupManager] wired to msgr.db's [GroupDao], MsgrHttp and the 1:1
+ * sender. Every action runs under the ONE protocol lock ([Messaging.protocolWork]) — a group action touches sender keys
+ * and 1:1 sessions exactly like a 1:1 send — and each store call hops onto msgr.db's single-writer dispatcher. Every
+ * suspend function here is main-safe and returns a [GroupOutcome] value, never throws one.
+ */
+// detekt TooManyFunctions: one door per Group info action, so screens never hold the manager or the lock themselves.
+@Suppress("TooManyFunctions")
+class GroupRuntime internal constructor(
+    private val dao: GroupDao,
+    private val manager: GroupManager,
+    /** The group half of receiving, handed to the MessageReceiver. */
+    internal val inbound: GroupInbound,
+) {
+    /** Group [groupId] as stored, re-emitted after every write. */
+    fun observe(groupId: String): Flow<GroupRecord?> = dao.observe(groupId)
+
+    /** Creates a group named [name] with [memberAcis]; this account becomes its admin. */
+    suspend fun create(
+        name: String,
+        description: String,
+        memberAcis: List<String>,
+    ): GroupOutcome = act { manager.create(name, description, memberAcis) }
+
+    /** Sends [body] (mentioning [mentions]) to [groupId]; NotAllowed with no request while pending or admins-only. */
+    suspend fun send(
+        groupId: String,
+        body: String,
+        mentions: List<String>,
+    ): GroupOutcome = act { manager.send(groupId, body, mentions) }
+
+    /** Sets [permission] to [level] (admins). */
+    suspend fun setPermission(
+        groupId: String,
+        permission: GroupPermission,
+        level: PermissionLevel,
+    ): GroupOutcome = act { manager.setPermission(groupId, permission, level) }
+
+    /** Invite-link admin approval on or off (admins). */
+    suspend fun setInviteLinkApproval(
+        groupId: String,
+        on: Boolean,
+    ): GroupOutcome = act { manager.setInviteLinkApproval(groupId, on) }
+
+    /** The group's disappearing-message timer, written into the encrypted group state (editInfo). */
+    suspend fun setTimer(
+        groupId: String,
+        seconds: Int,
+    ): GroupOutcome = act { manager.setTimer(groupId, seconds) }
+
+    /** Renames the group / changes its description (editInfo). */
+    suspend fun editInfo(
+        groupId: String,
+        name: String,
+        description: String,
+    ): GroupOutcome = act { manager.editInfo(groupId, name, description) }
+
+    /** Makes [aci] an admin (admins). */
+    suspend fun makeAdmin(
+        groupId: String,
+        aci: String,
+    ): GroupOutcome = act { manager.makeAdmin(groupId, aci) }
+
+    /** Removes [aci], rotating the group key and this device's sender key (admins). */
+    suspend fun remove(
+        groupId: String,
+        aci: String,
+    ): GroupOutcome = act { manager.remove(groupId, aci) }
+
+    /** Approves pending join [aci] (admins). */
+    suspend fun approve(
+        groupId: String,
+        aci: String,
+    ): GroupOutcome = act { manager.approve(groupId, aci) }
+
+    /** Rejects pending join [aci] (admins). */
+    suspend fun reject(
+        groupId: String,
+        aci: String,
+    ): GroupOutcome = act { manager.reject(groupId, aci) }
+
+    /** Leaves the group (the self-removing PATCH). */
+    suspend fun leave(groupId: String): GroupOutcome = act { manager.leave(groupId) }
+
+    /** Mints a new invite link (admins); its id is stored on the group. */
+    suspend fun createInviteLink(groupId: String): GroupOutcome = act { manager.createInviteLink(groupId) }
+
+    /** Joins by invite link [linkId] (an App Link or msgr://g/ link MainActivity received). */
+    suspend fun joinByLink(linkId: String): GroupOutcome = act { manager.joinByLink(linkId) }
+
+    /** Re-reads [groupId] from the relay (the Group info screen on open: pending requests, roles). */
+    suspend fun refresh(groupId: String) {
+        act { manager.refresh(groupId) }
+    }
+
+    private suspend fun <T> act(block: () -> T): T = Messaging.protocolWork(block)
+}
+
+/**
+ * Builds the group runtime over [db] for [selfAci] (MSGR-6.2-ANDROID), with [protocol], [messages] and [oneToOne] the
+ * messaging runtime's own (already hopping) store, message store and 1:1 sender, so a group action shares their lock.
+ */
+// detekt InjectDispatcher: the device id is a Keystore-backed preference read, which belongs on IO.
+@Suppress("InjectDispatcher", "LongParameterList")
+internal suspend fun groupRuntime(
+    app: Context,
+    db: MsgrDb,
+    protocol: SignalProtocolStore,
+    messages: MessageStore,
+    oneToOne: ContentSender,
+    selfAci: String,
+    clock: () -> Long,
+): GroupRuntime {
+    val deviceId = withContext(Dispatchers.IO) { DeviceCredentialStore.get(app).load()?.deviceId } ?: PRIMARY_DEVICE_ID
+    val store = dbHopping(GroupStore::class.java, db.groups, MsgrDb.dispatcher)
+    val client = GroupClient(MsgrHttp, MsgrLogger)
+    val sender = GroupSender(protocol, store, client, oneToOne, selfAci, deviceId, MsgrLogger)
+    val manager = GroupManager(store, messages, client, sender, oneToOne, selfAci, clock, logger = MsgrLogger)
+    val inbound = GroupReceiver(protocol, store, messages, manager, client, selfAci, clock, MsgrLogger)
+    return GroupRuntime(db.groups, manager, inbound)
+}
+
+private const val PRIMARY_DEVICE_ID = 1

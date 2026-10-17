@@ -37,6 +37,12 @@ object ConversationTags {
     /** The picked photo's preview sheet. */
     const val PICKED_SHEET = "conversation.pickedSheet"
 
+    /** A group's composer replacement: "Only admins can send messages" / "Waiting for an admin to approve". */
+    const val GROUP_NOTICE = "conversation.groupNotice"
+
+    /** The "@" member picker above a group's composer (MSGR-6.2-ANDROID). */
+    const val MENTION_PICKER = "conversation.mentionPicker"
+
     /** The bar that replaces the composer in a message request (MSGR-5.6-ANDROID), and its three buttons. */
     const val REQUEST_BAR = "conversation.requestBar"
     const val REQUEST_ACCEPT = "conversation.requestAccept"

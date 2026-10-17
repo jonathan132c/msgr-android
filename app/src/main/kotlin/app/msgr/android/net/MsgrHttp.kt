@@ -62,11 +62,14 @@ object MsgrHttp : HttpTransport {
     override fun execute(request: HttpRequest): HttpResponse {
         val target = current()
         val builder = Request.Builder().url(target.baseUrl + request.path)
-        val body = request.jsonBody.orEmpty().toRequestBody(JSON)
+        // A bodiless POST (MSGR-6.2-ANDROID: invite-link, join) carries no Content-Type at all: Fastify refuses an
+        // empty body declared as application/json with a 400.
+        val body = request.jsonBody?.toRequestBody(JSON) ?: ByteArray(0).toRequestBody(null)
         when (request.method) {
             HttpMethod.GET -> builder.get()
             HttpMethod.POST -> builder.post(body)
             HttpMethod.PUT -> builder.put(body)
+            HttpMethod.PATCH -> builder.patch(body)
             HttpMethod.DELETE -> if (request.jsonBody == null) builder.delete() else builder.delete(body)
         }
         // MSGR-9.2-ANDROID: the backup routes' signature headers, sent as given. Never an Authorization header — that

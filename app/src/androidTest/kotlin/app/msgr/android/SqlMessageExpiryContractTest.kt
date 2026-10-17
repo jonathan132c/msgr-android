@@ -54,6 +54,9 @@ class SqlMessageExpiryContractTest : MessageExpiryContractTest() {
     override fun markIncomingReadStartsTheCountdownOfATimedRowOnly() = super.markIncomingReadStartsTheCountdownOfATimedRowOnly()
 
     @Test
+    override fun markConversationReadStartsTheCountdownOfEverySendersRows() = super.markConversationReadStartsTheCountdownOfEverySendersRows()
+
+    @Test
     override fun aReceiptLeavesAnOutgoingExpireAtAlone() = super.aReceiptLeavesAnOutgoingExpireAtAlone()
 
     @Test

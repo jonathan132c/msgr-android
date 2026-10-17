@@ -196,6 +196,31 @@ object MsgrMigrations {
             db.execSQL("CREATE TABLE backup_media (id TEXT PRIMARY KEY, uploaded_at INT NOT NULL)")
         }
 
+    /**
+     * 0012 (MSGR-6.2-ANDROID): groups. `groups` is one row per group this device knows: the relay's revision,
+     * permissions (admins|members each) and invite-link approval; the decrypted state (name, description, avatar id,
+     * timer — `has_state` 0 until the group key arrived); the 32-byte group key; this device's sender-key
+     * `distribution_id` and the ACIs already sent it (`sender_key_sent_to`, newline-separated); `status`
+     * active|pending|left; the last minted invite link id. `group_members` is the roster in relay order. The group's
+     * conversation is the conversations row whose id is the group id (kind 'group', allowed since 0002), and sender
+     * keys live in 0001's sender_keys. Numbered after 0011 (backup media), which shipped first.
+     */
+    val GROUPS =
+        Migration(12) { db ->
+            listOf(
+                """CREATE TABLE groups (
+                    id TEXT PRIMARY KEY, revision INT NOT NULL, add_members TEXT NOT NULL, send_messages TEXT NOT NULL,
+                    edit_info TEXT NOT NULL, pin_messages TEXT NOT NULL, invite_link_approval INT NOT NULL DEFAULT 0,
+                    has_state INT NOT NULL DEFAULT 0, name TEXT, description TEXT, avatar_attachment_id TEXT,
+                    timer_seconds INT NOT NULL DEFAULT 0, group_key BLOB, distribution_id TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK(status IN ('active','pending','left')), sender_key_sent_to TEXT,
+                    invite_link_id TEXT)""",
+                """CREATE TABLE group_members (
+                    group_id TEXT NOT NULL, aci TEXT NOT NULL, position INT NOT NULL,
+                    role TEXT NOT NULL CHECK(role IN ('admin','member','pending')), PRIMARY KEY (group_id, aci))""",
+            ).forEach { db.execSQL(it) }
+        }
+
     /** Every migration, in order; what the app's database opens with. */
     val ALL: List<Migration> =
         listOf(
@@ -210,5 +235,6 @@ object MsgrMigrations {
             MESSAGE_EXPIRY,
             REACTIONS_EDITS_PINS_BLOCKS,
             BACKUP_MEDIA,
+            GROUPS,
         )
 }

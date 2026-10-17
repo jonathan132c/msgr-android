@@ -86,6 +86,27 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Group invite links (MSGR-6.2-ANDROID). Exposes only this: opening <MSGR_PUBLIC_BASE_URL>/g/<linkId> (an
+                 App Link, verified against the host's assetlinks.json) or msgr://g/<linkId> makes MainActivity read the
+                 link id — one safe path segment, checked by :core's GroupLinks — and, once the shell is unlocked, ask the
+                 relay to join that group. Nothing else is read from the intent, and no permission is added. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="${msgrPublicHost}"
+                    android:pathPrefix="${msgrGroupLinkPrefix}"
+                    android:scheme="https" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="g"
+                    android:scheme="msgr" />
+            </intent-filter>
         </activity>
         <!-- FCM wake (MSGR-3.7-ANDROID): exported=false, so only Google Play services' delivery (via firebase-messaging's
              permission-guarded receiver, inside this app) reaches it; no other app can start it. -->

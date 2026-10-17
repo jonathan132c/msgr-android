@@ -64,14 +64,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * Destinations drawn without the tab bar: a conversation, its safety-number screen and its Timer screen, the
- * link-a-device scanner / confirm flow (MSGR-7.2-ANDROID), and a call (MSGR-8.2-ANDROID).
+ * Destinations drawn without the tab bar: a conversation, its safety-number screen and its Timer screen, the group
+ * screens (MSGR-6.2-ANDROID: New group, Group info and the group's timer), the link-a-device scanner / confirm flow
+ * (MSGR-7.2-ANDROID), and a call (MSGR-8.2-ANDROID).
  */
 private val FULL_SCREEN_ROUTES =
     setOf(
         MsgrRoutes.CONVERSATION,
         MsgrRoutes.SAFETY_NUMBER,
         MsgrRoutes.TIMER,
+        MsgrRoutes.CREATE_GROUP,
+        MsgrRoutes.GROUP_INFO,
+        MsgrRoutes.GROUP_TIMER,
         MsgrRoutes.SETTINGS_LINK_DEVICE,
         MsgrRoutes.CALL,
     )
@@ -92,6 +96,15 @@ object MsgrRoutes {
 
     /** "Disappearing messages" for a conversation (MSGR-5.2-ANDROID), opened from the header's timer subtitle. */
     const val TIMER = "chats/{conversationId}/timer"
+
+    /** New group (MSGR-6.2-ANDROID), from the New-message sheet; under "chats/" so the Chats tab stays selected. */
+    const val CREATE_GROUP = "chats/new-group"
+
+    /** Group info for a group conversation (MSGR-6.2-ANDROID), opened from its header; the id is the group id. */
+    const val GROUP_INFO = "chats/{conversationId}/group"
+
+    /** A group's disappearing-message timer (MSGR-6.2-ANDROID), from Group info; the value lives in the group state. */
+    const val GROUP_TIMER = "chats/{conversationId}/group/timer"
 
     /** The call screen (MSGR-8.2-ANDROID): the conversation header's call buttons and call notifications open it. */
     const val CALL = "call"
@@ -324,6 +337,7 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
             settingsDestinations(navController)
             contactsDestinations(navController)
             conversationDestinations(navController)
+            groupDestinations(navController)
             callDestinations(navController)
             // MSGR-5.6-ANDROID: the requests behind the banner; each opens its conversation (Accept / Block / Report).
             composable(MsgrRoutes.MESSAGE_REQUESTS) {
@@ -333,6 +347,7 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
     }
     if (composing) NewConversation(navController, onClose = { composing = false })
     NotificationEffects(navController)
+    GroupJoinEffects(navController)
     CallLaunchEffect(navController)
 }
 

@@ -61,9 +61,12 @@ fun NewMessageFab(onClick: () -> Unit) {
  * The New-message sheet: one field taking a username or an E.164 number. A username ("rowan.42") is looked up through
  * [resolveUsername] (MSGR-3.9-ANDROID): a match opens (or creates) the direct conversation with that account through
  * [onOpenAci], no match reads "No one has that username". People are found by number through the "Find contacts" row
- * at the top ([onFindContacts], MSGR-2.8-ANDROID), so a typed number points there. When [acceptAci] is true — debug
+ * at the top ([onFindContacts], MSGR-2.8-ANDROID), so a typed number points there; "New group" opens [onNewGroup]
+ * (MSGR-6.2-ANDROID). When [acceptAci] is true — debug
  * builds only — a raw account id opens its conversation directly.
  */
+// detekt LongParameterList: the sheet's callbacks, each a distinct way out of it; the flags and lookup are seams.
+@Suppress("LongParameterList")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewMessageSheet(
@@ -72,6 +75,7 @@ fun NewMessageSheet(
     onOpenAci: (String) -> Unit,
     resolveUsername: suspend (String) -> UsernameResult<String?>,
     onFindContacts: () -> Unit = {},
+    onNewGroup: () -> Unit = {},
 ) {
     // Not saveable: the field holds a person's number or name and stays out of the instance-state bundle.
     var input by remember { mutableStateOf("") }
@@ -108,6 +112,7 @@ fun NewMessageSheet(
                 modifier = Modifier.semantics { heading() },
             )
             FindContactsRow(onFindContacts)
+            SheetRow(R.string.group_new, ChatListTags.NEW_GROUP, onNewGroup)
             val label =
                 if (acceptAci) R.string.chat_list_new_message_label_debug else R.string.chat_list_new_message_label
             OutlinedTextField(
@@ -145,8 +150,18 @@ private suspend fun lookUp(
 /** "Find contacts": the one way into address-book discovery, and the only place READ_CONTACTS is asked for. */
 @Composable
 private fun FindContactsRow(onClick: () -> Unit) {
+    SheetRow(R.string.chat_list_find_contacts, ChatListTags.FIND_CONTACTS, onClick)
+}
+
+/** An accent action row of the sheet ("Find contacts", "New group" — MSGR-6.2-ANDROID), 44dp+ tall. */
+@Composable
+private fun SheetRow(
+    label: Int,
+    tag: String,
+    onClick: () -> Unit,
+) {
     Text(
-        text = stringResource(R.string.chat_list_find_contacts),
+        text = stringResource(label),
         style = MsgrTypography.bodyStrong,
         color = MsgrColors.accent,
         modifier =
@@ -155,7 +170,7 @@ private fun FindContactsRow(onClick: () -> Unit) {
             .heightIn(min = MinTouchTarget)
             .clickable(role = Role.Button, onClick = onClick)
             .wrapContentHeight(Alignment.CenterVertically)
-            .testTag(ChatListTags.FIND_CONTACTS),
+            .testTag(tag),
     )
 }
 

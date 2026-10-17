@@ -40,10 +40,10 @@ class MsgrMigrationsTest {
     }
 
     @Test
-    fun `0003 settings through 0011 backup media, contiguous`() {
+    fun `0003 settings through 0012 groups, contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11), versions, "shipped versions $versions")
+        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
         val fifth = MsgrMigrations.ALL[4]
@@ -54,13 +54,17 @@ class MsgrMigrationsTest {
         assertEquals(MsgrMigrations.IDENTITY_VERIFIED, seventh, "seventh migration $seventh")
         val eighth = MsgrMigrations.ALL[7]
         assertEquals(MsgrMigrations.PROFILES, eighth, "eighth migration $eighth")
-        val last = MsgrMigrations.ALL.last()
         val ninth = MsgrMigrations.ALL[8]
         assertEquals(MsgrMigrations.MESSAGE_EXPIRY, ninth, "ninth migration $ninth")
+        val last = MsgrMigrations.ALL.last()
         val tenth = MsgrMigrations.ALL[9]
         assertEquals(MsgrMigrations.REACTIONS_EDITS_PINS_BLOCKS, tenth, "tenth migration $tenth")
-        assertEquals(MsgrMigrations.BACKUP_MEDIA, last, "last migration $last")
-        assertEquals(11, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        assertEquals(10, MsgrMigrations.REACTIONS_EDITS_PINS_BLOCKS.version, "0010's version")
+        val eleventh = MsgrMigrations.ALL[10]
+        assertEquals(MsgrMigrations.BACKUP_MEDIA, eleventh, "eleventh migration $eleventh")
+        assertEquals(11, MsgrMigrations.BACKUP_MEDIA.version, "0011's version")
+        assertEquals(MsgrMigrations.GROUPS, last, "last migration $last")
+        assertEquals(12, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
     }
 
     @Test
@@ -76,6 +80,30 @@ class MsgrMigrationsTest {
         assertTrue(older.none { "backup_media" in it }, "an older migration was edited")
     }
 
+    /** MSGR-6.2-ANDROID: the groups and roster tables, with the status and role checks, and no older edit. */
+    @Test
+    fun `0012 creates groups and group_members with their checks without touching an older migration`() {
+        val statements = RecordingSql().also { MsgrMigrations.GROUPS.apply(it) }.statements
+
+        assertEquals(2, statements.size, "0012 ran $statements")
+        val groups = statements.single { it.startsWith("CREATE TABLE groups") }
+        listOf(
+            "id TEXT PRIMARY KEY",
+            "revision INT NOT NULL",
+            "group_key BLOB",
+            "distribution_id TEXT NOT NULL",
+            "CHECK(status IN ('active','pending','left'))",
+            "sender_key_sent_to TEXT",
+        ).forEach { assertTrue(it in groups, "groups lacks '$it': $groups") }
+        val members = statements.single { it.startsWith("CREATE TABLE group_members") }
+        assertTrue("CHECK(role IN ('admin','member','pending'))" in members, "role check: $members")
+        assertTrue("PRIMARY KEY (group_id, aci)" in members, "roster key: $members")
+        assertEquals(12, MsgrMigrations.GROUPS.version, "0012's version")
+        val older = statementsBefore(12)
+        assertTrue(older.none { "group_members" in it || "CREATE TABLE groups" in it }, "an older migration was edited")
+    }
+
+    /** MSGR-5.6-ANDROID: reactions, edits, pins, reports and conversations.blocked, editing no older migration. */
     @Test
     fun `0010 creates reactions, message_edits, pins, reports and conversations blocked, editing nothing older`() {
         val statements = RecordingSql().also { MsgrMigrations.REACTIONS_EDITS_PINS_BLOCKS.apply(it) }.statements

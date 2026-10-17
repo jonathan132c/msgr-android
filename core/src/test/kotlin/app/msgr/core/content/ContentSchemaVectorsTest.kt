@@ -102,6 +102,9 @@ class ContentSchemaVectorsTest {
                     expireTimerSeconds = 604_800,
                     profileKey = PROFILE_KEY,
                 ),
+            "text-mentions" to Content.Text(T0, "@Ines can you bring the minutes?", mentions = listOf(B)),
+            "group-key" to Content.GroupKey(GROUP, filler(0x55, 32), 3),
+            "sender-key-distribution" to Content.SenderKeyDistribution(GROUP, filler(0x77, 48)),
             "reaction" to Content.Reaction(T0, A, "\uD83D\uDC4D", remove = false),
             "reaction-remove" to Content.Reaction(T0, A, "\u2764", remove = true),
             "edit" to Content.Edit(T0, "Meet at 6 pm, not 5"),
@@ -219,6 +222,7 @@ class ContentSchemaVectorsTest {
         const val T0 = 1_700_000_000_000L
         const val A = "2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f"
         const val B = "7c9e2b4d-1a3f-4e5b-8c6d-0f1e2a3b4c5d"
+        const val GROUP = "5e1b8a3c-0d2f-4b6a-9c7e-1f2a3b4c5d6e"
         const val CALL_ID = "9b1c2d3e-4f50-4a61-8b72-c3d4e5f60718"
     }
 }

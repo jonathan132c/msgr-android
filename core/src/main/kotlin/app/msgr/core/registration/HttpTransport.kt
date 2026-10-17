@@ -15,8 +15,8 @@ interface HttpTransport {
     fun execute(request: HttpRequest): HttpResponse
 }
 
-/** An HTTP verb the msgr API uses. */
-enum class HttpMethod { GET, POST, PUT, DELETE }
+/** An HTTP verb the msgr API uses; PATCH since MSGR-6.2-ANDROID (PATCH /groups/{id}). */
+enum class HttpMethod { GET, POST, PUT, PATCH, DELETE }
 
 /**
  * One request to the msgr API. [path] is relative to the versioned base (e.g. "/registration/session"; the

@@ -1,5 +1,7 @@
 package app.msgr.core.chatlist
 
+import app.msgr.core.calls.CallOutcome
+import app.msgr.core.calls.CallRecord
 import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageRow
 import kotlinx.serialization.json.buildJsonObject
@@ -26,7 +28,8 @@ data class MessagePreviewLine(
  * - a view-once photo → the text "Photo" and nothing more, whatever it shows;
  * - only images → [PreviewKind.Photos] with `sender` (incoming only) and `count` ("Mara sent 3 photos");
  * - any other attachment → [PreviewKind.File] with the first file's `fileName` ("File" when it has none);
- * - text → its body; an unreadable document → "Unsupported message".
+ * - text → its body; an unreadable document → "Unsupported message";
+ * - a call row (MSGR-8.2-ANDROID) → [PreviewKind.MissedCall] or [PreviewKind.EndedCall] ("Voice call · 1:05").
  *
  * A timer change and a safety-number change notice (MSGR-2.6-ANDROID) have no preview (null): neither ever
  * replaces the last message's line.
@@ -53,6 +56,23 @@ object MessagePreview {
             MessagePreviewLine(PreviewKind.Voice, "", buildJsonObject { put("durationMs", duration) }.toString())
         }
         MessageKind.Attachment -> attachments(row, senderName)
+        MessageKind.Call -> call(row)
+    }
+
+    /**
+     * A call row (MSGR-8.2-ANDROID): missed → [PreviewKind.MissedCall], ended → [PreviewKind.EndedCall] with its
+     * `durationMs`; `video: true` only for a video call. An unreadable body reads as an ended voice call of 0:00.
+     */
+    private fun call(row: MessageRow): MessagePreviewLine {
+        val record = CallRecord.fromBody(row.body) ?: CallRecord(CallOutcome.Ended, video = false)
+        val missed = record.outcome == CallOutcome.Missed
+        val meta =
+            buildJsonObject {
+                if (!missed) put("durationMs", record.durationMs)
+                if (record.video) put("video", true)
+            }
+        val kind = if (missed) PreviewKind.MissedCall else PreviewKind.EndedCall
+        return MessagePreviewLine(kind, record.summary(), meta.takeIf { it.isNotEmpty() }?.toString())
     }
 
     private fun attachments(

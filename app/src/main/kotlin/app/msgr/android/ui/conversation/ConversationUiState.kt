@@ -92,6 +92,11 @@ data class ConversationUiState(
     val scrollTo: Pair<String, Int>? = null,
     /** A one-line notice under the list ("Couldn't reach the server…"); null when there is none. */
     val notice: String? = null,
+    /**
+     * The header's "Voice call" / "Video call" start a call (MSGR-8.2-ANDROID): only in an accepted, unblocked 1:1 chat
+     * whose safety number is not waiting to be accepted.
+     */
+    val callsEnabled: Boolean = true,
 ) {
     /** A count only: the title and messages must not reach a log line by accident. */
     override fun toString(): String = "ConversationUiState(messages=${messages.size})"
@@ -154,6 +159,9 @@ data class ComposerState(
 interface ConversationActions {
     /** "Back to chats". */
     fun onBack()
+
+    /** "Voice call" or, with [video], "Video call" (MSGR-8.2-ANDROID). */
+    fun onStartCall(video: Boolean) = Unit
 
     /** The composer's text changed. */
     fun onComposerChange(text: String)

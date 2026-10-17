@@ -322,6 +322,66 @@ class ContentCodecTest {
         printed.forEach { assertTrue("\uD83D\uDC4D" !in it && "secret" !in it, "toString leaked content: $it") }
     }
 
+    @Test
+    fun `every call message type round-trips and is written in table order`() {
+        val candidate = IceCandidate("audio", 1, "candidate:1 1 udp 2122260223 192.0.2.7 50000 typ host")
+        val candidates = listOf(candidate, candidate.copy(sdpMLineIndex = 0))
+        val documents =
+            listOf(
+                Content.Call("c1", CallMessageType.Offer, sdp = "v=0\r\n", video = true),
+                Content.Call("c1", CallMessageType.Answer, sdp = "v=0\r\n", video = true),
+                Content.Call("c1", CallMessageType.Ice, candidates = candidates),
+                Content.Call("c1", CallMessageType.Hangup, reason = CallEndReason.Declined),
+                Content.Call("c1", CallMessageType.Hangup),
+                Content.Call("c1", CallMessageType.Busy, video = true),
+            )
+
+        documents.forEach { content ->
+            val decoded = ContentCodec.decode(ContentCodec.encode(content))
+            assertEquals(content, decoded, "${json(content)} decoded as $decoded")
+        }
+        val written = json(Content.Call("c1", CallMessageType.Hangup, reason = CallEndReason.Failed))
+        assertEquals("""{"v":1,"kind":"call","callId":"c1","type":"hangup","video":false,"reason":"failed"}""", written)
+    }
+
+    @Test
+    fun `a call document missing what its type needs reads as Unsupported call`() {
+        val head = """{"v":1,"kind":"call","callId":"c1""""
+        val bad =
+            listOf(
+                """$head,"type":"answer","video":false}""",
+                """$head,"type":"answer","sdp":"","video":false}""",
+                """$head,"type":"ice","video":false}""",
+                """$head,"type":"ice","candidates":[],"video":false}""",
+                """$head,"type":"ice","candidates":[{"sdpMid":"0","candidate":"c"}],"video":false}""",
+                """$head,"type":"ring","video":false}""",
+                """$head,"type":"hangup","video":"false"}""",
+                """$head,"type":"hangup"}""",
+                """$head,"type":"hangup","video":false,"reason":"bored"}""",
+                """{"v":1,"kind":"call","callId":"","type":"busy","video":false}""",
+                """{"v":1,"kind":"call","callId":"${"x".repeat(129)}","type":"busy","video":false}""",
+            )
+
+        bad.forEach { document ->
+            val decoded = ContentCodec.decodeJson(document)
+            assertEquals(Content.Unsupported("call"), decoded, "$document decoded as $decoded")
+        }
+    }
+
+    @Test
+    fun `a call document never prints its SDP or candidates`() {
+        val sdp = "v=0\r\nc=IN IP4 198.51.100.7\r\na=fingerprint:sha-256 AB:CD\r\n"
+        val candidate = IceCandidate("0", 0, "candidate:1 1 udp 1 198.51.100.7 5000 typ srflx")
+        val printed =
+            listOf(
+                Content.Call("c1", CallMessageType.Offer, sdp = sdp).toString(),
+                Content.Call("c1", CallMessageType.Ice, candidates = listOf(candidate)).toString(),
+                candidate.toString(),
+            )
+
+        printed.forEach { assertTrue("198.51.100.7" !in it && "fingerprint" !in it, "toString leaked: $it") }
+    }
+
     private companion object {
         const val T0 = 1_700_000_000_000L
         const val ACI = "2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f"

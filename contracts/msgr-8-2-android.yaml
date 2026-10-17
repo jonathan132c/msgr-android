@@ -1,0 +1,43 @@
+# MSGR-8.2-ANDROID — 1:1 voice and video calls: what this client reads from msgr-server's TURN route (MSGR-8.1-SERVER,
+# checked against src/calling/routes.ts turnCredentialSchema) and the content document's `call` kind (shared byte for
+# byte with iOS; vectors in docs/content-schema.md). Implementations: core/.../calls/TurnClient.kt (TurnCredentials)
+# and core/.../content/CallJson.kt.
+#
+# turn-credentials-response: GET /v1/calling/turn, authenticated, NO body → {username, password, uris, ttl}; fetched at
+#   call start and cached until ttl − 60 s. 503 UNAVAILABLE = no TURN relay configured (the call cannot start); a reply
+#   without a URI or with ttl ≤ 60 is refused. RTCConfiguration.iceServers = one server with every URI and the
+#   credentials; iceTransportsType = RELAY when always_relay_calls is on, else ALL. Neither credential is ever logged.
+# content-document-call: sent under envelope type `call` (PUT /v1/messages/{aci}, the existing 1:1 session) whatever
+#   libsignal's message type; field order callId, type, sdp?, candidates?, video, reason?. `type` is offer | answer |
+#   ice | hangup | busy; offer/answer require a non-empty `sdp` (it carries the DTLS fingerprint, so it only travels
+#   inside the Signal ciphertext); ice requires a non-empty `candidates` of {sdpMid, sdpMLineIndex, candidate}; `video`
+#   is always written; `reason` (normal | timeout | declined | failed) only on a hangup. Never stored; a receiver ignores
+#   it from an account it has no accepted conversation with.
+key: MSGR-8.2-ANDROID
+
+exposes:
+  - name: turn-credentials-response
+    type: mock
+    spec:
+      fields: [username, password, uris, ttl]
+      wire:
+        username: {name: username, nullable: false, optional: false}
+        password: {name: password, nullable: false, optional: false}
+        uris: {name: uris, nullable: false, optional: false}
+        ttl: {name: ttl, nullable: false, optional: false}
+  - name: content-document-call
+    type: mock
+    spec:
+      fields: [v, kind, callId, type, sdp, candidates, video, reason]
+      wire:
+        v: {name: v, nullable: false, optional: false}
+        kind: {name: kind, nullable: false, optional: false}
+        callId: {name: callId, nullable: false, optional: false}
+        type: {name: type, nullable: false, optional: false}
+        sdp: {name: sdp, nullable: false, optional: true}
+        candidates: {name: candidates, nullable: false, optional: true}
+        video: {name: video, nullable: false, optional: false}
+        reason: {name: reason, nullable: false, optional: true}
+
+# MSGR-8.1-SERVER publishes no contract record yet (shapes checked against msgr-server src/calling/routes.ts and
+# src/calling/turn.ts), so nothing is declared as a dependency.

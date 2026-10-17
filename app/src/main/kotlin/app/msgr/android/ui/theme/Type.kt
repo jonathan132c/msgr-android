@@ -180,6 +180,14 @@ object MsgrTypography {
             lineHeight = 19.6.sp,
         )
 
+    /** A call tile's initials (MSGR-8.2-ANDROID, Call artboard): Bricolage 700, 34sp. */
+    val callInitials =
+        TextStyle(
+            fontFamily = BricolageGrotesque,
+            fontWeight = FontWeight.Bold,
+            fontSize = 34.sp,
+        )
+
     /** The Backups screen's title ("Save your recovery key", MSGR-9.2-ANDROID): Bricolage 700, 24sp, -0.3sp. */
     val backupsTitle =
         TextStyle(

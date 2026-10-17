@@ -64,7 +64,8 @@ internal val MessagingJson: Json =
 
 /**
  * The envelope `type` vocabulary of the wire contract. The server never looks inside an envelope; the tag only feeds
- * its push decisions. This client tags every envelope [PREKEY] or [CIPHERTEXT] by libsignal's message type.
+ * its push decisions. This client tags every envelope [PREKEY] or [CIPHERTEXT] by libsignal's message type, except call
+ * signaling, which is [CALL] whatever the message type (MSGR-8.2-ANDROID).
  */
 object EnvelopeType {
     const val PREKEY = "prekey"

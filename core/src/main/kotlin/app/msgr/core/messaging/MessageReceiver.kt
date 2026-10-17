@@ -46,6 +46,8 @@ import java.util.UUID
  *   (same guid transaction, delivery receipt, read when on screen); the download runs later, outside the protocol lock;
  * - reaction / edit / pin (MSGR-5.6-ANDROID) → [MessageMutations] / [Pins] against a message of the sender's
  *   conversation; an unknown target or a refused edit is [ReceiveResult.Dropped], never stored or queued;
+ * - call (MSGR-8.2-ANDROID, envelope type `call`) → [ReceiveResult.CallSignal], nothing stored; ignored from an
+ *   account with no conversation or a message request;
  * - anything unreadable → an "Unsupported message" row; the envelope is never dropped. From an account with no
  *   conversation the row lands in a new conversation that is a message request, so content no one can read never
  *   adds a chat to the top of the main list (MSGR-11.18-ANDROID).
@@ -123,9 +125,33 @@ class MessageReceiver(
             is Content.TimerUpdate -> onTimer(source, content, now, guid)
             is Content.SentSync -> onSentSync(source, content, now, guid)
             is Content.Attachment -> onAttachment(source, content, now, guid)
-            is Content.Reaction, is Content.Edit, is Content.Pin -> mutation(source, content)
+            // MSGR-5.6 mutations and MSGR-8.2 call signaling: content that acts on state, stored as no new row.
+            is Content.Reaction, is Content.Edit, is Content.Pin, is Content.Call -> actOn(source, content)
             is Content.Unsupported -> onUnsupported(source, envelope.timestamp, now, guid)
         }
+    }
+
+    /** A reaction, edit or pin ([mutation]) or call signaling ([onCall]): kept out of [process] to keep it flat. */
+    private fun actOn(
+        source: String,
+        content: Content,
+    ): ReceiveResult = if (content is Content.Call) onCall(source, content) else mutation(source, content)
+
+    /**
+     * Call signaling (MSGR-8.2-ANDROID) is never stored: it is handed back as [ReceiveResult.CallSignal]. Only an
+     * account the user already talks to may ring this device — from one with no conversation, or a message request,
+     * it is [ReceiveResult.Ignored], so a stranger can never start a call.
+     */
+    private fun onCall(
+        source: String,
+        call: Content.Call,
+    ): ReceiveResult {
+        val conversation = messages.findDirectConversation(source)
+        if (conversation == null || conversation.request) {
+            logger?.info(TAG, "call_from_stranger_ignored")
+            return ReceiveResult.Ignored
+        }
+        return ReceiveResult.CallSignal(source, call)
     }
 
     private val mutations = MessageMutations(messages, clock, logger)
@@ -440,19 +466,12 @@ class MessageReceiver(
     ): Decrypted = try {
         val bytes = Base64.getDecoder().decode(envelope.content)
         val cipher = SessionCipher(protocol, address)
-        val plaintext =
-            if (envelope.type == EnvelopeType.PREKEY) {
-                val message = PreKeySignalMessage(bytes)
-                // MSGR-7.2-ANDROID: every linked device shares this account's identity key, so an own-aci PREKEY
-                // under any other key is a forged sibling — refused before libsignal stores a session or identity.
-                if (address.name == selfAci && message.identityKey != protocol.identityKeyPair.publicKey) {
-                    return Decrypted.Failed(DecryptFailure.UntrustedIdentity)
-                }
-                cipher.decrypt(message)
-            } else {
-                cipher.decrypt(SignalMessage(bytes))
-            }
-        Decrypted.Bytes(plaintext)
+        val preKey = preKeyMessage(envelope.type, bytes)
+        when {
+            preKey == null -> Decrypted.Bytes(cipher.decrypt(SignalMessage(bytes)))
+            forgedSibling(address, preKey) -> Decrypted.Failed(DecryptFailure.UntrustedIdentity)
+            else -> Decrypted.Bytes(cipher.decrypt(preKey))
+        }
     } catch (_: IllegalArgumentException) {
         Decrypted.Failed(DecryptFailure.Malformed)
     } catch (_: DuplicateMessageException) {
@@ -471,6 +490,46 @@ class MessageReceiver(
         Decrypted.Failed(DecryptFailure.Invalid)
     } catch (_: LegacyMessageException) {
         Decrypted.Failed(DecryptFailure.Invalid)
+    }
+
+    /**
+     * The PreKeySignalMessage an envelope of [type] carries, or null for a SignalMessage. A `call` envelope
+     * (MSGR-8.2-ANDROID) may carry either: the first one to a peer opens the session, so it is a PreKeySignalMessage
+     * exactly when its bytes parse as one.
+     */
+    private fun preKeyMessage(
+        type: String,
+        bytes: ByteArray,
+    ): PreKeySignalMessage? = when (type) {
+        EnvelopeType.PREKEY -> PreKeySignalMessage(bytes)
+        EnvelopeType.CALL -> preKeyMessageOrNull(bytes)
+        else -> null
+    }
+
+    /**
+     * MSGR-7.2-ANDROID: every linked device shares this account's identity key, so an own-aci PreKeySignalMessage
+     * (prekey or call envelope) under any other key is a forged sibling — refused before libsignal stores a session
+     * or identity.
+     */
+    private fun forgedSibling(
+        address: SignalProtocolAddress,
+        preKey: PreKeySignalMessage,
+    ): Boolean = address.name == selfAci && preKey.identityKey != protocol.identityKeyPair.publicKey
+
+    /**
+     * [bytes] as a PreKeySignalMessage, or null when they are not one (then they are read as a SignalMessage, whose
+     * protobuf the PreKeySignalMessage parser refuses: field 1 differs in wire type). Parsing changes no state.
+     */
+    private fun preKeyMessageOrNull(bytes: ByteArray): PreKeySignalMessage? = try {
+        PreKeySignalMessage(bytes)
+    } catch (_: InvalidMessageException) {
+        null
+    } catch (_: InvalidVersionException) {
+        null
+    } catch (_: LegacyMessageException) {
+        null
+    } catch (_: InvalidKeyException) {
+        null
     }
 
     /** One view-once image is a ViewOnce row, one voice note a Voice row; anything else is an Attachment row. */
@@ -513,5 +572,6 @@ private fun Content.sentAt(
     is Content.Reaction -> now
     is Content.Edit -> now
     is Content.Pin -> now
+    is Content.Call -> now
     is Content.Unsupported -> envelopeTimestamp
 }

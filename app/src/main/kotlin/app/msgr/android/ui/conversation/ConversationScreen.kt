@@ -123,9 +123,14 @@ private fun ConversationHeader(
                 .clickable(onClickLabel = openLabel, role = Role.Button, onClick = actions::onOpenSafetyNumber)
                 .testTag(ConversationTags.OPEN_SAFETY_NUMBER),
         )
-        // Calls arrive with MSGR-8.2-ANDROID; the buttons exist now so the header matches the artboard.
-        HeaderButton(ConversationIcons.video, stringResource(R.string.conversation_video_call), false) {}
-        HeaderButton(ConversationIcons.phone, stringResource(R.string.conversation_voice_call), false) {}
+        // MSGR-8.2-ANDROID: each starts a 1:1 call (video or voice) through the call screen.
+        val calls = state.callsEnabled
+        HeaderButton(ConversationIcons.video, stringResource(R.string.conversation_video_call), calls) {
+            actions.onStartCall(video = true)
+        }
+        HeaderButton(ConversationIcons.phone, stringResource(R.string.conversation_voice_call), calls) {
+            actions.onStartCall(video = false)
+        }
     }
 }
 

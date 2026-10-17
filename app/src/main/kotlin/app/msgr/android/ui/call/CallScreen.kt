@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -127,11 +128,15 @@ fun CallScreen(
     remoteVideo: (@Composable () -> Unit)? = null,
     localVideo: (@Composable () -> Unit)? = null,
 ) {
+    // Edge to edge (MSGR-11.33-ANDROID): the shell gives the call route no insets, so the background is drawn first and
+    // reaches under both system bars, then this screen pads the status bar and the navigation bar exactly once each.
+    // Picture-in-picture (compact) has no status bar to clear.
     Column(
         modifier =
         Modifier
             .fillMaxSize()
             .background(MsgrColors.callBackground)
+            .then(if (state.compact) Modifier else Modifier.statusBarsPadding())
             .padding(
                 top = if (state.compact) 0.dp else MsgrDimens.callTopPadding,
                 start = MsgrDimens.callHorizontalPadding,

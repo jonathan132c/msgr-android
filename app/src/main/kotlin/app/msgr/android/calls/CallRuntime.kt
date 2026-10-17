@@ -23,7 +23,7 @@ import app.msgr.core.messaging.ContentSender
 import app.msgr.core.messaging.MessageStore
 import app.msgr.core.messaging.ReceiveResult
 import app.msgr.core.settings.Settings
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -65,8 +65,10 @@ data class CallView(
  * Threading, as for messaging: every signaling send runs under the one protocol lock ([Messaging.protocolWork], IO, in
  * the order the machine produced them — one consumer drains a FIFO), and the call row is written with
  * [Messaging.storeWork]. The protocol lock is NEVER held during media work: SDP creation, ICE and the camera run on
- * libwebrtc's own threads, outside it. Time is [clock], advanced by one ticker every [TICK_MS] while a call is in
- * progress (ring timeout, ICE batches, speaking levels). Logs event names only.
+ * libwebrtc's own threads, outside it; building and closing an engine, opening the camera for a call and making the
+ * offer or answer run on IO, never on the screen's Main scope (MSGR-11.33-ANDROID). Time is [clock], advanced by one
+ * ticker every [TICK_MS] while a call is in progress (ring timeout, ICE batches, speaking levels). Logs event names
+ * only.
  */
 // detekt TooManyFunctions / LongParameterList: the runtime is the call feature's one wiring point for the UI, the
 // receiver and the notification actions; each parameter is one collaborator Messaging already built. ReturnCount: start
@@ -100,6 +102,17 @@ class CallRuntime internal constructor(
     private var finishedCallId: String? = null
     private var ticker: Job? = null
 
+    /** The latest engine close running on [mediaDispatcher]; guarded by this runtime's lock. */
+    private var closing: Job? = null
+
+    /**
+     * Where engine construction, the camera, SDP creation and teardown run (MSGR-11.33-ANDROID): start and answer are
+     * launched from the call screen's Main scope, and libwebrtc and Camera2 block.
+     */
+    // detekt InjectDispatcher: this blocking media work belongs on IO, like the TURN GET in iceConfig.
+    @Suppress("InjectDispatcher")
+    private val mediaDispatcher: CoroutineDispatcher = Dispatchers.IO
+
     /** The current call for the screen and the service; Idle when there is none. */
     val state: StateFlow<CallView> = view.asStateFlow()
 
@@ -130,16 +143,25 @@ class CallRuntime internal constructor(
                 is IceConfigResult.Ready -> result.config
                 is IceConfigResult.Unavailable -> return false.also { MsgrLogger.warn(TAG, "call_turn_unavailable") }
             }
-        closeEngine()
-        val media = newEngine(config)
+        closeEngineAndWait()
         // Leave while the offer is being made cancels this call (the screen cancels the job): the media is released
         // and nothing reaches the peer. Checked right before the offer is sent, so a cancelled start never rings.
+        // Any other failure (an SdpException from the offer, the camera) releases the media too (MSGR-11.33-ANDROID),
+        // then reaches the caller's guard. The engine, the camera and the offer are made off the caller's (Main)
+        // thread.
         val offer =
             try {
-                media.setCamera(video)
-                media.createOffer().also { currentCoroutineContext().ensureActive() }
-            } catch (e: CancellationException) {
-                closeEngine()
+                withContext(mediaDispatcher) {
+                    val media = newEngine(config)
+                    media.setCamera(video)
+                    media.createOffer()
+                }.also { currentCoroutineContext().ensureActive() }
+            } catch (
+                // detekt TooGenericExceptionCaught: cancelled (a CancellationException) or failed in any way, the
+                // engine and camera must not stay open; the exception is rethrown unchanged.
+                @Suppress("TooGenericExceptionCaught") e: Exception,
+            ) {
+                closeEngineAndWait()
                 throw e
             }
         if (!machine.startOutgoing(peerAci, UUID.randomUUID().toString(), offer, video)) {
@@ -174,11 +196,28 @@ class CallRuntime internal constructor(
                     return false
                 }
             }
-        closeEngine()
-        val media = newEngine(config)
-        media.setCamera(call.video && CallPermissions.camera(app))
-        media.addRemoteCandidates(synchronized(heldRemote) { heldRemote.toList().also { heldRemote.clear() } })
-        val answer = media.answer(offer)
+        closeEngineAndWait()
+        val camera = call.video && CallPermissions.camera(app)
+        // Off the caller's (Main) thread, and a failed answer (an SdpException, the camera) or a cancelled one leaves
+        // no engine open and no camera capturing (MSGR-11.33-ANDROID); the failure is rethrown to the caller's guard.
+        val (media, answer) =
+            try {
+                withContext(mediaDispatcher) {
+                    val media = newEngine(config)
+                    media.setCamera(camera)
+                    media.addRemoteCandidates(
+                        synchronized(heldRemote) { heldRemote.toList().also { heldRemote.clear() } },
+                    )
+                    media to media.answer(offer)
+                }
+            } catch (
+                // detekt TooGenericExceptionCaught: cancelled (a CancellationException) or failed in any way, the
+                // engine and camera must not stay open; the exception is rethrown unchanged.
+                @Suppress("TooGenericExceptionCaught") e: Exception,
+            ) {
+                closeEngineAndWait()
+                throw e
+            }
         pendingOffer = null
         machine.answer(answer)
         CallNotifier.cancelRinging(app)
@@ -298,10 +337,33 @@ class CallRuntime internal constructor(
         }
     }
 
+    /**
+     * Detaches the current engine at once (nothing reports for it or draws its video from here on) and closes it on
+     * [mediaDispatcher], never on the caller's thread (MSGR-11.33-ANDROID): stopping the camera and disposing the
+     * PeerConnection block. Closes run one after another, in the order they were asked for.
+     */
     private fun closeEngine() {
-        engine?.close()
-        engine = null
+        synchronized(this) {
+            val media = engine ?: return@synchronized
+            engine = null
+            val previous = closing
+            closing =
+                scope.launch(mediaDispatcher) {
+                    previous?.join()
+                    Messaging.guarded("call_close_failed") { media.close() }
+                }
+        }
         view.update { it.copy(remoteVideo = null, localVideo = null) }
+    }
+
+    /**
+     * [closeEngine], then waits — even when cancelled — until every close asked for so far is done, so a new engine
+     * never opens the camera while an old one still holds it.
+     */
+    private suspend fun closeEngineAndWait() {
+        closeEngine()
+        val pending = synchronized(this) { closing }
+        withContext(NonCancellable) { pending?.join() }
     }
 
     private fun refreshVideo() {

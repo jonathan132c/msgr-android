@@ -23,6 +23,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -278,6 +282,7 @@ private fun PinnedBannerRow(
 /**
  * Newest at the bottom (a reversed list), the typing row below the newest message. When the oldest loaded message
  * scrolls into view it tells [actions] once per window, so the route can load an older page (MSGR-11.18-ANDROID).
+ * A new newest message — sent or received — scrolls back to the bottom (MSGR-3.10-ANDROID).
  */
 @Composable
 private fun MessageList(
@@ -292,6 +297,21 @@ private fun MessageList(
         val id = state.scrollTo?.first ?: return@LaunchedEffect
         val index = state.messages.asReversed().indexOfFirst { it.id == id }
         if (index >= 0) listState.animateScrollToItem(index + if (state.peerTyping) 1 else 0)
+    }
+    // MSGR-3.10-ANDROID: a message sent or received in this conversation scrolls the list to the bottom, even from far
+    // up, so the newest bubble is fully visible (item 0 of the reversed list is the bottom-most: the typing row when
+    // shown, with the newest message directly above it). Only a newest message that was NOT in the previous emission
+    // scrolls (NewestArrival): an older page arriving, a status/receipt change, the newest row expiring, or the list
+    // re-entering composition (back from the timer screen, a rotation — the restored position must survive) does not
+    // move the user. The scroll is keyed on the arrived ID, so a later re-emission (a status change on the message
+    // just sent) does not cancel the animation in flight.
+    val arrival = remember { NewestArrival() }
+    var arrivedId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.messages) {
+        arrival.observe(state.messages.map { it.id })?.let { arrivedId = it }
+    }
+    LaunchedEffect(arrivedId) {
+        if (arrivedId != null) listState.animateScrollToItem(0)
     }
     // The oldest loaded message is the last item of the reversed list. Matching its KEY (not just "last index is the
     // final one") keeps a not-yet-measured layout — empty, or only the typing row — from reading as "oldest reached"

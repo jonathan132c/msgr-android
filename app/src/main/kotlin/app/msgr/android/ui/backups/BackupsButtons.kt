@@ -20,9 +20,13 @@ import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 
 // The Backups artboard's two button styles (MSGR-9.2-ANDROID), kept apart from BackupsScreen only for the file-size
-// gate: the accent "Turn on backups" and the surface2 "Password manager" / "Print or write down".
+// gate: the accent "Turn on backups" and the surface2 "Password manager" / "Print or write down". The restore screen
+// uses the same two (MSGR-11.30-ANDROID), so setup and restore share one sizing, shape and semantics.
+//
+// In both, alpha comes BEFORE background (MSGR-11.30-ANDROID): a graphics layer only affects what is drawn after it in
+// the chain, so the other order dimmed the label but left the fill at full strength — disabled, yet looking tappable.
 
-/** The full-width accent button: 52dp, 18dp corners; drawn dimmed and semantically disabled unless [enabled]. */
+/** The full-width accent button: 52dp, 18dp corners; fill and label dimmed and disabled unless [enabled]. */
 @Composable
 internal fun PrimaryButton(
     label: String,
@@ -35,9 +39,9 @@ internal fun PrimaryButton(
         Modifier
             .fillMaxWidth()
             .heightIn(min = MsgrDimens.primaryButtonHeight)
+            .alpha(if (enabled) 1f else DISABLED_CONTENT_ALPHA)
             .background(MsgrColors.accent, RoundedCornerShape(MsgrDimens.primaryButtonCorner))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .alpha(if (enabled) 1f else DISABLED_CONTENT_ALPHA)
             .testTag(tag),
         contentAlignment = Alignment.Center,
     ) {
@@ -45,7 +49,7 @@ internal fun PrimaryButton(
     }
 }
 
-/** A surface2 button: 48dp, 16dp corners. */
+/** A surface2 button: 48dp, 16dp corners; fill and label dimmed and disabled unless [enabled]. */
 @Composable
 internal fun SecondaryButton(
     label: String,
@@ -57,9 +61,9 @@ internal fun SecondaryButton(
         modifier =
         modifier
             .heightIn(min = MsgrDimens.actionButtonHeight)
+            .alpha(if (enabled) 1f else DISABLED_CONTENT_ALPHA)
             .background(MsgrColors.surface2, RoundedCornerShape(MsgrDimens.actionButtonCorner))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .alpha(if (enabled) 1f else DISABLED_CONTENT_ALPHA),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(text = label, style = MsgrTypography.bodyStrong, color = MsgrColors.text, textAlign = TextAlign.Center)

@@ -1,40 +1,63 @@
 package app.msgr.android
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.msgr.android.db.MsgrDb
 import app.msgr.android.ui.backups.BackupsActions
 import app.msgr.android.ui.backups.BackupsRoute
 import app.msgr.android.ui.backups.BackupsScreen
 import app.msgr.android.ui.backups.BackupsStep
 import app.msgr.android.ui.backups.BackupsTags
 import app.msgr.android.ui.backups.BackupsUiState
+import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrTheme
 import app.msgr.core.backup.BackupResult
 import app.msgr.core.backup.BackupTier
 import app.msgr.core.backup.RecoveryKey
+import app.msgr.core.settings.Settings
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The Backups screen (MSGR-9.2-ANDROID AC6): step 2's nodes by their exact copy, "Turn on backups" gated by the
- * acknowledgement, 44dp targets, and FLAG_SECURE on the route. The pure screen needs no DB or network; the route test
- * turns backups on through a fake, so nothing leaves the device.
+ * acknowledgement, 44dp targets, and FLAG_SECURE on the route. MSGR-11.30-ANDROID: a spinner while the settings load
+ * and an error with "Try again" when msgr.db cannot open (never "Save your recovery key"), the disabled button's fill
+ * visibly dimmed, and the tier cards one radio group. The pure screen needs no DB or network; the route tests turn
+ * backups on through a fake and open the settings through the load seam, so nothing leaves the device.
  */
 @RunWith(AndroidJUnit4::class)
 class BackupsScreenTest {
@@ -83,11 +106,31 @@ class BackupsScreenTest {
             override fun onTurnOff() {
                 calls += "turn_off"
             }
+
+            override fun onRetry() {
+                calls += "retry"
+            }
         }
+
+    /** A node inside the tier cards' radio group (Modifier.selectableGroup). */
+    private val inTierGroup = hasAnyAncestor(SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup))
 
     private fun showKeyStep(acknowledged: Boolean = false) {
         val state = BackupsUiState(BackupsStep.Key, key.groups, acknowledged = acknowledged)
         compose.setContent { MsgrTheme { BackupsScreen(state = state, actions = actions) } }
+    }
+
+    private fun showStep(step: BackupsStep) {
+        compose.setContent { MsgrTheme { BackupsScreen(state = BackupsUiState(step), actions = actions) } }
+    }
+
+    private fun assertNoStepOffered() {
+        compose.onNode(heading("Save your recovery key")).assertDoesNotExist()
+        compose.onNode(hasText("Secure backups · step", substring = true)).assertDoesNotExist()
+        compose.onNode(hasTestTag(BackupsTags.CONTINUE)).assertDoesNotExist()
+        compose.onNode(hasTestTag(BackupsTags.TURN_ON)).assertDoesNotExist()
+        compose.onNode(hasTestTag(BackupsTags.TURN_OFF)).assertDoesNotExist()
+        compose.onAllNodes(hasTestTag(BackupsTags.KEY_GROUP)).assertCountEquals(0)
     }
 
     @Test
@@ -134,16 +177,99 @@ class BackupsScreenTest {
         assertEquals("actions: $calls", listOf("turn_on"), calls.toList())
     }
 
+    /** MSGR-11.30-ANDROID: the disabled button's FILL is dimmed, not just its label; enabled it is the full accent. */
     @Test
-    fun whileTheSettingsAreUnreadThereIsNoTierStepAndNoContinue() {
-        compose.setContent { MsgrTheme { BackupsScreen(state = BackupsUiState(BackupsStep.Loading), actions = actions) } }
+    fun aDisabledTurnOnLooksDisabledAndTheEnabledOneHasTheFullAccentFill() {
+        var acknowledged by mutableStateOf(false)
+        compose.setContent {
+            MsgrTheme {
+                BackupsScreen(
+                    state = BackupsUiState(BackupsStep.Key, key.groups, acknowledged = acknowledged),
+                    actions = actions,
+                )
+            }
+        }
 
-        compose.onNode(heading("Save your recovery key")).assertExists()
-        compose.onNode(hasText("Secure backups · step 1 of 3")).assertDoesNotExist()
-        compose.onNode(hasTestTag(BackupsTags.CONTINUE)).assertDoesNotExist()
-        compose.onNode(hasTestTag(BackupsTags.TURN_ON)).assertDoesNotExist()
-        compose.onNode(hasTestTag(BackupsTags.TURN_OFF)).assertDoesNotExist()
-        compose.onAllNodes(hasTestTag(BackupsTags.KEY_GROUP)).assertCountEquals(0)
+        val turnOn = compose.onNode(hasTestTag(BackupsTags.TURN_ON))
+        val disabled = turnOn.assertIsNotEnabled().fillPixel()
+        acknowledged = true
+        compose.waitForIdle()
+        val enabled = turnOn.assertIsEnabled().fillPixel()
+
+        val accent = MsgrColors.accent.toArgb()
+        assertTrue("enabled fill ${hex(enabled)} is not the accent ${hex(accent)}", sameColor(enabled, accent))
+        assertFalse("disabled fill ${hex(disabled)} still the full accent ${hex(accent)}", sameColor(disabled, accent))
+    }
+
+    @Test
+    fun whileTheSettingsAreUnreadTheScreenShowsProgressNotTheKeyStep() {
+        showStep(BackupsStep.Loading)
+
+        compose.onNode(hasTestTag(BackupsTags.LOADING) and hasContentDescription("Loading your backup settings"))
+            .assertExists()
+        compose.onNode(heading("Secure backups")).assertExists()
+        compose.onNode(hasTestTag(BackupsTags.ERROR)).assertDoesNotExist()
+        compose.onNode(hasTestTag(BackupsTags.RETRY)).assertDoesNotExist()
+        assertNoStepOffered()
+    }
+
+    @Test
+    fun whenTheStoreCannotOpenTheScreenSaysSoAndOffersOnlyTryAgain() {
+        showStep(BackupsStep.Error)
+
+        compose.onNode(heading("Could not open backup settings")).assertExists()
+        compose.onNode(hasText("Nothing was changed.", substring = true)).assertExists()
+        compose.onNode(hasTestTag(BackupsTags.LOADING)).assertDoesNotExist()
+        assertNoStepOffered()
+        compose.onNode(hasTestTag(BackupsTags.RETRY) and hasText("Try again"))
+            .assertIsEnabled()
+            .assertHeightIsAtLeast(44.dp)
+            .performClick()
+        compose.waitForIdle()
+        assertEquals("actions: $calls", listOf("retry"), calls.toList())
+    }
+
+    /** MSGR-11.30-ANDROID: TalkBack hears one radio group of two cards, exactly one selected, on both tier steps. */
+    @Test
+    fun theTierCardsAreOneRadioGroupWithExactlyOneSelected() {
+        var chosen by mutableStateOf(BackupTier.Free)
+        compose.setContent {
+            val tracking =
+                remember {
+                    object : BackupsActions by actions {
+                        override fun onTier(tier: BackupTier) {
+                            actions.onTier(tier)
+                            chosen = tier
+                        }
+                    }
+                }
+            MsgrTheme { BackupsScreen(state = BackupsUiState(BackupsStep.Tier, tier = chosen), actions = tracking) }
+        }
+
+        val radio = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
+        compose.onAllNodes(isSelectable() and inTierGroup).assertCountEquals(2)
+        compose.onAllNodes(isSelectable() and inTierGroup and radio).assertCountEquals(2)
+        compose.onNode(hasTestTag(BackupsTags.TIER_FREE) and inTierGroup).assert(radio).assertIsSelected()
+        compose.onNode(hasTestTag(BackupsTags.TIER_PAID) and inTierGroup).assert(radio).assertIsNotSelected()
+        compose.onAllNodes(isSelected() and inTierGroup).assertCountEquals(1)
+
+        compose.onNode(hasTestTag(BackupsTags.TIER_PAID)).performClick()
+        compose.waitForIdle()
+
+        assertEquals("actions: $calls", listOf("tier:Paid"), calls.toList())
+        compose.onNode(hasTestTag(BackupsTags.TIER_PAID)).assertIsSelected()
+        compose.onNode(hasTestTag(BackupsTags.TIER_FREE)).assertIsNotSelected()
+        compose.onAllNodes(isSelected() and inTierGroup).assertCountEquals(1)
+    }
+
+    @Test
+    fun theKeyStepsTierCardsAreTheSameRadioGroup() {
+        showKeyStep()
+
+        compose.onNode(hasTestTag(BackupsTags.TIER_FREE)).performScrollTo()
+        compose.onAllNodes(isSelectable() and inTierGroup).assertCountEquals(2)
+        compose.onAllNodes(isSelected() and inTierGroup).assertCountEquals(1)
+        compose.onNode(hasTestTag(BackupsTags.TIER_FREE) and inTierGroup).assertIsSelected()
     }
 
     @Test
@@ -174,5 +300,45 @@ class BackupsScreenTest {
 
         compose.awaitNode(heading("Backups are on"))
         assertEquals("turnOn calls", listOf(BackupTier.Free), turnedOn.toList())
+    }
+
+    /**
+     * MSGR-11.30-ANDROID: an open still running is the spinner; once it finishes without a store the route shows the
+     * error, and "Try again" opens it again — this time msgr.db itself — reaching step 1.
+     */
+    @Test
+    fun theRouteShowsProgressThenTheOpenFailureAndTryAgainRecovers() {
+        val firstOpen = CompletableDeferred<Settings?>()
+        val opens = AtomicInteger(0)
+        compose.setContent {
+            MsgrTheme {
+                BackupsRoute(
+                    onBack = {},
+                    newKey = { key },
+                    load = { context ->
+                        if (opens.getAndIncrement() == 0) {
+                            firstOpen.await()
+                        } else {
+                            withContext(MsgrDb.dispatcher) { MsgrDb.get(context).privacy }
+                        }
+                    },
+                )
+            }
+        }
+
+        compose.awaitNode(hasTestTag(BackupsTags.LOADING))
+        compose.onNode(hasTestTag(BackupsTags.ERROR)).assertDoesNotExist()
+        compose.onNode(heading("Save your recovery key")).assertDoesNotExist()
+
+        firstOpen.complete(null)
+        compose.awaitNode(hasTestTag(BackupsTags.ERROR))
+        compose.onNode(hasTestTag(BackupsTags.LOADING)).assertDoesNotExist()
+        compose.onNode(hasTestTag(BackupsTags.CONTINUE)).assertDoesNotExist()
+        compose.onNode(heading("Save your recovery key")).assertDoesNotExist()
+
+        compose.onNode(hasTestTag(BackupsTags.RETRY)).performClick()
+        compose.awaitNode(hasText("Secure backups · step 1 of 3"))
+        compose.onNode(hasTestTag(BackupsTags.ERROR)).assertDoesNotExist()
+        assertEquals("settings opens", 2, opens.get())
     }
 }

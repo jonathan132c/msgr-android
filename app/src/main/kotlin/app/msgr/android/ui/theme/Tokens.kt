@@ -440,6 +440,12 @@ object MsgrDimens {
     val groupLinkRowHeight = 52.dp
     val groupMemberRowHeight = 56.dp
 
+    /**
+     * The conversation's "@" picker shows at most four 48dp rows and scrolls past them, so a large roster
+     * never squeezes the composer below it.
+     */
+    val mentionPickerMaxHeight = groupPermissionRowHeight * 4
+
     /** A member's initials tile: 40dp with 13dp corners; 1dp between name and role line. */
     val memberAvatarSize = 40.dp
     val memberAvatarCorner = 13.dp

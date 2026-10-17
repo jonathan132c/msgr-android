@@ -70,23 +70,29 @@ class GroupClient(
     /**
      * PATCH /groups/{[groupId]} with [change] at [revision]. On a 409 the reply's revision is adopted and the change is
      * sent again exactly once; a second 409 is [GroupFailure.RevisionConflict]. A 403 is [GroupFailure.NotAllowed].
+     *
+     * A full-roster change must not be replayed over a roster someone else just changed: with [rebase], a 409 asks it
+     * for the change to send at the adopted revision instead (rebuilt from the relay's current view); a null answer
+     * gives up with [GroupFailure.RevisionConflict] and sends nothing more. Without [rebase] the SAME change is
+     * retried.
      */
     fun patch(
         groupId: String,
         revision: Int,
         change: GroupChange,
+        rebase: ((current: Int) -> GroupChange?)? = null,
     ): GroupOutcome {
-        val state = change.stateCiphertext
-        if (state != null && state.size > GroupStateCipher.MAX_CIPHERTEXT_BYTES) return GroupFailure.StateTooLarge
+        if (change.tooLarge) return GroupFailure.StateTooLarge
         var current = revision
+        var sending = change
         repeat(PATCH_ATTEMPTS) { attempt ->
             val body =
                 PatchGroupRequest(
                     revision = current,
-                    members = change.members?.map { it.toWire() },
-                    permissions = change.permissions?.toWire(),
-                    stateCiphertext = state?.let(::b64),
-                    inviteLinkApproval = change.inviteLinkApproval,
+                    members = sending.members?.map { it.toWire() },
+                    permissions = sending.permissions?.toWire(),
+                    stateCiphertext = sending.stateCiphertext?.let(::b64),
+                    inviteLinkApproval = sending.inviteLinkApproval,
                 )
             val response =
                 execute(HttpMethod.PATCH, "$GROUPS/$groupId", GroupsJson.encodeToString(body)) ?: return offline()
@@ -98,9 +104,16 @@ class GroupClient(
             logger?.warn(TAG, "group_revision_conflict")
             if (attempt == PATCH_ATTEMPTS - 1) return GroupFailure.RevisionConflict
             current = parse<RevisionResponse>(response)?.revision ?: return GroupFailure.InvalidResponse
+            if (rebase != null) {
+                sending = rebase(current) ?: return GroupFailure.RevisionConflict
+                if (sending.tooLarge) return GroupFailure.StateTooLarge
+            }
         }
         return GroupFailure.RevisionConflict
     }
+
+    private val GroupChange.tooLarge: Boolean
+        get() = (stateCiphertext?.size ?: 0) > GroupStateCipher.MAX_CIPHERTEXT_BYTES
 
     /** POST /groups/{[groupId]}/invite-link (admins only): a fresh link id, replacing any earlier one. */
     fun mintInviteLink(groupId: String): GroupOutcome {

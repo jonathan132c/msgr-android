@@ -1,8 +1,10 @@
 package app.msgr.android
 
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -11,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.ui.conversation.ComposerState
 import app.msgr.android.ui.conversation.ConversationActions
@@ -21,15 +24,18 @@ import app.msgr.android.ui.conversation.GroupConversation
 import app.msgr.android.ui.group.GroupInfoActions
 import app.msgr.android.ui.group.GroupInfoScreen
 import app.msgr.android.ui.group.GroupInfoTags
+import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTheme
 import app.msgr.core.conversation.ConversationFormat
 import app.msgr.core.groups.GroupComposerMode
 import app.msgr.core.groups.GroupInfoState
 import app.msgr.core.groups.GroupPermission
 import app.msgr.core.groups.GroupRole
+import app.msgr.core.groups.MemberRowState
 import app.msgr.core.groups.PermissionLevel
 import app.msgr.core.messaging.MessageRow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -200,12 +206,34 @@ class GroupInfoScreenTest {
         compose.onNode(hasText("Waiting for an admin to approve")).assertExists()
     }
 
-    private fun showConversation(mode: GroupComposerMode) {
+    @Test
+    fun aBareAtInAFortyMemberGroupKeepsTheComposerOnScreenAndThePickerWithinItsCap() {
+        val members =
+            (1..40).map { n ->
+                val aci = "0f000000-0000-4000-8000-" + n.toString().padStart(12, '0')
+                MemberRowState(aci, "Member $n", "M$n", null, admin = false, self = false, manageable = false)
+            }
+
+        showConversation(GroupComposerMode.Open, members, ComposerState(text = "@"))
+
+        val picker = compose.onNodeWithTag(ConversationTags.MENTION_PICKER).getUnclippedBoundsInRoot().height
+        assertTrue("the picker is $picker tall", picker <= MsgrDimens.mentionPickerMaxHeight)
+        compose.onNodeWithTag(ConversationTags.COMPOSER_FIELD).assertIsDisplayed()
+        compose.onNodeWithTag(ConversationTags.COMPOSER_FIELD).assertHeightIsAtLeast(44.dp)
+        compose.onNodeWithTag(ConversationTags.MENTION_PICKER).performScrollToNode(hasText("Member 40"))
+        compose.onNode(hasText("Member 40")).assertIsDisplayed()
+    }
+
+    private fun showConversation(
+        mode: GroupComposerMode,
+        members: List<MemberRowState> = emptyList(),
+        composer: ComposerState = ComposerState(),
+    ) {
         val state =
             ConversationUiState(
                 title = "Tenants Union",
                 selfAci = GroupFixture.SELF,
-                group = GroupConversation(mode, emptyList()),
+                group = GroupConversation(mode, members),
             )
         val conversationActions =
             object : ConversationActions {
@@ -222,7 +250,7 @@ class GroupInfoScreenTest {
                 override fun onRetry(message: MessageRow) = Unit
             }
         compose.setContent {
-            MsgrTheme { ConversationScreen(state, ComposerState(), conversationActions, ConversationFormat(ZoneOffset.UTC)) }
+            MsgrTheme { ConversationScreen(state, composer, conversationActions, ConversationFormat(ZoneOffset.UTC)) }
         }
     }
 }

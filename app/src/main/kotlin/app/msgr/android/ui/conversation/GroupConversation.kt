@@ -4,12 +4,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -108,7 +109,8 @@ internal fun GroupComposerNotice(mode: GroupComposerMode) {
 
 /**
  * The "@" member picker (MSGR-6.2-ANDROID): while the composer's text ends in `@<query>`, the members whose name starts
- * with the query, one 44dp row each; picking one completes the mention and records whom it names.
+ * with the query, one 44dp row each, lazily composed and capped at [MsgrDimens.mentionPickerMaxHeight] (it scrolls
+ * past that) so the composer below keeps its height; picking one completes the mention and records whom it names.
  */
 @Composable
 internal fun MentionPicker(
@@ -120,17 +122,18 @@ internal fun MentionPicker(
     val matches = group.members.filter { it.name.startsWith(query, ignoreCase = true) }
     if (matches.isEmpty()) return
     val title = stringResource(R.string.group_mention_picker)
-    Column(
+    LazyColumn(
         modifier =
         Modifier
             .fillMaxWidth()
             .padding(horizontal = MsgrDimens.composerHorizontalPadding)
+            .heightIn(max = MsgrDimens.mentionPickerMaxHeight)
             .clip(RoundedCornerShape(MsgrDimens.groupCardCorner))
             .background(MsgrColors.surface)
             .semantics { paneTitle = title }
             .testTag(ConversationTags.MENTION_PICKER),
     ) {
-        matches.forEach { member ->
+        items(matches, key = { it.aci }) { member ->
             Row(
                 modifier =
                 Modifier

@@ -20,7 +20,8 @@ import java.util.UUID
  * - [create]: a random 32-byte group key seals the state; POST /groups; then the key and revision go 1:1 to every
  *   member as a [Content.GroupKey], and this device's sender key as a [Content.SenderKeyDistribution];
  * - roster, permission and state changes are PATCH /groups/{id} at the revision this device last saw (the 409 rule is
- *   [GroupClient.patch]'s). Each is refused with [GroupFailure.NotAllowed] BEFORE any request when the caller's role
+ *   [GroupClient.patch]'s; a full-roster change is rebuilt from the relay's current roster before its retry). Each is
+ *   refused with [GroupFailure.NotAllowed] BEFORE any request when the caller's role
  *   does not satisfy it: changing a permission, the invite-link approval, a role, or a pending request is admins'
  *   only; editing info and the timer follow editInfo; adding members follows addMembers;
  * - [remove] rotates BOTH the group key (the state is resealed) and this device's distributionId, so the removed
@@ -115,11 +116,19 @@ class GroupManager(
         acis: List<String>,
     ): GroupOutcome {
         val record = store.group(groupId) ?: return GroupFailure.NotFound
-        if (!mayAct(record, GroupPermission.AddMembers)) return GroupFailure.NotAllowed
-        val added = acis.distinct().filter { record.roleOf(it) == null }.map { GroupMember(it, GroupRole.Member) }
-        if (added.isEmpty()) return GroupOutcome.Done
-        val outcome = patch(record, record.copy(members = record.members + added)) { GroupChange(members = it.members) }
-        return if (outcome is GroupOutcome.Patched) shareAfter(groupId, added.map { it.aci }) ?: outcome else outcome
+        val allowed = { current: GroupRecord -> mayAct(current, GroupPermission.AddMembers) }
+        if (!allowed(record)) return GroupFailure.NotAllowed
+        var added = emptyList<String>()
+        val outcome =
+            patch(record, allowed) { current ->
+                val joining =
+                    acis.distinct().filter { current.roleOf(it) == null }.map { GroupMember(it, GroupRole.Member) }
+                added = joining.map { it.aci }
+                if (joining.isEmpty()) return@patch null
+                val members = current.members + joining
+                GroupChange(members = members) to current.copy(members = members)
+            }
+        return if (outcome is GroupOutcome.Patched) shareAfter(groupId, added) ?: outcome else outcome
     }
 
     /** Makes member [aci] an admin (admins only). */
@@ -127,6 +136,7 @@ class GroupManager(
         groupId: String,
         aci: String,
     ): GroupOutcome = change(groupId, admin = true) { record ->
+        if (record.roleOf(aci) == null) return@change null
         val members = record.members.map { if (it.aci == aci) it.copy(role = GroupRole.Admin) else it }
         GroupChange(members = members) to record.copy(members = members)
     }
@@ -138,6 +148,7 @@ class GroupManager(
     ): GroupOutcome {
         val outcome =
             change(groupId, admin = true) { record ->
+                if (record.roleOf(aci) != GroupRole.Pending) return@change null
                 val members =
                     record.members.map { member ->
                         val promote = member.aci == aci && member.role == GroupRole.Pending
@@ -153,6 +164,7 @@ class GroupManager(
         groupId: String,
         aci: String,
     ): GroupOutcome = change(groupId, admin = true) { record ->
+        if (record.roleOf(aci) != GroupRole.Pending) return@change null
         val members = record.members.filterNot { it.aci == aci && it.role == GroupRole.Pending }
         GroupChange(members = members) to record.copy(members = members)
     }
@@ -168,27 +180,37 @@ class GroupManager(
     ): GroupOutcome {
         val record = store.group(groupId) ?: return GroupFailure.NotFound
         if (!isAdmin(record) || aci == selfAci) return GroupFailure.NotAllowed
-        val key = GroupStateCipher.newKey(random)
-        val target =
-            record.copy(
-                members = record.members.filterNot { it.aci == aci },
-                key = key,
-                distributionId = GroupDistribution.rotated(),
-                senderKeySentTo = emptySet(),
-            )
-        val sealed = record.state?.let { GroupStateCipher.seal(it, key, random) }
-        val outcome = patch(record, target) { GroupChange(members = it.members, stateCiphertext = sealed) }
+        val outcome =
+            patch(record, ::isAdmin) { current ->
+                if (current.roleOf(aci) == null) return@patch null
+                val key = GroupStateCipher.newKey(random)
+                val target =
+                    current.copy(
+                        members = current.members.filterNot { it.aci == aci },
+                        key = key,
+                        distributionId = GroupDistribution.rotated(),
+                        senderKeySentTo = emptySet(),
+                    )
+                val sealed = current.state?.let { GroupStateCipher.seal(it, key, random) }
+                GroupChange(members = target.members, stateCiphertext = sealed) to target
+            }
         if (outcome !is GroupOutcome.Patched) return outcome
         logger?.info(TAG, "group_member_removed")
-        return shareAfter(groupId, target.activeMembers.map { it.aci }) ?: outcome
+        val saved = store.group(groupId) ?: return GroupFailure.NotFound
+        return shareKeys(saved, saved.activeMembers.map { it.aci }) ?: outcome
     }
 
     /** Leaves the group: the PATCH that removes this account. The conversation stays, read-only. */
     fun leave(groupId: String): GroupOutcome {
         val record = store.group(groupId) ?: return GroupFailure.NotFound
-        if (record.status != GroupStatus.Active) return GroupFailure.NotAllowed
-        val target = record.copy(members = record.members.filterNot { it.aci == selfAci }, status = GroupStatus.Left)
-        return patch(record, target) { GroupChange(members = it.members) }
+        val allowed = { current: GroupRecord -> current.status == GroupStatus.Active }
+        if (!allowed(record)) return GroupFailure.NotAllowed
+        return patch(record, allowed) { current ->
+            if (current.roleOf(selfAci) == null) return@patch null
+            val members = current.members.filterNot { it.aci == selfAci }
+            val target = current.copy(members = members, status = GroupStatus.Left)
+            GroupChange(members = target.members) to target
+        }
     }
 
     /** Mints a new invite link (admins only) and remembers its id. */
@@ -331,13 +353,14 @@ class GroupManager(
     private fun change(
         groupId: String,
         admin: Boolean,
-        build: (GroupRecord) -> Pair<GroupChange, GroupRecord>,
+        build: (GroupRecord) -> Pair<GroupChange, GroupRecord>?,
     ): GroupOutcome {
         val record = store.group(groupId) ?: return GroupFailure.NotFound
-        val allowed = if (admin) isAdmin(record) else mayAct(record, GroupPermission.EditInfo)
-        if (!allowed) return GroupFailure.NotAllowed
-        val (change, target) = build(record)
-        return patch(record, target) { change }
+        val allowed = { current: GroupRecord ->
+            if (admin) isAdmin(current) else mayAct(current, GroupPermission.EditInfo)
+        }
+        if (!allowed(record)) return GroupFailure.NotAllowed
+        return patch(record, allowed, build)
     }
 
     /** A state change (editInfo): resealed under the current key and PATCHed. */
@@ -350,18 +373,49 @@ class GroupManager(
         val key = record.key ?: return GroupFailure.NotAllowed
         val state = update(record.state ?: GroupState(GroupRecord.UNTITLED))
         val sealed = GroupStateCipher.seal(state, key, random)
-        return patch(record, record.copy(state = state)) { GroupChange(stateCiphertext = sealed) }
+        return patch(record, allowed = null) { GroupChange(stateCiphertext = sealed) to record.copy(state = state) }
     }
 
-    /** PATCHes [record] towards [target] and stores [target] at the relay's new revision when it went through. */
+    /**
+     * PATCHes [record] with [build]'s change and stores [build]'s target at the relay's new revision when it went
+     * through; a null [build] (nothing to change) is [GroupOutcome.Done] with no request.
+     *
+     * A change carrying the full roster is never replayed over a roster someone else changed: on a 409 the relay's
+     * view is re-read and adopted, [allowed] re-checked against it and [build] run again on it, and THAT change and
+     * target are what the one retry sends and stores. Not allowed any more, or nothing left to change, gives up with
+     * [GroupFailure.RevisionConflict]. Changes without a roster (or a null [allowed]) keep the plain retry.
+     */
     private fun patch(
         record: GroupRecord,
-        target: GroupRecord,
-        change: (GroupRecord) -> GroupChange,
+        allowed: ((GroupRecord) -> Boolean)?,
+        build: (GroupRecord) -> Pair<GroupChange, GroupRecord>?,
     ): GroupOutcome {
-        val outcome = client.patch(record.id, record.revision, change(target))
+        val (change, first) = build(record) ?: return GroupOutcome.Done
+        var target = first
+        val rebase: ((Int) -> GroupChange?)? =
+            if (allowed == null || change.members == null) {
+                null
+            } else {
+                { _ ->
+                    val rebuilt = rebuild(record.id, allowed, build)
+                    rebuilt?.second?.let { target = it }
+                    rebuilt?.first
+                }
+            }
+        val outcome = client.patch(record.id, record.revision, change, rebase)
         if (outcome is GroupOutcome.Patched) save(target.copy(revision = outcome.revision))
         return outcome
+    }
+
+    /** [build] over the relay's current view of [groupId] (adopted first), when [allowed] still holds there. */
+    private fun rebuild(
+        groupId: String,
+        allowed: (GroupRecord) -> Boolean,
+        build: (GroupRecord) -> Pair<GroupChange, GroupRecord>?,
+    ): Pair<GroupChange, GroupRecord>? {
+        val fetched = client.fetch(groupId) as? GroupOutcome.Fetched ?: return null
+        val fresh = adopt(fetched.snapshot, null)
+        return if (allowed(fresh)) build(fresh) else null
     }
 
     /** After a roster change: the current key to [acis] and this device's sender key to whoever lacks it. */

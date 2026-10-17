@@ -2,6 +2,7 @@ package app.msgr.android
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -62,6 +63,31 @@ class UsernameFlowTest {
         return secure
     }
 
+    private fun awaitSignal(
+        signal: String,
+        details: () -> String,
+        condition: () -> Boolean,
+    ) {
+        try {
+            compose.waitUntil(ASYNC_TIMEOUT_MS, condition)
+        } catch (timeout: ComposeTimeoutException) {
+            val diagnostic = runCatching(details).getOrElse {
+                "diagnostics unavailable: ${it.javaClass.simpleName}"
+            }
+            throw AssertionError("$signal timed out after $ASYNC_TIMEOUT_MS ms; $diagnostic", timeout)
+        }
+    }
+
+    private fun ActivityScenario<MainActivity>.awaitSecure(expected: Boolean) {
+        var lastSecure: Boolean? = null
+        awaitSignal(
+            signal = "FLAG_SECURE=$expected",
+            details = { "lastSecure=$lastSecure; lifecycle=$state" },
+        ) {
+            secure().also { lastSecure = it } == expected
+        }
+    }
+
     private fun ActivityScenario<MainActivity>.clip(): ClipData? {
         var clip: ClipData? = null
         onActivity { clip = it.getSystemService(ClipboardManager::class.java).primaryClip }
@@ -72,7 +98,7 @@ class UsernameFlowTest {
     private fun ActivityScenario<MainActivity>.openUsername() {
         compose.awaitNode(heading("Chats"))
         // The shell clears FLAG_SECURE once the stored block_screenshots=off is read: the flag below is the screen's.
-        compose.waitUntil(ASYNC_TIMEOUT_MS) { !secure() }
+        awaitSecure(false)
         compose.openPrivacy()
         compose.awaitNode(hasTestTag(PrivacyTags.USERNAME) and hasText("rowan.42"))
         compose.tapPrivacyRow(PrivacyTags.USERNAME)
@@ -84,7 +110,7 @@ class UsernameFlowTest {
         runBlocking { privacySettings().setUsername("rowan.42") }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.openUsername()
-            compose.waitUntil(ASYNC_TIMEOUT_MS) { scenario.secure() }
+            scenario.awaitSecure(true)
             assertEquals("block_screenshots", false, runBlocking { privacySettings().blockScreenshots.first() })
 
             scenario.onActivity {
@@ -107,7 +133,7 @@ class UsernameFlowTest {
             compose.onNode(hasContentDescription("Back to privacy")).performScrollTo().performClick()
             compose.awaitNode(heading("Privacy"))
             compose.awaitNode(hasTestTag(PrivacyTags.USERNAME) and hasText("rowan.42"))
-            compose.waitUntil(ASYNC_TIMEOUT_MS) { !scenario.secure() }
+            scenario.awaitSecure(false)
         }
     }
 
@@ -135,7 +161,7 @@ class UsernameFlowTest {
 
     @Test
     fun theNewMessageSheetResolvesAUsernameAndSaysWhenNobodyHasIt() {
-        ActivityScenario.launch(MainActivity::class.java).use {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             compose.awaitNode(heading("Chats"))
             compose.onNode(hasContentDescription("New message")).performClick()
             compose.awaitNode(hasTestTag(ChatListTags.NEW_MESSAGE_FIELD))
@@ -148,7 +174,17 @@ class UsernameFlowTest {
             // Known, typed with capitals and a trailing space: the lookup hashes rowan.42 and opens the conversation.
             compose.onNode(hasTestTag(ChatListTags.NEW_MESSAGE_FIELD)).performTextReplacement("Rowan.42 ")
             compose.onNode(hasText("Start chat")).performClick()
-            compose.waitUntil(ASYNC_TIMEOUT_MS) { storedConversations().any { it.peerAci == SERVED_ACI } }
+            var lastConversationCount = -1
+            awaitSignal(
+                signal = "resolved username conversation",
+                details = {
+                    lookupDiagnostics(lastConversationCount, scenario)
+                },
+            ) {
+                val rows = storedConversations()
+                lastConversationCount = rows.size
+                rows.any { it.peerAci == SERVED_ACI }
+            }
             compose.awaitNode(hasTestTag(ChatListTags.CONVERSATION))
 
             val lookups =
@@ -156,6 +192,21 @@ class UsernameFlowTest {
             val expected = listOf("/v1/accounts/username/$NOBODY_HASH", "/v1/accounts/username/$ROWAN_HASH")
             assertEquals("lookup paths", expected, lookups.map { it.path })
         }
+    }
+
+    private fun lookupDiagnostics(count: Int, scenario: ActivityScenario<MainActivity>): String {
+        val knownPath = "/v1/accounts/username/$ROWAN_HASH"
+        val unknownPath = "/v1/accounts/username/$NOBODY_HASH"
+        val requests = server.recorded.toList()
+        val known = requests.count { it.method == "GET" && it.path == knownPath }
+        val unknown = requests.count { it.method == "GET" && it.path == unknownPath }
+        val errorVisible = compose.onAllNodes(hasTestTag(ChatListTags.NEW_MESSAGE_PROBLEM))
+            .fetchSemanticsNodes().isNotEmpty()
+        val sheetVisible = compose.onAllNodes(hasTestTag(ChatListTags.NEW_MESSAGE_FIELD))
+            .fetchSemanticsNodes().isNotEmpty()
+        return "knownLookupRequests=$known; unknownLookupRequests=$unknown; " +
+            "scriptedKnownStatus=200; scriptedUnknownStatus=404; lastConversationCount=$count; " +
+            "sheetVisible=$sheetVisible; errorVisible=$errorVisible; lifecycle=${scenario.state}"
     }
 
     private companion object {

@@ -81,14 +81,18 @@ object CallLaunch {
     /**
      * The request a MainActivity launch extra names, or null for none (an unknown value opens nothing). Answer is
      * honoured only with [token] equal to [answerToken]; any other answer extra just shows the call screen, where the
-     * user taps Answer.
+     * user taps Answer. An intent replayed [fromHistory] (FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY: the Answer PendingIntent
+     * became a task's base intent and the user reopened that task from Recents while the process, and its token, lived
+     * on) names nothing: its Answer names no call and would otherwise answer whichever call rings now.
      */
     fun fromExtra(
         value: String?,
         token: String? = null,
-    ): CallRequest? = when (value) {
-        ACTION_ANSWER -> if (trusted(token)) CallRequest.Answer else CallRequest.Show
-        ACTION_SHOW -> CallRequest.Show
+        fromHistory: Boolean = false,
+    ): CallRequest? = when {
+        fromHistory -> null
+        value == ACTION_ANSWER -> if (trusted(token)) CallRequest.Answer else CallRequest.Show
+        value == ACTION_SHOW -> CallRequest.Show
         else -> null
     }
 

@@ -348,8 +348,8 @@ dependencies {
     implementation(libs.androidx.exifinterface)
     // 1:1 calls (MSGR-8.2-ANDROID): Stream's prebuilt libwebrtc (Apache-2.0, Maven Central) — PeerConnectionFactory,
     // DTLS-SRTP media (never disabled), the default JavaAudioDeviceModule and Camera2 capture. Security: the AAR merges
-    // no permission and no component (RECORD_AUDIO, CAMERA and MODIFY_AUDIO_SETTINGS are declared, with their reasons,
-    // in our manifest); it opens the network only toward the TURN relay and the peer ICE negotiates. Native code per ABI.
+    // only INTERNET and ACCESS_NETWORK_STATE (both already present) and no component (RECORD_AUDIO, CAMERA and
+    // MODIFY_AUDIO_SETTINGS are declared, with their reasons, in our manifest); it opens the network only toward the TURN relay and the peer ICE negotiates. Native code per ABI.
     implementation(libs.stream.webrtc.android)
     // Secure backups (MSGR-9.2-ANDROID): androidx.work (Apache-2.0) runs the daily backup as unique periodic work
     // "msgr-backup" (24 h, NetworkType.UNMETERED, battery not low). Security: it merges the normal install-time

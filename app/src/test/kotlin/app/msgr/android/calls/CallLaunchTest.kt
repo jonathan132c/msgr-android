@@ -32,6 +32,22 @@ class CallLaunchTest {
     }
 
     @Test
+    fun `an answer intent replayed from Recents answers nothing, even with the app's own token`() {
+        // The Answer PendingIntent can become a task's base intent; reopening that task from Recents re-delivers it
+        // with FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY while the process (and its token) lives on.
+        val request = CallLaunch.fromExtra(CallLaunch.ACTION_ANSWER, CallLaunch.answerToken, fromHistory = true)
+
+        assertNull(request, "request for an answer intent replayed from history")
+    }
+
+    @Test
+    fun `a show intent replayed from Recents opens nothing`() {
+        val request = CallLaunch.fromExtra(CallLaunch.ACTION_SHOW, fromHistory = true)
+
+        assertNull(request, "request for a show intent replayed from history")
+    }
+
+    @Test
     fun `the answer token is unguessable per process, not a constant`() {
         assertEquals(TOKEN_HEX_LENGTH, CallLaunch.answerToken.length, "token length")
     }

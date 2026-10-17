@@ -40,6 +40,9 @@ internal fun VideoTile(
         modifier = Modifier.fillMaxSize().alpha(if (firstFrame && live) 1f else 0f),
         factory = { context ->
             SurfaceViewRenderer(context).apply {
+                // The self tile sits over the full-size remote tile, but two SurfaceViews share one layer behind
+                // the window and Compose order does not pick which shows: the self view takes the overlay layer.
+                if (mirror) setZOrderMediaOverlay(true)
                 init(
                     WebRtcCallEngine.eglBase.eglBaseContext,
                     object : RendererCommon.RendererEvents {

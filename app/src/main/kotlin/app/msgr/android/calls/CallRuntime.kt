@@ -240,6 +240,8 @@ class CallRuntime internal constructor(
         offerSdp: String,
     ) {
         pendingOffer = offerSdp
+        // An Answer still waiting (behind the app lock) was tapped for an earlier call: it must not answer this one.
+        CallLaunch.dropAnswer()
         synchronized(heldRemote) { heldRemote.clear() }
         val snapshot = machine.snapshot.value
         // A fresh view: nothing of the last call (mute, camera, video tracks) carries over.
@@ -271,6 +273,8 @@ class CallRuntime internal constructor(
         closeEngine()
         batcher.clear()
         pendingOffer = null
+        // An Answer recorded for this call but not yet carried out (it waits behind the app lock) dies with the call.
+        CallLaunch.dropAnswer()
         ticker?.cancel()
         CallService.stop(app)
         CallNotifier.cancelRinging(app)

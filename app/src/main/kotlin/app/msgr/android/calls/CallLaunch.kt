@@ -51,6 +51,15 @@ object CallLaunch {
         pending.compareAndSet(request, null)
     }
 
+    /**
+     * The call a waiting Answer was for has ended, or a new call rings: that Answer names no call, so it is dropped
+     * rather than left to answer a later call (for example one ringing when the user finally unlocks the app). Any
+     * other request is kept.
+     */
+    fun dropAnswer() {
+        pending.compareAndSet(CallRequest.Answer, null)
+    }
+
     /** The MainActivity extra a call notification sets: [ACTION_ANSWER] or [ACTION_SHOW]. */
     const val EXTRA_CALL_ACTION = "app.msgr.android.extra.CALL_ACTION"
 

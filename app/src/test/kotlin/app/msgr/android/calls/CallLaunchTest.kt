@@ -43,6 +43,26 @@ class CallLaunchTest {
         assertNull(CallLaunch.fromExtra(null), "request for no extra")
     }
 
+    @Test
+    fun `an answer left waiting when its call ends is dropped, so it cannot answer a later call`() {
+        CallLaunch.request(CallRequest.Answer)
+
+        CallLaunch.dropAnswer()
+
+        assertNull(CallLaunch.request.value, "pending request after the answered call ended")
+    }
+
+    @Test
+    fun `dropping a stale answer keeps any other request`() {
+        val outgoing = CallRequest.Outgoing("peer-aci", video = false)
+        CallLaunch.request(outgoing)
+
+        CallLaunch.dropAnswer()
+
+        assertEquals(outgoing, CallLaunch.request.value, "pending request after dropAnswer")
+        CallLaunch.consume(outgoing)
+    }
+
     private companion object {
         /** 32 random bytes as hex. */
         const val TOKEN_HEX_LENGTH = 64

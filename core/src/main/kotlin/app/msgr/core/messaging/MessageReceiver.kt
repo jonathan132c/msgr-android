@@ -466,22 +466,12 @@ class MessageReceiver(
     ): Decrypted = try {
         val bytes = Base64.getDecoder().decode(envelope.content)
         val cipher = SessionCipher(protocol, address)
-        // A `call` envelope (MSGR-8.2-ANDROID) may carry either message type: the first one to a peer opens the
-        // session, so it is a PreKeySignalMessage exactly when its bytes parse as one.
-        val preKey =
-            when (envelope.type) {
-                EnvelopeType.PREKEY -> PreKeySignalMessage(bytes)
-                EnvelopeType.CALL -> preKeyMessageOrNull(bytes)
-                else -> null
-            }
-        // MSGR-7.2-ANDROID: every linked device shares this account's identity key, so an own-aci
-        // PreKeySignalMessage (prekey or call envelope) under any other key is a forged sibling — refused before
-        // libsignal stores a session or identity.
-        if (preKey != null && address.name == selfAci && preKey.identityKey != protocol.identityKeyPair.publicKey) {
-            return Decrypted.Failed(DecryptFailure.UntrustedIdentity)
+        val preKey = preKeyMessage(envelope.type, bytes)
+        when {
+            preKey == null -> Decrypted.Bytes(cipher.decrypt(SignalMessage(bytes)))
+            forgedSibling(address, preKey) -> Decrypted.Failed(DecryptFailure.UntrustedIdentity)
+            else -> Decrypted.Bytes(cipher.decrypt(preKey))
         }
-        val plaintext = if (preKey != null) cipher.decrypt(preKey) else cipher.decrypt(SignalMessage(bytes))
-        Decrypted.Bytes(plaintext)
     } catch (_: IllegalArgumentException) {
         Decrypted.Failed(DecryptFailure.Malformed)
     } catch (_: DuplicateMessageException) {
@@ -501,6 +491,30 @@ class MessageReceiver(
     } catch (_: LegacyMessageException) {
         Decrypted.Failed(DecryptFailure.Invalid)
     }
+
+    /**
+     * The PreKeySignalMessage an envelope of [type] carries, or null for a SignalMessage. A `call` envelope
+     * (MSGR-8.2-ANDROID) may carry either: the first one to a peer opens the session, so it is a PreKeySignalMessage
+     * exactly when its bytes parse as one.
+     */
+    private fun preKeyMessage(
+        type: String,
+        bytes: ByteArray,
+    ): PreKeySignalMessage? = when (type) {
+        EnvelopeType.PREKEY -> PreKeySignalMessage(bytes)
+        EnvelopeType.CALL -> preKeyMessageOrNull(bytes)
+        else -> null
+    }
+
+    /**
+     * MSGR-7.2-ANDROID: every linked device shares this account's identity key, so an own-aci PreKeySignalMessage
+     * (prekey or call envelope) under any other key is a forged sibling — refused before libsignal stores a session
+     * or identity.
+     */
+    private fun forgedSibling(
+        address: SignalProtocolAddress,
+        preKey: PreKeySignalMessage,
+    ): Boolean = address.name == selfAci && preKey.identityKey != protocol.identityKeyPair.publicKey
 
     /**
      * [bytes] as a PreKeySignalMessage, or null when they are not one (then they are read as a SignalMessage, whose

@@ -142,6 +142,9 @@ private class RequestRunner(
                 CallRequest.Answer -> runtime.state.value.call.video
                 CallRequest.Show -> return
             }
+        // One request at a time: a second Answer tap while the first answer is still being set up (TURN, the SDP)
+        // would start a second answer() that closes the engine the first is negotiating with.
+        if (busy) return
         val missing = CallPermissions.missing(app, video)
         busy = true
         if (missing.isEmpty()) {

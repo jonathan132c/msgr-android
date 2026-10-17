@@ -2,6 +2,7 @@ package app.msgr.android
 
 import android.app.Activity
 import android.view.WindowManager
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -562,6 +564,58 @@ class ConversationScreenTest {
         compose.onNodeWithText("m message 5").assertIsDisplayed()
         assertEquals("newest row after a status change", false, fullyInList("m59"))
     }
+
+    /** MSGR-3.10-ANDROID: the newest row expiring (a disappearing message) makes an older row newest; no scroll. */
+    @Test
+    fun theNewestRowExpiringDoesNotScrollTheList() {
+        showLiveScrolledAway(peerTyping = false)
+
+        live = live.copy(messages = live.messages.dropLast(1))
+        compose.waitForIdle()
+
+        compose.onNodeWithText("m message 5").assertIsDisplayed()
+        assertEquals("new newest row after the old one expired", false, fullyInList("m58"))
+    }
+
+    /**
+     * MSGR-3.10-ANDROID: the list re-entering composition (back from the timer screen, a rotation) restores its
+     * position; the route's empty-then-loaded emission must not scroll it back to the bottom.
+     */
+    @Test
+    fun reEnteringCompositionKeepsTheRestoredPosition() {
+        live = seeded(messages = page("m", 60, startHour = 10)).copy(peerTyping = false)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            // As ConversationRoute: every (re)entry starts from an empty list, then the loaded rows arrive.
+            var loaded by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { loaded = true }
+            val shown = if (loaded) live else live.copy(messages = emptyList())
+            MsgrTheme { ConversationScreen(shown, ComposerState(), noActions, ConversationFormat(ZoneOffset.UTC)) }
+        }
+        compose.onNodeWithTag(ConversationTags.LIST).performScrollToNode(hasText("m message 5"))
+        compose.onNodeWithText("m message 5").assertIsDisplayed()
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("m message 5").assertIsDisplayed()
+        assertEquals("newest row after re-entering composition", false, fullyInList("m59"))
+    }
+
+    private val noActions =
+        object : ConversationActions {
+            override fun onBack() = Unit
+
+            override fun onComposerChange(text: String) = Unit
+
+            override fun onSend() = Unit
+
+            override fun onReply(message: MessageRow) = Unit
+
+            override fun onCancelReply() = Unit
+
+            override fun onRetry(message: MessageRow) = Unit
+        }
 }
 
 /**

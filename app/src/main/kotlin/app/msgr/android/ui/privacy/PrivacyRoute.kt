@@ -11,10 +11,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import app.msgr.android.R
 import app.msgr.android.log.MsgrLogger
+import app.msgr.android.messaging.LinkedDevices
 import app.msgr.android.net.MsgrHttp
 import app.msgr.android.privacy.AppLockController
 import app.msgr.android.ui.chatlist.rememberConversationDao
 import app.msgr.android.ui.nav.rememberPrivacySettings
+import app.msgr.core.devices.DeviceListFormat
 import app.msgr.core.discovery.DefaultDiscoveryClient
 import app.msgr.core.discovery.DiscoverabilityResult
 import app.msgr.core.discovery.DiscoverabilitySync
@@ -46,6 +48,8 @@ import java.util.Date
  * users (MSGR-5.6-ANDROID) counts the blocked conversations in msgr.db and [onOpenBlockedUsers] opens their list. The
  * Default timer row opens [onOpenDefaultTimer] (MSGR-5.2-ANDROID), the Timer screen over default_timer_s. Secure
  * backups (MSGR-9.2-ANDROID) shows backup_tier / last_backup_at from the settings table and opens [onOpenBackups].
+ * Linked devices (MSGR-7.2-ANDROID) shows "N of 5" from LinkedDevices' last GET /devices and opens
+ * [onOpenLinkedDevices].
  */
 // detekt LongParameterList: the destination's navigation callbacks plus defaulted test seams (clients, dispatcher).
 @Suppress("LongParameterList")
@@ -56,6 +60,7 @@ fun PrivacyRoute(
     onOpenBlockedUsers: () -> Unit = {},
     onOpenDefaultTimer: () -> Unit = {},
     onOpenBackups: () -> Unit = {},
+    onOpenLinkedDevices: () -> Unit = {},
     lockClient: RegistrationLockClient = remember { DefaultRegistrationLockClient(MsgrHttp) },
     io: CoroutineDispatcher = Dispatchers.IO,
     discoveryClient: DiscoveryClient = remember { DefaultDiscoveryClient(MsgrHttp) },
@@ -70,6 +75,7 @@ fun PrivacyRoute(
     val blockedCount by remember(conversations) {
         conversations?.conversations?.map { rows -> rows.count { it.blocked } } ?: emptyFlow()
     }.collectAsState(initial = 0)
+    val linkedDevices by LinkedDevices.devices.collectAsState()
     var notice by remember { mutableStateOf<Int?>(null) }
     var busy by remember { mutableStateOf(false) }
     var askingPin by remember { mutableStateOf(false) }
@@ -136,6 +142,8 @@ fun PrivacyRoute(
             override fun onDefaultTimer() = onOpenDefaultTimer()
 
             override fun onBackups() = onOpenBackups()
+
+            override fun onLinkedDevices() = onOpenLinkedDevices()
         }
 
     PrivacyScreen(
@@ -147,6 +155,9 @@ fun PrivacyRoute(
             busy = busy,
             ready = loaded != null,
             blockedCount = blockedCount,
+            // MSGR-7.2-ANDROID: the last GET /devices count (this phone alone until one arrives), by the same rule as
+            // the Linked devices title (MSGR-11.31).
+            linkedDevices = linkedDevices?.let(DeviceListFormat::count) ?: 1,
             backupsOn = state.backupsOn,
             lastBackupLabel = state.lastBackupAt?.let(::backupDate),
         ),

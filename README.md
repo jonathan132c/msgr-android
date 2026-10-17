@@ -69,7 +69,10 @@ or `ANDROID_HOME`.
   wake (`WAKE_LOCK`, `ACCESS_NETWORK_STATE`, `com.google.android.c2dm.permission.RECEIVE`
   and an app-private receiver permission; MSGR-3.7), `RECORD_AUDIO` for voice
   messages (a runtime permission asked for at the first hold of the mic button;
-  the microphone records only while the button is held; MSGR-5.4) and nothing
+  the microphone records only while the button is held; MSGR-5.4), `CAMERA`
+  for the two QR scans — the safety-number scan (MSGR-2.6) and the link-a-device
+  scan (MSGR-7.2) — asked for at first use, frames decoded on device and never
+  stored or sent, and nothing
   else — photos and files come from the system pickers, so there is no storage
   permission; backups are disabled.
 - A push never carries content: the app reads only `data["wake"]` and then

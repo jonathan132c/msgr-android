@@ -63,8 +63,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-/** Destinations drawn without the tab bar: a conversation, its safety-number screen and its Timer screen. */
-private val FULL_SCREEN_ROUTES = setOf(MsgrRoutes.CONVERSATION, MsgrRoutes.SAFETY_NUMBER, MsgrRoutes.TIMER)
+/**
+ * Destinations drawn without the tab bar: a conversation, its safety-number screen and its Timer screen, and the
+ * link-a-device scanner / confirm flow (MSGR-7.2-ANDROID).
+ */
+private val FULL_SCREEN_ROUTES =
+    setOf(MsgrRoutes.CONVERSATION, MsgrRoutes.SAFETY_NUMBER, MsgrRoutes.TIMER, MsgrRoutes.SETTINGS_LINK_DEVICE)
 
 /** Route strings for every destination; later tickets fill the stubs without touching [MsgrNavHost]. */
 object MsgrRoutes {
@@ -103,6 +107,12 @@ object MsgrRoutes {
 
     /** Settings → Privacy → Secure backups (MSGR-9.2-ANDROID); under "settings/" so the Settings tab stays selected. */
     const val SETTINGS_BACKUPS = "settings/privacy/backups"
+
+    /** Settings → Privacy → Linked devices (MSGR-7.2-ANDROID); under "settings/" so the Settings tab stays selected. */
+    const val SETTINGS_LINKED_DEVICES = "settings/privacy/linked-devices"
+
+    /** Linked devices → "Link a device": the scanner, then the FLAG_SECURE confirm screen (MSGR-7.2-ANDROID). */
+    const val SETTINGS_LINK_DEVICE = "settings/privacy/linked-devices/link"
 
     /** Settings → Profile (MSGR-2.8-ANDROID): name, about and photo. */
     const val SETTINGS_PROFILE = "settings/profile"

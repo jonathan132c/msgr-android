@@ -62,6 +62,18 @@ sealed interface ReceiveResult {
      */
     data object Blocked : ReceiveResult
 
+    /**
+     * A call signaling message (MSGR-8.2-ANDROID) from [peerAci], whose conversation exists and is not a request:
+     * nothing is stored — the caller hands [call] to its call state machine. The one result that carries content,
+     * because signaling is acted on at once and never persisted; its toString prints no SDP or candidate.
+     */
+    data class CallSignal(
+        val peerAci: String,
+        val call: Content.Call,
+    ) : ReceiveResult {
+        override fun toString(): String = "CallSignal(call=$call)"
+    }
+
     /** libsignal could not decrypt it; nothing is stored here ([EnvelopeProcessor] records the guid quarantined). */
     data class DecryptFailed(
         val reason: DecryptFailure,

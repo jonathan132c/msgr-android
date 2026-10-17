@@ -357,6 +357,42 @@ Expected observation:
 
 Record: date, the three device models + Android versions, app commit, and the msgr-server commit.
 
+## MSGR-8.2-ANDROID — relayed video call
+
+Protects: that "Always relay calls" really routes a call's media through the TURN relay — so the peer never learns
+this device's IP address — and that video flows both ways over it. The unit tests pin the rule (`TurnClientTest`:
+RELAY and exactly the served URIs) and the screen (`CallScreenTest`), but no emulator gathers real ICE candidates
+across two networks or captures a real camera.
+
+Preconditions:
+
+- **Two real devices on different networks** (for example A on Wi-Fi, B on mobile data with Wi-Fi off), each with a
+  **debug** build installed (`./gradlew :app:installDebug`; only the debug build logs call stats), registered against
+  an msgr-server whose TURN relay is configured (MSGR-8.1-SERVER: `GET /v1/calling/turn` answers 200, not 503), and
+  with a conversation between them that has exchanged at least one message.
+- On A, Settings → Privacy → **"Always relay calls"** switched **on**.
+- `adb logcat -s msgr.call.stats` running against A.
+
+Actions:
+
+1. On A, open the conversation with B and tap **Video call**; allow the microphone and the camera when asked.
+2. On B, answer the incoming call (the full-screen call notification's **Answer**, allowing the microphone and camera).
+3. Keep the call connected for at least 15 s, both cameras pointed at something that moves.
+4. On A, tap **Leave**.
+
+Expected observation:
+
+- From step 2 on, A's call screen reads **"Encrypted · relayed"** under B's name, and the duration runs.
+- Within the first 10 s of step 3 A's logcat shows the debug build's `PeerConnection.getStats()` summary for the
+  **selected candidate pair: its local candidateType == "relay"** (event `selected_pair_local_candidateType_relay`),
+  repeated every 5 s, and never `…_host` or `…_srflx`; no candidate address, port or SDP appears in the log.
+- **Video arrives in both directions**: each phone shows the other's camera in the large tile and its own in the small
+  tile, and A's log carries both `video_inbound_flowing` and `video_outbound_flowing`.
+- After step 4 both conversations show a **"Video call · m:ss"** row and the chat list preview reads the same.
+
+Record: date, device models + Android versions, both networks, app commit, msgr-server commit, and the logcat lines
+in the PR or release notes.
+
 ## MSGR-9.2-ANDROID — secure backup recovery-key display and restore
 
 Protects: the whole backup loop against a real MSGR-9.1-SERVER — the signature the server verifies, the sealed

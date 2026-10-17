@@ -5,7 +5,8 @@ contract's "Content document" section). Android and iOS must produce the SAME by
 file is the byte-level contract: every vector below is checked by `core/src/test/kotlin/app/msgr/core/content/
 ContentSchemaVectorsTest.kt`, which reads THIS file, and iOS (MSGR-4.6-IOS) checks the same vectors in its repo.
 
-Implementation: `core/src/main/kotlin/app/msgr/core/content/` (`Content`, `ContentCodec`, `AttachmentJson`).
+Implementation: `core/src/main/kotlin/app/msgr/core/content/` (`Content`, `ContentCodec`, `AttachmentJson`,
+`CallJson`).
 
 ## Canonical form
 
@@ -33,6 +34,7 @@ Implementation: `core/src/main/kotlin/app/msgr/core/content/` (`Content`, `Conte
 | `reaction` | `targetTimestamp`, `targetAuthorAci`, `emoji`, `remove` (always written, `true` or `false`) |
 | `edit` | `targetTimestamp`, `body` |
 | `pin` | `targetTimestamp`, `targetAuthorAci`, `unpin` (always written, `true` or `false`) |
+| `call` | `callId`, `type` (`"offer"`, `"answer"`, `"ice"`, `"hangup"` or `"busy"`), optional `sdp`, optional `candidates: [{sdpMid, sdpMLineIndex, candidate}]`, `video` (always written), optional `reason` (`"normal"`, `"timeout"`, `"declined"` or `"failed"`) |
 
 `profileKey` (MSGR-2.8-ANDROID; iOS MSGR-2.9-IOS reads and writes the same) is the sender's 32-byte profile key as
 **standard padded base64** (44 characters), written **last**. A sender puts it in the first `text` or `attachment`
@@ -53,6 +55,17 @@ within 24 h of its `sent_at`; a receiver drops any other edit, and drops a react
 hold. A reaction replaces the reactor's previous one on that message; `remove: true` deletes it (its `emoji` is the
 one being removed). `emoji` is a non-empty string; `remove` and `unpin` are JSON booleans (a string or a number makes
 the document Unsupported).
+
+`call` (MSGR-8.2-ANDROID) is 1:1 call signaling, sent under envelope type **`call`** whatever libsignal's message
+type (a receiver decrypts a `call` envelope as a PreKeySignalMessage when its bytes parse as one, else as a
+SignalMessage). `callId` is a non-empty string of at most 128 characters minted by the caller and repeated by every
+message of that call. `offer` and `answer` carry the WebRTC session description in `sdp` (required and non-empty for
+them) — including its DTLS fingerprint, which is why it only ever travels inside this Signal-encrypted document and
+the relay cannot swap the media keys. `ice` carries one or more trickled `candidates` (required and non-empty for it;
+each `sdpMid` string, `sdpMLineIndex` non-negative integer, `candidate` line), batched every 100 ms. `hangup` may say
+why in `reason` (`timeout` after 60 s unanswered); `busy` answers an offer that arrives while a call is in progress.
+`video` is a JSON boolean on every message. A call document is never stored: a receiver hands it to its call state
+machine, and ignores it from an account it has no accepted conversation with.
 
 An attachment pointer (MSGR-5.4-ANDROID; iOS MSGR-5.5-IOS reads and writes the same) is an object with, in order:
 `attachmentId` (the server-minted id), `key`, `nonce`, `digest`, `size`, `contentType`, optional `fileName`, optional
@@ -436,6 +449,34 @@ Unpinning the same message. 122 bytes of JSON, padded to 160 bytes (38 zero byte
 {"v":1,"kind":"pin","targetTimestamp":1700000000000,"targetAuthorAci":"2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f","unpin":true}
 ```
 
+### `call-offer`
+
+A video call's offer (MSGR-8.2-ANDROID): `sdp` after `type`, `video` after it. The SDP is a short filler with a
+filler DTLS fingerprint; its CRLF line ends are the `\r\n` escapes. 193 bytes of JSON, padded to 320 bytes (127 zero
+bytes; 640 hex characters).
+
+```json vector=call-offer bytes=193 padded=320
+{"v":1,"kind":"call","callId":"9b1c2d3e-4f50-4a61-8b72-c3d4e5f60718","type":"offer","sdp":"v=0\r\no=- 4611731400430051336 2 IN IP4 127.0.0.1\r\na=fingerprint:sha-256 AB:CD:EF\r\n","video":true}
+```
+
+### `call-ice`
+
+One trickled relay candidate for the same call (`candidates` after `type`). 257 bytes of JSON, padded to 320 bytes
+(63 zero bytes; 640 hex characters).
+
+```json vector=call-ice bytes=257 padded=320
+{"v":1,"kind":"call","callId":"9b1c2d3e-4f50-4a61-8b72-c3d4e5f60718","type":"ice","candidates":[{"sdpMid":"0","sdpMLineIndex":0,"candidate":"candidate:842163049 1 udp 1677729535 192.0.2.10 61665 typ relay raddr 0.0.0.0 rport 0 generation 0"}],"video":false}
+```
+
+### `call-hangup`
+
+The caller gives up after 60 s unanswered (`reason` last). 118 bytes of JSON, padded to 160 bytes (42 zero bytes;
+320 hex characters).
+
+```json vector=call-hangup bytes=118 padded=160
+{"v":1,"kind":"call","callId":"9b1c2d3e-4f50-4a61-8b72-c3d4e5f60718","type":"hangup","video":false,"reason":"timeout"}
+```
+
 ## Decode-only vectors
 
 These must read as **Unsupported** (with the `kind` shown, or none), never as an error.
@@ -471,4 +512,12 @@ build can apply.
 
 ```json vector=reaction-without-target-timestamp decode=unsupported kind=reaction
 {"v":1,"kind":"reaction","timestamp":1700000000000,"targetAuthorAci":"2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f","emoji":"👍","remove":false}
+```
+
+### `call-offer-without-sdp`
+
+An offer with no session description (MSGR-8.2-ANDROID): nothing a callee could answer.
+
+```json vector=call-offer-without-sdp decode=unsupported kind=call
+{"v":1,"kind":"call","callId":"9b1c2d3e-4f50-4a61-8b72-c3d4e5f60718","type":"offer","video":true}
 ```

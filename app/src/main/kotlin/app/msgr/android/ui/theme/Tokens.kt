@@ -73,6 +73,21 @@ object MsgrColors {
     /** "Leave group": the destructive button's dark red, behind [warn] text. */
     val destructiveSurface = Color(0xFF3A1F18)
 
+    // Calls (MSGR-8.2-ANDROID, Call artboard — its 1:1 in-call layout).
+
+    /** The call screen's background, darker than every other screen's. */
+    val callBackground = Color(0xFF0A0D0E)
+
+    /** The remote participant's tile and its initials (the artboard's blue tile). */
+    val callRemoteTile = Color(0xFF1C2F3A)
+    val callRemoteInitials = Color(0xFF9BD3F5)
+
+    /** A tile label's chip: the call background at 70 %. */
+    val callLabelChip = Color(0xB30A0D0E)
+
+    /** Text on the warn-colored Leave button. */
+    val onWarn = Color(0xFF2A120A)
+
     // Secure backups (MSGR-9.2-ANDROID, Backups artboard): every other value it draws is an existing token above.
 
     /** The selected tier card's background (#1F2A14), the same dark accent tint as a selected timer row. */
@@ -461,6 +476,45 @@ object MsgrDimens {
     val leaveButtonHeight = 48.dp
     val leaveButtonCorner = 16.dp
     val leaveButtonBottom = 24.dp
+
+    // Calls (MSGR-8.2-ANDROID, Call artboard).
+
+    /** The call screen: 56dp top, 12dp sides, 24dp bottom inset (inside the system bars); 12dp between its rows. */
+    val callTopPadding = 56.dp
+    val callHorizontalPadding = 12.dp
+    val callBottomPadding = 24.dp
+    val callGap = 12.dp
+
+    /** The call header: 52dp tall, 8dp gaps; the status line's 13dp lock 5dp from its text, 1dp under the name. */
+    val callHeaderHeight = 52.dp
+    val callHeaderGap = 8.dp
+    val callStatusGlyphSize = 13.dp
+    val callStatusGap = 5.dp
+    val callTitleGap = 1.dp
+
+    /** Tiles: 22dp corners, a 2dp accent border while speaking; the self tile, 120 × 160dp, sits 12dp inside. */
+    val callTileCorner = 22.dp
+    val callSpeakingBorder = 2.dp
+    val callSelfTileWidth = 120.dp
+    val callSelfTileHeight = 160.dp
+    val callSelfTileInset = 12.dp
+
+    /** A tile's label chip: 24dp tall, 8dp side inset, 8dp corners, 10dp from the tile's corner. */
+    val callLabelHeight = 24.dp
+    val callLabelPadding = 8.dp
+    val callLabelCorner = 8.dp
+    val callLabelInset = 10.dp
+
+    /** The control bar: 8dp inset, 26dp corners, 8dp gaps; 52dp buttons with 18dp corners and 22dp glyphs. */
+    val callControlBarPadding = 8.dp
+    val callControlBarCorner = 26.dp
+    val callControlGap = 8.dp
+    val callControlSize = 52.dp
+    val callControlCorner = 18.dp
+    val callGlyphSize = 22.dp
+
+    /** The Leave (and Answer / Decline) pill: 52dp tall with 20dp side padding. */
+    val callLeavePadding = 20.dp
 
     // Secure backups (MSGR-9.2-ANDROID, Backups artboard).
 

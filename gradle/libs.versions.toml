@@ -62,6 +62,11 @@ mlkitBarcode = "17.3.0"
 # transitive edges are androidx.annotation and org.jspecify (annotations). The framework android.media.ExifInterface
 # would trip lint's ExifInterface check (warningsAsErrors), which names this library as the fix.
 exifinterface = "1.4.2"
+# 1:1 calls (MSGR-8.2-ANDROID): Stream's prebuilt libwebrtc (Apache-2.0, Maven Central; Google stopped publishing
+# org.webrtc:google-webrtc, so this is the maintained build of the same org.webrtc API). Ships libjingle_peerconnection_so
+# per ABI and the org.webrtc Java layer; its POM pulls only kotlin-stdlib 1.9.25 (below our 2.1 compiler's stdlib) and
+# androidx.annotation. Pinned to the newest release (1.3.10); DTLS-SRTP stays at libwebrtc's default.
+streamWebrtc = "1.3.10"
 # Secure backups (MSGR-9.2-ANDROID): androidx.work schedules the daily backup (unique periodic work "msgr-backup",
 # 24 h, unmetered network + battery not low). Apache-2.0, Google Maven, pure Java/Kotlin (no native code); it pulls
 # androidx.room-runtime + sqlite-framework for its own job database (work specs only) and androidx.startup, which
@@ -93,6 +98,7 @@ androidx-exifinterface = { group = "androidx.exifinterface", name = "exifinterfa
 androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
 androidx-work-testing = { group = "androidx.work", name = "work-testing", version.ref = "work" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
+stream-webrtc-android = { group = "io.getstream", name = "stream-webrtc-android", version.ref = "streamWebrtc" }
 androidx-camera-core = { group = "androidx.camera", name = "camera-core", version.ref = "cameraX" }
 androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "cameraX" }
 androidx-camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "cameraX" }

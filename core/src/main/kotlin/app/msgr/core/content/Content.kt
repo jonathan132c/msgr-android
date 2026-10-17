@@ -146,6 +146,25 @@ sealed interface Content {
     ) : Content
 
     /**
+     * One 1:1 call signaling message (MSGR-8.2-ANDROID; field order is docs/content-schema.md's `call` kind): an
+     * [CallMessageType.Offer] or [CallMessageType.Answer] carries the WebRTC [sdp] — including its DTLS fingerprint,
+     * which is why it only ever travels inside this Signal-encrypted document — an [CallMessageType.Ice] batch carries
+     * [candidates], and a [CallMessageType.Hangup] may say why ([reason]). Sent under envelope type `call`.
+     *
+     * toString prints neither the SDP nor a candidate: both name this device's network addresses.
+     */
+    data class Call(
+        val callId: String,
+        val type: CallMessageType,
+        val sdp: String? = null,
+        val candidates: List<IceCandidate>? = null,
+        val video: Boolean = false,
+        val reason: CallEndReason? = null,
+    ) : Content {
+        override fun toString(): String = "Call(type=${type.wire}, video=$video, reason=${reason?.wire})"
+    }
+
+    /**
      * A document this build cannot read: an unknown [kind] (null when the document had none), another version, or
      * malformed JSON. Stored as an "Unsupported message" row — never dropped, never an exception.
      */

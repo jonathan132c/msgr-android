@@ -1,5 +1,7 @@
 package app.msgr.core.chatlist
 
+import app.msgr.core.calls.CallOutcome
+import app.msgr.core.calls.CallRecord
 import app.msgr.core.content.AttachmentPointer
 import app.msgr.core.messaging.AttachmentState
 import app.msgr.core.messaging.MessageKind
@@ -113,6 +115,20 @@ class MessagePreviewTest {
         assertEquals("hi", line(row(MessageKind.Text, body = "hi")), "text")
         assertEquals("Unsupported message", line(row(MessageKind.Unsupported)), "unsupported")
         assertNull(MessagePreview.of(row(MessageKind.TimerUpdate, body = "60"), null), "timer change")
+    }
+
+    @Test
+    fun `call rows preview as Missed voice call and Voice call m ss`() {
+        val missed = row(MessageKind.Call, body = CallRecord(CallOutcome.Missed, video = false).toBody())
+        val ended = row(MessageKind.Call, body = CallRecord(CallOutcome.Ended, false, durationMs = 65_000).toBody())
+        val video = row(MessageKind.Call, body = CallRecord(CallOutcome.Ended, true, durationMs = 3_000).toBody())
+
+        assertEquals("Missed voice call", line(missed, "Mara"), "missed call preview")
+        assertEquals(PreviewKind.MissedCall, MessagePreview.of(missed, "Mara")?.kind, "missed call preview kind")
+        assertEquals("Voice call · 1:05", line(ended), "ended call preview")
+        assertEquals(PreviewKind.EndedCall, MessagePreview.of(ended, null)?.kind, "ended call preview kind")
+        assertEquals("Video call · 0:03", line(video), "ended video call preview")
+        assertEquals("Voice call · 0:00", line(row(MessageKind.Call, body = "not a record")), "unreadable call body")
     }
 
     @Test

@@ -65,8 +65,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Destinations drawn without the tab bar: a conversation, its safety-number screen and its Timer screen, the group
- * screens (MSGR-6.2-ANDROID: New group, Group info and the group's timer), and the link-a-device scanner / confirm flow
- * (MSGR-7.2-ANDROID).
+ * screens (MSGR-6.2-ANDROID: New group, Group info and the group's timer), the link-a-device scanner / confirm flow
+ * (MSGR-7.2-ANDROID), and a call (MSGR-8.2-ANDROID).
  */
 private val FULL_SCREEN_ROUTES =
     setOf(
@@ -77,6 +77,7 @@ private val FULL_SCREEN_ROUTES =
         MsgrRoutes.GROUP_INFO,
         MsgrRoutes.GROUP_TIMER,
         MsgrRoutes.SETTINGS_LINK_DEVICE,
+        MsgrRoutes.CALL,
     )
 
 /** Route strings for every destination; later tickets fill the stubs without touching [MsgrNavHost]. */
@@ -104,6 +105,9 @@ object MsgrRoutes {
 
     /** A group's disappearing-message timer (MSGR-6.2-ANDROID), from Group info; the value lives in the group state. */
     const val GROUP_TIMER = "chats/{conversationId}/group/timer"
+
+    /** The call screen (MSGR-8.2-ANDROID): the conversation header's call buttons and call notifications open it. */
+    const val CALL = "call"
 
     /** The message-request list the chat list's request banner opens (MSGR-5.6-ANDROID). */
     const val MESSAGE_REQUESTS = "chats/requests"
@@ -334,6 +338,7 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
             contactsDestinations(navController)
             conversationDestinations(navController)
             groupDestinations(navController)
+            callDestinations(navController)
             // MSGR-5.6-ANDROID: the requests behind the banner; each opens its conversation (Accept / Block / Report).
             composable(MsgrRoutes.MESSAGE_REQUESTS) {
                 MessageRequestsRoute(onOpenConversation = { id -> navController.openConversation(id) })
@@ -343,6 +348,7 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
     if (composing) NewConversation(navController, onClose = { composing = false })
     NotificationEffects(navController)
     GroupJoinEffects(navController)
+    CallLaunchEffect(navController)
 }
 
 @Composable

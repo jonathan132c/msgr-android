@@ -88,8 +88,9 @@ internal fun MessageItem(
         TimerRow(message, outgoing, state.title)
         return
     }
-    if (message.kind == MessageKind.SafetyNumberChange) {
-        SafetyNumberNotice(message, state.title)
+    if (message.kind == MessageKind.SafetyNumberChange || message.kind == MessageKind.Call) {
+        // System rows without a bubble: the safety-number notice (MSGR-2.6) and a call row (MSGR-8.2-ANDROID).
+        if (message.kind == MessageKind.Call) CallRow(message) else SafetyNumberNotice(message, state.title)
         return
     }
     val options = stringResource(R.string.conversation_message_options)

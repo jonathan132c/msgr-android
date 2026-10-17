@@ -19,10 +19,11 @@ import java.util.Base64
 
 /**
  * The content document's ONE byte form (MSGR-3.6-ANDROID; the rules and test vectors are docs/content-schema.md,
- * which iOS reproduces byte for byte; `reaction`, `edit` and `pin` since MSGR-5.6-ANDROID): UTF-8 JSON with `v`
- * first, then `kind`, then the fields in the spec table's order, absent optional fields omitted, no whitespace,
- * non-ASCII as raw UTF-8 and `/` unescaped; zero-padded to the next multiple of [PADDING_BLOCK] bytes before
- * SessionCipher.encrypt (a document that is already a multiple gets no padding).
+ * which iOS reproduces byte for byte; `reaction`, `edit` and `pin` since MSGR-5.6-ANDROID; `call` since
+ * MSGR-8.2-ANDROID): UTF-8 JSON with `v` first, then `kind`, then the fields in the spec table's order, absent
+ * optional fields omitted, no whitespace, non-ASCII as raw UTF-8 and `/` unescaped; zero-padded to the next
+ * multiple of [PADDING_BLOCK] bytes before SessionCipher.encrypt (a document that is already a multiple gets no
+ * padding).
  *
  * [decode] never throws: whatever it cannot read becomes [Content.Unsupported], so an envelope is never dropped.
  * Nothing here logs — a body never leaves this object except as the value it returns.
@@ -50,6 +51,7 @@ object ContentCodec {
     const val KIND_REACTION = "reaction"
     const val KIND_EDIT = "edit"
     const val KIND_PIN = "pin"
+    const val KIND_CALL = "call"
 
     /** A group key is exactly this many bytes (AES-256). */
     const val GROUP_KEY_BYTES = 32
@@ -150,17 +152,24 @@ object ContentCodec {
                 content.profileKey?.let { put(PROFILE_KEY, it.toBase64()) }
             }
             is Content.GroupKey, is Content.SenderKeyDistribution -> putGroupDocument(content)
-            // The MSGR-5.6-ANDROID kinds, and Unsupported (which throws), in one helper to keep this dispatch flat.
-            is Content.Reaction, is Content.Edit, is Content.Pin, is Content.Unsupported -> putTargeted(content)
+            // The MSGR-5.6-ANDROID kinds, MSGR-8.2-ANDROID's call, and Unsupported (which throws), in one helper to
+            // keep this dispatch flat.
+            is Content.Reaction, is Content.Edit, is Content.Pin, is Content.Call, is Content.Unsupported ->
+                putTargeted(content)
         }
     }
 
     /**
-     * The MSGR-5.6-ANDROID kinds, each naming its target message by `targetTimestamp` first. Throws
-     * IllegalArgumentException for [Content.Unsupported], which has no byte form.
+     * The MSGR-5.6-ANDROID kinds, each naming its target message by `targetTimestamp` first, and (MSGR-8.2-ANDROID)
+     * call signaling, written by CallJson in the spec table's order. Throws IllegalArgumentException for
+     * [Content.Unsupported], which has no byte form.
      */
     private fun JsonObjectBuilder.putTargeted(content: Content) {
         when (content) {
+            is Content.Call -> {
+                put("kind", KIND_CALL)
+                with(CallJson) { putCall(content) }
+            }
             is Content.Reaction -> {
                 put("kind", KIND_REACTION)
                 put(TARGET_TIMESTAMP, content.targetTimestamp)
@@ -222,6 +231,7 @@ object ContentCodec {
         KIND_REACTION -> readReaction(document)
         KIND_EDIT -> readEdit(document)
         KIND_PIN -> readPin(document)
+        KIND_CALL -> CallJson.read(document)
         else -> null
     }
 

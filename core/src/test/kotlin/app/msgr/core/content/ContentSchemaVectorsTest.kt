@@ -110,6 +110,30 @@ class ContentSchemaVectorsTest {
             "edit" to Content.Edit(T0, "Meet at 6 pm, not 5"),
             "pin" to Content.Pin(T0, A, unpin = false),
             "pin-unpin" to Content.Pin(T0, A, unpin = true),
+            "call-offer" to
+                Content.Call(
+                    CALL_ID,
+                    CallMessageType.Offer,
+                    sdp = "v=0\r\no=- 4611731400430051336 2 IN IP4 127.0.0.1\r\na=fingerprint:sha-256 AB:CD:EF\r\n",
+                    video = true,
+                ),
+            "call-ice" to
+                Content.Call(
+                    CALL_ID,
+                    CallMessageType.Ice,
+                    candidates =
+                    listOf(
+                        IceCandidate(
+                            "0",
+                            0,
+                            "candidate:842163049 1 udp 1677729535 192.0.2.10 61665 typ relay raddr 0.0.0.0 rport 0 " +
+                                "generation 0",
+                        ),
+                    ),
+                ),
+            "call-hangup" to
+                Content.Call(CALL_ID, CallMessageType.Hangup, video = false, reason = CallEndReason.Timeout),
+            "call-offer-without-sdp" to Content.Unsupported("call"),
             "unknown-kind" to Content.Unsupported("hologram"),
             "future-version" to Content.Unsupported("text"),
             "missing-body" to Content.Unsupported("text"),
@@ -152,11 +176,23 @@ class ContentSchemaVectorsTest {
     fun `decode-only vectors read as Unsupported with their kind`() {
         val decodeOnly = vectors.filter { it.attributes["decode"] == "unsupported" }
 
-        assertEquals(4, decodeOnly.size, "decode-only vectors: ${decodeOnly.map { it.name }}")
+        assertEquals(5, decodeOnly.size, "decode-only vectors: ${decodeOnly.map { it.name }}")
         decodeOnly.forEach { vector ->
             val decoded = ContentCodec.decode(ContentCodec.pad(vector.json.toByteArray(Charsets.UTF_8)))
             assertEquals(Content.Unsupported(vector.attributes["kind"]), decoded, "${vector.name} decoded as $decoded")
             assertEquals(expected[vector.name], decoded, "${vector.name} expectation")
+        }
+    }
+
+    /** MSGR-8.2-ANDROID: every call vector writes `video`, and only an offer or answer carries an `sdp`. */
+    @Test
+    fun `call vectors always write video and carry sdp only on offers`() {
+        val calls = vectors.filter { it.name.startsWith("call-") && it.attributes["decode"] == null }
+
+        assertEquals(listOf("call-hangup", "call-ice", "call-offer"), calls.map { it.name }.sorted(), "call vectors")
+        calls.forEach { vector ->
+            assertTrue("\"video\":" in vector.json, "${vector.name} lacks video: ${vector.json}")
+            assertEquals(vector.name == "call-offer", "\"sdp\":" in vector.json, "${vector.name} sdp: ${vector.json}")
         }
     }
 
@@ -187,5 +223,6 @@ class ContentSchemaVectorsTest {
         const val A = "2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f"
         const val B = "7c9e2b4d-1a3f-4e5b-8c6d-0f1e2a3b4c5d"
         const val GROUP = "5e1b8a3c-0d2f-4b6a-9c7e-1f2a3b4c5d6e"
+        const val CALL_ID = "9b1c2d3e-4f50-4a61-8b72-c3d4e5f60718"
     }
 }

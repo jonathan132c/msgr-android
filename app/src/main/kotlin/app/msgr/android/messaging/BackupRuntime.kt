@@ -27,7 +27,9 @@ import app.msgr.core.messaging.MessageStore
 import app.msgr.core.registration.HttpTransport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -160,7 +162,15 @@ object BackupRuntime {
         return deleted
     }
 
-    /** One backup with the stored key at the stored tier, then last_backup_at; nothing to do while backups are off. */
+    /**
+     * One backup with the stored key at the stored tier, then last_backup_at; nothing to do while backups are off.
+     *
+     * The scan takes msgr.db's single writer one page at a time ([DbAccess]: one short runBlocking hop per page), and
+     * gzip, encryption and uploads run on IO outside it, so message inserts and receipts proceed during a large
+     * backup (MSGR-11.29-ANDROID). Cancelling the calling coroutine (WorkManager stopping [BackupWorker]) is observed
+     * at the next page or upload boundary: the run releases the store, deletes its temp file and ends as
+     * [BackupFailure.Cancelled] without uploading anything partial.
+     */
     // detekt InjectDispatcher: the archive build hops onto msgr.db's writer; the uploads run on IO. ReturnCount: no
     // stored key and no stored tier each mean backups are off.
     @Suppress("InjectDispatcher", "ReturnCount")
@@ -174,9 +184,12 @@ object BackupRuntime {
             BackupMediaSource { messageId, index ->
                 if (attachments.exists(messageId, index)) attachments.openPlaintext(messageId, index) else null
             }
+        // The caller's Job, read before the blocking hop: :core's scan polls it between pages.
+        val job = currentCoroutineContext()[Job]
         val result =
             withContext(Dispatchers.IO) {
-                client(app, RecoveryKey.fromBytes(stored)).backUp(DbAccess(app), tier, source)
+                client(app, RecoveryKey.fromBytes(stored))
+                    .backUp(DbAccess(app), tier, source, cancelled = { job?.isActive == false })
             }
         if (result is BackupResult.Success) {
             db.privacy.setLastBackupAt(System.currentTimeMillis())
@@ -254,7 +267,10 @@ object BackupRuntime {
         is BackupFailure -> this
     }
 
-    /** msgr.db's MessageStore, each block run on its single writer — blocking, so called only from IO. */
+    /**
+     * msgr.db's MessageStore, each block run on its single writer — blocking, so called only from IO. A backup scan's
+     * block is one page (MSGR-11.29-ANDROID), so queued message writes interleave between hops.
+     */
     private class DbAccess(
         private val app: Context,
     ) : BackupStoreAccess {

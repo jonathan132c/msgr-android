@@ -32,28 +32,36 @@ internal class BackupMediaTransfer(
      * Uploads every one of [items] that backup_media does not list and [source] holds, recording each as it lands;
      * returns how many were uploaded. A missing local source does not mark its id, so a later available duplicate
      * may supply it. Successful uploads are deduplicated persistently, without an archive-sized seen set.
-     * Stops at the first failure (what landed stays recorded; the rest go next run).
+     * Stops at the first failure (what landed stays recorded; the rest go next run), and before the next item once
+     * [cancelled] answers true ([BackupFailure.Cancelled], MSGR-11.29-ANDROID): an upload already started finishes and
+     * is recorded, none starts after the check, and each item's sealed temp file is deleted on every path.
      */
     fun upload(
         items: ((BackupArchive.ArchivedMedia) -> Boolean) -> Unit,
         access: BackupStoreAccess,
         source: BackupMediaSource,
         clock: () -> Long,
+        cancelled: () -> Boolean = { false },
     ): BackupResult<Int> {
         var uploaded = 0
         var failure: BackupFailure? = null
         items { item ->
-            val id = item.pointer.attachmentId
-            val pending = isMediaId(id) && !access.withStore { it.isMediaBackedUp(id) }
-            val input = if (pending) source.open(item.messageId, item.index) else null
-            val result = input?.use { uploadOne(id, it) }
-            if (result is BackupFailure) failure = result
-            if (result is BackupResult.Success && result.value) {
-                access.withStore { it.markMediaBackedUp(id, clock()) }
-                uploaded++
+            if (cancelled()) {
+                failure = BackupFailure.Cancelled
+            } else {
+                val id = item.pointer.attachmentId
+                val pending = isMediaId(id) && !access.withStore { it.isMediaBackedUp(id) }
+                val input = if (pending) source.open(item.messageId, item.index) else null
+                val result = input?.use { uploadOne(id, it) }
+                if (result is BackupFailure) failure = result
+                if (result is BackupResult.Success && result.value) {
+                    access.withStore { it.markMediaBackedUp(id, clock()) }
+                    uploaded++
+                }
             }
             failure == null
         }
+        // The scan may also stop at a page boundary on its own check (it throws, which BackupClient maps).
         return failure ?: BackupResult.Success(uploaded)
     }
 

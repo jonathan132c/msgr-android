@@ -45,6 +45,13 @@ sealed interface BackupFailure : BackupResult<Nothing> {
     /** 403: the paid tier is needed (media), or the subscription provider granted no such tier. */
     data object NotEntitled : BackupFailure
 
+    /**
+     * Backup only (MSGR-11.29-ANDROID): the run's `cancelled` check answered true at a page or upload boundary. The
+     * store was released, the sealed temp file deleted and the buffers given back; no request was made after the
+     * check fired, so no partial archive was uploaded. A later run starts over.
+     */
+    data object Cancelled : BackupFailure
+
     /** A reply outside the wire contract (not JSON, a non-https URL, an archive that does not parse). */
     data object InvalidResponse : BackupFailure
 
@@ -83,7 +90,8 @@ class SealedObject(
 
 /**
  * How the backup code reaches the message store: :app runs each block on msgr.db's single writer (MsgrDb.withStore),
- * a test runs it inline. Network work never happens inside a block.
+ * a test runs it inline. Network work never happens inside a block, nor do gzip and encryption; a backup scan's block
+ * reads one page of at most [BACKUP_PAGE_ROWS] rows and returns an immutable copy (MSGR-11.29-ANDROID).
  */
 interface BackupStoreAccess {
     /** Runs [block] against the store and returns its result. */

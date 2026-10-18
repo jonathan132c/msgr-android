@@ -5,7 +5,6 @@ import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.chatlist.MessagePreview
 import app.msgr.core.content.AttachmentPointer
-import app.msgr.core.content.Quote
 import app.msgr.core.messaging.AttachmentState
 import app.msgr.core.messaging.BackupImport
 import app.msgr.core.messaging.ExpiryRules
@@ -14,7 +13,6 @@ import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.MessageStatus
 import app.msgr.core.messaging.MessageStore
-import app.msgr.core.messaging.PinCursor
 import app.msgr.core.messaging.StoredAttachment
 import app.msgr.core.messaging.StoredPin
 import app.msgr.core.messaging.StoredReaction
@@ -42,8 +40,11 @@ import java.util.zip.GZIPOutputStream
  * Pure JVM so the round trip is a unit test. Plaintext never touches disk. The working set is fixed cipher buffers
  * plus the largest individual record (MSGR-11.28-ANDROID, [BACKUP_MEMORY_BUDGET_BYTES]); [write] scans one page of
  * at most [BACKUP_PAGE_ROWS] messages at a time and streams each page's records through gzip and the chunked AEAD into
- * the caller's (temporary, ciphertext-only) file; a restore [authenticate]s the whole object, then [restore] reads it
- * back chunk by chunk and line by line, writing each row into the store's one import transaction as it is read. No
+ * the caller's (temporary, ciphertext-only) file — each page copied into records inside one short store hold, gzip and
+ * the AEAD after it, so a scan never holds msgr.db's single writer across pages (MSGR-11.29-ANDROID; the snapshot
+ * boundary and cancellation are documented on [forEachRecord]); a restore [authenticate]s the whole object, then
+ * [restore] reads it back chunk by chunk and line by line, writing each row into the store's one import transaction
+ * as it is read. No
  * list of the archive's records or rows is ever built on either path. [records], [encode], [open], [read], [decode]
  * and [toImport] are the whole-in-memory forms, for tests.
  */
@@ -68,87 +69,34 @@ class BackupArchive(
      * Each of the archive's records for [access]'s store, in archive order, handed to [emit] as it is read: the
      * header (at [createdAt], for [tier]), every conversation, then per conversation its archived messages and their
      * reactions page by page, then its pins. Each page is ONE short [BackupStoreAccess.withStore] of at most
-     * [BACKUP_PAGE_ROWS] messages (MSGR-11.28-ANDROID), so only one page of rows is ever held.
+     * [BACKUP_PAGE_ROWS] rows (MSGR-11.28-ANDROID) whose records are copied inside that hold, and [emit] runs only
+     * after it returns, so msgr.db's single writer serves other writes between pages (MSGR-11.29-ANDROID).
+     *
+     * Snapshot boundary (MSGR-11.29-ANDROID, [BackupScan]): the conversation set is the header pass's; each page is
+     * consistent with one store state; a message inserted behind its conversation's cursor or after that conversation
+     * was scanned waits for the next backup, and so does a pin made after its conversation's pin set was read (just
+     * before its messages); no message names an unarchived conversation, no identity repeats, and no reaction or pin
+     * names an unarchived message (a pin is archived only when this scan emitted its target). [cancelled] is checked
+     * between pages, never inside a hold, and a true answer throws [BackupCancelledException] with the store already
+     * released.
      */
     fun forEachRecord(
         access: BackupStoreAccess,
         createdAt: Long,
         tier: BackupTier,
+        cancelled: () -> Boolean = { false },
         emit: (BackupRecord) -> Unit,
-    ) {
-        emit(BackupRecord.Header(createdAt, tier))
-        scanConversations(access) { conversation ->
-            emit(conversationRecord(conversation))
-            true
-        }
-        scanConversations(access) { conversation ->
-            var after: MessageCursor? = null
-            do {
-                val rows = access.withStore { it.messagesPage(conversation.id, after, BACKUP_PAGE_ROWS) }
-                rows.filter { isArchived(it) }.forEach { row ->
-                    emit(access.withStore { messageRecord(row, it) })
-                    var author: String? = null
-                    do {
-                        val reactions = access.withStore { it.reactionsPage(row.id, author, BACKUP_PAGE_ROWS) }
-                        reactions.forEach { emit(reactionRecord(row, it)) }
-                        author = reactions.lastOrNull()?.authorAci
-                    } while (reactions.size == BACKUP_PAGE_ROWS)
-                }
-                after = nextPage(rows)
-            } while (after != null)
-            var pin: PinCursor? = null
-            do {
-                val pins = access.withStore { it.pinsPage(conversation.id, pin, BACKUP_PAGE_ROWS) }
-                pins.forEach { item ->
-                    val record = access.withStore { store ->
-                        store.message(item.messageId)?.takeIf { it.conversationId == conversation.id && isArchived(it) }
-                            ?.let { BackupRecord.Pin(conversation.id, it.sentAt, it.senderAci) }
-                    }
-                    if (record != null) emit(record)
-                }
-                pin = pins.lastOrNull()?.let { PinCursor(it.pinnedAt, it.messageId) }
-            } while (pins.size == BACKUP_PAGE_ROWS)
-            true
-        }
-    }
+    ) = BackupScan(access, cancelled).records(createdAt, tier, emit)
 
-    /** Creation-order pages are released before any downstream encoding or network work. */
-    private fun scanConversations(access: BackupStoreAccess, emit: (ConversationRow) -> Boolean): Boolean {
-        var cursor = 0L
-        do {
-            val page = access.withStore { it.conversationsPage(cursor, BACKUP_PAGE_ROWS) }
-            for (entry in page) {
-                if (!emit(entry.row)) return false
-                cursor = entry.cursor
-            }
-        } while (page.size == BACKUP_PAGE_ROWS)
-        return true
-    }
-
-    /** Media candidates streamed outside store access; successful uploads deduplicate through backup_media. */
+    /**
+     * Media candidates streamed outside store access, a page per hold; successful uploads deduplicate through
+     * backup_media. False once [emit] says stop. [cancelled] is checked between pages, as in [forEachRecord].
+     */
     fun forEachMedia(
         access: BackupStoreAccess,
+        cancelled: () -> Boolean = { false },
         emit: (ArchivedMedia) -> Boolean,
-    ): Boolean = scanConversations(access) { conversation ->
-        var after: MessageCursor? = null
-        var keepGoing = true
-        do {
-            val rows = access.withStore { it.messagesPage(conversation.id, after, BACKUP_PAGE_ROWS) }
-            for (row in rows) {
-                if (isArchived(row)) {
-                    for (item in attachmentsOf(row)) {
-                        if (!emit(item)) {
-                            keepGoing = false
-                            break
-                        }
-                    }
-                }
-                if (!keepGoing) break
-            }
-            after = nextPage(rows)
-        } while (keepGoing && after != null)
-        keepGoing
-    }
+    ): Boolean = BackupScan(access, cancelled).media(emit)
 
     /** The attachments the paid tier uploads for [store]: those of archived messages, each attachment id once. */
     fun mediaOf(store: MessageStore): List<ArchivedMedia> {
@@ -200,16 +148,20 @@ class BackupArchive(
      * AEAD under [archiveKey] with a fresh base nonce, streamed into [output] (not closed) as the uploaded object —
      * byte for byte [seal] of [encode] of [records]. Live memory is two chunks from [buffers] plus one page of at most
      * [BACKUP_PAGE_ROWS] rows ([BACKUP_MEMORY_BUDGET_BYTES]), whatever the archive's length: each page is sealed before
-     * the next is read. Returns the object's length. A failure throws (IOException for a stream) with the buffers
-     * given back.
+     * the next is read. Gzip and the AEAD run outside every store hold (MSGR-11.29-ANDROID). Returns the object's
+     * length. A failure throws (IOException for a stream) with the buffers given back; so does a cancellation
+     * ([cancelled] true at a page boundary: [BackupCancelledException]), leaving [output] a partial object to discard.
      */
+    // detekt LongParameterList: the scan's store and snapshot fields, the key and output, plus the defaulted token.
+    @Suppress("LongParameterList")
     fun write(
         access: BackupStoreAccess,
         createdAt: Long,
         tier: BackupTier,
         archiveKey: ByteArray,
         output: OutputStream,
-    ): Long = sealRecords(archiveKey, output) { emit -> forEachRecord(access, createdAt, tier, emit) }
+        cancelled: () -> Boolean = { false },
+    ): Long = sealRecords(archiveKey, output) { emit -> forEachRecord(access, createdAt, tier, cancelled, emit) }
 
     /** [records], already whole in memory, through the same gzip → chunked AEAD stream — for a test or a vector. */
     fun write(
@@ -401,58 +353,6 @@ class BackupArchive(
         return BackupImport(rows, messages, reactions, pins)
     }
 
-    private fun conversationRecord(row: ConversationRow): BackupRecord.Conversation = BackupRecord.Conversation(
-        id = row.id,
-        kind = row.kind.sql,
-        peerAci = row.peerAci,
-        groupId = if (row.kind == ConversationKind.Group) row.id else null,
-        title = row.title ?: row.peerAci.orEmpty(),
-        pinned = row.pinned,
-        muted = row.muted,
-        timerSeconds = row.expireTimerSeconds.coerceAtLeast(0),
-    )
-
-    private fun messageRecord(
-        row: MessageRow,
-        store: MessageStore,
-    ): BackupRecord.Message = BackupRecord.Message(
-        conversationId = row.conversationId,
-        senderAci = row.senderAci,
-        timestamp = row.sentAt,
-        // A voice note's body is its duration, which its pointer already carries.
-        body = if (row.kind == MessageKind.Voice) null else row.body,
-        quote = row.quote?.let { archivedQuote(it, row.conversationId, store) },
-        status = (row.status ?: MessageStatus.Read).sql,
-        expireTimerSeconds = row.expireTimerSeconds.takeIf { it > 0 },
-        attachments = row.attachments.sortedBy { it.index }.map { it.pointer },
-    )
-
-    /**
-     * [quote] as archived: a quote carries a copy of its original's text, so unless that original is itself archived
-     * (the same conversation's row at (timestamp, authorAci), looked up in [store], passes [isArchived]) the text is
-     * blanked — the reference (timestamp, authorAci) stays, and an original that is excluded, deleted or expired leaks
-     * nothing (MSGR-11.27). A lookup, not a set of every archived key, so the scan holds nothing per message.
-     */
-    private fun archivedQuote(
-        quote: Quote,
-        conversationId: String,
-        store: MessageStore,
-    ): Quote {
-        val original = store.findMessage(conversationId, quote.authorAci, quote.timestamp)
-        return if (original != null && isArchived(original)) quote else quote.copy(text = "")
-    }
-
-    private fun reactionRecord(
-        target: MessageRow,
-        reaction: StoredReaction,
-    ): BackupRecord.Reaction = BackupRecord.Reaction(
-        conversationId = target.conversationId,
-        targetTimestamp = target.sentAt,
-        targetAuthorAci = target.senderAci,
-        authorAci = reaction.authorAci,
-        emoji = reaction.emoji,
-    )
-
     /** The row [record] restores as: a fresh id, its attachments Pending. */
     internal fun messageRow(record: BackupRecord.Message): MessageRow {
         val timer = ExpiryRules.timerOf(record.expireTimerSeconds)
@@ -529,12 +429,12 @@ class BackupArchive(
         private val ARCHIVED_KINDS = setOf(MessageKind.Text, MessageKind.Voice, MessageKind.Attachment)
 
         /** [row]'s attachments as the paid tier uploads them. */
-        private fun attachmentsOf(row: MessageRow): List<ArchivedMedia> = row.attachments.map {
+        internal fun attachmentsOf(row: MessageRow): List<ArchivedMedia> = row.attachments.map {
             ArchivedMedia(row.id, it.index, it.pointer, it.state)
         }
 
         /** Where the page after [rows] starts; null when [rows] is short, so the last page. */
-        private fun nextPage(rows: List<MessageRow>): MessageCursor? {
+        internal fun nextPage(rows: List<MessageRow>): MessageCursor? {
             if (rows.size < BACKUP_PAGE_ROWS) return null
             return rows.last().let { MessageCursor(it.sentAt, it.id) }
         }

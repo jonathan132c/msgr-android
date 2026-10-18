@@ -17,6 +17,7 @@ import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.device.DeviceCredentialStore
+import app.msgr.android.messaging.BackupCatchUp
 import app.msgr.android.messaging.BackupNotifier
 import app.msgr.android.messaging.BackupRuntime
 import app.msgr.android.messaging.BackupWorker
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -143,13 +145,24 @@ class BackupWorkTest {
     }
 
     @Test
+    fun withBackupsOffTheWorkerAsksForNoForegroundServiceAndPostsNothing() {
+        val updater = RecordingForegroundUpdater(refusal = null)
+
+        val result = runBlocking { backupWorker(updater).doWork() }
+
+        assertEquals("doWork with backups off", ListenableWorker.Result.success(), result)
+        assertEquals("foreground requests with backups off: ${updater.requested}", 0, updater.requested.size)
+    }
+
+    @Test
     fun theDailyBackupRunsAsAGenericDataSyncForegroundService() {
+        check(runBlocking { BackupRuntime.turnOn(targetContext(), key, BackupTier.Free) } is BackupResult.Success)
         val updater = RecordingForegroundUpdater(refusal = null)
         val worker = backupWorker(updater)
 
-        val result = runBlocking { worker.doWork() }
+        // The run's own outcome against this server is not under test here; the foreground request is.
+        runBlocking { worker.doWork() }
 
-        assertEquals("doWork with backups off", ListenableWorker.Result.success(), result)
         val info = checkNotNull(updater.requested.singleOrNull()) { "foreground requests: ${updater.requested}" }
         val expectedType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) DATA_SYNC_TYPE else 0
         assertEquals("foreground service type", expectedType, info.foregroundServiceType)
@@ -165,13 +178,55 @@ class BackupWorkTest {
 
     @Test
     fun aRefusedForegroundStartStillRunsTheBackupWindowed() {
+        check(runBlocking { BackupRuntime.turnOn(targetContext(), key, BackupTier.Free) } is BackupResult.Success)
+        val authBefore = authRegistrations()
         val updater = RecordingForegroundUpdater(refusal = IllegalStateException("background start not allowed"))
 
-        val result = runBlocking { backupWorker(updater).doWork() }
+        runBlocking { backupWorker(updater).doWork() }
 
         assertEquals("foreground requests", 1, updater.requested.size)
-        assertEquals("doWork after a refused foreground start", ListenableWorker.Result.success(), result)
+        // backUp registers the auth key after the scan: a second PUT /v1/backups/auth means the backup itself ran.
+        val sent = server.recorded.map { "${it.method} ${it.path}" }
+        assertTrue("the backup did not run after a refused foreground start: $sent", authRegistrations() > authBefore)
     }
+
+    @Test
+    fun anOverdueBackupEnqueuesAForegroundCatchUpRun() {
+        check(runBlocking { BackupRuntime.turnOn(targetContext(), key, BackupTier.Free) } is BackupResult.Success)
+
+        val enqueued = runBlocking { BackupCatchUp.catchUpIfOverdue(targetContext(), System.currentTimeMillis()) }
+
+        assertTrue("an overdue backup enqueued no catch-up", enqueued)
+        val info = checkNotNull(catchUpInfo()) { "no unique work ${BackupRuntime.CATCH_UP_WORK_NAME}" }
+        assertNull("the catch-up is periodic", info.periodicityInfo)
+        assertEquals("network", NetworkType.UNMETERED, info.constraints.requiredNetworkType)
+        assertTrue("requiresBatteryNotLow", info.constraints.requiresBatteryNotLow())
+
+        check(runBlocking { BackupRuntime.turnOff(targetContext()) } is BackupResult.Success)
+        assertEquals("catch-up state after off", WorkInfo.State.CANCELLED, catchUpInfo()?.state)
+    }
+
+    @Test
+    fun aRecentBackupOrBackupsOffEnqueueNoCatchUp() {
+        val off = runBlocking { BackupCatchUp.catchUpIfOverdue(targetContext(), System.currentTimeMillis()) }
+        assertFalse("backups off enqueued a catch-up", off)
+
+        check(runBlocking { BackupRuntime.turnOn(targetContext(), key, BackupTier.Free) } is BackupResult.Success)
+        val now = System.currentTimeMillis()
+        runBlocking { MsgrDb.get(targetContext()).privacy.setLastBackupAt(now) }
+        val recent = runBlocking { BackupCatchUp.catchUpIfOverdue(targetContext(), now + TimeUnit.HOURS.toMillis(1)) }
+
+        assertFalse("a backup an hour old enqueued a catch-up", recent)
+        assertNull("catch-up work: ${catchUpInfo()?.state}", catchUpInfo())
+    }
+
+    private fun authRegistrations(): Int = server.recorded.count { it.method == "PUT" && it.path == "/v1/backups/auth" }
+
+    private fun catchUpInfo(): WorkInfo? = WorkManager
+        .getInstance(targetContext())
+        .getWorkInfosForUniqueWork(BackupRuntime.CATCH_UP_WORK_NAME)
+        .get(ASYNC_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .singleOrNull()
 
     private fun backupWorker(updater: ForegroundUpdater): BackupWorker = TestListenableWorkerBuilder
         .from(targetContext(), BackupWorker::class.java)

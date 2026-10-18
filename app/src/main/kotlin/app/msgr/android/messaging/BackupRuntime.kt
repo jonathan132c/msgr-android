@@ -45,6 +45,8 @@ import java.util.concurrent.TimeUnit
  *   auth key, asks for the paid tier when chosen, records the tier, and enqueues the daily work.
  * - [turnOff]: DELETE /backups, then cancels the work, wipes the stored key and forgets uploaded media.
  * - [runOnce]: one backup (the daily [BackupWorker]); records last_backup_at for the Privacy row.
+ * - [BackupCatchUp]: an overdue backup gets a one-time catch-up run enqueued while the app is visible, where its
+ *   foreground grant is allowed (MSGR-11.35-ANDROID).
  * - [restore]: on a fresh install, BEFORE the chat list is shown; a paid restore turns backups on under the restored
  *   key ([adoptRestored]), so the only key ever on the device is one [turnOff] can DELETE and wipe.
  *
@@ -74,15 +76,21 @@ object BackupRuntime {
     @Volatile
     internal var blobs: BlobTransport = MsgrBlobs()
 
+    /** The unique one-time catch-up work name (MSGR-11.35-ANDROID, [BackupCatchUp]); [turnOff] cancels it too. */
+    const val CATCH_UP_WORK_NAME = "msgr-backup-catch-up"
+
+    /** Every backup run's constraints: an unmetered network and the battery not low. */
+    internal val constraints: Constraints =
+        Constraints
+            .Builder()
+            .setRequiredNetworkType(NetworkType.UNMETERED)
+            .setRequiresBatteryNotLow(true)
+            .build()
+
     /** The daily request: every 24 h, only on an unmetered network with the battery not low. */
     fun dailyRequest(): PeriodicWorkRequest = PeriodicWorkRequestBuilder<BackupWorker>(PERIOD_HOURS, TimeUnit.HOURS)
-        .setConstraints(
-            Constraints
-                .Builder()
-                .setRequiredNetworkType(NetworkType.UNMETERED)
-                .setRequiresBatteryNotLow(true)
-                .build(),
-        ).build()
+        .setConstraints(constraints)
+        .build()
 
     /**
      * Turns backups on at [tier] under [key]: register the auth key (and PUT /backups/tier for paid), store the key,
@@ -156,6 +164,7 @@ object BackupRuntime {
             return deleted
         }
         WorkManager.getInstance(app).cancelUniqueWork(WORK_NAME)
+        WorkManager.getInstance(app).cancelUniqueWork(CATCH_UP_WORK_NAME)
         withContext(Dispatchers.IO) { credentials.wipeRecoveryKey() }
         val db = withContext(MsgrDb.dispatcher) { MsgrDb.get(app).also { it.messages.clearMediaBackups() } }
         db.privacy.setBackupTier(null)

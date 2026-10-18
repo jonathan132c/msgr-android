@@ -159,6 +159,7 @@ class SettingsTest {
         runBlocking {
             settings.setBackupTier("paid")
             settings.setLastBackupAt(1_760_000_000_000L)
+            settings.setLastBackupAttemptAt(1_760_000_100_000L)
         }
         val on = settings.privacy.now()
         runBlocking { settings.setBackupTier(null) }
@@ -170,6 +171,8 @@ class SettingsTest {
         assertEquals(true, on.backupsOn, "backupsOn after on")
         assertEquals(null, off.backupTier, "tier after off ${off.backupTier}")
         assertEquals(null, off.lastBackupAt, "last backup after off ${off.lastBackupAt}")
+        assertEquals(1_760_000_100_000L, on.lastBackupAttemptAt, "last failed attempt ${on.lastBackupAttemptAt}")
+        assertEquals(null, off.lastBackupAttemptAt, "last failed attempt after off ${off.lastBackupAttemptAt}")
         assertEquals("", storage.rows.value["backup_tier"], "stored tier after off: ${storage.rows.value}")
         assertThrows<IllegalArgumentException> { runBlocking { settings.setBackupTier("gold") } }
     }

@@ -62,6 +62,12 @@ object SettingKeys {
 
     /** When the last secure backup finished, epoch ms (MSGR-9.2-ANDROID): the Privacy row's "On · last <date>". */
     const val LAST_BACKUP_AT = "last_backup_at"
+
+    /**
+     * When the last secure backup run ended in a failure a retry would repeat, epoch ms (MSGR-11.35-ANDROID): the
+     * foreground catch-up waits a retry window after it instead of re-running a full backup on every app open.
+     */
+    const val LAST_BACKUP_ATTEMPT_AT = "last_backup_attempt_at"
 }
 
 /** Who sees this account's phone number in what the app shares; stored as the lowercase name. */
@@ -121,6 +127,8 @@ data class PrivacySettings(
     val backupTier: String? = null,
     /** When the last secure backup finished (epoch ms), or null when none has (MSGR-9.2-ANDROID). */
     val lastBackupAt: Long? = null,
+    /** When the last backup run failed for good (epoch ms), or null when none has since backups turned on. */
+    val lastBackupAttemptAt: Long? = null,
 ) {
     /** True while secure backups are on. */
     val backupsOn: Boolean get() = backupTier != null
@@ -151,6 +159,7 @@ data class PrivacySettings(
             username = rows[SettingKeys.USERNAME]?.takeIf(UsernameRules::isUsername),
             backupTier = rows[SettingKeys.BACKUP_TIER]?.takeIf { it in BACKUP_TIERS },
             lastBackupAt = rows[SettingKeys.LAST_BACKUP_AT]?.toLongOrNull()?.takeIf { it > 0 },
+            lastBackupAttemptAt = rows[SettingKeys.LAST_BACKUP_ATTEMPT_AT]?.toLongOrNull()?.takeIf { it > 0 },
         )
 
         /** The stored backup tiers; anything else (including "") reads as off. */
@@ -262,16 +271,23 @@ class Settings(
 
     /**
      * Records secure backups on at [tier] ("free" or "paid"), or off (null, stored as "") — MSGR-9.2-ANDROID. Turning
-     * them off also forgets the last backup time: the stored copy is gone.
+     * them off also forgets the last backup time and the last failed attempt (MSGR-11.35-ANDROID): the stored copy is
+     * gone, and turning them on again starts with no retry window.
      */
     suspend fun setBackupTier(tier: String?) {
         require(tier == null || tier == "free" || tier == "paid") { "backup tier must be free or paid" }
         storage.put(SettingKeys.BACKUP_TIER, tier.orEmpty())
-        if (tier == null) storage.put(SettingKeys.LAST_BACKUP_AT, "")
+        if (tier == null) {
+            storage.put(SettingKeys.LAST_BACKUP_AT, "")
+            storage.put(SettingKeys.LAST_BACKUP_ATTEMPT_AT, "")
+        }
     }
 
     /** Records that a secure backup finished at [at] (epoch ms). */
     suspend fun setLastBackupAt(at: Long) = storage.put(SettingKeys.LAST_BACKUP_AT, at.toString())
+
+    /** Records that a secure backup run failed for good at [at] (epoch ms) — MSGR-11.35-ANDROID. */
+    suspend fun setLastBackupAttemptAt(at: Long) = storage.put(SettingKeys.LAST_BACKUP_ATTEMPT_AT, at.toString())
 
     private fun <T> field(select: (PrivacySettings) -> T): Flow<T> = privacy.map(select).distinctUntilChanged()
 }

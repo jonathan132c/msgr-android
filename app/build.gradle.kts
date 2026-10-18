@@ -358,9 +358,10 @@ dependencies {
     implementation(libs.stream.webrtc.android)
     // Secure backups (MSGR-9.2-ANDROID): androidx.work (Apache-2.0) runs the daily backup as unique periodic work
     // "msgr-backup" (24 h, NetworkType.UNMETERED, battery not low). Security: it merges the normal install-time
-    // permissions RECEIVE_BOOT_COMPLETED (to re-arm the schedule after a reboot) and FOREGROUND_SERVICE (unused: no
-    // backup runs as foreground work), plus WAKE_LOCK and ACCESS_NETWORK_STATE, which firebase-messaging already
-    // merges. Components: SystemAlarmService, SystemForegroundService, room's MultiInstanceInvalidationService and the
+    // permissions RECEIVE_BOOT_COMPLETED (to re-arm the schedule after a reboot) and FOREGROUND_SERVICE (MSGR-11.35:
+    // the backup runs as dataSync foreground work; FOREGROUND_SERVICE_DATA_SYNC is declared in the manifest), plus
+    // WAKE_LOCK and ACCESS_NETWORK_STATE, which firebase-messaging already merges. Components: SystemAlarmService,
+    // SystemForegroundService (typed dataSync in the manifest), room's MultiInstanceInvalidationService and the
     // constraint-proxy / reschedule / force-stop receivers, all exported=false; SystemJobService exported but guarded by
     // BIND_JOB_SERVICE (only the platform's JobScheduler binds it); DiagnosticsReceiver exported but guarded by DUMP
     // (adb only); a WorkManagerInitializer entry on the existing androidx.startup provider. Its job database holds work

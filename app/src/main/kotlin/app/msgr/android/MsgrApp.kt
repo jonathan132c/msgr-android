@@ -5,6 +5,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import app.msgr.android.attachments.VoiceRecorder
 import app.msgr.android.calls.CallNotifier
 import app.msgr.android.keys.PreKeySync
+import app.msgr.android.messaging.BackupCatchUp
 import app.msgr.android.messaging.BlocksSync
 import app.msgr.android.messaging.ExpiryRunner
 import app.msgr.android.messaging.LinkedDevices
@@ -37,6 +38,8 @@ class MsgrApp : Application() {
         // MSGR-7.2-ANDROID: the linked-device list (Privacy's "N of 5", the sentSync targets) on every foreground.
         ProcessLifecycleOwner.get().lifecycle.addObserver(LinkedDevices.foregroundObserver(this))
         ProcessLifecycleOwner.get().lifecycle.addObserver(ExpiryRunner.foregroundObserver(this))
+        // MSGR-11.35-ANDROID: an overdue backup catches up from the foreground, where its foreground grant is allowed.
+        ProcessLifecycleOwner.get().lifecycle.addObserver(BackupCatchUp.foregroundObserver(this))
         // On every start, not only in the foreground: what expired while the process was dead goes now.
         ExpiryRunner.start(this)
         PushSync.launchSyncCurrent(this)

@@ -45,6 +45,8 @@ import java.util.concurrent.TimeUnit
  *   auth key, asks for the paid tier when chosen, records the tier, and enqueues the daily work.
  * - [turnOff]: DELETE /backups, then cancels the work, wipes the stored key and forgets uploaded media.
  * - [runOnce]: one backup (the daily [BackupWorker]); records last_backup_at for the Privacy row.
+ * - [BackupCatchUp]: an overdue backup gets a one-time catch-up run enqueued while the app is visible, where its
+ *   foreground grant is allowed (MSGR-11.35-ANDROID).
  * - [restore]: on a fresh install, BEFORE the chat list is shown; a paid restore turns backups on under the restored
  *   key ([adoptRestored]), so the only key ever on the device is one [turnOff] can DELETE and wipe.
  *
@@ -74,15 +76,21 @@ object BackupRuntime {
     @Volatile
     internal var blobs: BlobTransport = MsgrBlobs()
 
+    /** The unique one-time catch-up work name (MSGR-11.35-ANDROID, [BackupCatchUp]); [turnOff] cancels it too. */
+    const val CATCH_UP_WORK_NAME = "msgr-backup-catch-up"
+
+    /** Every backup run's constraints: an unmetered network and the battery not low. */
+    internal val constraints: Constraints =
+        Constraints
+            .Builder()
+            .setRequiredNetworkType(NetworkType.UNMETERED)
+            .setRequiresBatteryNotLow(true)
+            .build()
+
     /** The daily request: every 24 h, only on an unmetered network with the battery not low. */
     fun dailyRequest(): PeriodicWorkRequest = PeriodicWorkRequestBuilder<BackupWorker>(PERIOD_HOURS, TimeUnit.HOURS)
-        .setConstraints(
-            Constraints
-                .Builder()
-                .setRequiredNetworkType(NetworkType.UNMETERED)
-                .setRequiresBatteryNotLow(true)
-                .build(),
-        ).build()
+        .setConstraints(constraints)
+        .build()
 
     /**
      * Turns backups on at [tier] under [key]: register the auth key (and PUT /backups/tier for paid), store the key,
@@ -156,6 +164,7 @@ object BackupRuntime {
             return deleted
         }
         WorkManager.getInstance(app).cancelUniqueWork(WORK_NAME)
+        WorkManager.getInstance(app).cancelUniqueWork(CATCH_UP_WORK_NAME)
         withContext(Dispatchers.IO) { credentials.wipeRecoveryKey() }
         val db = withContext(MsgrDb.dispatcher) { MsgrDb.get(app).also { it.messages.clearMediaBackups() } }
         db.privacy.setBackupTier(null)
@@ -163,13 +172,18 @@ object BackupRuntime {
     }
 
     /**
-     * One backup with the stored key at the stored tier, then last_backup_at; nothing to do while backups are off.
+     * One backup with the stored key at the stored tier, then last_backup_at; nothing to do while backups are off. A
+     * failure that is not retried ([BackupSchedule.isRetried]) records last_backup_attempt_at instead, which holds the
+     * foreground catch-up off for [BackupSchedule.RETRY_HOURS] (MSGR-11.35-ANDROID).
      *
      * The scan takes msgr.db's single writer one page at a time ([DbAccess]: one short runBlocking hop per page), and
      * gzip, encryption and uploads run on IO outside it, so message inserts and receipts proceed during a large
      * backup (MSGR-11.29-ANDROID). Cancelling the calling coroutine (WorkManager stopping [BackupWorker]) is observed
      * at the next page or upload boundary: the run releases the store, deletes its temp file and ends as
-     * [BackupFailure.Cancelled] without uploading anything partial.
+     * [BackupFailure.Cancelled] without uploading anything partial. Nothing is checkpointed, so [BackupWorker] runs
+     * this under a dataSync foreground grant when the system allows one (MSGR-11.35-ANDROID): a backup longer than
+     * JobScheduler's execution window then finishes instead of being cut off on every attempt, while a stop for lost
+     * constraints or [turnOff] still cancels it at the next boundary.
      */
     // detekt InjectDispatcher: the archive build hops onto msgr.db's writer; the uploads run on IO. ReturnCount: no
     // stored key and no stored tier each mean backups are off.
@@ -195,6 +209,8 @@ object BackupRuntime {
             db.privacy.setLastBackupAt(System.currentTimeMillis())
             MsgrLogger.info(TAG, "backup_done")
         } else {
+            // A failure WorkManager does not retry (MSGR-11.35-ANDROID): the catch-up waits out its retry window.
+            if (!BackupSchedule.isRetried(result)) db.privacy.setLastBackupAttemptAt(System.currentTimeMillis())
             MsgrLogger.warn(TAG, "backup_failed")
         }
         return result

@@ -33,6 +33,10 @@ import java.util.UUID
  * of at most [BACKUP_PAGE_ROWS] rows, and the restore one line — never a whole archive, nor a list of its records or
  * rows. Temporary files hold sealed ciphertext only — never plaintext — live in [workDir], and are deleted before
  * returning on every path, a failure or a throw included.
+ *
+ * Responsiveness (MSGR-11.29-ANDROID): [backUp] reaches the store one short page hold at a time and does gzip,
+ * encryption and every transfer outside it, so ordinary message writes run between pages; its `cancelled` token is
+ * checked at page and upload boundaries and ends the run as [BackupFailure.Cancelled].
  */
 // detekt TooManyFunctions: one client for the seven routes the backup feature calls, each a small typed wrapper.
 // LongParameterList: the two transports, the keys and the work dir, plus defaulted seams (clock, logger, archive).
@@ -80,13 +84,24 @@ class BackupClient(
     /**
      * One backup run at [tier]: the archive of [access]'s store, then (paid) each archived attachment [source] holds
      * that backup_media does not list yet. See the class comment for the order.
+     *
+     * Concurrency (MSGR-11.29-ANDROID): the scan holds [access] for one page at a time and seals outside it, so
+     * message writes queued on msgr.db's single writer run between pages; the archive obeys the snapshot boundary
+     * documented on [BackupArchive.forEachRecord]. Cancellation: [cancelled] is checked before every page read, before
+     * the first request and before each media upload — never inside a store hold — so "promptly" means within one
+     * page or one in-flight transfer (an object-store PUT already started finishes; it has no abort). A true answer
+     * returns [BackupFailure.Cancelled] with the store released, the temp file deleted and the buffers given back; one
+     * observed before the archive is uploaded makes no request at all, so nothing partial is uploaded. The result is
+     * terminal for the run, never retried here — the caller's schedule decides when to try again.
      */
-    // detekt ReturnCount: each early return is one typed refusal, in the ticket's order.
-    @Suppress("ReturnCount")
+    // detekt ReturnCount: each early return is one typed refusal, in the ticket's order. CyclomaticComplexMethod: the
+    // cancellation checks add one branch per stage.
+    @Suppress("ReturnCount", "CyclomaticComplexMethod")
     fun backUp(
         access: BackupStoreAccess,
         tier: BackupTier,
         source: BackupMediaSource? = null,
+        cancelled: () -> Boolean = { false },
     ): BackupResult<BackupReport> {
         val createdAt = clock()
         val file = File(workDir, "backup-${UUID.randomUUID()}")
@@ -97,13 +112,17 @@ class BackupClient(
                         workDir.mkdirs()
                         // The store is scanned page by page as the archive is sealed (MSGR-11.28-ANDROID): no list of
                         // its records is built.
-                        file.outputStream().use { archive.write(access, createdAt, tier, archiveKey, it) }
+                        file.outputStream().use { archive.write(access, createdAt, tier, archiveKey, it, cancelled) }
                     } catch (_: IOException) {
                         logger?.warn(TAG, "backup_archive_unwritable")
                         return BackupFailure.InvalidResponse
+                    } catch (_: BackupCancelledException) {
+                        logger?.info(TAG, "backup_cancelled")
+                        return BackupFailure.Cancelled
                     }
                 // The sealed length is known only once it is sealed: refused here, still before any request.
                 if (tier == BackupTier.Free && length > freeArchiveCap) return BackupFailure.TooLargeForTier
+                if (cancelled()) return BackupFailure.Cancelled.also { logger?.info(TAG, "backup_cancelled") }
                 val registered = register()
                 if (registered is BackupFailure) return registered
                 val uploaded = uploadArchive(SealedObject(length) { file.inputStream() }, tier)
@@ -113,9 +132,18 @@ class BackupClient(
                 file.delete()
             }
         if (tier != BackupTier.Paid || source == null) return BackupResult.Success(BackupReport(sealedLength, 0))
-        return when (val sent = media.upload({ emit -> archive.forEachMedia(access, emit) }, access, source, clock)) {
+        val items: ((BackupArchive.ArchivedMedia) -> Boolean) -> Unit = { emit ->
+            archive.forEachMedia(access, cancelled, emit)
+        }
+        val sent =
+            try {
+                media.upload(items, access, source, clock, cancelled)
+            } catch (_: BackupCancelledException) {
+                BackupFailure.Cancelled
+            }
+        return when (sent) {
             is BackupResult.Success -> BackupResult.Success(BackupReport(sealedLength, sent.value))
-            is BackupFailure -> sent
+            is BackupFailure -> sent.also { if (it == BackupFailure.Cancelled) logger?.info(TAG, "backup_cancelled") }
         }
     }
 

@@ -1,19 +1,29 @@
 package app.msgr.android
 
+import android.app.Notification
+import android.content.Context
+import android.os.Build
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.work.Configuration
+import androidx.work.ForegroundInfo
+import androidx.work.ForegroundUpdater
+import androidx.work.ListenableWorker
 import androidx.work.NetworkType
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
+import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.device.DeviceCredentialStore
+import app.msgr.android.messaging.BackupNotifier
 import app.msgr.android.messaging.BackupRuntime
+import app.msgr.android.messaging.BackupWorker
 import app.msgr.core.backup.BackupResult
 import app.msgr.core.backup.BackupTier
 import app.msgr.core.backup.RecoveryKey
+import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
@@ -26,12 +36,18 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
+import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 
 /**
  * The daily backup work (MSGR-9.2-ANDROID AC7) on WorkManager's test executor, against a TLS MockWebServer behind
  * MsgrHttp: turning backups on enqueues unique periodic work "msgr-backup" every 24 h on an unmetered network with the
  * battery not low; turning them off records DELETE /v1/backups, cancels the work and wipes the stored recovery key.
+ * MSGR-11.35-ANDROID: the worker asks to run as a dataSync foreground service with generic text, and a refused
+ * foreground start still runs the backup.
  */
 @RunWith(AndroidJUnit4::class)
 class BackupWorkTest {
@@ -126,7 +142,88 @@ class BackupWorkTest {
         assertNull("work after a free restore: ${workInfo()?.state}", workInfo())
     }
 
+    @Test
+    fun theDailyBackupRunsAsAGenericDataSyncForegroundService() {
+        val updater = RecordingForegroundUpdater(refusal = null)
+        val worker = backupWorker(updater)
+
+        val result = runBlocking { worker.doWork() }
+
+        assertEquals("doWork with backups off", ListenableWorker.Result.success(), result)
+        val info = checkNotNull(updater.requested.singleOrNull()) { "foreground requests: ${updater.requested}" }
+        val expectedType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) DATA_SYNC_TYPE else 0
+        assertEquals("foreground service type", expectedType, info.foregroundServiceType)
+        assertEquals("notification id", BackupNotifier.NOTIFICATION_ID, info.notificationId)
+        val notification = info.notification
+        assertEquals("channel", BackupNotifier.CHANNEL_ID, notification.channelId)
+        val title = notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+        val text = notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+        assertEquals("title", targetContext().getString(R.string.notification_generic_title), title)
+        assertEquals("text", targetContext().getString(R.string.notification_backing_up), text)
+        assertEquals("getForegroundInfo", info.notificationId, runBlocking { worker.getForegroundInfo() }.notificationId)
+    }
+
+    @Test
+    fun aRefusedForegroundStartStillRunsTheBackupWindowed() {
+        val updater = RecordingForegroundUpdater(refusal = IllegalStateException("background start not allowed"))
+
+        val result = runBlocking { backupWorker(updater).doWork() }
+
+        assertEquals("foreground requests", 1, updater.requested.size)
+        assertEquals("doWork after a refused foreground start", ListenableWorker.Result.success(), result)
+    }
+
+    private fun backupWorker(updater: ForegroundUpdater): BackupWorker = TestListenableWorkerBuilder
+        .from(targetContext(), BackupWorker::class.java)
+        .setForegroundUpdater(updater)
+        .build()
+
+    /** Records each foreground request; completes it, or fails it with [refusal] as a refused start does. */
+    private class RecordingForegroundUpdater(
+        private val refusal: Exception?,
+    ) : ForegroundUpdater {
+        val requested = CopyOnWriteArrayList<ForegroundInfo>()
+
+        override fun setForegroundAsync(
+            context: Context,
+            id: UUID,
+            foregroundInfo: ForegroundInfo,
+        ): ListenableFuture<Void> {
+            requested += foregroundInfo
+            return DoneFuture(refusal)
+        }
+    }
+
+    /** An already-completed future: WorkManager's await reads it without a listener. */
+    private class DoneFuture(
+        private val failure: Exception?,
+    ) : ListenableFuture<Void> {
+        override fun addListener(
+            listener: Runnable,
+            executor: Executor,
+        ) = executor.execute(listener)
+
+        override fun cancel(mayInterruptIfRunning: Boolean): Boolean = false
+
+        override fun isCancelled(): Boolean = false
+
+        override fun isDone(): Boolean = true
+
+        override fun get(): Void? {
+            if (failure != null) throw ExecutionException(failure)
+            return null
+        }
+
+        override fun get(
+            timeout: Long,
+            unit: TimeUnit,
+        ): Void? = get()
+    }
+
     private companion object {
         const val NO_CONTENT = 204
+
+        /** ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC, a constant here so API 26-28 devices can still run the test. */
+        const val DATA_SYNC_TYPE = 1
     }
 }

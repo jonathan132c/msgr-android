@@ -169,7 +169,10 @@ object BackupRuntime {
      * gzip, encryption and uploads run on IO outside it, so message inserts and receipts proceed during a large
      * backup (MSGR-11.29-ANDROID). Cancelling the calling coroutine (WorkManager stopping [BackupWorker]) is observed
      * at the next page or upload boundary: the run releases the store, deletes its temp file and ends as
-     * [BackupFailure.Cancelled] without uploading anything partial.
+     * [BackupFailure.Cancelled] without uploading anything partial. Nothing is checkpointed, so [BackupWorker] runs
+     * this under a dataSync foreground grant when the system allows one (MSGR-11.35-ANDROID): a backup longer than
+     * JobScheduler's execution window then finishes instead of being cut off on every attempt, while a stop for lost
+     * constraints or [turnOff] still cancels it at the next boundary.
      */
     // detekt InjectDispatcher: the archive build hops onto msgr.db's writer; the uploads run on IO. ReturnCount: no
     // stored key and no stored tier each mean backups are off.

@@ -535,4 +535,8 @@
          only "msgr", never who is calling. -->
     <string name="notification_channel_calls">Calls</string>
     <string name="notification_ongoing_call">Ongoing call</string>
+    <!-- The daily backup's foreground notification (MSGR-11.35-ANDROID): a silent "Backups" channel. Generic text only:
+         never a conversation, a contact, a count or a size. -->
+    <string name="notification_channel_backups">Backups</string>
+    <string name="notification_backing_up">Backing up your chats</string>
 </resources>

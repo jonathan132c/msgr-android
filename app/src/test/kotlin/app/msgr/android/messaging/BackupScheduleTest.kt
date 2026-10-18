@@ -1,5 +1,6 @@
 package app.msgr.android.messaging
 
+import app.msgr.core.backup.BackupFailure
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -29,5 +30,39 @@ class BackupScheduleTest {
     @Test
     fun `a last backup after now (clock moved back) is not overdue`() {
         assertFalse(BackupSchedule.isOverdue(now + 1, now), "a future last backup was overdue")
+    }
+
+    @Test
+    fun `an overdue backup with no failed attempt catches up`() {
+        assertTrue(BackupSchedule.shouldCatchUp(null, lastAttemptAt = null, now = now), "no attempt did not catch up")
+    }
+
+    @Test
+    fun `an overdue backup that failed within the retry window does not catch up`() {
+        val attempt = now - TimeUnit.HOURS.toMillis(BackupSchedule.RETRY_HOURS) + 1
+        val due = BackupSchedule.shouldCatchUp(null, attempt, now)
+        assertFalse(due, "a failed attempt ${now - attempt} ms old caught up again")
+    }
+
+    @Test
+    fun `an overdue backup whose failed attempt is past the retry window catches up`() {
+        val attempt = now - TimeUnit.HOURS.toMillis(BackupSchedule.RETRY_HOURS)
+        val due = BackupSchedule.shouldCatchUp(null, attempt, now)
+        assertTrue(due, "a failed attempt ${now - attempt} ms old did not catch up")
+    }
+
+    @Test
+    fun `only a lost network or a stopped run is retried, every other failure is terminal`() {
+        val retried = listOf(BackupFailure.NetworkUnavailable, BackupFailure.Cancelled)
+        val terminal = listOf(BackupFailure.TooLargeForTier, BackupFailure.NotFound, BackupFailure.Rejected(500))
+        retried.forEach { assertTrue(BackupSchedule.isRetried(it), "$it was not retried") }
+        terminal.forEach { assertFalse(BackupSchedule.isRetried(it), "$it was retried") }
+    }
+
+    @Test
+    fun `a recent backup does not catch up even with an old failed attempt`() {
+        val last = now - TimeUnit.HOURS.toMillis(1)
+        val attempt = now - TimeUnit.HOURS.toMillis(BackupSchedule.RETRY_HOURS * 2)
+        assertFalse(BackupSchedule.shouldCatchUp(last, attempt, now), "a backup an hour old caught up")
     }
 }

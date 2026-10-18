@@ -49,7 +49,8 @@ import java.util.concurrent.TimeUnit
  * MsgrHttp: turning backups on enqueues unique periodic work "msgr-backup" every 24 h on an unmetered network with the
  * battery not low; turning them off records DELETE /v1/backups, cancels the work and wipes the stored recovery key.
  * MSGR-11.35-ANDROID: the worker asks to run as a dataSync foreground service with generic text, and a refused
- * foreground start still runs the backup.
+ * foreground start still runs the backup, and a run that failed for good holds the foreground catch-up off for the
+ * retry window.
  */
 @RunWith(AndroidJUnit4::class)
 class BackupWorkTest {
@@ -218,6 +219,24 @@ class BackupWorkTest {
 
         assertFalse("a backup an hour old enqueued a catch-up", recent)
         assertNull("catch-up work: ${catchUpInfo()?.state}", catchUpInfo())
+    }
+
+    @Test
+    fun aFailedBackupIsNotRetriedOnEveryForegroundWithinTheRetryWindow() {
+        check(runBlocking { BackupRuntime.turnOn(targetContext(), key, BackupTier.Free) } is BackupResult.Success)
+        // The server has no upload-url route: the run builds and seals the archive, then fails terminally (404).
+        val failed = runBlocking { backupWorker(RecordingForegroundUpdater(refusal = null)).doWork() }
+        check(failed == ListenableWorker.Result.failure()) { "the backup run did not fail: $failed" }
+        val hourLater = System.currentTimeMillis() + TimeUnit.HOURS.toMillis(1)
+
+        val again = runBlocking { BackupCatchUp.catchUpIfOverdue(targetContext(), hourLater) }
+
+        assertFalse("a foreground an hour after a failed backup enqueued another full run", again)
+        assertNull("catch-up work after a failed backup: ${catchUpInfo()?.state}", catchUpInfo())
+
+        val dayLater = hourLater + TimeUnit.HOURS.toMillis(24)
+        val later = runBlocking { BackupCatchUp.catchUpIfOverdue(targetContext(), dayLater) }
+        assertTrue("a backup still overdue past the retry window enqueued no catch-up", later)
     }
 
     private fun authRegistrations(): Int = server.recorded.count { it.method == "PUT" && it.path == "/v1/backups/auth" }

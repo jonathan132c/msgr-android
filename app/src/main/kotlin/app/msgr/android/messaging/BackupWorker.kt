@@ -5,7 +5,6 @@ import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import app.msgr.android.log.MsgrLogger
-import app.msgr.core.backup.BackupFailure
 import app.msgr.core.backup.BackupResult
 
 /**
@@ -38,9 +37,9 @@ class BackupWorker(
                 BackupRuntime.runOnce(applicationContext)
             }
         // null: backups turned off meanwhile, or another run is already backing up.
-        return when (result) {
-            null, is BackupResult.Success -> Result.success()
-            BackupFailure.NetworkUnavailable, BackupFailure.Cancelled -> Result.retry()
+        return when {
+            result == null || result is BackupResult.Success -> Result.success()
+            BackupSchedule.isRetried(result) -> Result.retry()
             else -> Result.failure()
         }
     }

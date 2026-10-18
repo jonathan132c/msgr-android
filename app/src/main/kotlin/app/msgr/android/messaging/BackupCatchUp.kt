@@ -22,8 +22,9 @@ import kotlinx.coroutines.withContext
  * in the background, where the system refuses its foreground grant, so a backup longer than JobScheduler's window is
  * cut off on every daily attempt and last_backup_at stops moving. On every app foreground (ProcessLifecycleOwner), once
  * that is [BackupSchedule.isOverdue], a one-time [BackupWorker] is enqueued under the daily run's constraints while the
- * app is visible, so that run's foreground start is allowed and it outlives the window. Nothing happens while backups
- * are off; [BackupRuntime.turnOff] cancels a pending catch-up.
+ * app is visible, so that run's foreground start is allowed and it outlives the window. A run that failed for good
+ * holds the catch-up off for [BackupSchedule.RETRY_HOURS]. Nothing happens while backups are off;
+ * [BackupRuntime.turnOff] cancels a pending catch-up and clears the failed-attempt marker.
  */
 object BackupCatchUp {
     private const val TAG = "msgr.backup"
@@ -50,14 +51,16 @@ object BackupCatchUp {
 
     /**
      * Enqueues the unique catch-up work [BackupRuntime.CATCH_UP_WORK_NAME] (KEEP: at most one pending or running) when
-     * backups are on and the last successful backup is overdue at [now]. True when it was enqueued.
+     * backups are on, the last successful backup is overdue at [now] and no run failed for good within the retry
+     * window ([BackupSchedule.shouldCatchUp]). KEEP alone does not cover a FAILED catch-up, so without that window a
+     * failure that repeats on every run would re-run a full backup on every app open. True when it was enqueued.
      */
     internal suspend fun catchUpIfOverdue(
         context: Context,
         now: Long,
     ): Boolean {
         val app = context.applicationContext
-        val due = isOn(app) && BackupSchedule.isOverdue(lastBackupAt(app), now)
+        val due = isOn(app) && dueAt(app, now)
         if (due) {
             WorkManager
                 .getInstance(app)
@@ -90,8 +93,12 @@ object BackupCatchUp {
         return BackupTier.fromWire(db.privacy.privacy.first().backupTier) != null
     }
 
-    private suspend fun lastBackupAt(app: Context): Long? {
+    private suspend fun dueAt(
+        app: Context,
+        now: Long,
+    ): Boolean {
         val db = withContext(MsgrDb.dispatcher) { MsgrDb.get(app) }
-        return db.privacy.privacy.first().lastBackupAt
+        val privacy = db.privacy.privacy.first()
+        return BackupSchedule.shouldCatchUp(privacy.lastBackupAt, privacy.lastBackupAttemptAt, now)
     }
 }

@@ -172,7 +172,9 @@ object BackupRuntime {
     }
 
     /**
-     * One backup with the stored key at the stored tier, then last_backup_at; nothing to do while backups are off.
+     * One backup with the stored key at the stored tier, then last_backup_at; nothing to do while backups are off. A
+     * failure that is not retried ([BackupSchedule.isRetried]) records last_backup_attempt_at instead, which holds the
+     * foreground catch-up off for [BackupSchedule.RETRY_HOURS] (MSGR-11.35-ANDROID).
      *
      * The scan takes msgr.db's single writer one page at a time ([DbAccess]: one short runBlocking hop per page), and
      * gzip, encryption and uploads run on IO outside it, so message inserts and receipts proceed during a large
@@ -207,6 +209,8 @@ object BackupRuntime {
             db.privacy.setLastBackupAt(System.currentTimeMillis())
             MsgrLogger.info(TAG, "backup_done")
         } else {
+            // A failure WorkManager does not retry (MSGR-11.35-ANDROID): the catch-up waits out its retry window.
+            if (!BackupSchedule.isRetried(result)) db.privacy.setLastBackupAttemptAt(System.currentTimeMillis())
             MsgrLogger.warn(TAG, "backup_failed")
         }
         return result

@@ -203,6 +203,8 @@
     <string name="privacy_everyone">Everyone</string>
     <string name="privacy_read_receipts">Read receipts</string>
     <string name="privacy_typing_indicators">Typing indicators</string>
+    <!-- MSGR-3.11-ANDROID: off makes every new-message notification read only "New message". -->
+    <string name="privacy_notification_previews">Show message previews in notifications</string>
     <string name="privacy_default_timer">Default timer for new chats</string>
     <string name="privacy_app_lock">App lock</string>
     <string name="privacy_block_screenshots">Block screenshots</string>

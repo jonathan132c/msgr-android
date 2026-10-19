@@ -59,6 +59,10 @@ class PrivacyScreenTest {
                 calls += "typing:$on"
             }
 
+            override fun onNotificationPreviews(on: Boolean) {
+                calls += "previews:$on"
+            }
+
             override fun onAppLock(on: Boolean) {
                 calls += "applock:$on"
             }
@@ -101,6 +105,7 @@ class PrivacyScreenTest {
             "Who can find me by number",
             "Read receipts",
             "Typing indicators",
+            "Show message previews in notifications",
             "Default timer for new chats",
             "Blocked users",
             "App lock",
@@ -237,6 +242,50 @@ class PrivacyScreenTest {
         show(extras = PrivacyExtras(ready = false))
 
         compose.onNode(hasTestTag(PrivacyTags.DEFAULT_TIMER)).performScrollTo().assertIsNotEnabled().performClick()
+        compose.waitForIdle()
+
+        assertEquals("actions reported before load: $calls", emptyList<String>(), calls.toList())
+    }
+
+    /**
+     * MSGR-3.11-ANDROID: the notification-previews switch sits under Messages, reads on by default (the pre-setting
+     * behavior), is at least 44dp, and reports the flipped value; off renders off.
+     */
+    @Test
+    fun theNotificationPreviewsSwitchDefaultsOnAndReportsTheFlippedValue() {
+        show()
+
+        compose
+            .onNode(hasTestTag(PrivacyTags.NOTIFICATION_PREVIEWS) and hasText("Show message previews in notifications"))
+            .performScrollTo()
+            .assertHeightIsAtLeast(44.dp)
+            .assertIsOn()
+            .performClick()
+        compose.waitForIdle()
+
+        assertEquals("actions reported: $calls", listOf("previews:false"), calls.toList())
+    }
+
+    @Test
+    fun theNotificationPreviewsSwitchRendersOffAndReportsOn() {
+        show(state = PrivacySettings.DEFAULTS.copy(notificationPreviews = false))
+
+        compose.onNode(hasTestTag(PrivacyTags.NOTIFICATION_PREVIEWS)).performScrollTo().assertIsOff().performClick()
+        compose.waitForIdle()
+
+        assertEquals("actions reported: $calls", listOf("previews:true"), calls.toList())
+    }
+
+    /** MSGR-3.11-ANDROID: until msgr.db's settings have loaded, the previews switch is disabled so no tap is lost. */
+    @Test
+    fun theNotificationPreviewsSwitchIsDisabledUntilTheSettingsLoad() {
+        show(extras = PrivacyExtras(ready = false))
+
+        compose
+            .onNode(hasTestTag(PrivacyTags.NOTIFICATION_PREVIEWS))
+            .performScrollTo()
+            .assertIsNotEnabled()
+            .performClick()
         compose.waitForIdle()
 
         assertEquals("actions reported before load: $calls", emptyList<String>(), calls.toList())

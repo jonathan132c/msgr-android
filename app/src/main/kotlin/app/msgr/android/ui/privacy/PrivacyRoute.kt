@@ -114,6 +114,8 @@ fun PrivacyRoute(
 
             override fun onTypingIndicators(on: Boolean) = write(settings, scope) { setTypingIndicators(on) }
 
+            override fun onNotificationPreviews(on: Boolean) = write(settings, scope) { setNotificationPreviews(on) }
+
             override fun onBlockScreenshots(on: Boolean) = write(settings, scope) { setBlockScreenshots(on) }
 
             override fun onAlwaysRelayCalls(on: Boolean) = write(settings, scope) { setAlwaysRelayCalls(on) }

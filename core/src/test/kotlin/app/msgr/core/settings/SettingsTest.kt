@@ -178,6 +178,28 @@ class SettingsTest {
     }
 
     @Test
+    fun `notification previews default on, persist off through storage, and fall back to on when unparseable`() {
+        val storage = MapStorage()
+        val settings = Settings(storage)
+
+        val fresh = settings.notificationPreviews.now()
+        runBlocking { settings.setNotificationPreviews(false) }
+        val stored = storage.rows.value["notification_previews"]
+        val reopened = Settings(MapStorage(storage.rows.value))
+        val garbage = Settings(MapStorage(mapOf("notification_previews" to "off"))).privacy.now()
+
+        assertEquals(true, fresh, "notification_previews default (existing installs keep previews): $fresh")
+        assertEquals(true, PrivacySettings.DEFAULTS.notificationPreviews, "DEFAULTS ${PrivacySettings.DEFAULTS}")
+        assertEquals("false", stored, "stored rows ${storage.rows.value}")
+        assertEquals(false, settings.notificationPreviews.now(), "flow after off")
+        assertEquals(false, reopened.privacy.now().notificationPreviews, "a new Settings over the same rows")
+        assertEquals(true, garbage.notificationPreviews, "unparseable 'off' reads as the default: $garbage")
+
+        runBlocking { settings.setNotificationPreviews(true) }
+        assertEquals("true", storage.rows.value["notification_previews"], "after on: ${storage.rows.value}")
+    }
+
+    @Test
     fun `a negative default timer is refused`() {
         val settings = Settings(MapStorage())
         assertThrows<IllegalArgumentException> { runBlocking { settings.setDefaultTimerSeconds(-1) } }

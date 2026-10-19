@@ -121,3 +121,53 @@ fun seedConversationFixture(selfAci: String = SERVED_ACI): ConversationRow = run
     }
     conversation
 }
+
+/** How many rows [mixedHeightMessages] builds: over the 80 MSGR-3.12-ANDROID asks for, inside one MESSAGE_PAGE window. */
+const val MIXED_HEIGHT_COUNT = 84
+
+/**
+ * MSGR-3.12-ANDROID: [count] text rows, oldest first, alternating between Mara and this device ([selfAci]), whose
+ * heights genuinely differ — one-liners, two-line bodies, multi-paragraph bodies, and every fifth row quoting the one
+ * before it — so keyboard and composer resizing is exercised over an uneven list, not a ruler of equal rows. Ids are
+ * "h0".."h<count-1>"; each body starts "Row <i>", and every fourth row's body is exactly that.
+ */
+fun mixedHeightMessages(
+    conversationId: String,
+    selfAci: String,
+    count: Int = MIXED_HEIGHT_COUNT,
+): List<MessageRow> {
+    val start = ConversationFixture.at(8, 0)
+    val sender = { i: Int -> if (i % 2 == 0) ConversationFixture.MARA_ACI else selfAci }
+    return List(count) { i ->
+        MessageRow(
+            id = "h$i",
+            conversationId = conversationId,
+            senderAci = sender(i),
+            sentAt = start + i * 60_000L,
+            body = mixedHeightBody(i),
+            status = MessageStatus.Read,
+            quote = if (i % 5 == 4) Quote(start + (i - 1) * 60_000L, sender(i - 1), mixedHeightBody(i - 1)) else null,
+        )
+    }
+}
+
+private fun mixedHeightBody(i: Int): String = when (i % 4) {
+    0 -> "Row $i"
+    1 -> "Row $i: a reply long enough to wrap onto a second line of a phone-width bubble."
+    2 -> "Row $i: " + "a paragraph that keeps going well past the width of one line. ".repeat(4) + "\n\nA second paragraph."
+    else -> "Row $i, short again"
+}
+
+/**
+ * The fixture conversation holding [mixedHeightMessages] instead of the artboard's six, written through the DAOs
+ * like [seedConversationFixture] (already read, so opening it marks nothing and sends nothing).
+ */
+fun seedMixedHeightConversation(selfAci: String = SERVED_ACI): ConversationRow = runBlocking {
+    val conversation = ConversationFixture.conversation()
+    conversationDao().upsert(conversation)
+    withContext(MsgrDb.dispatcher) {
+        val messages = MsgrDb.get(targetContext()).messages
+        mixedHeightMessages(conversation.id, selfAci).forEach { messages.insertMessage(it, incoming = false) }
+    }
+    conversation
+}

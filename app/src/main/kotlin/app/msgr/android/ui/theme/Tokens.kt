@@ -301,6 +301,9 @@ object MsgrDimens {
     val composerControlCorner = 15.dp
     val composerFieldPadding = 14.dp
 
+    /** Above/below a multi-line draft (MSGR-3.12-ANDROID); one line still measures the 44dp control height. */
+    val composerFieldVerticalPadding = composerTopPadding
+
     /** The reply chip above the composer while quoting. */
     val replyChipPadding = 10.dp
 

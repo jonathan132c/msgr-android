@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -71,7 +72,8 @@ internal fun Composer(
                     bottom = MsgrDimens.composerBottomPadding,
                 ),
             horizontalArrangement = Arrangement.spacedBy(MsgrDimens.composerGap),
-            verticalAlignment = Alignment.CenterVertically,
+            // Bottom, not centre: as a draft grows (MSGR-3.12-ANDROID) the controls stay beside its last line.
+            verticalAlignment = Alignment.Bottom,
         ) {
             ComposerButton(
                 icon = ConversationIcons.plus,
@@ -215,7 +217,12 @@ private fun RecordingLabel(modifier: Modifier) {
     }
 }
 
-/** The 44dp "Message" field. The draft is never saved to the instance-state bundle: it is message text. */
+/**
+ * The "Message" field: 44dp for one line, growing with the draft up to [COMPOSER_MAX_LINES] lines and scrolling
+ * inside past that (MSGR-3.12-ANDROID — a single fixed-height line could not show a multi-line draft). The list
+ * above is anchored at its bottom, so the growth lifts the messages with it rather than covering them. The draft is
+ * never saved to the instance-state bundle: it is message text.
+ */
 @Composable
 private fun MessageField(
     text: String,
@@ -227,16 +234,20 @@ private fun MessageField(
         onValueChange = onChange,
         textStyle = MsgrTypography.body.copy(color = MsgrColors.text),
         cursorBrush = SolidColor(MsgrColors.accent),
-        singleLine = true,
+        minLines = 1,
+        maxLines = COMPOSER_MAX_LINES,
         modifier = modifier.testTag(ConversationTags.COMPOSER_FIELD),
         decorationBox = { field ->
             Box(
                 modifier =
                 Modifier
-                    .height(MsgrDimens.composerControlSize)
+                    .heightIn(min = MsgrDimens.composerControlSize)
                     .clip(RoundedCornerShape(MsgrDimens.composerControlCorner))
                     .background(MsgrColors.surface)
-                    .padding(horizontal = MsgrDimens.composerFieldPadding),
+                    .padding(
+                        horizontal = MsgrDimens.composerFieldPadding,
+                        vertical = MsgrDimens.composerFieldVerticalPadding,
+                    ),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 if (text.isEmpty()) {
@@ -294,6 +305,9 @@ private fun ReplyChip(
         )
     }
 }
+
+/** The tallest the "Message" field grows before it scrolls instead (MSGR-3.12-ANDROID: one to five lines). */
+private const val COMPOSER_MAX_LINES = 5
 
 /** "Editing message" and its cancel (MSGR-5.6-ANDROID); Send then saves the field as the message's new text. */
 @Composable

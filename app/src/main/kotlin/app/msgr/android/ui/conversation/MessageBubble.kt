@@ -3,7 +3,6 @@ package app.msgr.android.ui.conversation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +35,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -102,7 +102,8 @@ internal fun MessageItem(
         Modifier
             .fillMaxWidth()
             .testTag(ConversationTags.message(message.id))
-            .pointerInput(message.id) { detectTapGestures(onLongPress = { current.onMessageMenu(message) }) }
+            // Seen before a link or the retry tap inside the bubble can take the press (MSGR-5.10-ANDROID).
+            .pointerInput(message.id) { detectBubbleLongPress { current.onMessageMenu(message) } }
             .semantics {
                 customActions =
                     listOf(
@@ -244,7 +245,14 @@ private fun TextBubble(
     actions: ConversationActions,
 ) {
     val failed = outgoing && message.status == MessageStatus.Failed
-    val body = if (message.kind == MessageKind.Unsupported) MessageKind.UNSUPPORTED_TEXT else message.body.orEmpty()
+    // MSGR-5.10-ANDROID: a text's web links are tappable spans; the Unsupported placeholder is never linked. On the
+    // accent bubble the link takes the body's own ink, told apart by its underline.
+    val body =
+        if (message.kind == MessageKind.Unsupported) {
+            AnnotatedString(MessageKind.UNSUPPORTED_TEXT)
+        } else {
+            rememberLinkedBody(message.body.orEmpty(), if (outgoing) MsgrColors.onAccent else MsgrColors.accent)
+        }
     val bubble =
         Modifier
             .widthIn(max = MsgrDimens.bubbleMaxWidth)

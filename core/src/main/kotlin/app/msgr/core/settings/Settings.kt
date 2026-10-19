@@ -68,6 +68,12 @@ object SettingKeys {
      * foreground catch-up waits a retry window after it instead of re-running a full backup on every app open.
      */
     const val LAST_BACKUP_ATTEMPT_AT = "last_backup_attempt_at"
+
+    /**
+     * Whether a new-message notification may show the conversation title and the text decrypted on this device
+     * (MSGR-3.11-ANDROID); off means every notification reads only "New message". App lock still wins when on.
+     */
+    const val NOTIFICATION_PREVIEWS = "notification_previews"
 }
 
 /** Who sees this account's phone number in what the app shares; stored as the lowercase name. */
@@ -129,6 +135,8 @@ data class PrivacySettings(
     val lastBackupAt: Long? = null,
     /** When the last backup run failed for good (epoch ms), or null when none has since backups turned on. */
     val lastBackupAttemptAt: Long? = null,
+    /** Message previews in notifications (MSGR-3.11-ANDROID); on by default, which is the pre-setting behavior. */
+    val notificationPreviews: Boolean = true,
 ) {
     /** True while secure backups are on. */
     val backupsOn: Boolean get() = backupTier != null
@@ -138,7 +146,7 @@ data class PrivacySettings(
         /**
          * The MSGR-3.8-ANDROID defaults: app_lock off, block_screenshots off, read_receipts on, typing_indicators on,
          * default_timer_s 0, number_visibility nobody, find_by_number everyone, always_relay_calls off,
-         * registration_lock off, and (MSGR-3.9-ANDROID) no username.
+         * registration_lock off, (MSGR-3.9-ANDROID) no username, and (MSGR-3.11-ANDROID) notification_previews on.
          */
         val DEFAULTS = PrivacySettings()
 
@@ -160,6 +168,7 @@ data class PrivacySettings(
             backupTier = rows[SettingKeys.BACKUP_TIER]?.takeIf { it in BACKUP_TIERS },
             lastBackupAt = rows[SettingKeys.LAST_BACKUP_AT]?.toLongOrNull()?.takeIf { it > 0 },
             lastBackupAttemptAt = rows[SettingKeys.LAST_BACKUP_ATTEMPT_AT]?.toLongOrNull()?.takeIf { it > 0 },
+            notificationPreviews = rows.bool(SettingKeys.NOTIFICATION_PREVIEWS, DEFAULTS.notificationPreviews),
         )
 
         /** The stored backup tiers; anything else (including "") reads as off. */
@@ -221,6 +230,9 @@ class Settings(
     /** username, the local record of the confirmed username (default none). */
     val username: Flow<String?> = field { it.username }
 
+    /** notification_previews (default on, MSGR-3.11-ANDROID). */
+    val notificationPreviews: Flow<Boolean> = field { it.notificationPreviews }
+
     /** find_by_number_synced: the value the server last accepted, or null before the first sync (MSGR-2.8-ANDROID). */
     val findByNumberSynced: Flow<FindByNumber?> =
         storage.values.map { FindByNumber.fromStored(it[SettingKeys.FIND_BY_NUMBER_SYNCED]) }.distinctUntilChanged()
@@ -256,6 +268,9 @@ class Settings(
 
     /** Sets always_relay_calls. */
     suspend fun setAlwaysRelayCalls(on: Boolean) = storage.putBoolean(SettingKeys.ALWAYS_RELAY_CALLS, on)
+
+    /** Sets notification_previews (MSGR-3.11-ANDROID). */
+    suspend fun setNotificationPreviews(on: Boolean) = storage.putBoolean(SettingKeys.NOTIFICATION_PREVIEWS, on)
 
     /** Records the server's registration lock state after a successful PUT (true) or DELETE (false). */
     suspend fun setRegistrationLock(on: Boolean) = storage.putBoolean(SettingKeys.REGISTRATION_LOCK, on)

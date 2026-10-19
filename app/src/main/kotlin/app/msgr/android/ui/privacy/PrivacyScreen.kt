@@ -53,6 +53,9 @@ interface PrivacyActions {
     /** Typing indicators switched to [on]. */
     fun onTypingIndicators(on: Boolean)
 
+    /** Message previews in notifications switched to [on] (MSGR-3.11-ANDROID). */
+    fun onNotificationPreviews(on: Boolean)
+
     /** App lock switched to [on]; it only takes effect after a successful device authentication. */
     fun onAppLock(on: Boolean)
 
@@ -102,7 +105,8 @@ data class PrivacyExtras(
  * Username screen (MSGR-3.9-ANDROID) and shows the confirmed username or "None"; Blocked users (MSGR-5.6-ANDROID)
  * opens the list of blocked accounts; Default timer opens the Timer screen for new chats (MSGR-5.2-ANDROID); Secure
  * backups (MSGR-9.2-ANDROID) reads "On · last <date>" or "Off" and opens the Backups screen. Linked devices
- * (MSGR-7.2-ANDROID) reads "N of 5" and opens the Linked devices screen. The rows scroll; a notice is pinned below
+ * (MSGR-7.2-ANDROID) reads "N of 5" and opens the Linked devices screen. The notification-previews switch
+ * (MSGR-3.11-ANDROID) sits with the other message switches. The rows scroll; a notice is pinned below
  * them, outside the scroll, so it is always visible however far the rows are scrolled (MSGR-11.15-ANDROID).
  */
 @Composable
@@ -226,6 +230,14 @@ private fun MessagesSection(
         onCheckedChange = actions::onTypingIndicators,
         enabled = extras.ready,
         modifier = Modifier.testTag(PrivacyTags.TYPING_INDICATORS),
+    )
+    // MSGR-3.11-ANDROID: off makes every new-message notification read only "New message".
+    SwitchRow(
+        label = stringResource(R.string.privacy_notification_previews),
+        checked = state.notificationPreviews,
+        onCheckedChange = actions::onNotificationPreviews,
+        enabled = extras.ready,
+        modifier = Modifier.testTag(PrivacyTags.NOTIFICATION_PREVIEWS),
     )
     ValueRow(
         label = stringResource(R.string.privacy_default_timer),

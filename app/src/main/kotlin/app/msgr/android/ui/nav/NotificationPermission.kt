@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.navigation.NavHostController
 import app.msgr.android.notify.PendingOpen
+import kotlinx.coroutines.flow.first
 
 /** Whether this process already asked; the system itself stops showing the dialog after two refusals. */
 private object NotificationAsk {
@@ -47,8 +48,10 @@ internal fun RequestNotificationPermissionOnce() {
 @Composable
 internal fun NotificationEffects(navController: NavHostController) {
     val pendingOpen by PendingOpen.conversationId.collectAsState()
-    LaunchedEffect(pendingOpen) {
+    LaunchedEffect(navController, pendingOpen) {
         pendingOpen?.let { id ->
+            // Scaffold can compose this effect before its NavHost installs the graph.
+            navController.currentBackStackEntryFlow.first()
             navController.openConversation(id)
             PendingOpen.consume(id)
         }

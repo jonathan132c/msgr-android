@@ -135,7 +135,8 @@ class MessageLinksTest {
         val rlo = Char(0x202E)
         val spoof = "$rlo https://x.yz/?moc.elgoog.www//:sptth"
         assertEquals(emptyList<LinkSpan>(), MessageLinks.find(spoof), "RLO spoof")
-        val marks = (listOf(0x200E, 0x200F) + (0x202A..0x202E) + (0x2066..0x2069)).map { Char(it) }
+        // Every Unicode Bidi_Control character, ALM (U+061C) included.
+        val marks = (listOf(0x061C, 0x200E, 0x200F) + (0x202A..0x202E) + (0x2066..0x2069)).map { Char(it) }
         marks.forEach { mark ->
             val body = "see https://ex.ample/a ${mark}text"
             assertEquals(emptyList<LinkSpan>(), MessageLinks.find(body), "with U+%04X".format(mark.code))

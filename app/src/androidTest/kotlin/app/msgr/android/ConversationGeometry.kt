@@ -98,8 +98,8 @@ fun ComposeTestRule.captureReference(): Reference {
 }
 
 /**
- * After a resize settled ([label] names it): the reference is still fully visible, within [REFERENCE_TOLERANCE] of
- * where it was measured from the list's bottom edge, and the list did not jump to [newestId].
+ * After a resize settles, the same reference remains visible (fully when it fits at its original anchor), within
+ * [REFERENCE_TOLERANCE] of its original bottom-relative position, without jumping to [newestId].
  */
 fun ComposeTestRule.assertReferenceHeld(
     reference: Reference,
@@ -108,17 +108,30 @@ fun ComposeTestRule.assertReferenceHeld(
 ) {
     val list = requireSpan(ConversationTags.LIST, label)
     val row = requireSpan(ConversationTags.message(reference.id), "$label: reference ${reference.id}")
-    val drift = (list.bottom - row.bottom) - reference.fromListBottom
     val tolerance = with(density) { REFERENCE_TOLERANCE.toPx() }
+    assertReferenceGeometry(reference, row, list, tolerance, label)
+    assertEquals("$label: newest message $newestId fully visible (a forced jump)", false, messageFullyInList(newestId))
+}
+
+/** The assertions used by the real geometry adapter, also exercised with deterministic boundary cases. */
+internal fun assertReferenceGeometry(
+    reference: Reference,
+    row: Span,
+    list: Span,
+    tolerance: Float,
+    label: String,
+) {
+    val drift = (list.bottom - row.bottom) - reference.fromListBottom
     assertTrue(
         "$label: reference ${reference.id} drifted ${drift}px from its place above the list's bottom edge " +
             "(tolerance ${tolerance}px; row $row, list $list)",
         abs(drift) <= tolerance,
     )
-    // Fully visible whenever it can be: a row taller than the shrunken viewport can only stay partly in view.
-    val visible = if (row.height <= list.height) row.within(list) else row.top < list.bottom && row.bottom > list.top
+    // Keeping the original bottom offset can clip a row after a resize, even when its height alone fits.
+    // Require the whole row whenever it fits at that anchor; otherwise it must still intersect the viewport.
+    val fitsAtAnchor = reference.fromListBottom >= 0 && reference.fromListBottom + row.height <= list.height
+    val visible = if (fitsAtAnchor) row.within(list) else row.top < list.bottom && row.bottom > list.top
     assertTrue("$label: reference ${reference.id} not visible (row $row, list $list)", visible)
-    assertEquals("$label: newest message $newestId fully visible (a forced jump)", false, messageFullyInList(newestId))
 }
 
 /**

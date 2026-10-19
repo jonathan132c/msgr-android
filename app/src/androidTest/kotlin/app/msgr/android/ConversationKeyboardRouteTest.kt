@@ -211,6 +211,38 @@ class ConversationKeyboardRouteTest {
         }
     }
 
+    /** The window must deliver IME insets without also panning the conversation out of the physical screen. */
+    @Test
+    fun readingHistoryWithARealKeyboardKeepsTheConversationWithinTheWindow() {
+        seedMixedHeightConversation()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openConversation()
+            val resting = field("before any keyboard").bottom
+            compose.scrollListToNode(ConversationTags.LIST, hasText(MIXED_HISTORY_TEXT))
+            compose.waitForIdle()
+            scenario.showKeyboard(resting)
+            var decorTop = Int.MIN_VALUE
+            var screenOffset = Int.MIN_VALUE
+            var adjustment = Int.MIN_VALUE
+            scenario.onActivity {
+                val decor = it.window.decorView
+                val screen = IntArray(2).also(decor::getLocationOnScreen)
+                val window = IntArray(2).also(decor::getLocationInWindow)
+                decorTop = screen[1]
+                screenOffset = screen[1] - window[1]
+                adjustment = it.window.attributes.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST
+            }
+            // The deprecated SDK flag still defines the manifest's adjustResize contract.
+            @Suppress("DEPRECATION")
+            val resizeMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            assertEquals("explicit IME resize mode", resizeMode, adjustment)
+            assertEquals("fullscreen window shifted after keyboard", 0, decorTop)
+            val root = compose.requireSpan(ConversationTags.ROOT, "physical window")
+            assertEquals("conversation above physical screen", true, root.top + screenOffset >= 0)
+            assertEquals("conversation below keyboard", true, root.bottom + screenOffset <= scenario.obstruction().top)
+        }
+    }
+
     /**
      * Emulator images report a hardware keyboard (the host's), and Android then keeps the soft keyboard down. For the
      * test's duration the device shows it anyway — the system setting "Show virtual keyboard" — and puts the setting

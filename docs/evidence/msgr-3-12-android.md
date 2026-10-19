@@ -108,3 +108,42 @@ unchanged hook bytes with a different Python bytecode invalidation mode changed 
 `__pycache__/` to the repository ignore rules made both timestamp and checked-hash cache regeneration leave
 the source fingerprint unchanged. The installed hook bytes were preserved. This derived-artifact issue is
 separate from the keyboard fixture failure above.
+
+
+## Compact-viewport CI follow-up
+
+PR 46 CI run `39320115916`, at feature commit `4176a2703c9dc6b65c096db62880510df2233317`, passed build/checks
+but failed two of 297 instrumented tests (zero skips). Its emulator boot log reported 320x640 pixels at 160 dpi,
+with the default API 35 x86_64 image; the earlier local managed-device run used 1080x2400 at 420 dpi.
+
+The real-keyboard history case failed after adding the reply bar. A controlled local approximation used the same
+320x640/160 override on the owned API 35 Google arm64 managed device. It reproduced reference visibility failure at
+the earlier first-keyboard transition. Exact CI guest/image parity is not claimed. Captured decor positions were
+(0, -235) in both window and screen coordinates; the activity's adjustment mode was unspecified, and the IME inset
+was 283px. Compose already applied IME padding, so the additional upward window movement hid the conversation.
+
+A separate native assertion of unshifted window/root bounds failed before the change (expected y=0, actual -235).
+Setting MainActivity's manifest `windowSoftInputMode` to `adjustResize` made that same window assertion pass; decor
+returned to (0, 0), the reported adjustment mode became resize, and the conversation stayed above the keyboard.
+The permanent route test also checks the actual adjustment flag, so removing the manifest setting cannot silently
+pass on a larger screen where panning happens not to reproduce.
+
+The original history assertion then exposed a separate test overconstraint. Its unchanged reference had height
+100px and an original bottom offset of 116px; the shrunken list was 177px high. Preserving that offset necessarily
+clips part of the row (216px cannot fit in 177px). AC1 still requires the newest bubble fully visible. AC2 requires
+the same history reference visible within 8dp, without jumping to newest; it does not require that whole row visible
+when it cannot fit at its original anchor. The helper now requires the whole row whenever it fits at that anchor,
+and positive visible intersection otherwise. Reference selection/ID, the 8dp limit, no-jump check and timing stay
+unchanged. An entirely hidden reference still fails.
+
+Four deterministic cases call the actual geometry assertion: the captured partial-row layout, avoidable clipping,
+a wholly hidden reference, and drift beyond 8dp despite partial visibility. Restoring the old height-only condition
+made exactly the captured-layout case fail (three passed, one failed); the corrected helper passed all four.
+All three real-keyboard route cases plus these four checks then passed under the compact override: seven tests,
+zero failures/errors/skips. Temporary overrides were restored and verified after every run, including failures.
+The temporary display rule, permits and failure tracing are excluded from the shipping test source.
+
+The separate CI timeout in the existing view-once recreation test occurred while awaiting the initial photo row,
+before recreation. One unchanged compact-viewport run passed before the manifest experiment. That failure remains
+unreproduced and is not attributed to this correction or labeled a flake. The original test source is unchanged.
+The complete final-source gate and subsequent exact-head CI are recorded separately in the PR and lane journal.

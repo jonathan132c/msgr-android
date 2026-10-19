@@ -29,14 +29,22 @@ import app.msgr.android.ui.theme.MsgrTypography
 /** msgr.db's settings are still being read: a spinner, announced, in place of the steps. */
 @Composable
 internal fun LoadingStep() {
-    val description = stringResource(R.string.backups_loading)
+    LoadingSpinner(description = stringResource(R.string.backups_loading), tag = BackupsTags.LOADING)
+}
+
+/**
+ * The one full-width, announced accent spinner shown while a screen's first read runs (MSGR-11.34-ANDROID).
+ * Backups' [LoadingStep] and Linked devices' `Loading` share it so the two cannot drift apart.
+ */
+@Composable
+internal fun LoadingSpinner(description: String, tag: String) {
     Box(
         modifier =
         Modifier
             .fillMaxWidth()
             .padding(vertical = MsgrDimens.rowCaptionVerticalPadding)
             .semantics { contentDescription = description }
-            .testTag(BackupsTags.LOADING),
+            .testTag(tag),
         contentAlignment = Alignment.Center,
     ) {
         CircularProgressIndicator(color = MsgrColors.accent)

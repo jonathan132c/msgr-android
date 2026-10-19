@@ -8,3 +8,6 @@ local.properties
 # The real Firebase config (MSGR-3.7-ANDROID) is a secret written by CI or a developer; a build without it copies
 # config/firebase/google-services.placeholder.json here (app/build.gradle.kts), so this path is never committed.
 app/google-services.json
+
+# Python hook bytecode is generated, never a source input.
+__pycache__/

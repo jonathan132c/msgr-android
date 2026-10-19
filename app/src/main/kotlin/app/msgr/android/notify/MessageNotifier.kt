@@ -22,7 +22,8 @@ import kotlinx.coroutines.withContext
 /**
  * New-message notifications (MSGR-3.7-ANDROID) on the "Messages" channel: while the app is not in the foreground, a
  * received text shows the conversation's title and the body decrypted on this device — or only "New message" when
- * the app-lock setting is on (read from msgr.db, since an FCM-started process has no UI state). The lock-screen
+ * the app-lock setting is on, when the notification_previews setting is off (MSGR-3.11-ANDROID), or when the message
+ * has no text (both settings read from msgr.db, since an FCM-started process has no UI state). The lock-screen
  * (public) version is always the generic one. Tapping opens the conversation. Nothing here is logged.
  */
 object MessageNotifier {
@@ -55,12 +56,14 @@ object MessageNotifier {
         val row = withContext(MsgrDb.dispatcher) { runtime.dao.message(id) } ?: return
         if (!NotificationGate.notifies(row, runtime.selfAci)) return
         val title = withContext(MsgrDb.dispatcher) { runtime.conversations.conversationNow(row.conversationId)?.title }
-        val appLock = runtime.db.privacy.appLock.first()
+        // One snapshot of msgr.db's settings: an FCM-started process has no UI state to ask (MSGR-3.11-ANDROID).
+        val privacy = runtime.db.privacy.privacy.first()
         val notice =
             IncomingNotice.noticeFor(
-                appLock = appLock,
+                appLock = privacy.appLock,
+                previews = privacy.notificationPreviews,
                 senderTitle = title ?: context.getString(R.string.notification_generic_title),
-                body = row.body.orEmpty(),
+                body = row.body,
             )
         post(context, row.conversationId, notice)
     }
@@ -96,11 +99,12 @@ object MessageNotifier {
             builder(context, conversationId)
                 .setContentTitle(context.getString(R.string.notification_generic_title))
                 .setContentText(context.getString(R.string.notification_new_message))
+        // The public (lock-screen) version is built before the branch, so it is the generic one in every case.
+        val lockScreen = generic.build()
+        // The Detailed branch is the ONLY place a conversation title or any message text is set (MSGR-3.11-ANDROID).
         val shown =
             when (notice) {
-                IncomingNotice.Generic -> builder(context, conversationId)
-                    .setContentTitle(context.getString(R.string.notification_generic_title))
-                    .setContentText(context.getString(R.string.notification_new_message))
+                IncomingNotice.Generic -> generic
                 is IncomingNotice.Detailed -> builder(context, conversationId)
                     .setContentTitle(notice.title)
                     .setContentText(notice.text)
@@ -109,7 +113,7 @@ object MessageNotifier {
         val notification =
             shown
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-                .setPublicVersion(generic.build())
+                .setPublicVersion(lockScreen)
                 .build()
         // One notification per conversation: a newer message replaces the older one.
         manager.notify(conversationId, NOTIFICATION_ID, notification)

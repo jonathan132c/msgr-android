@@ -9,6 +9,9 @@ object PrivacyTags {
     const val FIND_BY_NUMBER = "privacy.row.find_by_number"
     const val READ_RECEIPTS = "privacy.row.read_receipts"
     const val TYPING_INDICATORS = "privacy.row.typing_indicators"
+
+    /** The message-previews-in-notifications switch (MSGR-3.11-ANDROID). */
+    const val NOTIFICATION_PREVIEWS = "privacy.row.notification_previews"
     const val DEFAULT_TIMER = "privacy.row.default_timer"
     const val APP_LOCK = "privacy.row.app_lock"
     const val BLOCK_SCREENSHOTS = "privacy.row.block_screenshots"

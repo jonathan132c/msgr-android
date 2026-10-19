@@ -31,8 +31,20 @@ object MessageLinks {
     /** Trimmed off a link's end: they close the sentence, not the URL. */
     private const val TRAILING = ".,!?;:…'’”"
 
-    /** Every link in [body], in order. */
+    /**
+     * Bidi format characters (LRM/RLM, the embeddings and overrides U+202A-202E, the isolates U+2066-2069). Around a
+     * link they reorder how it is DRAWN, so the screen could read one host while the span opens another; a body
+     * carrying any of them has no links at all.
+     */
+    private val BIDI_CONTROLS: Set<Char> =
+        (listOf(0x200E, 0x200F) + (0x202A..0x202E) + (0x2066..0x2069)).map { Char(it) }.toSet()
+
+    /** What trimming may drop from a link's end: sentence punctuation and closing brackets. */
+    private const val TRIMMABLE = "$TRAILING)]"
+
+    /** Every link in [body], in order. Linear in the body's length: a received message is parsed on the UI thread. */
     fun find(body: String): List<LinkSpan> {
+        if (body.any { it in BIDI_CONTROLS }) return emptyList()
         val spans = mutableListOf<LinkSpan>()
         var index = 0
         while (index < body.length) {
@@ -55,6 +67,17 @@ object MessageLinks {
     fun isOpenable(url: String): Boolean {
         val only = find(url).singleOrNull() ?: return false
         return only.start == 0 && only.end == url.length
+    }
+
+    /**
+     * What to hand the system browser for [url]: null unless [isOpenable], else [url] with ONLY its scheme lowercased.
+     * Android matches intent-filter schemes case-sensitively, so a typed `HTTPS://` would miss every browser (and reach
+     * an app registering the case variant); host, path, query and fragment stay byte for byte.
+     */
+    fun openTarget(url: String): String? {
+        if (!isOpenable(url)) return null
+        val scheme = SCHEMES.first { url.startsWith(it, ignoreCase = true) }
+        return scheme + url.substring(scheme.length)
     }
 
     /** The index of the next `http(s)://` at a link boundary from [from], or null. */
@@ -96,48 +119,45 @@ object MessageLinks {
             } else {
                 hostEnd
             }
-        val end = trimEnd(body, start, skip(body, authorityEnd, ::isUrlChar))
-        // Anything but a path, query or fragment straight after the host (userinfo's "@", "_", a stray ":") is not a
-        // link: the text would show one host and open another.
-        if (end > authorityEnd && body[authorityEnd] !in "/?#") return null
+        // Scheme, host and port hold no bracket, so whatever follows the authority keeps the link only when it is a
+        // real path, query or fragment. Decide that BEFORE scanning the rest of the run: a run of trimmable characters
+        // (punctuation, closers) that ends the URL text is dropped whole; anything else must start with "/", "?" or
+        // "#". Anything else straight after the host (userinfo's "@", "_", a stray ":") is not a link: the text would
+        // show one host and open another. Refusing here costs only the trimmable run, never the whole URL-char run,
+        // so a body of repeated rejected candidates stays linear.
+        val tail = skip(body, authorityEnd) { it in TRIMMABLE }
+        val onlyTrimmable = tail == body.length || !isUrlChar(body[tail])
+        // With a real tail the whole host survives trimming, so its last character is checked before the scan too.
+        if (!onlyTrimmable && (body[authorityEnd] !in "/?#" || !body[hostEnd - 1].isLetterOrDigit())) return null
+        val end = trimEnd(body, start, if (onlyTrimmable) tail else skip(body, tail, ::isUrlChar))
         // Trimming may have eaten into the host ("https://ex.ample." loses the dot); a host must survive it.
         if (end <= hostStart || !body[minOf(end, hostEnd) - 1].isLetterOrDigit()) return null
         return LinkSpan(start, end, body.substring(start, end))
     }
 
-    /** [end] moved back past trailing punctuation and closing brackets the link does not open. */
+    /**
+     * [end] moved back past trailing punctuation and closing brackets the link does not open. The bracket balance is
+     * counted once and updated per dropped character, so trimming is linear however many closers trail the link.
+     */
     private fun trimEnd(
         body: String,
         start: Int,
         end: Int,
     ): Int {
+        val span = start until end
+        // Opens minus closes inside the candidate; negative means a trailing closer has no opener.
+        var parens = span.count { body[it] == '(' } - span.count { body[it] == ')' }
+        var squares = span.count { body[it] == '[' } - span.count { body[it] == ']' }
         var stop = end
         while (stop > start) {
             val last = body[stop - 1]
-            val unbalanced =
-                (last == ')' && unbalancedClose(body, start, stop, '(', ')')) ||
-                    (last == ']' && unbalancedClose(body, start, stop, '[', ']'))
-            if (last in TRAILING || unbalanced) stop-- else break
+            val unbalanced = (last == ')' && parens < 0) || (last == ']' && squares < 0)
+            if (last !in TRAILING && !unbalanced) break
+            stop--
+            if (last == ')') parens++
+            if (last == ']') squares++
         }
         return stop
-    }
-
-    private fun unbalancedClose(
-        body: String,
-        start: Int,
-        end: Int,
-        open: Char,
-        close: Char,
-    ): Boolean {
-        var opens = 0
-        var closes = 0
-        for (i in start until end) {
-            when (body[i]) {
-                open -> opens++
-                close -> closes++
-            }
-        }
-        return closes > opens
     }
 
     /** The first index from [from] whose character is not [accept]ed (or the body's length). */

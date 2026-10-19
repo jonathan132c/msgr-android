@@ -56,6 +56,15 @@ class LinkedBodyTest {
     }
 
     @Test
+    fun `an upper or mixed case scheme reaches the handler lowercased, the rest untouched`() {
+        // Android matches intent-filter schemes case-sensitively: "HTTPS" would miss every browser.
+        openMessageLink(recorder, LinkAnnotation.Url("HTTPS://Ok.Example/A?B=1#C"))
+        openMessageLink(recorder, LinkAnnotation.Url("HtTp://ok.example"))
+
+        assertEquals(listOf("https://Ok.Example/A?B=1#C", "http://ok.example"), opened, "opened")
+    }
+
+    @Test
     fun `a handler that cannot open the link does not crash the tap`() {
         val noBrowser =
             object : UriHandler {

@@ -61,15 +61,17 @@ internal fun linkedBody(
  * Opens a tapped message link. The destination is checked again HERE, at the one outward call, so only a whole
  * http(s) link ever reaches [uriHandler] whatever built the annotation; anything else does nothing. A device with no
  * browser makes the handler throw, which must not crash the conversation. Never logs the URL: it is message content.
+ * The handler gets the scheme lowercased ([MessageLinks.openTarget]): Android matches intent-filter schemes
+ * case-sensitively, so a typed `HTTPS://` would otherwise miss every browser. The shown and stored body are unchanged.
  */
 internal fun openMessageLink(
     uriHandler: UriHandler,
     link: LinkAnnotation,
 ) {
     val url = (link as? LinkAnnotation.Url)?.url ?: return
-    if (!MessageLinks.isOpenable(url)) return
+    val target = MessageLinks.openTarget(url) ?: return
     try {
-        uriHandler.openUri(url)
+        uriHandler.openUri(target)
     } catch (_: IllegalArgumentException) {
         // AndroidUriHandler's "nothing can open this": the tap simply does nothing.
     } catch (_: ActivityNotFoundException) {

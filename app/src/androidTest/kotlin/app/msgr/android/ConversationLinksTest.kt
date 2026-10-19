@@ -175,10 +175,12 @@ class ConversationLinksTest {
         show(listOf(row("in", inBody, outgoing = false), row("out", outBody, outgoing = true)))
         assertEquals("nothing opened by rendering", emptyList<String>(), opened)
 
+        // The browser gets the scheme lowercased (Android matches intent schemes case-sensitively); nothing else changes.
+        val expected = mapOf("HTTPS://über.example/vier?k=v#f" to "https://über.example/vier?k=v#f")
         (inUrls.map { "in" to it } + outUrls.map { "out" to it }).forEach { (id, url) ->
             opened.clear()
             tap(id, if (id == "in") inBody else outBody, url)
-            assertEquals("opened after tapping $url in $id", listOf(url), opened)
+            assertEquals("opened after tapping $url in $id", listOf(expected[url] ?: url), opened)
         }
         assertEquals("no menu from link taps", emptyList<String>(), menus)
     }

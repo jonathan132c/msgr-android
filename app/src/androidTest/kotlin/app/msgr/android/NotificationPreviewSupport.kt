@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.service.notification.StatusBarNotification
 import app.msgr.android.db.MsgrDb
+import app.msgr.android.messaging.LiveDelivery
 import app.msgr.android.net.MsgrHttp
 import app.msgr.core.content.Content
 import app.msgr.core.content.ContentCodec
@@ -18,6 +19,9 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.rules.ExternalResource
 import org.signal.libsignal.protocol.IdentityKeyPair
 import org.signal.libsignal.protocol.SessionBuilder
@@ -39,8 +43,10 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * A TLS MockWebServer standing in for the relay's mailbox (MSGR-3.11-ANDROID): GET /v1/messages serves every queued
- * envelope (ciphertext only) and DELETE /v1/messages/{guid} acknowledges one. [served] records every response body the
- * relay sent, so a test can prove no plaintext ever crossed it. Everything else is a 404.
+ * envelope (ciphertext only) and DELETE /v1/messages/{guid} acknowledges one. Everything else is a 404. [served]
+ * records every response body the relay sent, and [received] every request the app sent it — two independent
+ * records, so a test can prove no plaintext crossed the relay in either direction. [served] alone cannot: it holds
+ * only bodies this server built from its own queued ciphertext (MSGR-11.39-ANDROID).
  */
 class MailboxServer : ExternalResource() {
     private val server = MockWebServer()
@@ -48,6 +54,22 @@ class MailboxServer : ExternalResource() {
 
     /** Every body the relay served, in order. */
     val served = CopyOnWriteArrayList<String>()
+
+    /**
+     * Every request the relay received, in order, 404s included: "METHOD path", then each header, then the body —
+     * everything the app put on the wire to it.
+     */
+    val received = CopyOnWriteArrayList<String>()
+
+    /** Waits, bounded, until a request matching [predicate] has been received (never a fixed sleep); true if so. */
+    fun awaitReceived(predicate: (String) -> Boolean): Boolean {
+        val deadline = System.currentTimeMillis() + ASYNC_TIMEOUT_MS
+        while (System.currentTimeMillis() < deadline) {
+            if (received.any(predicate)) return true
+            Thread.sleep(REQUEST_POLL_MS)
+        }
+        return received.any(predicate)
+    }
 
     /** Queues one delivered envelope (guid, JSON item) for the next GET /v1/messages. */
     fun enqueue(
@@ -65,6 +87,9 @@ class MailboxServer : ExternalResource() {
             object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val path = request.path.orEmpty()
+                    // Recorded before routing, so traffic the relay has no route for is checked too. The body is a
+                    // one-shot buffer: read a copy here, the only place it is still available.
+                    received += "${request.method} $path\n${request.headers}\n${request.body.clone().readUtf8()}"
                     return when {
                         request.method == "GET" && path == "/v1/messages" -> {
                             val body = """{"messages":[${pending.joinToString(",") { it.second }}],"more":false}"""
@@ -159,18 +184,78 @@ private fun deviceBundle(): PreKeyBundle = runBlocking {
 /** The process-wide msgr.db, opened on its single-writer dispatcher like production. */
 suspend fun msgrDb(): MsgrDb = withContext(MsgrDb.dispatcher) { MsgrDb.get(targetContext()) }
 
-/** The posted notification tagged [tag] (one per conversation), waiting on the shade itself — bounded, never a sleep. */
+/**
+ * The posted notification tagged [tag] (one per conversation) once it satisfies [until], waiting on the shade itself —
+ * bounded, never a sleep. The failure names what the shade last showed.
+ */
 fun awaitNotification(
     context: Context,
     tag: String,
+    until: (Notification) -> Boolean = { true },
 ): StatusBarNotification {
     val manager = context.getSystemService(NotificationManager::class.java)
     val deadline = System.currentTimeMillis() + ASYNC_TIMEOUT_MS
+    var last: StatusBarNotification? = null
     while (System.currentTimeMillis() < deadline) {
-        manager.activeNotifications.firstOrNull { it.tag == tag }?.let { return it }
+        last = manager.activeNotifications.firstOrNull { it.tag == tag }
+        last?.takeIf { until(it.notification) }?.let { return it }
         Thread.sleep(NOTIFICATION_POLL_MS)
     }
-    error("no notification for conversation within $ASYNC_TIMEOUT_MS ms")
+    error("no matching notification for conversation within $ASYNC_TIMEOUT_MS ms; last: ${last?.notification?.allText()}")
+}
+
+/**
+ * Serves one ciphertext envelope from a new peer and drains as an FCM wake does; the posted notification and the
+ * (id, title) of the conversation the decrypted message created.
+ */
+fun MailboxServer.deliver(
+    context: Context,
+    body: String,
+): Pair<StatusBarNotification, Pair<String, String?>> {
+    val peer = Peer()
+    val (guid, json) = peer.envelope(body)
+    enqueue(guid, json)
+    val result = runBlocking { LiveDelivery.drain(context, System.currentTimeMillis() + WAKE_BUDGET_MS) }
+    assertNotNull("the drain did not run (no runtime?)", result)
+    val conversation = conversationOf(peer)
+    return awaitNotification(context, conversation.first) to conversation
+}
+
+/** The id and title of [peer]'s conversation, which the decrypted message created. */
+fun conversationOf(peer: Peer): Pair<String, String?> = runBlocking {
+    val db = msgrDb()
+    val row = withContext(MsgrDb.dispatcher) { db.messages.findDirectConversation(peer.aci) }
+    checkNotNull(row) { "the message was not decrypted and stored" }.id to row.title
+}
+
+/** Only "New message" under the generic title, the body in no field, and a generic lock-screen version. */
+fun assertGenericEverywhere(
+    notification: Notification,
+    body: String,
+) {
+    val context = targetContext()
+    val genericTitle = context.getString(R.string.notification_generic_title)
+    val newMessage = context.getString(R.string.notification_new_message)
+    assertEquals("title", genericTitle, notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+    assertEquals("text", newMessage, notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+    assertFalse("body in a private/expanded field", notification.allText().any { body in it })
+    assertGenericPublicVersion(notification, body)
+}
+
+/** The notification is VISIBILITY_PRIVATE and its lock-screen (public) version is generic. */
+fun assertGenericPublicVersion(
+    notification: Notification,
+    body: String,
+) {
+    val context = targetContext()
+    val genericTitle = context.getString(R.string.notification_generic_title)
+    val newMessage = context.getString(R.string.notification_new_message)
+    assertEquals("visibility", Notification.VISIBILITY_PRIVATE, notification.visibility)
+    val lockScreen = checkNotNull(notification.publicVersion) { "no public version" }
+    val extras = lockScreen.extras
+    assertEquals("public title", genericTitle, extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+    assertEquals("public text", newMessage, extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+    assertFalse("body in the public version", lockScreen.allText().any { body in it })
 }
 
 /**
@@ -198,3 +283,7 @@ fun Notification.allText(): List<String> {
 private const val BUNDLE_KEY_ID_BASE = 90_000
 private const val SEEDED_REGISTRATION_ID = 4242
 private const val NOTIFICATION_POLL_MS = 50L
+private const val REQUEST_POLL_MS = 20L
+
+/** MsgrMessagingService's budget for one wake's drain. */
+private const val WAKE_BUDGET_MS = 9_000L

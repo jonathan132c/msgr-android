@@ -15,7 +15,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleCallback
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
-import app.msgr.android.db.MsgrDb
 import app.msgr.android.messaging.LiveDelivery
 import app.msgr.android.notify.MessageNotifier
 import app.msgr.android.notify.PendingOpen
@@ -23,11 +22,9 @@ import app.msgr.android.push.MsgrMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -44,7 +41,8 @@ import java.util.concurrent.TimeUnit
  * this device, and MessageNotifier posts — read back from the system's own shade. Previews on shows the decrypted text;
  * previews off, app lock, and a message with no text all show only "New message" in every field, including the
  * lock-screen public version; the setting survives a reopened msgr.db; a tap still opens the conversation; and the
- * relay never carried the plaintext.
+ * relay never carried the plaintext. Turning previews off redacts what is already in the shade: NotificationRedactionTest
+ * (MSGR-11.39-ANDROID), kept apart because its compose rule would run MainActivity's effects under the test clock here.
  */
 @RunWith(AndroidJUnit4::class)
 class NotificationPreviewTest {
@@ -192,49 +190,27 @@ class NotificationPreviewTest {
         assertNoPlaintextOnTheRelay(body)
     }
 
-    /** Serves one ciphertext envelope from a new peer, drains as an FCM wake does; the posted notification + chat. */
-    private fun deliver(body: String): Pair<StatusBarNotification, Pair<String, String?>> {
-        val peer = Peer()
-        val (guid, json) = peer.envelope(body)
-        mailbox.enqueue(guid, json)
-        val result = runBlocking { LiveDelivery.drain(context, System.currentTimeMillis() + WAKE_BUDGET_MS) }
-        assertNotNull("the drain did not run (no runtime?)", result)
-        val conversation = conversationOf(peer)
-        return awaitNotification(context, conversation.first) to conversation
-    }
+    private fun deliver(body: String): Pair<StatusBarNotification, Pair<String, String?>> = mailbox.deliver(context, body)
 
-    /** The id and title of [peer]'s conversation, which the decrypted message created. */
-    private fun conversationOf(peer: Peer): Pair<String, String?> = runBlocking {
-        val db = msgrDb()
-        val row = withContext(MsgrDb.dispatcher) { db.messages.findDirectConversation(peer.aci) }
-        checkNotNull(row) { "the message was not decrypted and stored" }.id to row.title
-    }
-
-    private fun assertGenericEverywhere(
-        notification: Notification,
-        body: String,
-    ) {
-        assertEquals("title", genericTitle, notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
-        assertEquals("text", newMessage, notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
-        assertFalse("body in a private/expanded field", notification.allText().any { body in it })
-        assertGenericPublicVersion(notification, body)
-    }
-
-    private fun assertGenericPublicVersion(
-        notification: Notification,
-        body: String,
-    ) {
-        assertEquals("visibility", Notification.VISIBILITY_PRIVATE, notification.visibility)
-        val lockScreen = checkNotNull(notification.publicVersion) { "no public version" }
-        val extras = lockScreen.extras
-        assertEquals("public title", genericTitle, extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
-        assertEquals("public text", newMessage, extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
-        assertFalse("body in the public version", lockScreen.allText().any { body in it })
-    }
-
+    /**
+     * No plaintext crossed the relay in either direction. [MailboxServer.served] holds only bodies the stand-in built
+     * from its own queued ciphertext, so on its own this could never fail (MSGR-11.39-ANDROID); [MailboxServer.received]
+     * is what the app actually sent — first pinned non-vacuous (the drain's fetch and its ack were observed), then
+     * searched for the body.
+     */
     private fun assertNoPlaintextOnTheRelay(body: String) {
         assertTrue("the relay served nothing", mailbox.served.isNotEmpty())
         assertFalse("plaintext crossed the relay", mailbox.served.any { body in it })
+        assertTrue(
+            "the relay received no mailbox fetch: ${mailbox.received}",
+            mailbox.awaitReceived { it.startsWith("GET /v1/messages") },
+        )
+        assertTrue(
+            "the relay received no ack: ${mailbox.received}",
+            mailbox.awaitReceived { it.startsWith("DELETE /v1/messages/") },
+        )
+        val leaked = mailbox.received.filter { body in it }
+        assertTrue("plaintext sent to the relay: $leaked", leaked.isEmpty())
     }
 
     /** Gives a directly constructed service the app's context, as the system does before onMessageReceived. */
@@ -278,9 +254,4 @@ class NotificationPreviewTest {
     }
 
     private fun uniqueBody(): String = "preview-${UUID.randomUUID()}"
-
-    private companion object {
-        /** MsgrMessagingService's budget for one wake's drain. */
-        const val WAKE_BUDGET_MS = 9_000L
-    }
 }

@@ -32,12 +32,12 @@ object MessageLinks {
     private const val TRAILING = ".,!?;:…'’”"
 
     /**
-     * Bidi format characters (LRM/RLM, the embeddings and overrides U+202A-202E, the isolates U+2066-2069). Around a
-     * link they reorder how it is DRAWN, so the screen could read one host while the span opens another; a body
-     * carrying any of them has no links at all.
+     * Bidi format characters (ALM U+061C, LRM/RLM, the embeddings and overrides U+202A-202E, the isolates
+     * U+2066-2069) — exactly Unicode's Bidi_Control property. Around a link they reorder how it is DRAWN, so the
+     * screen could read one host while the span opens another; a body carrying any of them has no links at all.
      */
     private val BIDI_CONTROLS: Set<Char> =
-        (listOf(0x200E, 0x200F) + (0x202A..0x202E) + (0x2066..0x2069)).map { Char(it) }.toSet()
+        (listOf(0x061C, 0x200E, 0x200F) + (0x202A..0x202E) + (0x2066..0x2069)).map { Char(it) }.toSet()
 
     /** What trimming may drop from a link's end: sentence punctuation and closing brackets. */
     private const val TRIMMABLE = "$TRAILING)]"

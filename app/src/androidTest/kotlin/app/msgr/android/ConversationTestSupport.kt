@@ -98,16 +98,8 @@ object ConversationFixture {
     )
 }
 
-/** A view-once JPEG pointer for screen tests; its key material is filler, never opened. */
-fun viewOncePointer(id: String): AttachmentPointer = AttachmentPointer(
-    attachmentId = "att-$id",
-    key = ByteArray(32),
-    nonce = ByteArray(12),
-    digest = ByteArray(32),
-    size = 1_000,
-    contentType = "image/jpeg",
-    viewOnce = true,
-)
+/** A view-once JPEG pointer for screen tests: [attachmentPointer] with viewOnce set, the same filler key material. */
+fun viewOncePointer(id: String): AttachmentPointer = attachmentPointer(id).copy(viewOnce = true)
 
 /**
  * Writes the fixture conversation and its messages into the app's own msgr.db through the DAOs — never raw SQL — so
@@ -239,7 +231,7 @@ fun retentionMessages(
     }
 }
 
-/** A photo (not view-once) pointer for screen tests; like [viewOncePointer] its key material is filler, never opened. */
+/** A photo (not view-once) JPEG pointer for screen tests; its key material is filler, never opened. */
 fun attachmentPointer(id: String): AttachmentPointer = AttachmentPointer(
     attachmentId = "att-$id",
     key = ByteArray(32),
@@ -249,9 +241,6 @@ fun attachmentPointer(id: String): AttachmentPointer = AttachmentPointer(
     contentType = "image/jpeg",
     viewOnce = false,
 )
-
-/** The ids [retentionMessages] gives the rows that are text messages ("normal" messages in the ticket's words). */
-fun retentionTextIds(rows: List<MessageRow>): List<String> = rows.filter { it.kind == MessageKind.Text }.map { it.id }
 
 /**
  * MSGR-3.13-ANDROID: the fixture conversation, expiry OFF (expireTimerSeconds = 0), holding [count]

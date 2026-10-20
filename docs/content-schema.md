@@ -6,7 +6,7 @@ file is the byte-level contract: every vector below is checked by `core/src/test
 ContentSchemaVectorsTest.kt`, which reads THIS file, and iOS (MSGR-4.6-IOS) checks the same vectors in its repo.
 
 Implementation: `core/src/main/kotlin/app/msgr/core/content/` (`Content`, `ContentCodec`, `AttachmentJson`,
-`CallJson`).
+`CallJson`, `LinkPreviewJson`).
 
 ## Canonical form
 
@@ -23,7 +23,7 @@ Implementation: `core/src/main/kotlin/app/msgr/core/content/` (`Content`, `Conte
 
 | kind | fields, in order |
 | --- | --- |
-| `text` | `timestamp`, `body`, optional `quote: {timestamp, authorAci, text}`, optional `expireTimerSeconds`, optional `mentions`, optional `profileKey` |
+| `text` | `timestamp`, `body`, optional `quote: {timestamp, authorAci, text}`, optional `expireTimerSeconds`, optional `mentions`, optional `linkPreview: {url, title?, description?, image?}`, optional `profileKey` |
 | `receipt` | `type` (`"delivery"` or `"read"`), `timestamps` (array of ms) |
 | `typing` | `action` (`"started"` or `"stopped"`), `timestamp` |
 | `timerUpdate` | `timestamp`, `expireTimerSeconds` (0 = off) |
@@ -47,6 +47,29 @@ in the order they were picked, written after `expireTimerSeconds` and before `pr
 body carries the display text (`@Ines …`); `mentions` is what a reader matches against its own ACI to show the chat
 list's "@" badge and the `@you: ` preview. A `mentions` that is not an array of strings is dropped and the message still
 reads.
+
+`linkPreview` (MSGR-5.12-ANDROID; iOS MSGR-5.13-IOS reads and writes the same, and commits the identical shared
+fixture `docs/link-preview-fixture.json`) is the preview the SENDER generated for one https link of the body, written
+after `mentions` and before `profileKey` (so `profileKey` stays last), and omitted when there is none. It is an
+object with, in order: `url` (required), optional `title`, optional `description`, optional `image` — an attachment
+pointer exactly as below (same field order, base64 and lengths), the re-encoded JPEG thumbnail uploaded like any
+attachment. Absent fields are omitted, never `null`.
+
+- `url` starts with `https://` (any case) and is at most 2 048 characters; `title` is at most 200 and `description`
+  at most 500 characters (UTF-16 units); both are plain text — a sender strips tags, decodes entities and collapses
+  whitespace, and a reader renders them as text, never markup. `image` is a non-view-once `image/…` pointer whose
+  `size` is at most 5 MiB (5 242 880).
+- A reader keeps the preview only when `url` is **exactly** (same characters, same case) one of the links the body
+  has by the MSGR-5.10 link rule; otherwise the preview is dropped and the text is stored as plain text.
+- A preview that is not this shape — not an object, `url` missing, not https or too long, a mistyped or over-long
+  optional field, an unreadable or non-image or view-once or oversized `image` — is **dropped** as a whole and the
+  message still reads normally (it never makes the document Unsupported). Unknown keys inside it are ignored.
+- The receiver NEVER fetches the linked site or any third-party image host: the card is drawn only from these fields,
+  and the thumbnail is downloaded from the relay like any attachment (digest checked before decrypting). The sender
+  fetches only after the user explicitly asked for a preview of that draft: https only, at most 3 redirects each
+  re-checked (https, and no loopback, private, link-local or unspecified address), 10 s for the whole fetch, at most
+  1 MiB of HTML and 5 MiB of image.
+- `edit` carries no preview. Secure backups (below) do not archive previews: a restored text shows no card.
 
 `reaction`, `edit` and `pin` (MSGR-5.6-ANDROID) name the message they act on by **`targetTimestamp`** — the target's
 content timestamp, never a `timestamp` field of their own — plus, for `reaction` and `pin`, the target's author
@@ -388,6 +411,33 @@ present, before `profileKey`). 141 bytes of JSON, padded to 160 bytes.
 {"v":1,"kind":"text","timestamp":1700000000000,"body":"@Ines can you bring the minutes?","mentions":["7c9e2b4d-1a3f-4e5b-8c6d-0f1e2a3b4c5d"]}
 ```
 
+### `text-link-preview`
+
+A text with a full link preview (MSGR-5.12-ANDROID): `linkPreview` after `body` with `url`, `title`, `description`
+and the thumbnail pointer `image` (fixed filler key, nonce and digest, a 600 × 315 JPEG). 492 bytes of JSON, padded to
+640 bytes.
+
+```json vector=text-link-preview bytes=492 padded=640
+{"v":1,"kind":"text","timestamp":1700000000000,"body":"Agenda: https://example.com/agenda","linkPreview":{"url":"https://example.com/agenda","title":"Tenants meeting agenda","description":"Items for Thursday","image":{"attachmentId":"3c2b1a0f-4e5d-4c6b-8a7f-6e5d4c3b2a19","key":"ERERERERERERERERERERERERERERERERERERERERERE=","nonce":"IiIiIiIiIiIiIiIi","digest":"MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM=","size":18432,"contentType":"image/jpeg","viewOnce":false,"width":600,"height":315}}}
+```
+
+### `text-link-preview-title-only`
+
+A preview with a title and nothing else (no description, no image). 138 bytes of JSON, padded to 160 bytes.
+
+```json vector=text-link-preview-title-only bytes=138 padded=160
+{"v":1,"kind":"text","timestamp":1700000000000,"body":"https://example.org","linkPreview":{"url":"https://example.org","title":"Example"}}
+```
+
+### `text-link-preview-profile-key`
+
+A preview naming only its url, in a first message: `profileKey` still comes last, after `linkPreview`. 180 bytes of
+JSON, padded to 320 bytes.
+
+```json vector=text-link-preview-profile-key bytes=180 padded=320
+{"v":1,"kind":"text","timestamp":1700000000000,"body":"https://example.org","linkPreview":{"url":"https://example.org"},"profileKey":"REREREREREREREREREREREREREREREREREREREREREQ="}
+```
+
 ### `group-key`
 
 A group key (fixed filler, 32 bytes of `0x55`) at revision 3. 140 bytes of JSON, padded to 160 bytes.
@@ -520,4 +570,26 @@ An offer with no session description (MSGR-8.2-ANDROID): nothing a callee could 
 
 ```json vector=call-offer-without-sdp decode=unsupported kind=call
 {"v":1,"kind":"call","callId":"9b1c2d3e-4f50-4a61-8b72-c3d4e5f60718","type":"offer","video":true}
+```
+
+## Decode-to-text vectors
+
+These must read as the readable `text` shown — never Unsupported — though they are not canonical (re-encoding them
+gives other bytes).
+
+### `text-link-preview-unknown-keys`
+
+A preview carrying a key this build does not know, in a document carrying another (MSGR-5.12-ANDROID): both are
+ignored and the preview reads as `url` + `title`.
+
+```json vector=text-link-preview-unknown-keys decode=text
+{"v":1,"kind":"text","timestamp":1700000000000,"body":"https://example.org","linkPreview":{"url":"https://example.org","title":"Example","siteName":"Example Org"},"futureField":1}
+```
+
+### `text-link-preview-invalid`
+
+A preview whose `url` is not https and whose `title` is a number: the preview is dropped, the text reads.
+
+```json vector=text-link-preview-invalid decode=text
+{"v":1,"kind":"text","timestamp":1700000000000,"body":"see https://example.org","linkPreview":{"url":"http://example.org","title":7}}
 ```

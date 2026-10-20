@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -33,12 +34,15 @@ import app.msgr.core.groups.MemberRowState
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.PinnedBannerModel
 import app.msgr.core.messaging.TYPING_WINDOW_MS
+import app.msgr.core.previews.PreviewDraft
+import app.msgr.core.previews.PreviewFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -126,6 +130,9 @@ fun ConversationRoute(
     val openGroupInfo = onOpenGroupInfo
     val openGroupTimer = onOpenGroupTimer
     val messageActions = rememberMessageActionsController({ runtime }, { conversation }, clock)
+    // MSGR-5.12-ANDROID: the draft's link preview, offered only while Privacy's "Link previews" is on, in a 1:1 chat.
+    val previews = rememberPreviewController(runtime, conversation, conversationId)
+    val previewDraft by previews.draft.collectAsState()
     val banner =
         PinnedBannerModel.of(
             extras.pins,
@@ -152,6 +159,7 @@ fun ConversationRoute(
 
             override fun onComposerChange(text: String) {
                 composer = composer.copy(text = text)
+                previews.onDraftChanged(text)
                 val row = conversation ?: return
                 runtime?.onComposerChanged(row, text)
             }
@@ -164,6 +172,9 @@ fun ConversationRoute(
                 // Before the runtime or the row has loaded there is nothing to send with; the text stays put.
                 if (row == null || ready == null || body.isEmpty()) return
                 // MSGR-5.6-ANDROID: Send while editing saves the edit instead of sending a new message.
+                // MSGR-5.12-ANDROID: whatever preview is Loaded for this body goes with it; anything else sends text
+                // only — Send never waits on a preview. An edit or a group send carries none.
+                val preview = previews.takeForSend(previewBody(composer, body))
                 composer.editing?.let { target ->
                     composer = ComposerState()
                     messageActions.saveEdit(target, body)
@@ -176,7 +187,9 @@ fun ConversationRoute(
                     scope.sendToGroup(ready, row.id, body, group.mentions(draft, body))
                 } else {
                     val quote = draft.replyTo?.let { Quote(it.sentAt, it.senderAci, it.body.orEmpty()) }
-                    scope.launch { Messaging.guarded("send_failed") { ready.send(context, row, body, quote) } }
+                    scope.launch {
+                        Messaging.guarded("send_failed") { ready.send(context, row, body, quote, preview) }
+                    }
                 }
             }
 
@@ -243,11 +256,18 @@ fun ConversationRoute(
             override fun onEdit(message: MessageRow) {
                 messageActions.dismiss()
                 composer = ComposerState(text = message.body.orEmpty(), editing = message)
+                // An edit carries no preview: the draft's preview (and any loaded thumbnail) goes.
+                previews.takeForSend("")
             }
 
             override fun onCancelEdit() {
                 composer = ComposerState()
+                previews.onDraftChanged("")
             }
+
+            override fun onGeneratePreview() = previews.generate()
+
+            override fun onRemovePreview() = previews.remove()
 
             override fun onPin(
                 message: MessageRow,
@@ -291,7 +311,7 @@ fun ConversationRoute(
         uiState(conversation, messages, runtime?.selfAci.orEmpty(), peerTyping, safetyNumberChanged).copy(
             voice = attachments.voice,
             viewOnceOpen = attachments.viewOnceOpen,
-            images = attachments.images,
+            images = attachments.imagesOnceReady(runtime != null),
             group = group,
             pinned = banner?.let(PinnedBanner::of),
             requestState = requestState(conversation, messageActions.reported),
@@ -306,6 +326,7 @@ fun ConversationRoute(
             attachMenuOpen = attachments.menuOpen,
             picked = attachments.picked,
             recording = attachments.recording,
+            linkPreview = previewDraft,
         ),
         actions = actions,
         format = format,
@@ -431,6 +452,37 @@ private fun rememberPeerTyping(
     }
     // Reading expiredAt makes the expiry above recompose this.
     return typing && expiredAt >= 0L
+}
+
+/**
+ * The conversation's [PreviewController] (MSGR-5.12-ANDROID), on this composition's scope — leaving the conversation
+ * drops a generate's result — generating through the runtime's [MessagingRuntime.previews] (IO, off the protocol
+ * lock). Before the runtime is up a generate fails as Network and the draft still sends.
+ */
+@Composable
+private fun rememberPreviewController(
+    runtime: MessagingRuntime?,
+    conversation: ConversationRow?,
+    conversationId: String,
+): PreviewController {
+    val scope = rememberCoroutineScope()
+    val current by rememberUpdatedState(runtime)
+    val controller =
+        remember(conversationId) {
+            PreviewController(
+                scope = scope,
+                generator = { url ->
+                    current?.previews?.generate(url) ?: PreviewDraft.Failed(url, PreviewFailure.Network)
+                },
+                discard = { thumbnail -> current?.previews?.discard(thumbnail) },
+            )
+        }
+    // Privacy's "Link previews" (msgr.db's link_previews), and 1:1 chats only: a group text carries no preview.
+    val setting = remember(runtime) { runtime?.db?.privacy?.linkPreviews ?: flowOf(false) }
+    val linkPreviewsOn by setting.collectAsState(initial = false)
+    val allowed = linkPreviewsOn && conversation?.kind == ConversationKind.Direct
+    LaunchedEffect(controller, allowed) { controller.setEnabled(allowed) }
+    return controller
 }
 
 /** msgr.db's [MessageDao], opened off the main thread; null while it opens or when it cannot be opened (logged). */

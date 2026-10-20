@@ -132,7 +132,7 @@ private fun Photo(
     attachment: StoredAttachment,
     images: AttachmentImages,
 ) {
-    val bitmap by produceState<ImageBitmap?>(null, messageId, attachment.index) {
+    val bitmap by produceState<ImageBitmap?>(null, messageId, attachment.index, images) {
         value = images.load(messageId, attachment.index)
     }
     val image = bitmap ?: return

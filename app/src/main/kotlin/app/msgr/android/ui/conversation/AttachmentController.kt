@@ -108,6 +108,14 @@ internal class AttachmentController(
             }
         }
 
+    /**
+     * [images] once the screen's runtime is up ([runtimeReady]), else [AttachmentImages.None]. The rows can be read
+     * before the runtime that decrypts their files exists (a reopened msgr.db, a cold start): a load then finds no
+     * store and stays empty, so the screen gets no loader until it can work, and the switch to the real one is a new
+     * key for every photo and preview thumbnail's load.
+     */
+    fun imagesOnceReady(runtimeReady: Boolean): AttachmentImages = if (runtimeReady) images else AttachmentImages.None
+
     fun toggleMenu() {
         menuOpen = !menuOpen
     }

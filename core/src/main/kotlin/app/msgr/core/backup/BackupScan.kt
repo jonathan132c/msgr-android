@@ -4,6 +4,7 @@ import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.content.Quote
 import app.msgr.core.messaging.ConversationScanRow
+import app.msgr.core.messaging.LinkPreviewRows
 import app.msgr.core.messaging.MessageCursor
 import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageRow
@@ -226,7 +227,8 @@ internal class BackupScan(
             quote = row.quote?.let { archivedQuote(it, row.conversationId, store) },
             status = (row.status ?: MessageStatus.Read).sql,
             expireTimerSeconds = row.expireTimerSeconds.takeIf { it > 0 },
-            attachments = row.attachments.sortedBy { it.index }.map { it.pointer },
+            // A link-preview thumbnail (MSGR-5.12-ANDROID) is not part of the archive contract: it stays behind.
+            attachments = LinkPreviewRows.withoutPreviewImage(row).sortedBy { it.index }.map { it.pointer },
         )
 
         /**

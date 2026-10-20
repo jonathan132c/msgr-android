@@ -12,6 +12,9 @@ object PrivacyTags {
 
     /** The message-previews-in-notifications switch (MSGR-3.11-ANDROID). */
     const val NOTIFICATION_PREVIEWS = "privacy.row.notification_previews"
+
+    /** The link-previews switch (MSGR-5.12-ANDROID). */
+    const val LINK_PREVIEWS = "privacy.row.link_previews"
     const val DEFAULT_TIMER = "privacy.row.default_timer"
     const val APP_LOCK = "privacy.row.app_lock"
     const val BLOCK_SCREENSHOTS = "privacy.row.block_screenshots"

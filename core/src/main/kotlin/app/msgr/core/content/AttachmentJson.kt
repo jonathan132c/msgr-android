@@ -23,23 +23,22 @@ import java.util.Base64
 @Suppress("ReturnCount")
 internal object AttachmentJson {
     fun write(pointers: List<AttachmentPointer>): JsonArray = buildJsonArray {
-        pointers.forEach { pointer ->
-            add(
-                buildJsonObject {
-                    put("attachmentId", pointer.attachmentId)
-                    put("key", b64(pointer.key))
-                    put("nonce", b64(pointer.nonce))
-                    put("digest", b64(pointer.digest))
-                    put("size", pointer.size)
-                    put("contentType", pointer.contentType)
-                    pointer.fileName?.let { put("fileName", it) }
-                    pointer.durationMs?.let { put("duration", it) }
-                    put("viewOnce", pointer.viewOnce)
-                    pointer.width?.let { put("width", it) }
-                    pointer.height?.let { put("height", it) }
-                },
-            )
-        }
+        pointers.forEach { pointer -> add(writePointer(pointer)) }
+    }
+
+    /** One pointer object; also a link preview's `image` (MSGR-5.12-ANDROID), with the same field order. */
+    fun writePointer(pointer: AttachmentPointer): JsonObject = buildJsonObject {
+        put("attachmentId", pointer.attachmentId)
+        put("key", b64(pointer.key))
+        put("nonce", b64(pointer.nonce))
+        put("digest", b64(pointer.digest))
+        put("size", pointer.size)
+        put("contentType", pointer.contentType)
+        pointer.fileName?.let { put("fileName", it) }
+        pointer.durationMs?.let { put("duration", it) }
+        put("viewOnce", pointer.viewOnce)
+        pointer.width?.let { put("width", it) }
+        pointer.height?.let { put("height", it) }
     }
 
     /** The pointers of [element]; null when it is missing, empty, or any pointer is unreadable. */
@@ -49,7 +48,8 @@ internal object AttachmentJson {
         return array.map { readPointer(it as? JsonObject ?: return null) ?: return null }
     }
 
-    private fun readPointer(pointer: JsonObject): AttachmentPointer? {
+    /** One pointer object, or null when any field is missing, mistyped or mis-sized. */
+    fun readPointer(pointer: JsonObject): AttachmentPointer? {
         // The id is interpolated into an authenticated request path on download: refuse anything but one segment.
         val id = pointer.string("attachmentId")?.takeIf(AttachmentPointer::isSafeId) ?: return null
         val key = pointer.bytes("key", AttachmentCipher.KEY_BYTES) ?: return null

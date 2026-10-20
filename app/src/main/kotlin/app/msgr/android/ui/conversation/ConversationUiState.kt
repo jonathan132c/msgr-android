@@ -6,6 +6,7 @@ import app.msgr.core.groups.MemberRowState
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.PinnedBannerModel
 import app.msgr.core.messaging.StoredReaction
+import app.msgr.core.previews.PreviewDraft
 
 /**
  * The pinned banner: "Pinned: [text]" and "[position] of [count]" (MSGR-5.6-ANDROID: from :core's PinnedBannerModel).
@@ -150,6 +151,11 @@ data class ComposerState(
     val mentions: List<String> = emptyList(),
     /** This account's own message being edited (MSGR-5.6-ANDROID): Send saves the field as its new text. */
     val editing: MessageRow? = null,
+    /**
+     * The draft's link preview (MSGR-5.12-ANDROID): what the chip above the composer offers or shows. Owned by the
+     * route's PreviewController; Send is never blocked by it.
+     */
+    val linkPreview: PreviewDraft = PreviewDraft.NoUrl,
 ) {
     override fun toString(): String {
         val editingNow = editing != null
@@ -288,4 +294,12 @@ interface ConversationActions {
 
     /** The request bar's "Report": block plus a local report. */
     fun onReportRequest() = Unit
+
+    // MSGR-5.12-ANDROID: link previews. Defaulted like the attachment events.
+
+    /** The preview chip's "Generate preview" (or "Try again"): the only event that fetches the linked site. */
+    fun onGeneratePreview() = Unit
+
+    /** The preview chip's "Remove preview": the draft sends text only and nothing more is fetched for this link. */
+    fun onRemovePreview() = Unit
 }

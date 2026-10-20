@@ -66,7 +66,8 @@ internal val outgoingShape =
     )
 
 /**
- * One row of the message list, by kind: timer change, text bubble, unsupported, or — MSGR-5.4-ANDROID — a voice note
+ * One row of the message list, by kind: timer change, text bubble (with its link-preview card, MSGR-5.12-ANDROID:
+ * [PreviewCard]), unsupported, or — MSGR-5.4-ANDROID — a voice note
  * ([VoiceBubble]), a view-once photo ([ViewOnceRow]) or photos and files ([AttachmentBubble]). Only dispatches.
  *
  * Every bubble opens its long-press menu (MSGR-5.6-ANDROID: reactions, Reply, Edit, Pin, Copy — also offered to
@@ -236,6 +237,9 @@ private fun SwipeToReply(
     }
 }
 
+// detekt LongMethod: the artboard's two bubble layouts (outgoing / incoming) side by side, each quote, body, preview
+// card (MSGR-5.12-ANDROID) and meta line; splitting them would separate the two layouts the design pairs.
+@Suppress("LongMethod")
 @Composable
 private fun TextBubble(
     message: MessageRow,
@@ -277,6 +281,7 @@ private fun TextBubble(
                 color = MsgrColors.onAccent,
                 modifier = Modifier.padding(horizontal = MsgrDimens.outgoingTextInset),
             )
+            PreviewCard(message, outgoing = true, state.images)
             Text(
                 text = format.outgoingMeta(message),
                 style = MsgrTypography.meta,
@@ -295,6 +300,7 @@ private fun TextBubble(
         ) {
             message.quote?.let { QuoteBlock(it.authorAci, it.text, state, onAccent = false) }
             Text(text = body, style = MsgrTypography.body, color = MsgrColors.text)
+            PreviewCard(message, outgoing = false, state.images)
             Text(
                 text = format.incomingMeta(message),
                 style = MsgrTypography.meta,

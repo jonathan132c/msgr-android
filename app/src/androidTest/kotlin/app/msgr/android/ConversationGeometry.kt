@@ -41,11 +41,14 @@ data class Span(
     fun within(outer: Span): Boolean = top >= outer.top && bottom <= outer.bottom
 }
 
-private fun SemanticsNode.span(): Span = Span(positionInWindow.y, positionInWindow.y + size.height)
+/** This node's window [Span] (shared with the MSGR-3.13-ANDROID retention helpers). */
+internal fun SemanticsNode.span(): Span = Span(positionInWindow.y, positionInWindow.y + size.height)
 
-private val MESSAGE_TAG_PREFIX = ConversationTags.message("")
+/** Every message row's tag starts with this; the rest is the row's stored message id. */
+internal val MESSAGE_TAG_PREFIX = ConversationTags.message("")
 
-private val isMessageRow =
+/** Matches any conversation message row (shared with the MSGR-3.13-ANDROID retention helpers). */
+internal val isMessageRow =
     SemanticsMatcher("a conversation message row") { node ->
         node.config.getOrNull(SemanticsProperties.TestTag)?.startsWith(MESSAGE_TAG_PREFIX) == true
     }

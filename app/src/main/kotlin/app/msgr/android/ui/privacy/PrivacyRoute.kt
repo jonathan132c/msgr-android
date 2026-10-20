@@ -13,6 +13,7 @@ import app.msgr.android.R
 import app.msgr.android.log.MsgrLogger
 import app.msgr.android.messaging.LinkedDevices
 import app.msgr.android.net.MsgrHttp
+import app.msgr.android.notify.MessageNotifier
 import app.msgr.android.privacy.AppLockController
 import app.msgr.android.ui.chatlist.rememberConversationDao
 import app.msgr.android.ui.nav.rememberPrivacySettings
@@ -49,7 +50,8 @@ import java.util.Date
  * Default timer row opens [onOpenDefaultTimer] (MSGR-5.2-ANDROID), the Timer screen over default_timer_s. Secure
  * backups (MSGR-9.2-ANDROID) shows backup_tier / last_backup_at from the settings table and opens [onOpenBackups].
  * Linked devices (MSGR-7.2-ANDROID) shows "N of 5" from LinkedDevices' last GET /devices and opens
- * [onOpenLinkedDevices].
+ * [onOpenLinkedDevices]. Turning notification previews off also redacts the message notifications already shown
+ * (MSGR-11.39-ANDROID).
  */
 // detekt LongParameterList: the destination's navigation callbacks plus defaulted test seams (clients, dispatcher).
 @Suppress("LongParameterList")
@@ -114,7 +116,12 @@ fun PrivacyRoute(
 
             override fun onTypingIndicators(on: Boolean) = write(settings, scope) { setTypingIndicators(on) }
 
-            override fun onNotificationPreviews(on: Boolean) = write(settings, scope) { setNotificationPreviews(on) }
+            override fun onNotificationPreviews(on: Boolean) = write(settings, scope) {
+                setNotificationPreviews(on)
+                // MSGR-11.39-ANDROID: the setting is read only when a notification posts, so redact those already in
+                // the shade — after the write, so a message posting meanwhile already reads previews off.
+                if (!on) MessageNotifier.redactShown(context.applicationContext)
+            }
 
             override fun onBlockScreenshots(on: Boolean) = write(settings, scope) { setBlockScreenshots(on) }
 

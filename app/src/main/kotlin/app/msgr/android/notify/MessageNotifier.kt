@@ -1,6 +1,7 @@
 package app.msgr.android.notify
 
 import android.Manifest
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -24,7 +25,8 @@ import kotlinx.coroutines.withContext
  * received text shows the conversation's title and the body decrypted on this device — or only "New message" when
  * the app-lock setting is on, when the notification_previews setting is off (MSGR-3.11-ANDROID), or when the message
  * has no text (both settings read from msgr.db, since an FCM-started process has no UI state). The lock-screen
- * (public) version is always the generic one. Tapping opens the conversation. Nothing here is logged.
+ * (public) version is always the generic one. Tapping opens the conversation. Turning previews off also redacts the
+ * notifications already shown ([redactShown], MSGR-11.39-ANDROID). Nothing here is logged.
  */
 object MessageNotifier {
     /** The one channel, "Messages". */
@@ -81,20 +83,46 @@ object MessageNotifier {
         NotificationManagerCompat.from(context).cancel(conversationId, NOTIFICATION_ID)
     }
 
+    /**
+     * Redacts every message notification already in the shade (MSGR-11.39-ANDROID): Privacy calls it right after
+     * notification_previews is turned off, because [onOutcome] reads the setting only when it posts, so a
+     * notification posted earlier would otherwise keep showing its message text. Each one is re-posted as the generic
+     * form — exactly what [IncomingNotice.noticeFor] gives with previews off — under the same conversation tag, so
+     * a tap still opens that conversation and its original time is kept; it never sounds or pops up again. One that
+     * cannot be re-posted (permission revoked, notifications off) is removed instead, like [cancel] (MSGR-11.26).
+     * Only this channel's per-conversation notifications are touched, never the backup or call ones.
+     */
+    fun redactShown(context: Context) {
+        val shown = context.getSystemService(NotificationManager::class.java)?.activeNotifications.orEmpty()
+        shown
+            .filter { it.id == NOTIFICATION_ID && it.notification.channelId == CHANNEL_ID }
+            .forEach { posted ->
+                val conversationId = posted.tag ?: return@forEach
+                val postedAt = posted.notification.`when`
+                if (!post(context, conversationId, IncomingNotice.Generic, redactedAt = postedAt)) {
+                    cancel(context, conversationId)
+                }
+            }
+    }
+
+    /**
+     * Posts [notice] for [conversationId]; false when the system would not show it (no grant, or turned off).
+     * [redactedAt] marks a re-post that replaces a notification already shown ([redactShown]): it keeps that original
+     * time and does not alert a second time.
+     */
     private fun post(
         context: Context,
         conversationId: String,
         notice: IncomingNotice,
-    ) {
+        redactedAt: Long? = null,
+    ): Boolean {
         // API 33+ needs the runtime POST_NOTIFICATIONS grant; the user can also turn notifications off entirely.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
+        val granted =
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
         val manager = NotificationManagerCompat.from(context)
-        if (!manager.areNotificationsEnabled()) return
+        if (!granted || !manager.areNotificationsEnabled()) return false
         val generic =
             builder(context, conversationId)
                 .setContentTitle(context.getString(R.string.notification_generic_title))
@@ -110,6 +138,7 @@ object MessageNotifier {
                     .setContentText(notice.text)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(notice.text))
             }
+        redactedAt?.let { shown.setWhen(it).setOnlyAlertOnce(true) }
         val notification =
             shown
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -117,6 +146,7 @@ object MessageNotifier {
                 .build()
         // One notification per conversation: a newer message replaces the older one.
         manager.notify(conversationId, NOTIFICATION_ID, notification)
+        return true
     }
 
     private fun builder(

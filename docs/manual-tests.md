@@ -197,8 +197,8 @@ Protects: **Settings → Privacy → Show message previews in notifications** (o
 new-message notification shows the conversation title and the text decrypted on the device, or only "msgr" /
 "New message"; the lock-screen (public) version is always the generic one; the choice survives the process being
 killed. `NotificationPreviewTest` drives the real drain → decrypt → notify path on an emulator (on, off, app lock, an
-empty message, a reopened msgr.db, the tap target, a content-free wake push) and reads the posted notification back
-from the shade, but it cannot look at a real lock screen or kill the process between the toggle and the push — this
+empty message, a reopened msgr.db, the tap target, a content-free wake push, and — MSGR-11.39 — the Privacy switch
+redacting a notification already shown) and reads the posted notification back from the shade, but it cannot look at a real lock screen or kill the process between the toggle and the push — this
 step does.
 
 Preconditions: the MSGR-3.7 two-device setup above (a real `google-services.json`, a server with push), device A with
@@ -209,7 +209,8 @@ Actions:
 
 1. On device A, open msgr → Settings → Privacy; confirm the previews switch is **on**. Lock the phone. From device B,
    send the body. Look at A's lock screen, then unlock and pull down the shade.
-2. On A, turn the previews switch **off**. Force-stop msgr (`adb shell am force-stop app.msgr.android`, or Settings →
+2. On A, leave step 1's notification in the shade and turn the previews switch **off**; pull down the shade and look
+   at that notification (MSGR-11.39-ANDROID). Force-stop msgr (`adb shell am force-stop app.msgr.android`, or Settings →
    Apps → msgr → Force stop), so the next push starts a new process. Lock the phone and send the body again from B.
    Look at the lock screen, then unlock, pull down the shade and expand the notification.
 3. Tap the notification from step 2.
@@ -217,7 +218,9 @@ Actions:
 Expected observation:
 
 - Step 1: the lock screen shows only "msgr" / "New message"; unlocked, the shade shows B's name and the body.
-- Step 2: both the lock screen and the unlocked, expanded shade show only "msgr" / "New message" — no name, no body.
+- Step 2: as soon as the switch is off, step 1's notification in the shade shows only "msgr" / "New message" (no
+  name, no body, expanded or not), keeps its time, and does not sound or pop up again. After the new push, both the
+  lock screen and the unlocked, expanded shade show only "msgr" / "New message" — no name, no body.
 - Step 3: msgr opens on the conversation with B (after the app-lock prompt, if on).
 
 Record: date, device models + Android versions, app commit, and the three observations in the PR or release notes.

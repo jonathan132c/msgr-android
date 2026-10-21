@@ -81,6 +81,8 @@ data class ConversationUiState(
     val voice: VoicePlayback = VoicePlayback(),
     /** The view-once message whose full-screen viewer is open, or null. */
     val viewOnceOpen: String? = null,
+    /** The normal photo open in the zoomable image viewer and what it shows, or null (MSGR-5.8-ANDROID). */
+    val imageOpen: ImageOpen? = null,
     /** Decrypts stored photos for display; the route backs it with the encrypted attachment store. */
     val images: AttachmentImages = AttachmentImages.None,
     /** A group conversation's composer mode and "@" candidates (MSGR-6.2-ANDROID); null for a direct one. */
@@ -126,6 +128,34 @@ fun interface AttachmentImages {
         val None = AttachmentImages { _, _ -> null }
     }
 }
+
+/**
+ * What the image viewer shows for the open photo (MSGR-5.8-ANDROID): [Loading] while it downloads or decodes,
+ * [DownloadFailed] when no copy could be fetched (the viewer offers "Try again"), [Unavailable] when the stored copy
+ * cannot be decrypted or is no image (nothing to retry), or the photo itself ([Ready]).
+ */
+sealed interface ImageLoad {
+    /** Downloading, or decrypting and decoding on IO. */
+    data object Loading : ImageLoad
+
+    /** The download failed or the stored copy is missing; a retry downloads it again. */
+    data object DownloadFailed : ImageLoad
+
+    /** The stored copy cannot be decrypted or decoded. */
+    data object Unavailable : ImageLoad
+
+    /** The decoded photo, in memory only. */
+    class Ready(
+        val bitmap: ImageBitmap,
+    ) : ImageLoad
+}
+
+/** The photo open in the image viewer — attachment [index] of [messageId] — and what the viewer shows for it. */
+data class ImageOpen(
+    val messageId: String,
+    val index: Int,
+    val load: ImageLoad = ImageLoad.Loading,
+)
 
 /** A photo picked to send, waiting on its preview sheet for the "View once" choice (MSGR-5.4-ANDROID). */
 data class PickedPhoto(
@@ -223,6 +253,21 @@ interface ConversationActions {
 
     /** The viewer was closed (Back or X): the photo is deleted and the row reads "Photo viewed". */
     fun onCloseViewOnce() = Unit
+
+    /**
+     * A normal photo's thumbnail — or its loading, failed or unavailable note — was tapped: open attachment [index] of
+     * [message] in the zoomable image viewer (MSGR-5.8-ANDROID). Never a view-once photo.
+     */
+    fun onOpenImage(
+        message: MessageRow,
+        index: Int,
+    ) = Unit
+
+    /** The image viewer was closed (Back or X); the photo stays as it was. */
+    fun onCloseImage() = Unit
+
+    /** The image viewer's "Try again" after a failed download. */
+    fun onRetryImage() = Unit
 
     /**
      * The oldest loaded message scrolled into view: load an older page if there is one (MSGR-11.18-ANDROID — the

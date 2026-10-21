@@ -132,6 +132,16 @@
     <string name="conversation_attachment_too_large">Files over 100 MB can\'t be sent</string>
     <string name="conversation_attachment_send_failed">Couldn\'t send the attachment</string>
     <string name="conversation_recording">Recording · release to send</string>
+    <!-- The zoomable image viewer (MSGR-5.8-ANDROID). -->
+    <string name="conversation_open_image">Open image</string>
+    <string name="conversation_close_image">Close image</string>
+    <string name="conversation_image_loading">Loading image</string>
+    <string name="conversation_image_download_failed">Couldn\'t download this image</string>
+    <string name="conversation_image_unavailable">Image unavailable</string>
+    <string name="conversation_image_retry">Try again</string>
+    <string name="conversation_zoom_in">Zoom in</string>
+    <string name="conversation_zoom_out">Zoom out</string>
+    <string name="conversation_zoom_reset">Reset zoom</string>
     <!-- MSGR-5.6-ANDROID: reactions, edits, pins, message requests and blocking. -->
     <string name="conversation_message_options">Message options</string>
     <string name="conversation_react_with">React with %1$s</string>

@@ -55,10 +55,11 @@ import kotlinx.coroutines.flow.first
  * the verified tick, the disappearing-message subtitle, and the call buttons — disabled until MSGR-8.2-ANDROID), the
  * pinned banner when there is one, the message list newest at the bottom, and the composer — or, while a verified
  * contact's safety number changed unaccepted, the accept gate (MSGR-2.6-ANDROID) — and, over all of it, the
- * view-once viewer while one is open (MSGR-5.4-ANDROID). MSGR-5.6-ANDROID: a message request shows its messages above
- * Accept / Block / Report and NO composer, a blocked chat shows only a line saying so, the pinned banner cycles and
- * scrolls on tap, and a long-pressed bubble's menu covers the screen. Stateless: everything
- * it shows is [state] and [composer], every event goes to [actions]; [format] pins the times in tests.
+ * view-once viewer while one is open (MSGR-5.4-ANDROID) or a normal photo's zoomable viewer (MSGR-5.8-ANDROID).
+ * MSGR-5.6-ANDROID: a message request shows its messages above Accept / Block / Report and NO composer, a blocked chat
+ * shows only a line saying so, the pinned banner cycles and scrolls on tap, and a long-pressed bubble's menu covers the
+ * screen. Stateless: everything it shows is [state] and [composer], every event goes to [actions]; [format] pins the
+ * times in tests.
  */
 @Composable
 fun ConversationScreen(
@@ -97,8 +98,10 @@ fun ConversationScreen(
                 }
             }
         }
-        // MSGR-5.6-ANDROID: the long-press menu over everything but the viewer.
+        // MSGR-5.6-ANDROID: the long-press menu over everything but the viewers.
         state.menu?.let { MessageMenu(it, actions) }
+        // MSGR-5.8-ANDROID: a normal photo's zoomable viewer, in this same window, so the list keeps its place.
+        state.imageOpen?.let { ImageViewer(it, actions) }
         // MSGR-5.4-ANDROID: the view-once viewer covers the whole screen, in this same window.
         state.viewOnceOpen?.let { ViewOnceViewer(it, state.images, actions) }
     }

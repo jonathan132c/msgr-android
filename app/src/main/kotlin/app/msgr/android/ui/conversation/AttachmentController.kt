@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -33,6 +34,8 @@ import app.msgr.core.content.AttachmentPointer
 import app.msgr.core.messaging.MessageRow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -85,13 +88,18 @@ internal class AttachmentController(
             ): Int = value.asAndroidBitmap().allocationByteCount
         }
 
+    /** The zoomable image viewer of a normal photo (MSGR-5.8-ANDROID); it shares the decoded-photo cache. */
+    val viewer = ImageViewerState(scope, runtime, decoded)
+
     /** Stored photos for the screen, decrypted from the EncryptedFile into memory only. */
     val images =
         AttachmentImages { messageId, index ->
             val viewOnce = messageId == viewOnceOpen
-            val key = "$messageId/$index"
+            val key = ImageViewerState.key(messageId, index)
             if (!viewOnce) decoded.get(key)?.let { return@AttachmentImages it }
-            val store = runtime()?.attachments?.store ?: return@AttachmentImages null
+            // MSGR-5.8-ANDROID: a thumbnail composed before the runtime is up waits for it, rather than reading as a
+            // photo that cannot be shown ("Image unavailable") for good.
+            val store = snapshotFlow { runtime() }.filterNotNull().first().attachments.store
             withContext(Dispatchers.IO) {
                 try {
                     if (!store.exists(messageId, index)) return@withContext null
@@ -224,10 +232,13 @@ internal class AttachmentController(
 
     /**
      * The screen left: an open view-once photo is consumed (a rotation or any teardown must not let it be reopened),
-     * the microphone closes and the player stops.
+     * the image viewer closes and the decoded photos are dropped (MSGR-5.8-ANDROID: an app lock disposes the screen, so
+     * this is also what clears the viewer then), the microphone closes and the player stops.
      */
     fun release() {
         closeViewOnce()
+        viewer.close()
+        decoded.evictAll()
         recorder.cancel()
         player.release()
     }
@@ -290,8 +301,8 @@ internal class AttachmentController(
         const val TAG = "msgr.conversation"
         const val IMAGE = "image/"
 
-        /** Photos are decoded for the screen at most this many pixels on the long edge. */
-        const val DISPLAY_EDGE = 1600
+        /** Photos are decoded for the screen at most this many pixels on the long edge (the image viewer's too). */
+        const val DISPLAY_EDGE = ImageViewerState.DISPLAY_EDGE
 
         /** The decoded-photo cache takes at most this fraction of the heap: 1/8, Android's usual bitmap-cache share. */
         const val CACHE_HEAP_DIVISOR = 8

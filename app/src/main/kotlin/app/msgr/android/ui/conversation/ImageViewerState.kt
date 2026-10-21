@@ -1,5 +1,6 @@
 package app.msgr.android.ui.conversation
 
+import android.graphics.Bitmap
 import android.util.LruCache
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -9,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import app.msgr.android.attachments.AttachmentBitmaps
+import app.msgr.android.attachments.EncryptedAttachmentStore
 import app.msgr.android.db.MessageDao
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.log.MsgrLogger
@@ -23,6 +25,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.io.InputStream
 import java.security.GeneralSecurityException
 
 /**
@@ -34,6 +37,9 @@ import java.security.GeneralSecurityException
  * forgets the open photo; it never runs the view-once teardown. The route keeps it in step with msgr.db ([sync]): when
  * the message is gone (deleted, expired) the viewer closes and its decoded bitmap is dropped; a failed download offers
  * [retry], which sends the attachment back through the runtime's own download pipeline. Main thread only.
+ *
+ * [store] and [decode] default to the runtime's encrypted store and [AttachmentBitmaps.decode]; they are parameters
+ * only so a test can hold a decode mid-flight on IO and dismiss the viewer meanwhile (MSGR-11.43-ANDROID).
  */
 // detekt InjectDispatcher: decrypting and decoding a photo is file and CPU work that belongs on IO.
 @Suppress("InjectDispatcher")
@@ -41,6 +47,8 @@ internal class ImageViewerState(
     private val scope: CoroutineScope,
     private val runtime: () -> MessagingRuntime?,
     private val decoded: LruCache<String, ImageBitmap>,
+    private val store: () -> EncryptedAttachmentStore? = { runtime()?.attachments?.store },
+    private val decode: (Int, () -> InputStream) -> Bitmap? = AttachmentBitmaps::decode,
 ) {
     /** The open photo and what the viewer shows for it; null while the viewer is closed. */
     var open by mutableStateOf<ImageOpen?>(null)
@@ -138,22 +146,28 @@ internal class ImageViewerState(
     ): ImageLoad? {
         val key = key(messageId, index)
         val cached = decoded.get(key)
-        val store = runtime()?.attachments?.store
+        val store = store()
         if (cached != null || store == null) return cached?.let { ImageLoad.Ready(it) }
-        return withContext(Dispatchers.IO) {
-            try {
-                if (!store.exists(messageId, index)) return@withContext ImageLoad.DownloadFailed
-                val bitmap =
-                    AttachmentBitmaps.decode(DISPLAY_EDGE) { store.openPlaintext(messageId, index) }?.asImageBitmap()
-                bitmap?.also { decoded.put(key, it) }?.let { ImageLoad.Ready(it) } ?: ImageLoad.Unavailable
-            } catch (e: IOException) {
-                MsgrLogger.error(LOG_TAG, "image_viewer_open_failed", e)
-                ImageLoad.Unavailable
-            } catch (e: GeneralSecurityException) {
-                MsgrLogger.error(LOG_TAG, "image_viewer_open_failed", e)
-                ImageLoad.Unavailable
+        val loaded =
+            withContext(Dispatchers.IO) {
+                try {
+                    if (!store.exists(messageId, index)) return@withContext ImageLoad.DownloadFailed
+                    val bitmap = decode(DISPLAY_EDGE) { store.openPlaintext(messageId, index) }?.asImageBitmap()
+                    bitmap?.let { ImageLoad.Ready(it) } ?: ImageLoad.Unavailable
+                } catch (e: IOException) {
+                    MsgrLogger.error(LOG_TAG, "image_viewer_open_failed", e)
+                    ImageLoad.Unavailable
+                } catch (e: GeneralSecurityException) {
+                    MsgrLogger.error(LOG_TAG, "image_viewer_open_failed", e)
+                    ImageLoad.Unavailable
+                }
             }
-        }
+        // MSGR-11.43-ANDROID: cached here, back on the main thread, never inside the IO block. dismiss() cancels this
+        // decode and removes the photo on the main thread too, so the two are ordered: a put that ran first is removed
+        // by it, and once dismiss() has run, withContext throws CancellationException on resuming instead of returning,
+        // so a decode that finishes after the message is gone never puts its plaintext back.
+        if (loaded is ImageLoad.Ready) decoded.put(key, loaded.bitmap)
+        return loaded
     }
 
     internal companion object {

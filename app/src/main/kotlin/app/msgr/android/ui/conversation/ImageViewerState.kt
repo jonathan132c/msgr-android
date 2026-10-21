@@ -184,25 +184,25 @@ internal class ImageViewerState(
 }
 
 /**
- * Keeps [viewer]'s open photo in step with msgr.db (MSGR-5.8-ANDROID), after every re-read of the conversation's
- * [messages] and once the [runtime] is up. The window holds only the newest pages, so a row missing from it may merely
- * be older than the window: gone is decided by looking the message up in msgr.db, never by window membership. A failed
- * lookup changes nothing.
+ * Keeps [viewer]'s open photo in step with msgr.db (MSGR-5.8-ANDROID): the open message is looked up in msgr.db after
+ * every write to the messages tables ([MessageDao.changes]) and once the [runtime] is up. Never by the conversation's
+ * loaded window: a photo older than the window is not gone, and a photo outside it that is deleted or expires leaves
+ * the window's rows unchanged, so a window re-read would never notice. A failed lookup changes nothing.
  */
 @Composable
 internal fun SyncOpenImage(
     viewer: ImageViewerState,
-    messages: List<MessageRow>,
     messageDao: MessageDao?,
     runtime: MessagingRuntime?,
 ) {
     val openId = viewer.open?.messageId
-    LaunchedEffect(openId, messages, messageDao, runtime) {
+    LaunchedEffect(openId, messageDao, runtime) {
         val id = openId ?: return@LaunchedEffect
         val dao = messageDao ?: return@LaunchedEffect
-        val row =
-            messages.firstOrNull { it.id == id }
-                ?: try {
+        // A StateFlow: conflated, so a burst of writes costs one lookup per collection, not one per write.
+        dao.changes.collect {
+            val row =
+                try {
                     withContext(MsgrDb.dispatcher) { dao.message(id) }
                 } catch (e: CancellationException) {
                     throw e
@@ -211,9 +211,10 @@ internal fun SyncOpenImage(
                     @Suppress("TooGenericExceptionCaught") e: Exception,
                 ) {
                     MsgrLogger.error(LOG_TAG, "image_viewer_lookup_failed", e)
-                    return@LaunchedEffect
+                    return@collect
                 }
-        viewer.sync(row)
+            viewer.sync(row)
+        }
     }
 }
 

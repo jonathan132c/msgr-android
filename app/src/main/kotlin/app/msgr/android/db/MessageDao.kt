@@ -23,6 +23,8 @@ import app.msgr.core.messaging.StoredPin
 import app.msgr.core.messaging.StoredReaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
@@ -51,6 +53,13 @@ class MessageDao internal constructor(
     private val version = MutableStateFlow(0L)
     private val attachments = AttachmentRows(sql)
     private val actions = ActionRows(sql)
+
+    /**
+     * Bumped on every write to these tables (MSGR-5.8-ANDROID): a reader that must follow ONE message wherever it sits
+     * — the open image viewer, whose photo may be older than the conversation's loaded window — re-reads on each bump
+     * rather than on the window, which comes back equal when the change lies outside it.
+     */
+    internal val changes: StateFlow<Long> = version.asStateFlow()
 
     /**
      * The newest [limit] messages of [conversationId], oldest first, re-emitted after every write (the conversation

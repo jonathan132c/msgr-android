@@ -122,36 +122,67 @@ class ImageViewerLifecycleTest {
         }
     }
 
+    /** Inserts messages newer than the photo, past every window the screen can have loaded so far. */
+    private fun pushThePhotoOutOfTheWindow() {
+        // One or two MESSAGE_PAGEs of 100: NEWER_COUNT is past both.
+        val newer =
+            List(NEWER_COUNT) { i ->
+                MessageRow(
+                    id = "n$i",
+                    conversationId = "mara",
+                    senderAci = ConversationFixture.MARA_ACI,
+                    sentAt = ConversationFixture.at(15, 0) + i * 1_000L,
+                    body = "Newer $i",
+                    status = MessageStatus.Read,
+                )
+            }
+        runBlocking {
+            withContext(MsgrDb.dispatcher) {
+                val messages = MsgrDb.get(targetContext()).messages
+                newer.forEach { check(messages.insertMessage(it, incoming = false)) { "seeding ${it.id} was refused" } }
+            }
+        }
+        // The list under the viewer re-read the window: the newest row is composed.
+        compose.awaitNode(hasTestTag(ConversationTags.message("n${NEWER_COUNT - 1}")))
+        compose.waitForIdle()
+    }
+
     @Test
     fun newerMessagesPushingThePhotoOutOfTheLoadedWindowKeepTheViewerOpen() {
         seedPhoto(photoRow())
         ActivityScenario.launch(MainActivity::class.java).use {
             openViewer()
 
-            // Past every window the screen can have loaded so far (one or two MESSAGE_PAGEs of 100).
-            val newer =
-                List(NEWER_COUNT) { i ->
-                    MessageRow(
-                        id = "n$i",
-                        conversationId = "mara",
-                        senderAci = ConversationFixture.MARA_ACI,
-                        sentAt = ConversationFixture.at(15, 0) + i * 1_000L,
-                        body = "Newer $i",
-                        status = MessageStatus.Read,
-                    )
-                }
-            runBlocking {
-                withContext(MsgrDb.dispatcher) {
-                    val messages = MsgrDb.get(targetContext()).messages
-                    newer.forEach { check(messages.insertMessage(it, incoming = false)) { "seeding ${it.id} was refused" } }
-                }
-            }
-            // The list under the viewer re-read the window: the newest row is composed.
-            compose.awaitNode(hasTestTag(ConversationTags.message("n${NEWER_COUNT - 1}")))
-            compose.waitForIdle()
+            pushThePhotoOutOfTheWindow()
 
             compose.onNode(viewerImage).assertExists()
             assertEquals("stored state", AttachmentState.Ready, storedMessage(PHOTO)?.attachments?.single()?.state)
+        }
+    }
+
+    /**
+     * Review round 1: once the photo is outside the loaded window, deleting it leaves the window's rows structurally
+     * equal, so a sync keyed on the window never re-ran and the viewer kept the deleted photo open. The viewer must
+     * follow msgr.db's own writes instead.
+     */
+    @Test
+    fun deletingAPhotoOutsideTheLoadedWindowRemovesTheOpenViewer() {
+        seedPhoto(photoRow())
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openViewer()
+            pushThePhotoOutOfTheWindow()
+            compose.onNode(viewerImage).assertExists()
+
+            runBlocking {
+                withContext(MsgrDb.dispatcher) {
+                    EncryptedAttachmentStore(targetContext()).deleteMessage(PHOTO)
+                    MsgrDb.get(targetContext()).messages.deleteMessages(listOf(PHOTO))
+                }
+            }
+
+            awaitViewerGone()
+            assertEquals("stored row after deletion", null, storedMessage(PHOTO))
+            compose.onNode(viewerImage).assertDoesNotExist()
         }
     }
 

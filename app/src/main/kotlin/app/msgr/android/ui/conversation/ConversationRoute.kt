@@ -142,8 +142,9 @@ fun ConversationRoute(
     }
 
     // MSGR-5.8-ANDROID: the open photo follows its message in msgr.db — re-read on every write, and once the runtime is
-    // up — so the viewer shows its download state and closes when the message is deleted or expires.
-    SyncOpenImage(attachments.viewer, messages, messageDao, runtime)
+    // up — so the viewer shows its download state and closes when the message is deleted or expires, inside the loaded
+    // window or not.
+    SyncOpenImage(attachments.viewer, messageDao, runtime)
 
     val actions =
         object : ConversationActions {

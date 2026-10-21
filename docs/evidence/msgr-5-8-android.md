@@ -19,9 +19,11 @@ and no way to reopen a consumed view-once photo.
   - It refuses a view-once message or pointer and a Viewed attachment. Closing never runs the view-once teardown.
   - It decodes on IO into the thumbnails' decoded-photo cache.
   - A missing stored copy is a failed download (retryable); an undecryptable or undecodable copy is Unavailable.
-  - `SyncOpenImage` re-reads the open message after every msgr.db write. It looks the message up in msgr.db, never by
-    window membership, so a photo merely older than the loaded window keeps the viewer open. A deleted or expired
-    message closes the viewer and drops its decoded bitmap.
+  - `SyncOpenImage` re-reads the open message after every msgr.db write, collecting `MessageDao.changes` (the DAO's
+    write counter). It looks the message up in msgr.db, never by window membership, so a photo merely older than the
+    loaded window keeps the viewer open. A deleted or expired message closes the viewer and drops its decoded bitmap,
+    inside the window or not. (Review round 1: keyed on the window list, the sync never re-ran for a photo outside
+    the window, because the re-read window came back structurally equal.)
 - `messaging/AttachmentRuntime.retryDownload` — "Try again": an ordinary attachment goes back to Pending and through
   the existing `download` pipeline, off the protocol lock. It refuses view-once and Viewed attachments.
 - `AttachmentBubbles` — a photo's thumbnail is tappable ("Open image"), and so are its "Downloading attachment",
@@ -56,6 +58,8 @@ and no way to reopen a consumed view-once photo.
     close action.
   - Deletion closes the viewer.
   - 250 newer messages pushing the photo out of the loaded window keep the viewer open.
+  - Deleting the photo once it is out of the loaded window still closes the viewer
+    (`deletingAPhotoOutsideTheLoadedWindowRemovesTheOpenViewer`, review round 1; not yet run on an emulator).
   - `AppLockController.lock.lockNow()` removes the viewer. After unlocking it does not come back, and the photo is
     still Ready and stored.
   - A view-once photo opens only the view-once viewer. Once consumed, tapping "Photo viewed" opens nothing, and its

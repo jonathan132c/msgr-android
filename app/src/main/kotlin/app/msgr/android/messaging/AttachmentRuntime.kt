@@ -53,9 +53,10 @@ class PreparedAttachment(
  *   [messages] (the dbHopping proxy); [downloadPending] picks up whatever an earlier process left Pending. At most
  *   [MAX_PARALLEL_DOWNLOADS] run at once; the rest wait their turn (MSGR-11.22-ANDROID).
  * - view-once: [closeViewOnce] deletes the EncryptedFile and marks the attachment Viewed ("Photo viewed").
+ * - retry (MSGR-5.8-ANDROID): [retryDownload] sends a failed or missing ordinary attachment through [download] again.
  */
 // detekt LongParameterList: the runtime IS the wiring of these parts; Messaging.build is the only constructor call.
-// TooManyFunctions: one door per attachment flow (pick, voice, download, view-once, and MSGR-5.12's preview thumbnail
+// TooManyFunctions: one door per attachment flow (pick, voice, download, view-once close, preview thumbnail
 // upload and local copy), all sharing the one uploader, store and scope.
 @Suppress("LongParameterList", "TooManyFunctions")
 class AttachmentRuntime internal constructor(
@@ -137,6 +138,31 @@ class AttachmentRuntime internal constructor(
             } finally {
                 synchronized(inFlight) { inFlight.remove(messageId) }
             }
+        }
+    }
+
+    /**
+     * The image viewer's "Try again" (MSGR-5.8-ANDROID): attachment [index] of [messageId] goes back to Pending and
+     * through [download] again, off the protocol lock, like any other download. Only an ordinary photo or file: a
+     * view-once attachment, or one already Viewed, is never fetched again, so a consumed photo cannot come back.
+     */
+    fun retryDownload(
+        messageId: String,
+        index: Int,
+    ) {
+        scope.launch {
+            val queued =
+                Messaging.guarded("attachment_retry_failed") {
+                    val row = messages.message(messageId)
+                    val attachment = row?.attachments?.firstOrNull { it.index == index }
+                    val retryable =
+                        row?.kind == MessageKind.Attachment &&
+                            attachment != null &&
+                            !attachment.pointer.viewOnce &&
+                            attachment.state != AttachmentState.Viewed
+                    retryable && messages.setAttachmentState(messageId, index, AttachmentState.Pending)
+                }
+            if (queued == true) download(messageId)
         }
     }
 

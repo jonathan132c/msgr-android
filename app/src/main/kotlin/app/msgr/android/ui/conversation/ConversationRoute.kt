@@ -148,6 +148,11 @@ fun ConversationRoute(
         if (resumed && row.unreadCount > 0) markOnScreen(ready, row)
     }
 
+    // MSGR-5.8-ANDROID: the open photo follows its message in msgr.db — re-read on every write, and once the runtime is
+    // up — so the viewer shows its download state and closes when the message is deleted or expires, inside the loaded
+    // window or not.
+    SyncOpenImage(attachments.viewer, messageDao, runtime)
+
     val actions =
         object : ConversationActions {
             override fun onBack() = back()
@@ -234,6 +239,16 @@ fun ConversationRoute(
 
             override fun onCloseViewOnce() = attachments.closeViewOnce()
 
+            // MSGR-5.8-ANDROID: the zoomable viewer of a normal photo.
+            override fun onOpenImage(
+                message: MessageRow,
+                index: Int,
+            ) = attachments.viewer.open(message, index)
+
+            override fun onCloseImage() = attachments.viewer.close()
+
+            override fun onRetryImage() = attachments.viewer.retry()
+
             override fun onReachedOldest() {
                 // A full window may have older rows behind it; a short one is the whole history.
                 if (messages.size >= window.value) window.update { it + MESSAGE_PAGE }
@@ -311,6 +326,7 @@ fun ConversationRoute(
         uiState(conversation, messages, runtime?.selfAci.orEmpty(), peerTyping, safetyNumberChanged).copy(
             voice = attachments.voice,
             viewOnceOpen = attachments.viewOnceOpen,
+            imageOpen = attachments.viewer.open,
             images = attachments.imagesOnceReady(runtime != null),
             group = group,
             pinned = banner?.let(PinnedBanner::of),

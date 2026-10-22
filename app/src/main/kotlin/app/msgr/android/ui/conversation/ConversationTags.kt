@@ -31,6 +31,15 @@ object ConversationTags {
     /** The full-screen view-once viewer (MSGR-5.4-ANDROID). */
     const val VIEW_ONCE_VIEWER = "conversation.viewOnceViewer"
 
+    /** The zoomable image viewer of a normal photo (MSGR-5.8-ANDROID), its photo, Close, and its states. */
+    const val IMAGE_VIEWER = "conversation.imageViewer"
+    const val IMAGE_VIEWER_IMAGE = "conversation.imageViewer.image"
+    const val IMAGE_VIEWER_CLOSE = "conversation.imageViewer.close"
+    const val IMAGE_VIEWER_LOADING = "conversation.imageViewer.loading"
+    const val IMAGE_VIEWER_FAILED = "conversation.imageViewer.failed"
+    const val IMAGE_VIEWER_RETRY = "conversation.imageViewer.retry"
+    const val IMAGE_VIEWER_UNAVAILABLE = "conversation.imageViewer.unavailable"
+
     /** The attachment menu above the composer. */
     const val ATTACH_MENU = "conversation.attachMenu"
 

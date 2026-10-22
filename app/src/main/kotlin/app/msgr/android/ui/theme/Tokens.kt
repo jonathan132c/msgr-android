@@ -288,6 +288,10 @@ object MsgrDimens {
     val fileRowPadding = 12.dp
     val speedLabelMinWidth = 44.dp
     val viewerCloseInset = 16.dp
+
+    /** Image viewer (MSGR-5.8-ANDROID): its state message's 24dp inset and the 12dp gap above "Try again". */
+    val viewerStatePadding = 24.dp
+    val viewerStateGap = 12.dp
     val pickerSheetPadding = 16.dp
     val pickerPreviewSize = 240.dp
     val pickerGap = 12.dp

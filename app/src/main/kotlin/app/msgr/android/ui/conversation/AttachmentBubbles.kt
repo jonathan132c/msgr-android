@@ -90,13 +90,18 @@ internal fun ViewOnceRow(
     }
 }
 
-/** Photos and files (MSGR-5.4-ANDROID): each attachment by its state, then the time. */
+/**
+ * Photos and files (MSGR-5.4-ANDROID): each attachment by its state, then the time. MSGR-5.8-ANDROID: a photo — its
+ * thumbnail, or the note standing in for it while it downloads, after a failed download or when it cannot be shown —
+ * opens the zoomable image viewer on tap ([ConversationActions.onOpenImage]); a file does not.
+ */
 @Composable
 internal fun AttachmentBubble(
     message: MessageRow,
     outgoing: Boolean,
     images: AttachmentImages,
     format: ConversationFormat,
+    actions: ConversationActions,
 ) {
     Column(
         modifier =
@@ -109,10 +114,14 @@ internal fun AttachmentBubble(
     ) {
         val ink = if (outgoing) MsgrColors.onAccent else MsgrColors.text
         message.attachments.forEach { attachment ->
+            val open =
+                { actions.onOpenImage(message, attachment.index) }.takeIf {
+                    ImageViewerState.viewable(message, attachment.index)
+                }
             when {
-                attachment.state == AttachmentState.Failed -> Note(R.string.conversation_attachment_failed, ink)
-                attachment.state == AttachmentState.Pending -> Note(R.string.conversation_attachment_loading, ink)
-                attachment.pointer.isImage -> Photo(message.id, attachment, images)
+                attachment.state == AttachmentState.Failed -> Note(R.string.conversation_attachment_failed, ink, open)
+                attachment.state == AttachmentState.Pending -> Note(R.string.conversation_attachment_loading, ink, open)
+                attachment.pointer.isImage -> Photo(message.id, attachment, images, ink, open)
                 else -> FileRow(attachment, ink)
             }
         }
@@ -125,24 +134,53 @@ internal fun AttachmentBubble(
     }
 }
 
-/** A stored photo, decrypted into memory for display; nothing while it loads or when it cannot be decoded. */
+/**
+ * A stored photo, decrypted into memory for display; nothing while it loads, and "Image unavailable" when it cannot be
+ * decoded (MSGR-5.8-ANDROID: before, it simply showed nothing). [onOpen] opens it in the image viewer.
+ */
 @Composable
 private fun Photo(
     messageId: String,
     attachment: StoredAttachment,
     images: AttachmentImages,
+    ink: Color,
+    onOpen: (() -> Unit)?,
 ) {
-    val bitmap by produceState<ImageBitmap?>(null, messageId, attachment.index, images) {
-        value = images.load(messageId, attachment.index)
+    val thumbnail by produceState<Thumbnail>(Thumbnail.Loading, messageId, attachment.index, images) {
+        value = images.load(messageId, attachment.index)?.let { Thumbnail.Shown(it) } ?: Thumbnail.Unavailable
     }
-    val image = bitmap ?: return
-    Image(
-        bitmap = image,
-        contentDescription = stringResource(R.string.conversation_photo),
-        contentScale = ContentScale.Fit,
-        modifier = Modifier.sizeIn(maxWidth = MsgrDimens.photoMaxSize, maxHeight = MsgrDimens.photoMaxSize),
-    )
+    when (val shown = thumbnail) {
+        Thumbnail.Loading -> Unit
+        Thumbnail.Unavailable -> Note(R.string.conversation_image_unavailable, ink, onOpen)
+        is Thumbnail.Shown ->
+            Image(
+                bitmap = shown.bitmap,
+                contentDescription = stringResource(R.string.conversation_photo),
+                contentScale = ContentScale.Fit,
+                modifier =
+                Modifier
+                    .sizeIn(maxWidth = MsgrDimens.photoMaxSize, maxHeight = MsgrDimens.photoMaxSize)
+                    .openOnClick(stringResource(R.string.conversation_open_image), onOpen),
+            )
+    }
 }
+
+/** A photo thumbnail's load: still decoding, decoded, or not decodable. */
+private sealed interface Thumbnail {
+    data object Loading : Thumbnail
+
+    data object Unavailable : Thumbnail
+
+    class Shown(
+        val bitmap: ImageBitmap,
+    ) : Thumbnail
+}
+
+/** Opens the image viewer on tap, with [label] for accessibility services; nothing when [onOpen] is null. */
+private fun Modifier.openOnClick(
+    label: String,
+    onOpen: (() -> Unit)?,
+): Modifier = if (onOpen == null) this else clickable(onClickLabel = label, role = Role.Button, onClick = onOpen)
 
 /** A file: the page glyph and its name ("File" when it has none). */
 @Composable
@@ -166,13 +204,23 @@ private fun FileRow(
     }
 }
 
-/** A one-line state note in place of an attachment ("Downloading attachment", "Couldn't open attachment"). */
+/**
+ * A one-line state note in place of an attachment ("Downloading attachment", "Couldn't open attachment"); a photo's
+ * note opens the image viewer on tap ([onOpen], MSGR-5.8-ANDROID), which shows the same state full screen.
+ */
 @Composable
 private fun Note(
     text: Int,
     ink: Color,
+    onOpen: (() -> Unit)? = null,
 ) {
-    Box(modifier = Modifier.heightIn(min = MinTouchTarget), contentAlignment = Alignment.CenterStart) {
+    Box(
+        modifier =
+        Modifier
+            .heightIn(min = MinTouchTarget)
+            .openOnClick(stringResource(R.string.conversation_open_image), onOpen),
+        contentAlignment = Alignment.CenterStart,
+    ) {
         Text(
             text = stringResource(text),
             style = MsgrTypography.body,

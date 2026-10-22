@@ -40,10 +40,10 @@ class MsgrMigrationsTest {
     }
 
     @Test
-    fun `0003 settings through 0012 groups, contiguous`() {
+    fun `0003 settings through 0013 link previews, contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12), versions, "shipped versions $versions")
+        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
         val fifth = MsgrMigrations.ALL[4]
@@ -63,8 +63,29 @@ class MsgrMigrationsTest {
         val eleventh = MsgrMigrations.ALL[10]
         assertEquals(MsgrMigrations.BACKUP_MEDIA, eleventh, "eleventh migration $eleventh")
         assertEquals(11, MsgrMigrations.BACKUP_MEDIA.version, "0011's version")
-        assertEquals(MsgrMigrations.GROUPS, last, "last migration $last")
-        assertEquals(12, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        assertEquals(MsgrMigrations.GROUPS, MsgrMigrations.ALL[11], "twelfth migration ${MsgrMigrations.ALL[11]}")
+        assertEquals(MsgrMigrations.LINK_PREVIEWS, last, "last migration $last")
+        assertEquals(13, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+    }
+
+    /** MSGR-5.12-ANDROID: one preview row per message, its thumbnail an attachments row, nothing older edited. */
+    @Test
+    fun `0013 creates message_link_previews keyed by message id without touching an older migration`() {
+        val statements = RecordingSql().also { MsgrMigrations.LINK_PREVIEWS.apply(it) }.statements
+
+        val create = statements.single()
+        listOf(
+            "CREATE TABLE message_link_previews",
+            "message_id TEXT PRIMARY KEY",
+            "url TEXT NOT NULL",
+            "title TEXT",
+            "description TEXT",
+            "image_index INT",
+        ).forEach { assertTrue(it in create, "message_link_previews lacks '$it': $create") }
+        assertTrue(statements.none { it.startsWith("INSERT") }, "0013 seeds rows: $statements")
+        assertEquals(13, MsgrMigrations.LINK_PREVIEWS.version, "0013's version")
+        val older = statementsBefore(13)
+        assertTrue(older.none { "message_link_previews" in it }, "an older migration was edited")
     }
 
     @Test

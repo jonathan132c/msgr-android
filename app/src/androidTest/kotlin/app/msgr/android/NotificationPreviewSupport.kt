@@ -9,6 +9,7 @@ import app.msgr.android.messaging.LiveDelivery
 import app.msgr.android.net.MsgrHttp
 import app.msgr.core.content.Content
 import app.msgr.core.content.ContentCodec
+import app.msgr.core.content.LinkPreview
 import app.msgr.core.messaging.EnvelopeType
 import app.msgr.core.store.TofuInMemorySignalProtocolStore
 import kotlinx.coroutines.runBlocking
@@ -19,6 +20,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -31,6 +33,8 @@ import org.signal.libsignal.protocol.ecc.ECKeyPair
 import org.signal.libsignal.protocol.kem.KEMKeyPair
 import org.signal.libsignal.protocol.kem.KEMKeyType
 import org.signal.libsignal.protocol.message.CiphertextMessage
+import org.signal.libsignal.protocol.message.PreKeySignalMessage
+import org.signal.libsignal.protocol.message.SignalMessage
 import org.signal.libsignal.protocol.state.KyberPreKeyRecord
 import org.signal.libsignal.protocol.state.PreKeyBundle
 import org.signal.libsignal.protocol.state.PreKeyRecord
@@ -47,8 +51,13 @@ import java.util.concurrent.atomic.AtomicInteger
  * records every response body the relay sent, and [received] every request the app sent it — two independent
  * records, so a test can prove no plaintext crossed the relay in either direction. [served] alone cannot: it holds
  * only bodies this server built from its own queued ciphertext (MSGR-11.39-ANDROID).
+ *
+ * [routes] answers anything the mailbox routes do not (MSGR-5.12-ANDROID's round trip adds the peer's key bundle, its
+ * PUT /v1/messages and the attachment store); null falls through to the 404. Every request is recorded either way.
  */
-class MailboxServer : ExternalResource() {
+class MailboxServer(
+    private val routes: (RecordedRequest) -> MockResponse? = { null },
+) : ExternalResource() {
     private val server = MockWebServer()
     private val pending = ConcurrentLinkedQueue<Pair<String, String>>()
 
@@ -70,6 +79,9 @@ class MailboxServer : ExternalResource() {
         }
         return received.any(predicate)
     }
+
+    /** An https url on this server (the TLS certificate MsgrHttp trusts), e.g. a presigned object-store url. */
+    fun url(path: String): String = server.url(path).toString()
 
     /** Queues one delivered envelope (guid, JSON item) for the next GET /v1/messages. */
     fun enqueue(
@@ -101,7 +113,7 @@ class MailboxServer : ExternalResource() {
                             pending.removeAll { it.first == guid }
                             MockResponse().setResponseCode(204)
                         }
-                        else -> MockResponse().setResponseCode(404).setBody("{}")
+                        else -> routes(request) ?: MockResponse().setResponseCode(404).setBody("{}")
                     }
                 }
             }
@@ -128,14 +140,73 @@ class MailboxServer : ExternalResource() {
 class Peer {
     /** The peer's account id; one conversation per peer, so one notification per peer. */
     val aci: String = UUID.randomUUID().toString()
-    private val store = TofuInMemorySignalProtocolStore(IdentityKeyPair.generate(), PEER_REGISTRATION_ID)
+    private val identity = IdentityKeyPair.generate()
+    private val store = TofuInMemorySignalProtocolStore(identity, PEER_REGISTRATION_ID)
     private val device = SignalProtocolAddress(SERVED_ACI, 1)
 
-    /** The delivered-envelope JSON (relay wire shape) of [body], encrypted to this device; returns guid to JSON. */
-    fun envelope(body: String): Pair<String, String> {
+    /**
+     * The GET /v1/keys/{aci}/{device} reply (relay wire shape) for this peer's device 1, MSGR-5.12-ANDROID: a fresh
+     * signed, one-time and Kyber pre-key whose private halves stay in this peer's store, so the app's real
+     * MessageSender builds its PQXDH session from it and [open] decrypts what the app sends.
+     */
+    @Synchronized
+    fun keysJson(): String {
+        val id = nextKeyId.incrementAndGet()
+        val now = System.currentTimeMillis()
+        val preKey = ECKeyPair.generate()
+        val signed = ECKeyPair.generate()
+        val signedSignature = identity.privateKey.calculateSignature(signed.publicKey.serialize())
+        val kyber = KEMKeyPair.generate(KEMKeyType.KYBER_1024)
+        val kyberSignature = identity.privateKey.calculateSignature(kyber.publicKey.serialize())
+        store.storePreKey(id, PreKeyRecord(id, preKey))
+        store.storeSignedPreKey(id, SignedPreKeyRecord(id, now, signed, signedSignature))
+        store.storeKyberPreKey(id, KyberPreKeyRecord(id, now, kyber, kyberSignature))
+        val b64 = Base64.getEncoder()
+        // The wire carries a Kyber key RAW, without libsignal's one-byte type prefix (kyberPublicKeyFromWire).
+        val rawKyber = kyber.publicKey.serialize().let { it.copyOfRange(1, it.size) }
+        return """{"identityKey":"${b64.encodeToString(identity.publicKey.serialize())}","devices":[""" +
+            """{"deviceId":1,"registrationId":$PEER_REGISTRATION_ID,""" +
+            """"signedPreKey":{"keyId":$id,"publicKey":"${b64.encodeToString(signed.publicKey.serialize())}",""" +
+            """"signature":"${b64.encodeToString(signedSignature)}"},""" +
+            """"preKey":{"keyId":$id,"publicKey":"${b64.encodeToString(preKey.publicKey.serialize())}"},""" +
+            """"pqPreKey":{"keyId":$id,"publicKey":"${b64.encodeToString(rawKyber)}",""" +
+            """"signature":"${b64.encodeToString(kyberSignature)}"}}]}"""
+    }
+
+    /**
+     * Every content document in one PUT /v1/messages/{aci} body the app sent this peer, decrypted in order with this
+     * peer's own session — what the peer's device would read (MSGR-5.12-ANDROID). Each body is opened once.
+     */
+    @Synchronized
+    fun open(putBody: String): List<Content> {
+        val messages = JSONObject(putBody).getJSONArray("messages")
+        return (0 until messages.length()).map { index ->
+            val envelope = messages.getJSONObject(index)
+            val bytes = Base64.getDecoder().decode(envelope.getString("content"))
+            val cipher = SessionCipher(store, device)
+            val plaintext =
+                if (envelope.getString("type") == EnvelopeType.PREKEY) {
+                    cipher.decrypt(PreKeySignalMessage(bytes))
+                } else {
+                    cipher.decrypt(SignalMessage(bytes))
+                }
+            ContentCodec.decode(plaintext)
+        }
+    }
+
+    /**
+     * The delivered-envelope JSON (relay wire shape) of [body] — with [preview] as its link preview, MSGR-5.12-ANDROID
+     * — encrypted to this device; returns guid to JSON.
+     */
+    @Synchronized
+    fun envelope(
+        body: String,
+        preview: LinkPreview? = null,
+    ): Pair<String, String> {
         SessionBuilder(store, device).process(deviceBundle())
         val now = System.currentTimeMillis()
-        val ciphertext = SessionCipher(store, device).encrypt(ContentCodec.encode(Content.Text(now, body)))
+        val document = ContentCodec.encode(Content.Text(now, body, linkPreview = preview))
+        val ciphertext = SessionCipher(store, device).encrypt(document)
         check(ciphertext.type == CiphertextMessage.PREKEY_TYPE) { "first message type ${ciphertext.type}" }
         val guid = UUID.randomUUID().toString()
         val content = Base64.getEncoder().encodeToString(ciphertext.serialize())

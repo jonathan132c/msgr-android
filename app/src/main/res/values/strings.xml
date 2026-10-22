@@ -167,6 +167,16 @@
     <string name="request_blocked">You blocked %1$s</string>
     <string name="request_action_failed">Couldn\'t reach the server. Try again.</string>
     <string name="conversation_mic_denied">Allow microphone access to record voice messages</string>
+    <!-- Link previews (MSGR-5.12-ANDROID). Nothing is fetched until "Generate preview" is tapped; a receiver never
+         fetches anything. The %1$s argument is a link's host name, never a message body. -->
+    <string name="conversation_preview_generate">Generate preview</string>
+    <string name="conversation_preview_generate_for">Generate preview for %1$s</string>
+    <string name="conversation_preview_loading">Generating preview…</string>
+    <string name="conversation_preview_failed">Couldn\'t generate a preview. The message still sends as text.</string>
+    <string name="conversation_preview_retry">Try again</string>
+    <string name="conversation_preview_remove">Remove preview</string>
+    <string name="conversation_preview_image">Link preview image</string>
+    <string name="conversation_preview_open">Open link</string>
 
     <!-- Disappearing messages (MSGR-5.2-ANDROID), copy as drawn on the Timer artboard. The option labels ("Off",
          "1 week", "Custom time") come from :core's formatTimer / TimerOptions, the one label rule. -->
@@ -215,6 +225,8 @@
     <string name="privacy_typing_indicators">Typing indicators</string>
     <!-- MSGR-3.11-ANDROID: off makes every new-message notification read only "New message". -->
     <string name="privacy_notification_previews">Show message previews in notifications</string>
+    <!-- MSGR-5.12-ANDROID: off means the composer never offers (or fetches) a link preview. -->
+    <string name="privacy_link_previews">Link previews</string>
     <string name="privacy_default_timer">Default timer for new chats</string>
     <string name="privacy_app_lock">App lock</string>
     <string name="privacy_block_screenshots">Block screenshots</string>

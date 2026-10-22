@@ -123,6 +123,8 @@ fun PrivacyRoute(
                 if (!on) MessageNotifier.redactShown(context.applicationContext)
             }
 
+            override fun onLinkPreviews(on: Boolean) = write(settings, scope) { setLinkPreviews(on) }
+
             override fun onBlockScreenshots(on: Boolean) = write(settings, scope) { setBlockScreenshots(on) }
 
             override fun onAlwaysRelayCalls(on: Boolean) = write(settings, scope) { setAlwaysRelayCalls(on) }

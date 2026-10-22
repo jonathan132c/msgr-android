@@ -1,6 +1,7 @@
 package app.msgr.core.messaging
 
 import app.msgr.core.content.Content
+import app.msgr.core.content.LinkPreview
 import app.msgr.core.content.Quote
 import app.msgr.core.profile.ProfileKeyShare
 import java.util.UUID
@@ -60,11 +61,29 @@ class Outbox(
         conversationId: String,
         body: String,
         quote: Quote? = null,
+    ): MessageRow = enqueue(conversationId, body, quote, preview = null)
+
+    /**
+     * [enqueue] with the link preview the user generated for this draft (MSGR-5.12-ANDROID), stored with the row so
+     * every attempt and retry sends the identical document. Its thumbnail, already uploaded, is a Ready attachment
+     * of the row (this device keeps the local copy under [id]); [outboxFile] is its encrypted upload file, deleted once
+     * the send is over. [preview] must name a link of [body] ([LinkPreviewRows.accepted]); one that does not is not
+     * sent.
+     */
+    // detekt LongParameterList: the text's fields plus the preview's thumbnail bookkeeping; all but two defaulted.
+    @Suppress("LongParameterList")
+    fun enqueue(
+        conversationId: String,
+        body: String,
+        quote: Quote?,
+        preview: LinkPreview?,
+        outboxFile: String? = null,
+        id: String = UUID.randomUUID().toString(),
     ): MessageRow {
         val now = clock()
         val row =
             MessageRow(
-                id = UUID.randomUUID().toString(),
+                id = id,
                 conversationId = conversationId,
                 senderAci = selfAci,
                 sentAt = now,
@@ -72,7 +91,11 @@ class Outbox(
                 status = MessageStatus.Sending,
                 quote = quote,
             )
-        return queue(ExpiryRules.outgoing(row, timerOf(conversationId)))
+        val withPreview =
+            LinkPreviewRows.accepted(body, preview)
+                ?.let { LinkPreviewRows.attach(row, it, AttachmentState.Ready, outboxFile) }
+                ?: row
+        return queue(ExpiryRules.outgoing(withPreview, timerOf(conversationId)))
     }
 
     /**
@@ -185,7 +208,15 @@ class Outbox(
                     Content.Attachment(row.sentAt, pointers, timer, profileKey)
                 }
                 MessageKind.TimerUpdate -> Content.TimerUpdate(row.sentAt, row.body?.toIntOrNull() ?: 0)
-                else -> Content.Text(row.sentAt, row.body.orEmpty(), row.quote, timer, profileKey)
+                else ->
+                    Content.Text(
+                        row.sentAt,
+                        row.body.orEmpty(),
+                        row.quote,
+                        timer,
+                        profileKey,
+                        linkPreview = LinkPreviewRows.content(row),
+                    )
             }
         val result = sender.send(peer, content, row.sentAt)
         if (result == SendResult.Blocked) {

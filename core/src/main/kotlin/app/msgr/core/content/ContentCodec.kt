@@ -121,6 +121,7 @@ object ContentCodec {
                 if (content.mentions.isNotEmpty()) {
                     putJsonArray(MENTIONS) { content.mentions.forEach { add(JsonPrimitive(it)) } }
                 }
+                content.linkPreview?.let { put(LinkPreviewJson.KEY, LinkPreviewJson.write(it)) }
                 content.profileKey?.let { put(PROFILE_KEY, it.toBase64()) }
             }
             is Content.Receipt -> {
@@ -270,7 +271,9 @@ object ContentCodec {
             }
         val timer =
             if (document.containsKey("expireTimerSeconds")) document.int("expireTimerSeconds") ?: return null else null
-        return Content.Text(timestamp, body, quote, timer, profileKey(document), mentions(document))
+        // MSGR-5.12-ANDROID: an unreadable linkPreview is dropped, never the text (LinkPreviewJson).
+        val preview = LinkPreviewJson.read(document[LinkPreviewJson.KEY])
+        return Content.Text(timestamp, body, quote, timer, profileKey(document), mentions(document), preview)
     }
 
     /**

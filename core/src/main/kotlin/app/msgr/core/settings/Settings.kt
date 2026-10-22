@@ -74,6 +74,12 @@ object SettingKeys {
      * (MSGR-3.11-ANDROID); off means every notification reads only "New message". App lock still wins when on.
      */
     const val NOTIFICATION_PREVIEWS = "notification_previews"
+
+    /**
+     * Whether the composer offers "Generate preview" for an https link in a draft (MSGR-5.12-ANDROID). Off means no
+     * preview is ever offered or fetched; on still fetches nothing until the user taps Generate for that draft.
+     */
+    const val LINK_PREVIEWS = "link_previews"
 }
 
 /** Who sees this account's phone number in what the app shares; stored as the lowercase name. */
@@ -137,6 +143,11 @@ data class PrivacySettings(
     val lastBackupAttemptAt: Long? = null,
     /** Message previews in notifications (MSGR-3.11-ANDROID); on by default, which is the pre-setting behavior. */
     val notificationPreviews: Boolean = true,
+    /**
+     * The composer's "Generate preview" offer (MSGR-5.12-ANDROID); on by default because the offer alone fetches
+     * nothing — the sender's device contacts the linked site only after an explicit Generate tap on that draft.
+     */
+    val linkPreviews: Boolean = true,
 ) {
     /** True while secure backups are on. */
     val backupsOn: Boolean get() = backupTier != null
@@ -169,6 +180,7 @@ data class PrivacySettings(
             lastBackupAt = rows[SettingKeys.LAST_BACKUP_AT]?.toLongOrNull()?.takeIf { it > 0 },
             lastBackupAttemptAt = rows[SettingKeys.LAST_BACKUP_ATTEMPT_AT]?.toLongOrNull()?.takeIf { it > 0 },
             notificationPreviews = rows.bool(SettingKeys.NOTIFICATION_PREVIEWS, DEFAULTS.notificationPreviews),
+            linkPreviews = rows.bool(SettingKeys.LINK_PREVIEWS, DEFAULTS.linkPreviews),
         )
 
         /** The stored backup tiers; anything else (including "") reads as off. */
@@ -233,6 +245,9 @@ class Settings(
     /** notification_previews (default on, MSGR-3.11-ANDROID). */
     val notificationPreviews: Flow<Boolean> = field { it.notificationPreviews }
 
+    /** link_previews (default on, MSGR-5.12-ANDROID): whether the composer offers "Generate preview". */
+    val linkPreviews: Flow<Boolean> = field { it.linkPreviews }
+
     /** find_by_number_synced: the value the server last accepted, or null before the first sync (MSGR-2.8-ANDROID). */
     val findByNumberSynced: Flow<FindByNumber?> =
         storage.values.map { FindByNumber.fromStored(it[SettingKeys.FIND_BY_NUMBER_SYNCED]) }.distinctUntilChanged()
@@ -271,6 +286,9 @@ class Settings(
 
     /** Sets notification_previews (MSGR-3.11-ANDROID). */
     suspend fun setNotificationPreviews(on: Boolean) = storage.putBoolean(SettingKeys.NOTIFICATION_PREVIEWS, on)
+
+    /** Sets link_previews (MSGR-5.12-ANDROID). */
+    suspend fun setLinkPreviews(on: Boolean) = storage.putBoolean(SettingKeys.LINK_PREVIEWS, on)
 
     /** Records the server's registration lock state after a successful PUT (true) or DELETE (false). */
     suspend fun setRegistrationLock(on: Boolean) = storage.putBoolean(SettingKeys.REGISTRATION_LOCK, on)

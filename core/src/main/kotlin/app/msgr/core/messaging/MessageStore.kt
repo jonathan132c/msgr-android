@@ -117,6 +117,12 @@ data class MessageRow(
      * is inserted — `mention: true` in preview_meta draws the chat-list "@" badge — and not a stored column.
      */
     val mentionsSelf: Boolean = false,
+    /**
+     * The text's link preview (migration 0013, MSGR-5.12-ANDROID), or null. Its thumbnail, when it has one, is the
+     * attachment at [StoredLinkPreview.imageIndex] in [attachments], so it downloads, expires and is deleted by the
+     * MSGR-5.4 attachment lifecycle like any other.
+     */
+    val linkPreview: StoredLinkPreview? = null,
 ) {
     /** Id and status only: a row carries a body and a quote, neither of which may reach a log line. */
     override fun toString(): String = "MessageRow(id=$id, status=$status)"
@@ -155,6 +161,24 @@ data class StoredAttachment(
     val outboxFile: String? = null,
 ) {
     override fun toString(): String = "StoredAttachment(index=$index, state=$state)"
+}
+
+/**
+ * One message_link_previews row (migration 0013, MSGR-5.12-ANDROID): the preview a text carries — its [url] (exactly
+ * one of the body's links), [title], [description], and the index of its thumbnail among the row's attachments
+ * ([imageIndex], null without one). Deleted with its message, in the same transaction.
+ */
+data class StoredLinkPreview(
+    val url: String,
+    val title: String? = null,
+    val description: String? = null,
+    val imageIndex: Int? = null,
+) {
+    /** Presence flags only: the url, title and description are message content. */
+    override fun toString(): String {
+        val parts = "title=${title != null}, description=${description != null}, image=${imageIndex != null}"
+        return "StoredLinkPreview($parts)"
+    }
 }
 
 /** One outbox row: [attempts] failed sends so far, and when the next one is due (epoch ms). */
@@ -205,7 +229,8 @@ interface MessageStore :
      * Inserts [row]. Returns false, changing nothing else, when the conversation already holds a message of the same
      * kind from the same sender at the same sentAt (a re-delivered envelope). Every kind but a timer change becomes the
      * conversation's preview (app.msgr.core.chatlist.MessagePreview); an [incoming] one also adds one to its unread
-     * count. The row's [MessageRow.attachments] are stored with it, in the same transaction.
+     * count. The row's [MessageRow.attachments] and [MessageRow.linkPreview] (MSGR-5.12-ANDROID) are stored with it,
+     * in the same transaction, and every read of the row returns them.
      *
      * With an [envelopeGuid] (MSGR-3.7-ANDROID) the guid is recorded as processed in the SAME transaction as the
      * insert — and recorded too when the insert is refused as a duplicate — so a crash can never leave a stored
@@ -356,7 +381,8 @@ interface MessageStore :
 
     /**
      * Deletes the messages [ids] with their attachments and outbox rows, in one transaction (MSGR-5.2-ANDROID), and
-     * with their reactions, edit history and pins (MSGR-5.6-ANDROID), so nothing of an expired message outlives it.
+     * with their reactions, edit history and pins (MSGR-5.6-ANDROID) and link preview (MSGR-5.12-ANDROID), so nothing
+     * of an expired message outlives it.
      * Neither the preview nor the unread count changes here: [setPreviews] rewrites the preview. Returns how many rows
      * went.
      *

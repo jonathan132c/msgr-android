@@ -24,6 +24,12 @@ sealed interface Content {
          * own ACI is listed shows the "@" badge on the chat-list row and "@you" in its preview.
          */
         val mentions: List<String> = emptyList(),
+        /**
+         * The link preview the SENDER generated for one https link in [body] (MSGR-5.12-ANDROID); null for none.
+         * Written after `mentions` and before `profileKey`. A receiver keeps it only when its url is exactly one of the
+         * body's links, and never fetches the linked site: the thumbnail is an ordinary encrypted attachment.
+         */
+        val linkPreview: LinkPreview? = null,
     ) : Content {
         override fun toString(): String = "Text(timestamp=$timestamp)"
     }
@@ -183,6 +189,44 @@ data class Quote(
     val text: String,
 ) {
     override fun toString(): String = "Quote(timestamp=$timestamp)"
+}
+
+/**
+ * A link preview inside a `text` document (MSGR-5.12-ANDROID; field order is docs/content-schema.md's `linkPreview`):
+ * the https [url] it describes — exactly one of the body's links — the page's [title] and [description] as inert plain
+ * text, and an optional [image]: a re-encoded thumbnail uploaded as an ordinary encrypted attachment, so a receiver
+ * downloads it from the relay and never from the linked site or a third-party image host.
+ *
+ * toString prints presence flags only: the url, title and description are message content and never reach a log.
+ */
+data class LinkPreview(
+    val url: String,
+    val title: String? = null,
+    val description: String? = null,
+    val image: AttachmentPointer? = null,
+) {
+    override fun toString(): String {
+        val parts = "title=${title != null}, description=${description != null}, image=${image != null}"
+        return "LinkPreview($parts)"
+    }
+
+    /** The bounds every preview obeys, on the wire and when generated (docs/content-schema.md `linkPreview`). */
+    companion object {
+        /** The longest `url`, in UTF-16 chars. */
+        const val MAX_URL_CHARS = 2_048
+
+        /** The longest `title`, in UTF-16 chars. */
+        const val MAX_TITLE_CHARS = 200
+
+        /** The longest `description`, in UTF-16 chars. */
+        const val MAX_DESCRIPTION_CHARS = 500
+
+        /** The largest thumbnail, in plaintext bytes (the pointer's `size`): 5 MiB. */
+        const val MAX_IMAGE_BYTES = 5L * 1024 * 1024
+
+        /** True when [url] starts with `https://` in any case: the only scheme a preview describes. */
+        fun isHttps(url: String): Boolean = url.startsWith("https://", ignoreCase = true)
+    }
 }
 
 /** The two receipt types, with their wire names. */

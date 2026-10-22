@@ -314,6 +314,18 @@ object MsgrDimens {
     /** How far a bubble must be dragged right before letting go sets it as the reply target. */
     val swipeToReplyThreshold = 64.dp
 
+    /**
+     * Link previews (MSGR-5.12-ANDROID): the card inside a bubble — the quote block's 14dp corners and 8dp × 10dp
+     * inset, 2dp between its lines, a thumbnail up to 120dp tall — and the composer's preview chip, the reply chip's
+     * 10dp inset with its 44dp controls.
+     */
+    val previewCardCorner = quoteCorner
+    val previewCardVertical = quoteVertical
+    val previewCardHorizontal = quoteHorizontal
+    val previewCardGap = quoteGap
+    val previewImageMaxHeight = 120.dp
+    val previewChipPadding = replyChipPadding
+
     // Privacy settings (MSGR-3.8-ANDROID, Privacy artboard).
 
     /** The settings header: 52dp tall, 8dp side inset, 4dp between the back button and the title. */

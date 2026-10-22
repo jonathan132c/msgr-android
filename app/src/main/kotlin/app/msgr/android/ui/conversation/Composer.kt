@@ -48,7 +48,8 @@ import app.msgr.android.ui.theme.MsgrTypography
  * empty (hold to record, release to send, drag off to discard), "Send" once it has text. A reply chip sits above the
  * row while a message is being quoted, the attachment menu while it is open, and a picked photo's preview sheet.
  * While this account's own message is being edited (MSGR-5.6-ANDROID) an "Editing message" chip sits above the row
- * and Send saves the edit.
+ * and Send saves the edit. When the draft holds an https link and Privacy's "Link previews" is on (MSGR-5.12-ANDROID)
+ * the [LinkPreviewChip] offers "Generate preview" above the row; Send never waits for it.
  */
 @Composable
 internal fun Composer(
@@ -59,6 +60,8 @@ internal fun Composer(
     Column(modifier = Modifier.fillMaxWidth()) {
         if (composer.editing != null) EditingChip(actions)
         composer.replyTo?.let { ReplyChip(it.body.orEmpty(), it.senderAci == state.selfAci, state.title, actions) }
+        // MSGR-5.12-ANDROID: the draft's link preview; never while editing (an edit carries no preview).
+        if (composer.editing == null) LinkPreviewChip(composer.linkPreview, actions)
         composer.picked?.let { PickedSheet(it, actions) }
         if (composer.attachMenuOpen && composer.picked == null) AttachMenu(actions)
         Row(

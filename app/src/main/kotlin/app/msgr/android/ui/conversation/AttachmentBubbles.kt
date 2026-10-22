@@ -146,7 +146,7 @@ private fun Photo(
     ink: Color,
     onOpen: (() -> Unit)?,
 ) {
-    val thumbnail by produceState<Thumbnail>(Thumbnail.Loading, messageId, attachment.index, images) {
+    val thumbnail by produceState<Thumbnail>(Thumbnail.Loading, messageId, attachment.index) {
         value = images.load(messageId, attachment.index)?.let { Thumbnail.Shown(it) } ?: Thumbnail.Unavailable
     }
     when (val shown = thumbnail) {

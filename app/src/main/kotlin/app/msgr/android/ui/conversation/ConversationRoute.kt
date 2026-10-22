@@ -327,7 +327,7 @@ fun ConversationRoute(
             voice = attachments.voice,
             viewOnceOpen = attachments.viewOnceOpen,
             imageOpen = attachments.viewer.open,
-            images = attachments.imagesOnceReady(runtime != null),
+            images = attachments.images,
             group = group,
             pinned = banner?.let(PinnedBanner::of),
             requestState = requestState(conversation, messageActions.reported),

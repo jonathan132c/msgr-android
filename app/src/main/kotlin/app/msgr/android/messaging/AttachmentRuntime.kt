@@ -71,6 +71,9 @@ class AttachmentRuntime internal constructor(
 ) {
     private val inFlight = HashSet<String>()
 
+    /** Messages asked to download again while their download ran (guarded by [inFlight]'s lock). */
+    private val again = HashSet<String>()
+
     /**
      * Bounds the blocking downloads (MSGR-11.22-ANDROID): [downloadPending] after a long offline spell would otherwise
      * launch one per message at once, each holding an IO thread, a socket and a staged ciphertext file.
@@ -113,32 +116,60 @@ class AttachmentRuntime internal constructor(
     }
 
     /**
-     * Downloads every Pending attachment of [messageId] in the background; a second call while one runs or waits is a
-     * no-op. Waits for one of the [MAX_PARALLEL_DOWNLOADS] slots first.
+     * Downloads every Pending attachment of [messageId] in the background. A second call while one runs or waits does
+     * not start another, but makes the running one pass once more when it ends: a "Try again" that set the row back to
+     * Pending while the previous attempt was still finishing (e.g. its backup-media fallback) is never swallowed and
+     * left Pending. Waits for one of the [MAX_PARALLEL_DOWNLOADS] slots first.
      */
     fun download(messageId: String) {
-        if (!synchronized(inFlight) { inFlight.add(messageId) }) return
+        val started =
+            synchronized(inFlight) {
+                inFlight.add(messageId).also { if (!it) again.add(messageId) }
+            }
+        if (!started) return
         scope.launch {
+            var ended = false
             try {
-                downloads.withPermit {
-                    Messaging.guarded("attachment_download_failed") {
-                        val row = messages.message(messageId) ?: return@guarded
-                        val failed = downloader.download(row).filterValues { it == AttachmentState.Failed }.keys
-                        // MSGR-9.2-ANDROID: a restored attachment the relay no longer holds (past its 45 days) opens
-                        // from the paid backup tier's media copy instead — lazily, on this first open — when a
-                        // restore left its recovery key on the device. Anything else that failed stays Failed.
-                        row.attachments.filter { it.index in failed }.forEach { attachment ->
-                            val id = attachment.pointer.attachmentId
-                            if (BackupRuntime.restoreMedia(app, row.id, attachment.index, id, store)) {
-                                messages.setAttachmentState(row.id, attachment.index, AttachmentState.Ready)
-                            }
-                        }
+                do {
+                    downloadOnce(messageId)
+                } while (passAgain(messageId))
+                ended = true
+            } finally {
+                // Cancelled or thrown mid-pass: release the message so a later call can start it again.
+                if (!ended) {
+                    synchronized(inFlight) {
+                        inFlight.remove(messageId)
+                        again.remove(messageId)
                     }
                 }
-            } finally {
-                synchronized(inFlight) { inFlight.remove(messageId) }
             }
         }
+    }
+
+    private suspend fun downloadOnce(messageId: String) {
+        downloads.withPermit {
+            Messaging.guarded("attachment_download_failed") {
+                val row = messages.message(messageId) ?: return@guarded
+                val failed = downloader.download(row).filterValues { it == AttachmentState.Failed }.keys
+                // MSGR-9.2-ANDROID: a restored attachment the relay no longer holds (past its 45 days) opens
+                // from the paid backup tier's media copy instead — lazily, on this first open — when a
+                // restore left its recovery key on the device. Anything else that failed stays Failed.
+                row.attachments.filter { it.index in failed }.forEach { attachment ->
+                    val id = attachment.pointer.attachmentId
+                    if (BackupRuntime.restoreMedia(app, row.id, attachment.index, id, store)) {
+                        messages.setAttachmentState(row.id, attachment.index, AttachmentState.Ready)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Whether [messageId]'s download must pass once more; when not, it leaves [inFlight] under the same lock, so a
+     * call racing the end either lands in [again] before this check or starts a fresh download after it.
+     */
+    private fun passAgain(messageId: String): Boolean = synchronized(inFlight) {
+        again.remove(messageId).also { if (!it) inFlight.remove(messageId) }
     }
 
     /**

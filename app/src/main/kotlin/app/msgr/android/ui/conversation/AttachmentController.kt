@@ -81,12 +81,14 @@ internal class AttachmentController(
      * put in it: its plaintext must not outlive the viewer.
      */
     private val decoded =
-        object : LruCache<String, ImageBitmap>(cacheBytes()) {
-            override fun sizeOf(
-                key: String,
-                value: ImageBitmap,
-            ): Int = value.asAndroidBitmap().allocationByteCount
-        }
+        DecodedPhotos(
+            object : LruCache<String, ImageBitmap>(cacheBytes()) {
+                override fun sizeOf(
+                    key: String,
+                    value: ImageBitmap,
+                ): Int = value.asAndroidBitmap().allocationByteCount
+            },
+        )
 
     /** The zoomable image viewer of a normal photo (MSGR-5.8-ANDROID); it shares the decoded-photo cache. */
     val viewer = ImageViewerState(scope, runtime, decoded)
@@ -105,6 +107,7 @@ internal class AttachmentController(
                     if (!store.exists(messageId, index)) return@withContext null
                     AttachmentBitmaps.decode(DISPLAY_EDGE) { store.openPlaintext(messageId, index) }
                         ?.asImageBitmap()
+                        // MSGR-11.43-ANDROID: refused once the viewer has forgotten this photo (its message is gone).
                         ?.also { if (!viewOnce) decoded.put(key, it) }
                 } catch (e: IOException) {
                     MsgrLogger.error(TAG, "attachment_display_failed", e)

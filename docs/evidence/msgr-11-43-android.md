@@ -7,7 +7,7 @@ already running inside `withContext(Dispatchers.IO)` is not interrupted by that 
 `decoded.put(key, bitmap)` on IO, and the photo of a message that no longer exists stayed in memory, in the cache the
 thumbnails share.
 
-## What changed
+## What changed (first version; superseded by "Review round 1" below)
 
 - `ui/conversation/ImageViewerState.kt`:
   - `load()` no longer writes the cache inside the IO block. The block maps the outcome exactly as before:
@@ -26,7 +26,95 @@ thumbnails share.
 
 One consequence beyond `dismiss()`: a plain `close()` (Back or X) during a decode also cancels it, so that decode no
 longer warms the cache either. Before, it put the bitmap even though the viewer was closed. The next open or thumbnail
-decodes the photo again. Nothing visible changes.
+decodes the photo again. Nothing visible changes. Review round 1 removed this consequence and closed the thumbnail
+path too.
+
+## Review round 1
+
+The first version moved the viewer's put after `withContext`, so it ran only when the decode was not cancelled. The
+review found two problems:
+
+- **[important]** That also changed `close()`. A decode cancelled by Back or the X no longer warmed the cache. That is
+  a behavior change beyond the listed nit.
+- **[pre-existing]** The thumbnail loader (`AttachmentController.images`) shares the same cache and key, and puts its
+  decode from IO. `dismiss()` never cancels it, so it could put the photo of a gone message back.
+
+What changed:
+
+- New `ui/conversation/DecodedPhotos.kt` wraps the shared `LruCache`. `forget(key)` removes the photo and remembers
+  the key. `put` refuses a remembered key. The check, the put and the removal run under one lock, so their order
+  holds whatever thread each runs on.
+- `ImageViewerState.dismiss()` calls `forget` instead of `remove`. `load()` puts inside its IO block again, as it did
+  before this ticket, but through `DecodedPhotos.put`. A decode that finishes after a plain `close()` still warms the
+  cache. A decode that finishes after `dismiss()` is refused.
+- `AttachmentController` builds its cache as `DecodedPhotos`. Its thumbnail put is unchanged and now goes through the
+  same refusal. `closeViewOnce` keeps its plain `remove`, and `release` keeps `evictAll`.
+
+Pre-fix red for the close behavior, phase `repair1-close-warm-red`. The new test was added and run before any
+production edit:
+
+```
+./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.ImageViewerCacheRaceTest
+```
+
+Result: 3 tests, 1 failed, Gradle exit 1:
+`aDecodeFinishingAfterAPlainCloseStillWarmsTheSharedCache` failed with
+`java.lang.AssertionError: cached photo after a plain close`.
+
+The thumbnail path was not reproduced through `AttachmentController` itself, because that needs a running messaging
+runtime. Instead, `aThumbnailDecodeFinishingAfterDismissNeverPutsThePhotoBackInTheCache` makes the same late put from
+IO on the shared cache after a dismissal.
+
+Post-fix checks:
+
+- Phase `repair1-compile` ran
+  `./gradlew :app:compileDebugUnitTestKotlin :app:compileDebugAndroidTestKotlin :app:ktlintCheck :app:detekt -q`.
+  It exited 0.
+- Phase `repair1-connected-postfix` ran `ImageViewerCacheRaceTest`, `ImageViewerLifecycleTest` and
+  `ImageViewerTest`, 15 tests. The process crashed in `ImageViewerLifecycleTest.deletingTheMessageRemovesTheOpenViewer`
+  with a Compose `SlotWriter.moveSlotGapTo` `ArrayIndexOutOfBoundsException` while `MainActivity` was being destroyed.
+- Phase `repair1-connected-rerun` ran the same command with no code change. Result: 15 of 15 passed,
+  `BUILD SUCCESSFUL`, Gradle exit 0. The lifecycle runner exited 125 because the emulator was still shutting down.
+  The teardown crash did not come back, and its cause was not found.
+
+### Review round 1, AC2 — repeated runs with `ImageViewerCacheRaceTest` in them
+
+The review's second AC2 point: the only repeated run that included the new test
+(`verify:ac2:gmd-image-viewer-suites-3x`) failed once, in `ImageViewerLifecycleTest.expiryRemovesTheOpenViewerAndItsPhoto`
+with `IllegalArgumentException: performMeasureAndLayout called during measure layout`, and was never rerun green.
+
+All runs below are the round-1 code above, on the Gradle managed device, through the lifecycle runner, using
+`build/msgr-11-43/gmd3x.sh` (gitignored). Each run is
+`./gradlew mediumPhoneApi35DebugAndroidTest --rerun -Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.ImageViewerCacheRaceTest,app.msgr.android.ImageViewerLifecycleTest,app.msgr.android.ImageViewerTest`,
+15 tests. The script copies each run's managed-device results (JUnit XML, per-test logcat) aside, so a failing run's
+trace survives the next run.
+
+| Phase | Runs | Green | Red |
+| --- | --- | --- | --- |
+| `repair2-compile-gmd3x-b` | 3 | 2 | run 2: `ImageViewerLifecycleTest.deletingAPhotoOutsideTheLoadedWindowRemovesTheOpenViewer`, `CalledFromWrongThreadException: Only the original thread that created a view hierarchy can touch its views. Expected: main Calling: DefaultDispatcher-worker-4` |
+| `repair2-capture-wrong-thread` | 6 | 6 | none |
+| `repair2-capture-wrong-thread-2` (stop at first red) | 4 | 3 | run 4: `ImageViewerLifecycleTest.newerMessagesPushingThePhotoOutOfTheLoadedWindowKeepTheViewerOpen`, `performMeasureAndLayout called during measure layout` |
+
+So 11 of 13 runs were green, and `ImageViewerCacheRaceTest` passed 5/5 in all 13. The phase `repair2-compile-gmd3x-b`
+first ran `./gradlew :app:compileDebugUnitTestKotlin :app:compileDebugAndroidTestKotlin :app:ktlintCheck :app:detekt -q`,
+which exited 0.
+
+What the captured trace shows, and what it does not:
+
+- The red in run 4 is at `ImageViewerLifecycleTest.kt:146`, the `awaitNode` in `pushThePhotoOutOfTheWindow` while 250 rows
+  are being inserted. A main-thread draw (`AndroidComposeView.dispatchDraw` → `measureAndLayout`, run from Espresso's
+  idle loop) found a measure/layout pass already in progress on the same view. Together with the run-2
+  `CalledFromWrongThreadException` from a `DefaultDispatcher` worker, this points to view or layout work reaching the
+  conversation screen off the main thread. The logcat shows no stack from that other thread, so the code that does it
+  was not found.
+- Every red was in `ImageViewerLifecycleTest`, a MSGR-5.8 class, in tests that drive msgr.db writes while the viewer is
+  open. None was in `ImageViewerCacheRaceTest`, and none was at a line this ticket changes. The same family was already
+  seen before this ticket: MSGR-5.8's evidence (docs/evidence/msgr-5-8-android.md, run 4) records
+  `expiryRemovesTheOpenViewerAndItsPhoto` crashing with "Detected multithreaded access to SnapshotStateObserver".
+- The earlier green 3x receipts left out `ImageViewerCacheRaceTest`, and 13 runs cannot show whether including it changes
+  the failure rate (2 in 13 here, 0 in 6 without it). The cause is unproven. No code was changed on a guess. A
+  `bash test/flake_hunt.sh` pass over `ImageViewerLifecycleTest`, with a thread dump on failure, is the follow-up that
+  could name it.
 
 ## Tests
 
@@ -42,6 +130,12 @@ decodes the photo again. Nothing visible changes.
     5. Assert the viewer is closed and the cache has no entry for the photo.
   - `aDecodeNobodyDismissedStillFillsTheSharedCache` (control): the same, without the dismissal. The viewer shows
     `Ready`, and the cache holds that same bitmap. This pins that live decodes still fill the cache the thumbnails read.
+  - Review round 1:
+    - `aDecodeFinishingAfterAPlainCloseStillWarmsTheSharedCache`: `close()` mid-decode, and the finished decode still
+      warms the cache.
+    - `aThumbnailDecodeFinishingAfterDismissNeverPutsThePhotoBackInTheCache`: after a dismissal, a late put from IO on the
+      shared cache, as `AttachmentController.images` makes it, is refused.
+    - `aThumbnailOfAPhotoNobodyDismissedStillFillsTheSharedCache` (control): a thumbnail put of a live photo is cached.
 
 ## Emulator
 

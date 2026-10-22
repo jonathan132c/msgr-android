@@ -1,13 +1,11 @@
 package app.msgr.android.ui.conversation
 
 import android.graphics.Bitmap
-import android.util.LruCache
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import app.msgr.android.attachments.AttachmentBitmaps
 import app.msgr.android.attachments.EncryptedAttachmentStore
@@ -46,7 +44,7 @@ import java.security.GeneralSecurityException
 internal class ImageViewerState(
     private val scope: CoroutineScope,
     private val runtime: () -> MessagingRuntime?,
-    private val decoded: LruCache<String, ImageBitmap>,
+    private val decoded: DecodedPhotos,
     private val store: () -> EncryptedAttachmentStore? = { runtime()?.attachments?.store },
     private val decode: (Int, () -> InputStream) -> Bitmap? = AttachmentBitmaps::decode,
 ) {
@@ -102,11 +100,14 @@ internal class ImageViewerState(
         open = null
     }
 
-    /** The message is gone: close, and drop the decoded photo so its plaintext does not outlive it in memory. */
+    /**
+     * The message is gone: close, and forget the decoded photo so its plaintext does not outlive it in memory — not
+     * even through a decode (this viewer's or a thumbnail's) that finishes afterwards (MSGR-11.43-ANDROID).
+     */
     private fun dismiss() {
         val current = open ?: return
         close()
-        decoded.remove(key(current.messageId, current.index))
+        decoded.forget(key(current.messageId, current.index))
     }
 
     private fun show(
@@ -148,26 +149,21 @@ internal class ImageViewerState(
         val cached = decoded.get(key)
         val store = store()
         if (cached != null || store == null) return cached?.let { ImageLoad.Ready(it) }
-        val loaded =
-            withContext(Dispatchers.IO) {
-                try {
-                    if (!store.exists(messageId, index)) return@withContext ImageLoad.DownloadFailed
-                    val bitmap = decode(DISPLAY_EDGE) { store.openPlaintext(messageId, index) }?.asImageBitmap()
-                    bitmap?.let { ImageLoad.Ready(it) } ?: ImageLoad.Unavailable
-                } catch (e: IOException) {
-                    MsgrLogger.error(LOG_TAG, "image_viewer_open_failed", e)
-                    ImageLoad.Unavailable
-                } catch (e: GeneralSecurityException) {
-                    MsgrLogger.error(LOG_TAG, "image_viewer_open_failed", e)
-                    ImageLoad.Unavailable
-                }
+        return withContext(Dispatchers.IO) {
+            try {
+                if (!store.exists(messageId, index)) return@withContext ImageLoad.DownloadFailed
+                val bitmap = decode(DISPLAY_EDGE) { store.openPlaintext(messageId, index) }?.asImageBitmap()
+                // MSGR-11.43-ANDROID: a decode that finishes after a plain close() still warms the cache, but once
+                // dismiss() has forgotten the photo (its message is gone) DecodedPhotos refuses to put it back.
+                bitmap?.also { decoded.put(key, it) }?.let { ImageLoad.Ready(it) } ?: ImageLoad.Unavailable
+            } catch (e: IOException) {
+                MsgrLogger.error(LOG_TAG, "image_viewer_open_failed", e)
+                ImageLoad.Unavailable
+            } catch (e: GeneralSecurityException) {
+                MsgrLogger.error(LOG_TAG, "image_viewer_open_failed", e)
+                ImageLoad.Unavailable
             }
-        // MSGR-11.43-ANDROID: cached here, back on the main thread, never inside the IO block. dismiss() cancels this
-        // decode and removes the photo on the main thread too, so the two are ordered: a put that ran first is removed
-        // by it, and once dismiss() has run, withContext throws CancellationException on resuming instead of returning,
-        // so a decode that finishes after the message is gone never puts its plaintext back.
-        if (loaded is ImageLoad.Ready) decoded.put(key, loaded.bitmap)
-        return loaded
+        }
     }
 
     internal companion object {

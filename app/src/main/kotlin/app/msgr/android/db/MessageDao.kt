@@ -34,7 +34,8 @@ import kotlinx.coroutines.withContext
  * MSGR-3.7-ANDROID), attachments (0006, MSGR-5.4-ANDROID, through [AttachmentRows]), the disappearing-message
  * columns (0009, MSGR-5.2-ANDROID: read_at, the per-row timer, backup_excluded) and reactions, edits, pins and
  * reports (0010, MSGR-5.6-ANDROID, through [ActionRows]), and the secure-backup reads, restore write and backup_media
- * (0011, MSGR-9.2-ANDROID) as :core's [MessageStore], so the sender, receiver, outbox
+ * (0011, MSGR-9.2-ANDROID), and link previews (0013, MSGR-5.12-ANDROID, through [PreviewRows]; the thumbnail is an
+ * attachments row) as :core's [MessageStore], so the sender, receiver, outbox
  * and expiry rules run unchanged over SQLCipher; held equal to the in-memory store by MessageStoreContractTest and
  * MessageExpiryContractTest (androidTest SqlMessageStoreContractTest, SqlMessageExpiryContractTest).
  *
@@ -53,6 +54,7 @@ class MessageDao internal constructor(
     private val version = MutableStateFlow(0L)
     private val attachments = AttachmentRows(sql)
     private val actions = ActionRows(sql)
+    private val previews = PreviewRows(sql)
 
     /**
      * Bumped on every write to these tables (MSGR-5.8-ANDROID): a reader that must follow ONE message wherever it sits
@@ -195,7 +197,16 @@ class MessageDao internal constructor(
             ),
         )
         attachments.insert(row.id, row.attachments)
+        previews.insert(row.id, row.linkPreview)
         changed()
+    }
+
+    /** [rows] with their attachments and link previews (MSGR-5.12-ANDROID), read for those rows only. */
+    private fun withChildren(rows: List<MessageRow>): List<MessageRow> {
+        val ids = rows.map { it.id }
+        val byMessage = attachments.ofMessages(ids)
+        val linkPreviews = previews.ofMessages(ids)
+        return rows.map { it.copy(attachments = byMessage[it.id].orEmpty(), linkPreview = linkPreviews[it.id]) }
     }
 
     override fun pinsPage(
@@ -236,8 +247,7 @@ class MessageDao internal constructor(
             sql
                 .query("$SELECT_MESSAGES WHERE $where ORDER BY sent_at, id LIMIT ?", args.toTypedArray())
                 .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toMessage()) } }
-        val byMessage = attachments.ofMessages(rows.map { it.id })
-        return rows.map { it.copy(attachments = byMessage[it.id].orEmpty()) }
+        return withChildren(rows)
     }
 
     override fun importBackupStream(fill: (BackupImportSink) -> Boolean): Boolean {
@@ -301,21 +311,13 @@ class MessageDao internal constructor(
     override fun message(id: String): MessageRow? = sql
         .query("$SELECT_MESSAGES WHERE id = ?", arrayOf<Any?>(id))
         .use { if (it.moveToFirst()) it.toMessage() else null }
-        ?.let { it.copy(attachments = attachments.of(it.id)) }
+        ?.let { withChildren(listOf(it)).single() }
 
-    override fun messages(conversationId: String): List<MessageRow> {
-        val byMessage = attachments.ofConversation(conversationId)
-        return sql
+    override fun messages(conversationId: String): List<MessageRow> = withChildren(
+        sql
             .query("$SELECT_MESSAGES WHERE conversation_id = ? ORDER BY sent_at, rowid", arrayOf<Any?>(conversationId))
-            .use { cursor ->
-                buildList {
-                    while (cursor.moveToNext()) {
-                        val row = cursor.toMessage()
-                        add(row.copy(attachments = byMessage[row.id].orEmpty()))
-                    }
-                }
-            }
-    }
+            .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toMessage()) } },
+    )
 
     override fun setAttachmentState(
         messageId: String,
@@ -341,8 +343,7 @@ class MessageDao internal constructor(
                     arrayOf<Any?>(conversationId, limit),
                 ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toMessage()) } }
         // Only the window's attachments are read (MSGR-5.4-ANDROID) — the screen needs their state to open them.
-        val byMessage = attachments.ofMessages(rows.map { it.id })
-        return rows.map { it.copy(attachments = byMessage[it.id].orEmpty()) }.asReversed()
+        return withChildren(rows).asReversed()
     }
 
     override fun olderMessages(
@@ -359,8 +360,7 @@ class MessageDao internal constructor(
                     "$SELECT_MESSAGES WHERE conversation_id = ? ORDER BY sent_at DESC, rowid DESC LIMIT ? OFFSET ?",
                     arrayOf<Any?>(conversationId, limit, skip),
                 ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toMessage()) } }
-        val byMessage = attachments.ofMessages(rows.map { it.id })
-        return rows.map { it.copy(attachments = byMessage[it.id].orEmpty()) }.asReversed()
+        return withChildren(rows).asReversed()
     }
 
     override fun advanceStatus(
@@ -467,9 +467,8 @@ class MessageDao internal constructor(
                     "$SELECT_MESSAGES WHERE expire_at <= ? ORDER BY expire_at, sent_at, rowid LIMIT ?",
                     arrayOf<Any?>(now, limit),
                 ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toMessage()) } }
-        // Their attachments too: the expiry job deletes the files they name before the rows.
-        val byMessage = attachments.ofMessages(rows.map { it.id })
-        return rows.map { it.copy(attachments = byMessage[it.id].orEmpty()) }
+        // Their attachments too (incl. a preview thumbnail): the expiry job deletes those files before the rows.
+        return withChildren(rows)
     }
 
     override fun deleteMessages(ids: Collection<String>): Int {
@@ -540,7 +539,7 @@ class MessageDao internal constructor(
         return sql
             .query(FIND_TARGET, args)
             .use { if (it.moveToFirst()) it.toMessage() else null }
-            ?.let { it.copy(attachments = attachments.of(it.id)) }
+            ?.let { withChildren(listOf(it)).single() }
     }
 
     override fun putReaction(
@@ -685,6 +684,7 @@ class MessageDao internal constructor(
                 "DELETE FROM reactions WHERE message_id = ?1",
                 "DELETE FROM message_edits WHERE message_id = ?1",
                 "DELETE FROM pins WHERE message_id = ?1",
+                "DELETE FROM message_link_previews WHERE message_id = ?1",
                 "DELETE FROM messages WHERE id = ?1",
             )
 

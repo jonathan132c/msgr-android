@@ -103,6 +103,20 @@ class ContentSchemaVectorsTest {
                     profileKey = PROFILE_KEY,
                 ),
             "text-mentions" to Content.Text(T0, "@Ines can you bring the minutes?", mentions = listOf(B)),
+            // MSGR-5.12-ANDROID: the optional linkPreview, after mentions and before profileKey.
+            "text-link-preview" to
+                Content.Text(
+                    T0,
+                    "Agenda: $AGENDA_URL",
+                    linkPreview = LinkPreview(AGENDA_URL, AGENDA_TITLE, AGENDA_DESC, THUMB),
+                ),
+            "text-link-preview-title-only" to
+                Content.Text(T0, ORG_URL, linkPreview = LinkPreview(ORG_URL, title = "Example")),
+            "text-link-preview-profile-key" to
+                Content.Text(T0, ORG_URL, profileKey = PROFILE_KEY, linkPreview = LinkPreview(ORG_URL)),
+            "text-link-preview-unknown-keys" to
+                Content.Text(T0, ORG_URL, linkPreview = LinkPreview(ORG_URL, title = "Example")),
+            "text-link-preview-invalid" to Content.Text(T0, "see $ORG_URL"),
             "group-key" to Content.GroupKey(GROUP, filler(0x55, 32), 3),
             "sender-key-distribution" to Content.SenderKeyDistribution(GROUP, filler(0x77, 48)),
             "reaction" to Content.Reaction(T0, A, "\uD83D\uDC4D", remove = false),
@@ -184,6 +198,39 @@ class ContentSchemaVectorsTest {
         }
     }
 
+    /**
+     * MSGR-5.12-ANDROID: a document whose linkPreview carries unknown keys, or is invalid, still reads as its text —
+     * the preview kept (unknown keys ignored) or dropped — never as Unsupported.
+     */
+    @Test
+    fun `decode-to-text vectors read as their text, the preview kept or dropped, never Unsupported`() {
+        val readable = vectors.filter { it.attributes["decode"] == "text" }
+
+        assertEquals(
+            listOf("text-link-preview-invalid", "text-link-preview-unknown-keys"),
+            readable.map { it.name }.sorted(),
+            "decode-to-text vectors",
+        )
+        readable.forEach { vector ->
+            val decoded = ContentCodec.decode(ContentCodec.pad(vector.json.toByteArray(Charsets.UTF_8)))
+            assertEquals(expected[vector.name], decoded, "${vector.name} decoded as $decoded")
+        }
+    }
+
+    /** MSGR-5.12-ANDROID: linkPreview sits after the body and before profileKey, so profileKey stays last. */
+    @Test
+    fun `link preview vectors place linkPreview before profileKey`() {
+        val canonical = vectors.filter { it.name.startsWith("text-link-preview") && it.attributes["decode"] == null }
+
+        assertEquals(3, canonical.size, "canonical link-preview vectors: ${canonical.map { it.name }}")
+        canonical.forEach { vector ->
+            val preview = vector.json.indexOf("\"linkPreview\":")
+            assertTrue(preview > vector.json.indexOf("\"body\":"), "${vector.name}: linkPreview before body")
+            val key = vector.json.indexOf("\"profileKey\":")
+            assertTrue(key < 0 || key > preview, "${vector.name}: profileKey before linkPreview: ${vector.json}")
+        }
+    }
+
     /** MSGR-8.2-ANDROID: every call vector writes `video`, and only an offer or answer carries an `sdp`. */
     @Test
     fun `call vectors always write video and carry sdp only on offers`() {
@@ -217,6 +264,23 @@ class ContentSchemaVectorsTest {
 
         /** MSGR-2.8-ANDROID's filler profile key: 32 bytes of 0x44. */
         val PROFILE_KEY = checkNotNull(ProfileKey.of(filler(0x44, 32)))
+
+        /** MSGR-5.12-ANDROID's preview vectors: the agenda link with its full card, and a bare https link. */
+        const val AGENDA_URL = "https://example.com/agenda"
+        const val AGENDA_TITLE = "Tenants meeting agenda"
+        const val AGENDA_DESC = "Items for Thursday"
+        const val ORG_URL = "https://example.org"
+        val THUMB =
+            AttachmentPointer(
+                attachmentId = "3c2b1a0f-4e5d-4c6b-8a7f-6e5d4c3b2a19",
+                key = filler(0x11, 32),
+                nonce = filler(0x22, 12),
+                digest = filler(0x33, 32),
+                size = 18_432,
+                contentType = "image/jpeg",
+                width = 600,
+                height = 315,
+            )
 
         val FENCE = Regex("```json ([^\\n]*vector=[^\\n]*)\\n(.*?)\\n```", RegexOption.DOT_MATCHES_ALL)
         const val T0 = 1_700_000_000_000L

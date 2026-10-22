@@ -221,6 +221,20 @@ object MsgrMigrations {
             ).forEach { db.execSQL(it) }
         }
 
+    /**
+     * 0013 (MSGR-5.12-ANDROID): message_link_previews — at most one row per text message: the previewed `url` (one of
+     * the body's links), the inert `title` and `description`, and `image_index`, the attachments row (0006) holding
+     * its thumbnail (NULL without one), so the thumbnail downloads, expires and is deleted by the existing attachment
+     * lifecycle. Deleted with its message. Numbered after 0012 (groups), which shipped first; no older table changes.
+     */
+    val LINK_PREVIEWS =
+        Migration(13) { db ->
+            db.execSQL(
+                """CREATE TABLE message_link_previews (
+                    message_id TEXT PRIMARY KEY, url TEXT NOT NULL, title TEXT, description TEXT, image_index INT)""",
+            )
+        }
+
     /** Every migration, in order; what the app's database opens with. */
     val ALL: List<Migration> =
         listOf(
@@ -236,5 +250,6 @@ object MsgrMigrations {
             REACTIONS_EDITS_PINS_BLOCKS,
             BACKUP_MEDIA,
             GROUPS,
+            LINK_PREVIEWS,
         )
 }

@@ -1,0 +1,43 @@
+# MSGR-5.12-ANDROID — link previews: the content document's optional `linkPreview` on the `text` kind (shared byte for
+# byte with iOS MSGR-5.13-IOS; vectors in docs/content-schema.md, paired fixture docs/link-preview-fixture.json).
+# Implementations: core/.../content/LinkPreviewJson.kt (inside ContentCodec), core/.../conversation/LinkPreviews.kt
+# (url-in-body gate), core/.../previews/ (sender-side fetch policy).
+#
+# content-document-text-link-preview: `linkPreview` is written after `mentions` and before `profileKey` (profileKey
+#   stays last) and omitted when absent, never null. Its object: `url` (required, https, ≤ 2048 chars), optional
+#   `title` (≤ 200 chars), optional `description` (≤ 500 chars), optional `image` — an attachment pointer exactly as
+#   msgr-5-4-android's attachment-pointer (same field order, base64, lengths), non-view-once `image/…`, size ≤ 5 MiB,
+#   uploaded through the unchanged POST /attachments/upload-url + blob PUT. A reader keeps the preview only when `url` is
+#   exactly one of the body's links (MSGR-5.10 link rule); a malformed preview is dropped and the text still reads (never
+#   Unsupported); unknown keys inside it are ignored.
+# No new server route: the thumbnail travels as an ordinary attachment and the relay sees only ciphertext. A receiver
+#   never fetches the linked site or a third-party image host.
+key: MSGR-5.12-ANDROID
+
+exposes:
+  - name: content-document-text-link-preview
+    type: mock
+    spec:
+      fields: [v, kind, timestamp, body, quote, expireTimerSeconds, mentions, linkPreview, profileKey]
+      wire:
+        v: {name: v, nullable: false, optional: false}
+        kind: {name: kind, nullable: false, optional: false}
+        timestamp: {name: timestamp, nullable: false, optional: false}
+        body: {name: body, nullable: false, optional: false}
+        quote: {name: quote, nullable: false, optional: true}
+        expireTimerSeconds: {name: expireTimerSeconds, nullable: false, optional: true}
+        mentions: {name: mentions, nullable: false, optional: true}
+        linkPreview: {name: linkPreview, nullable: false, optional: true}
+        profileKey: {name: profileKey, nullable: false, optional: true}
+  - name: content-link-preview
+    type: mock
+    spec:
+      fields: [url, title, description, image]
+      wire:
+        url: {name: url, nullable: false, optional: false}
+        title: {name: title, nullable: false, optional: true}
+        description: {name: description, nullable: false, optional: true}
+        image: {name: image, nullable: false, optional: true}
+
+# MSGR-5.13-IOS publishes no contract record yet; it reproduces docs/content-schema.md's vectors and commits the same
+# docs/link-preview-fixture.json, so nothing is declared as a dependency.

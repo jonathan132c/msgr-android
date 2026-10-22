@@ -56,8 +56,8 @@ class PreparedAttachment(
  * - retry (MSGR-5.8-ANDROID): [retryDownload] sends a failed or missing ordinary attachment through [download] again.
  */
 // detekt LongParameterList: the runtime IS the wiring of these parts; Messaging.build is the only constructor call.
-// TooManyFunctions: one function per attachment operation (send, receive, retry, view-once close) and their steps;
-// splitting would scatter the one runtime the rest of the app holds.
+// TooManyFunctions: one door per attachment flow (pick, voice, download, view-once close, preview thumbnail
+// upload and local copy), all sharing the one uploader, store and scope.
 @Suppress("LongParameterList", "TooManyFunctions")
 class AttachmentRuntime internal constructor(
     private val app: Context,
@@ -186,6 +186,28 @@ class AttachmentRuntime internal constructor(
                 messages.setAttachmentState(messageId, 0, AttachmentState.Viewed)
             }
         }
+    }
+
+    /**
+     * Encrypts and uploads a link-preview thumbnail (MSGR-5.12-ANDROID) exactly like any attachment, so the receiver
+     * downloads it from the relay (digest checked before decrypt) and never from the linked site. Blocking: the
+     * preview generator calls it on IO, off the protocol lock.
+     */
+    internal fun uploadPreviewImage(
+        source: AttachmentSource,
+        options: AttachmentOptions,
+    ): AttachmentUploadResult = uploader.upload(source, options)
+
+    /**
+     * Keeps the sender's local copy of a sent preview's thumbnail as attachment [index] of [messageId] (the
+     * encrypted store, like a sent photo), so the sender's own card shows it. Blocking file I/O.
+     */
+    internal fun keepPreviewCopy(
+        messageId: String,
+        index: Int,
+        jpeg: ByteArray,
+    ) {
+        store.open(messageId, index).use { it.write(jpeg) }
     }
 
     /**

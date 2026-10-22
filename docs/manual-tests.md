@@ -520,3 +520,36 @@ Expected observation:
 
 Record: date, device model + Android version, app commit, the new-device build, and the msgr-server commit in the PR
 or release notes.
+
+## MSGR-5.12-ANDROID — link preview on a real device, across a restart
+
+Protects: a preview is generated only on the sender's explicit tap, travels inside the encrypted message, renders on
+the receiver after a real process restart and offline, and opens the right link in the real browser. The automated
+proofs are LinkPreviewFetcherTest / LinkPreviewMessagingTest (JVM) and LinkPreviewReceiveTest /
+LinkPreviewComposerTest (instrumented); this step covers the real network stack, the real browser and a real kill.
+
+Preconditions: two phones (A sends, B receives) with debug builds registered against the same server, a chat between
+them, Settings → Privacy → **Link previews** On on A; a public https page with an `og:title`, `og:description` and
+`og:image` (any news article works).
+
+Actions:
+
+1. On A type `Read this <url>` and do NOT tap anything else. Watch A's network (`adb shell dumpsys netstats` or a proxy):
+   nothing goes to the page's host.
+2. Tap **Generate preview**. The chip shows "Generating preview…", then the page's host, title and description.
+3. Tap **Send**.
+4. On B, with the chat open, see the card (host, title, description, thumbnail) under the text. Then put B in airplane
+   mode, kill the app (`adb shell am force-stop app.msgr.android`), and reopen the chat.
+5. Tap the card on B.
+6. On A, type another message with the same link, tap **Generate preview**, then **Remove preview**, and send.
+
+Expected observation:
+
+- Step 1: no request to the page's host before Generate.
+- Step 4: after the restart, offline, B still shows the card with its thumbnail and the full text "Read this <url>".
+- Step 5: the system browser opens exactly `<url>`.
+- Step 6: B receives the text with no card.
+- Throughout, B's own network shows no request to the page's host or its image host (only the relay's attachment
+  download for the thumbnail), and `adb logcat --pid=…` on either phone carries no url, title or description.
+
+Record: date, both device models + Android versions, app commit, the page used, and the server commit.

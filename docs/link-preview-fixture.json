@@ -1,0 +1,79 @@
+{
+  "contract": "content document text.linkPreview (docs/content-schema.md)",
+  "producedBy": "MSGR-5.12-ANDROID",
+  "pairedWith": "MSGR-5.13-IOS",
+  "note": "Both clients commit this file byte for byte. Each case's document is a content document as it travels inside the ciphertext (unpadded). A canonical case must re-encode to exactly its document; expect is the linkPreview a reader keeps (null = none or dropped).",
+  "cases": [
+    {
+      "name": "full",
+      "canonical": true,
+      "document": "{\"v\":1,\"kind\":\"text\",\"timestamp\":1700000000000,\"body\":\"Agenda: https://example.com/agenda\",\"linkPreview\":{\"url\":\"https://example.com/agenda\",\"title\":\"Tenants meeting agenda\",\"description\":\"Items for Thursday\",\"image\":{\"attachmentId\":\"3c2b1a0f-4e5d-4c6b-8a7f-6e5d4c3b2a19\",\"key\":\"ERERERERERERERERERERERERERERERERERERERERERE=\",\"nonce\":\"IiIiIiIiIiIiIiIi\",\"digest\":\"MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM=\",\"size\":18432,\"contentType\":\"image/jpeg\",\"viewOnce\":false,\"width\":600,\"height\":315}}}",
+      "expect": {
+        "url": "https://example.com/agenda",
+        "title": "Tenants meeting agenda",
+        "description": "Items for Thursday",
+        "image": {
+          "attachmentId": "3c2b1a0f-4e5d-4c6b-8a7f-6e5d4c3b2a19",
+          "size": 18432,
+          "contentType": "image/jpeg",
+          "width": 600,
+          "height": 315
+        }
+      }
+    },
+    {
+      "name": "title-only",
+      "canonical": true,
+      "document": "{\"v\":1,\"kind\":\"text\",\"timestamp\":1700000000000,\"body\":\"https://example.org\",\"linkPreview\":{\"url\":\"https://example.org\",\"title\":\"Example\"}}",
+      "expect": {"url": "https://example.org", "title": "Example"}
+    },
+    {
+      "name": "description-only",
+      "canonical": true,
+      "document": "{\"v\":1,\"kind\":\"text\",\"timestamp\":1700000000000,\"body\":\"read https://example.org/notes\",\"linkPreview\":{\"url\":\"https://example.org/notes\",\"description\":\"Minutes and notes\"}}",
+      "expect": {"url": "https://example.org/notes", "description": "Minutes and notes"}
+    },
+    {
+      "name": "url-only-before-profile-key",
+      "canonical": true,
+      "document": "{\"v\":1,\"kind\":\"text\",\"timestamp\":1700000000000,\"body\":\"https://example.org\",\"linkPreview\":{\"url\":\"https://example.org\"},\"profileKey\":\"REREREREREREREREREREREREREREREREREREREREREQ=\"}",
+      "expect": {"url": "https://example.org"}
+    },
+    {
+      "name": "no-preview",
+      "canonical": true,
+      "document": "{\"v\":1,\"kind\":\"text\",\"timestamp\":1700000000000,\"body\":\"https://example.org\"}",
+      "expect": null
+    },
+    {
+      "name": "unknown-keys-ignored",
+      "canonical": false,
+      "document": "{\"v\":1,\"kind\":\"text\",\"timestamp\":1700000000000,\"body\":\"https://example.org\",\"linkPreview\":{\"url\":\"https://example.org\",\"title\":\"Example\",\"siteName\":\"Example Org\"},\"futureField\":1}",
+      "expect": {"url": "https://example.org", "title": "Example"}
+    },
+    {
+      "name": "not-https-dropped",
+      "canonical": false,
+      "document": "{\"v\":1,\"kind\":\"text\",\"timestamp\":1700000000000,\"body\":\"see https://example.org\",\"linkPreview\":{\"url\":\"http://example.org\",\"title\":\"Example\"}}",
+      "expect": null
+    },
+    {
+      "name": "mistyped-title-dropped",
+      "canonical": false,
+      "document": "{\"v\":1,\"kind\":\"text\",\"timestamp\":1700000000000,\"body\":\"https://example.org\",\"linkPreview\":{\"url\":\"https://example.org\",\"title\":7}}",
+      "expect": null
+    },
+    {
+      "name": "bad-image-pointer-dropped",
+      "canonical": false,
+      "document": "{\"v\":1,\"kind\":\"text\",\"timestamp\":1700000000000,\"body\":\"https://example.org\",\"linkPreview\":{\"url\":\"https://example.org\",\"image\":{\"attachmentId\":\"a\",\"key\":\"not base64\"}}}",
+      "expect": null
+    },
+    {
+      "name": "not-an-object-dropped",
+      "canonical": false,
+      "document": "{\"v\":1,\"kind\":\"text\",\"timestamp\":1700000000000,\"body\":\"https://example.org\",\"linkPreview\":\"https://example.org\"}",
+      "expect": null
+    }
+  ]
+}

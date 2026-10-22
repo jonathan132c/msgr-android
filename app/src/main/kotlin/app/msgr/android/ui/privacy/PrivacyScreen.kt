@@ -82,6 +82,9 @@ interface PrivacyActions {
 
     /** The Linked devices row tapped: opens Settings → Privacy → Linked devices (MSGR-7.2-ANDROID). */
     fun onLinkedDevices() = Unit
+
+    /** Link previews switched to [on] (MSGR-5.12-ANDROID): whether the composer offers "Generate preview". */
+    fun onLinkPreviews(on: Boolean) = Unit
 }
 
 /** The live data the Privacy screen shows besides the settings themselves. */
@@ -238,6 +241,14 @@ private fun MessagesSection(
         onCheckedChange = actions::onNotificationPreviews,
         enabled = extras.ready,
         modifier = Modifier.testTag(PrivacyTags.NOTIFICATION_PREVIEWS),
+    )
+    // MSGR-5.12-ANDROID: off means the composer never offers, and never fetches, a link preview.
+    SwitchRow(
+        label = stringResource(R.string.privacy_link_previews),
+        checked = state.linkPreviews,
+        onCheckedChange = actions::onLinkPreviews,
+        enabled = extras.ready,
+        modifier = Modifier.testTag(PrivacyTags.LINK_PREVIEWS),
     )
     ValueRow(
         label = stringResource(R.string.privacy_default_timer),

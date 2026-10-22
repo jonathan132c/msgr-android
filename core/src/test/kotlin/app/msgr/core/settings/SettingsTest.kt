@@ -26,6 +26,21 @@ class SettingsTest {
 
     private fun <T> Flow<T>.now(): T = runBlocking { first() }
 
+    /** MSGR-5.12-ANDROID: link_previews defaults on (an offer fetches nothing), round-trips, junk reads as on. */
+    @Test
+    fun `link_previews defaults on, round-trips, and an unparseable value reads as on`() {
+        val storage = MapStorage()
+        val settings = Settings(storage)
+
+        assertEquals(true, settings.linkPreviews.now(), "link_previews default")
+        runBlocking { settings.setLinkPreviews(false) }
+        assertEquals("false", storage.rows.value[SettingKeys.LINK_PREVIEWS], "stored form")
+        assertEquals(false, settings.linkPreviews.now(), "after turning it off")
+        assertEquals(false, settings.privacy.now().linkPreviews, "privacy view")
+        val junk = Settings(MapStorage(mapOf(SettingKeys.LINK_PREVIEWS to "maybe")))
+        assertEquals(true, junk.linkPreviews.now(), "an unparseable value")
+    }
+
     @Test
     fun `an empty table reads as the ticket's defaults`() {
         val settings = Settings(MapStorage())

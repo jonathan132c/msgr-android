@@ -39,6 +39,7 @@ import app.msgr.core.messaging.SendResult
 import app.msgr.core.messaging.SettingsMessagingPrefs
 import app.msgr.core.messaging.TypingSender
 import app.msgr.core.messaging.TypingState
+import app.msgr.core.previews.PreviewDraft
 import app.msgr.core.profile.DefaultProfileClient
 import app.msgr.core.profile.ProfileStore
 import app.msgr.core.profile.StoreProfileKeyShare
@@ -60,6 +61,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.signal.libsignal.protocol.SignalProtocolAddress
 import org.signal.libsignal.protocol.state.SignalProtocolStore
+import java.util.UUID
 
 /**
  * The process-wide messaging runtime (MSGR-3.6-ANDROID): :core's MessageSender, MessageReceiver, Outbox and typing
@@ -197,6 +199,7 @@ object Messaging {
             outbox = outbox,
             disappearing = disappearingRuntime(app, messages, identities, outbox, store, selfAci, clock),
             attachments = attachments,
+            previews = LinkPreviewRuntime(attachments, clock),
             profiles = profiles,
             groups = groups,
             actions = ConversationActionsRuntime.build(messages, sender, selfAci, clock),
@@ -337,6 +340,8 @@ class MessagingRuntime internal constructor(
     val disappearing: DisappearingRuntime,
     /** Photos, files, voice notes and view-once (MSGR-5.4-ANDROID). */
     val attachments: AttachmentRuntime,
+    /** "Generate preview" for a draft's link, off the protocol lock (MSGR-5.12-ANDROID). */
+    val previews: LinkPreviewRuntime,
     /** This account's profile and contacts' profiles (MSGR-2.8-ANDROID). */
     val profiles: ProfileRuntime,
     /** Groups: create, Group info actions, invite links and group sends (MSGR-6.2-ANDROID). */
@@ -362,19 +367,31 @@ class MessagingRuntime internal constructor(
      *
      * Returns null, enqueuing nothing, while the peer's safety number changed and the user has not accepted it
      * (MSGR-2.6-ANDROID): the conversation screen hides the composer then, and this is the second gate behind it.
+     *
+     * A [preview] generated for the draft (MSGR-5.12-ANDROID) is stored with the row, so every attempt and retry
+     * sends it; its thumbnail, already uploaded, is kept as the row's local copy first.
      */
     suspend fun send(
         context: Context,
         conversation: ConversationRow,
         body: String,
         quote: Quote?,
+        preview: PreviewDraft.Loaded? = null,
     ): MessageRow? {
         val peer = conversation.peerAci
         if (peer != null && isSafetyNumberChanged(peer)) {
             MsgrLogger.warn(TAG, "send_refused_identity_changed")
+            preview?.thumbnail?.let(previews::discard)
             return null
         }
-        val row = Messaging.storeWork { outbox.enqueue(conversation.id, body, quote) }
+        val id = UUID.randomUUID().toString()
+        val thumbnail = preview?.thumbnail
+        val row =
+            Messaging.storeWork {
+                // A text row holds no other attachment, so its preview thumbnail is attachment 0 (LinkPreviewRows).
+                thumbnail?.let { attachments.keepPreviewCopy(id, PREVIEW_IMAGE_INDEX, it.bytes) }
+                outbox.enqueue(conversation.id, body, quote, preview?.preview, thumbnail?.outboxFile, id)
+            }
         typingSender.onSent(conversation)
         OutboxRunner.start(context)
         ExpiryRunner.wake()
@@ -526,6 +543,7 @@ class MessagingRuntime internal constructor(
     private companion object {
         const val TAG = "msgr.messaging"
         const val PRIMARY_DEVICE_ID = 1
+        const val PREVIEW_IMAGE_INDEX = 0
     }
 }
 

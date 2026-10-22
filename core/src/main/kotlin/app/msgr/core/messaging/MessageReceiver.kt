@@ -33,7 +33,9 @@ import java.util.UUID
  *   read_receipts allows it, a read receipt too, and the row is marked read. A timed one keeps its timer but no
  *   expire_at until it is first read ([ExpiryRules], MSGR-5.2-ANDROID). The first text or attachment from an
  *   account with no conversation opens one as a message REQUEST (MSGR-5.6-ANDROID): while it is one, no delivery
- *   or read receipt is sent; [MessageRequests.accept] sends the held delivery receipts as one;
+ *   or read receipt is sent; [MessageRequests.accept] sends the held delivery receipts as one. A text's link preview
+ *   (MSGR-5.12-ANDROID) is kept only when its url is one of the body's links, its thumbnail Pending like any
+ *   attachment — the linked site is never contacted;
  * - receipt → this device's named messages move forward, never backwards ([MessageStatus.advance]); it never
  *   creates a conversation — one from an account with no conversation names nothing and changes nothing
  *   (MSGR-11.18-ANDROID), rather than adding an empty chat to the list;
@@ -365,11 +367,25 @@ class MessageReceiver(
                 body = text.body,
                 status = MessageStatus.Delivered,
                 quote = text.quote,
-            ).let { ExpiryRules.incoming(it, text.expireTimerSeconds) }
+            ).let { withPreview(it, text) }.let { ExpiryRules.incoming(it, text.expireTimerSeconds) }
         if (!messages.insertMessage(row, incoming = true, envelopeGuid = guid)) return ReceiveResult.Duplicate
         shareKey(source, text.profileKey)
         val startedCountdown = acknowledge(source, conversation, row, now)
         return ReceiveResult.Stored(row.id, startedCountdown = startedCountdown)
+    }
+
+    /**
+     * [row] with [text]'s link preview (MSGR-5.12-ANDROID) when its url is exactly one of the body's links — its
+     * thumbnail then Pending, downloaded later from the relay like any attachment; this receiver never contacts the
+     * linked site. A preview naming anything else is dropped and the text stored as plain text.
+     */
+    private fun withPreview(
+        row: MessageRow,
+        text: Content.Text,
+    ): MessageRow {
+        val accepted = LinkPreviewRows.accepted(text.body, text.linkPreview)
+        if (text.linkPreview != null && accepted == null) logger?.warn(TAG, "link_preview_not_in_body_dropped")
+        return accepted?.let { LinkPreviewRows.attach(row, it, AttachmentState.Pending) } ?: row
     }
 
     /**
@@ -480,7 +496,7 @@ class MessageReceiver(
                 body = inner.body,
                 status = MessageStatus.Sent,
                 quote = inner.quote,
-            ).let { ExpiryRules.outgoing(it, inner.expireTimerSeconds) }
+            ).let { withPreview(it, inner) }.let { ExpiryRules.outgoing(it, inner.expireTimerSeconds) }
         val stored = messages.insertMessage(row, incoming = false, envelopeGuid = guid)
         // A synced outgoing row counts down from its sent_at at once (MSGR-11.26-ANDROID: the expiry job must hear).
         return if (stored) ReceiveResult.Stored(row.id, row.expireAt != null) else ReceiveResult.Duplicate

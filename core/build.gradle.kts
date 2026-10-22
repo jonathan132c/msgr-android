@@ -80,6 +80,11 @@ tasks.test {
     val provisioning = rootProject.file("docs/provisioning.md")
     inputs.file(provisioning)
     systemProperty("msgr.provisioning", provisioning.path)
+    // LinkPreviewFixtureTest (MSGR-5.12-ANDROID) decodes the link-preview fixture iOS (MSGR-5.13-IOS) commits byte for
+    // byte; an input for the same reason.
+    val linkPreviewFixture = rootProject.file("docs/link-preview-fixture.json")
+    inputs.file(linkPreviewFixture)
+    systemProperty("msgr.linkPreviewFixture", linkPreviewFixture.path)
 }
 
 // Coverage includes every compiled production class, including classes no test loads.

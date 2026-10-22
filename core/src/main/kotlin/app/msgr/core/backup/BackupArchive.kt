@@ -8,6 +8,7 @@ import app.msgr.core.content.AttachmentPointer
 import app.msgr.core.messaging.AttachmentState
 import app.msgr.core.messaging.BackupImport
 import app.msgr.core.messaging.ExpiryRules
+import app.msgr.core.messaging.LinkPreviewRows
 import app.msgr.core.messaging.MessageCursor
 import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageRow
@@ -428,9 +429,10 @@ class BackupArchive(
 
         private val ARCHIVED_KINDS = setOf(MessageKind.Text, MessageKind.Voice, MessageKind.Attachment)
 
-        /** [row]'s attachments as the paid tier uploads them. */
-        internal fun attachmentsOf(row: MessageRow): List<ArchivedMedia> = row.attachments.map {
-            ArchivedMedia(row.id, it.index, it.pointer, it.state)
+        /** [row]'s attachments as the paid tier uploads them; a link-preview thumbnail is never archived. */
+        internal fun attachmentsOf(row: MessageRow): List<ArchivedMedia> {
+            val archived = LinkPreviewRows.withoutPreviewImage(row)
+            return archived.map { ArchivedMedia(row.id, it.index, it.pointer, it.state) }
         }
 
         /** Where the page after [rows] starts; null when [rows] is short, so the last page. */

@@ -92,6 +92,19 @@ class PreviewController(
         return sent
     }
 
+    /**
+     * The conversation is being left (MSGR-11.44-ANDROID): the route's composition is going away, so nothing will
+     * send or clear this draft again. An unsent Loaded thumbnail is discarded — otherwise its encrypted upload stays
+     * in the outbox directory — and a generate in flight becomes stale, so its late result is discarded by [generate].
+     * A thumbnail [takeForSend] already handed over is the sender's and is never seen here (the draft is NoUrl then).
+     */
+    fun release() {
+        val current = state.value
+        generation++
+        state.value = PreviewDraft.NoUrl
+        if (current is PreviewDraft.Loaded) current.thumbnail?.let(discard)
+    }
+
     /** Moves to [next]; a generate in flight becomes stale, and a loaded thumbnail left behind is discarded. */
     private fun update(next: PreviewDraft) {
         val current = state.value

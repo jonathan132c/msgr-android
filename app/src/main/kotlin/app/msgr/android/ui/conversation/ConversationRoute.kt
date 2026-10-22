@@ -472,8 +472,9 @@ private fun rememberPeerTyping(
 
 /**
  * The conversation's [PreviewController] (MSGR-5.12-ANDROID), on this composition's scope — leaving the conversation
- * drops a generate's result — generating through the runtime's [MessagingRuntime.previews] (IO, off the protocol
- * lock). Before the runtime is up a generate fails as Network and the draft still sends.
+ * drops a generate's result and, through [PreviewController.release], an unsent preview's thumbnail — generating
+ * through the runtime's [MessagingRuntime.previews] (IO, off the protocol lock). Before the runtime is up a generate
+ * fails as Network and the draft still sends.
  */
 @Composable
 private fun rememberPreviewController(
@@ -493,6 +494,9 @@ private fun rememberPreviewController(
                 discard = { thumbnail -> current?.previews?.discard(thumbnail) },
             )
         }
+    // Leaving the conversation (Back, navigation, another conversationId) drops an unsent preview's upload file
+    // (MSGR-11.44-ANDROID); `current` still holds the last runtime here, and release() does not suspend.
+    DisposableEffect(controller) { onDispose { controller.release() } }
     // Privacy's "Link previews" (msgr.db's link_previews), and 1:1 chats only: a group text carries no preview.
     val setting = remember(runtime) { runtime?.db?.privacy?.linkPreviews ?: flowOf(false) }
     val linkPreviewsOn by setting.collectAsState(initial = false)

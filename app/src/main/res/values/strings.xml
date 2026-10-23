@@ -81,7 +81,8 @@
     <!-- Chat folders (MSGR-3.14-ANDROID), copy as drawn on the Folders artboard; the name sheet is this ticket's own. -->
     <string name="folders_back">Back to chats</string>
     <string name="folders_title">Chat folders</string>
-    <string name="folders_intro">Drag to reorder. Deleting a folder never deletes the chats in it.</string>
+    <!-- MSGR-11.49-ANDROID: the artboard's "Drag to reorder." is dropped; folders cannot be reordered yet. -->
+    <string name="folders_intro">Deleting a folder never deletes the chats in it.</string>
     <string name="folders_all_chats">All chats</string>
     <string name="folders_all_chats_rule">Always first, can\'t be removed</string>
     <string name="folders_unread">Unread</string>
@@ -90,7 +91,6 @@
         <item quantity="one">%d chat</item>
         <item quantity="other">%d chats</item>
     </plurals>
-    <string name="folders_reorder">Reorder %1$s</string>
     <string name="folders_edit">Edit %1$s</string>
     <string name="folders_delete">Delete %1$s</string>
     <string name="folders_create">Create folder</string>

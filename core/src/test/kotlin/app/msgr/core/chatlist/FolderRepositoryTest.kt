@@ -11,6 +11,9 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /**
  * FolderRepository's delete / undo window on a pinned clock (MSGR-3.14-ANDROID AC5, unit half), its name rules, and
@@ -133,6 +136,101 @@ class FolderRepositoryTest {
     }
 
     @Test
+    fun `canUndo answers while a delete still holds the store`() {
+        // MSGR-11.49-ANDROID: the route polls canUndo on the main thread while delete runs msgr.db's transaction.
+        val gated = GatedFolderStore(store)
+        val repository = FolderRepository(gated) { now }
+        val first = checkNotNull(repository.delete(WORK)) { "Work was not deleted" }
+
+        val answer = answerWhileHeld(gated, write = { repository.delete(FAMILY) }) { repository.canUndo(first) }
+
+        // The delete already closed the first window before its store call, so the poller hides the bar.
+        assertEquals(false, answer, "canUndo of the window a running delete superseded")
+        assertEquals(listOf<String>(), store.folders().map { it.name }, "folders after both deletes")
+    }
+
+    @Test
+    fun `canUndo answers while an undo still holds the store`() {
+        val gated = GatedFolderStore(store)
+        val repository = FolderRepository(gated) { now }
+        val pending = checkNotNull(repository.delete(WORK)) { "Work was not deleted" }
+        var result: UndoResult? = null
+
+        val answer =
+            answerWhileHeld(gated, write = { result = repository.undo(pending) }) { repository.canUndo(pending) }
+
+        assertEquals(false, answer, "canUndo of the window a running undo is closing")
+        assertEquals(UndoResult.Restored, result, "the held undo, once released")
+        assertEquals(WORK_IDS, store.conversationsIn(WORK), "Work's conversations after the undo")
+    }
+
+    /**
+     * Runs [write] on its own thread until [gated]'s store call is entered and parked, then asks [poll] on another
+     * thread and returns its answer — failing if it does not arrive within [ANSWER_BOUND_S] while the store is still
+     * held. The store is released afterwards either way, and both threads are joined.
+     */
+    private fun answerWhileHeld(
+        gated: GatedFolderStore,
+        write: () -> Unit,
+        poll: () -> Boolean,
+    ): Boolean {
+        gated.arm()
+        val writer = thread(name = "folder-writer") { write() }
+        val answered = CountDownLatch(1)
+        var answer: Boolean? = null
+        var poller: Thread? = null
+        try {
+            assertTrue(gated.entered.await(ANSWER_BOUND_S, TimeUnit.SECONDS), "the write never reached the store")
+            poller =
+                thread(name = "undo-poller") {
+                    answer = poll()
+                    answered.countDown()
+                }
+            val inTime = answered.await(ANSWER_BOUND_S, TimeUnit.SECONDS)
+            assertTrue(gated.held(), "the store was released before canUndo was asked")
+            assertTrue(inTime, "canUndo did not answer within $ANSWER_BOUND_S s while the store held the write")
+        } finally {
+            gated.release()
+            writer.join(TimeUnit.SECONDS.toMillis(ANSWER_BOUND_S))
+            poller?.join(TimeUnit.SECONDS.toMillis(ANSWER_BOUND_S))
+        }
+        assertFalse(writer.isAlive, "the released write did not finish")
+        return checkNotNull(answer) { "canUndo gave no answer" }
+    }
+
+    /** Parks the next deleteFolder / restoreFolder inside the store (the SQLCipher transaction) until [release]. */
+    private class GatedFolderStore(
+        private val inner: FolderStore,
+    ) : FolderStore by inner {
+        val entered = CountDownLatch(1)
+        private val gate = CountDownLatch(1)
+
+        @Volatile
+        private var armed = false
+
+        fun arm() {
+            armed = true
+        }
+
+        fun held(): Boolean = gate.count > 0
+
+        fun release() = gate.countDown()
+
+        private fun <T> parked(call: () -> T): T {
+            if (armed) {
+                armed = false
+                entered.countDown()
+                check(gate.await(ANSWER_BOUND_S * 2, TimeUnit.SECONDS)) { "the gated store was never released" }
+            }
+            return call()
+        }
+
+        override fun deleteFolder(name: String): DeletedFolder? = parked { inner.deleteFolder(name) }
+
+        override fun restoreFolder(deleted: DeletedFolder): Boolean = parked { inner.restoreFolder(deleted) }
+    }
+
+    @Test
     fun `the delete and undo path records no HTTP or WebSocket request`() {
         // Structural half: nothing FolderRepository is built from or holds can carry a request.
         val seams = listOf(HttpTransport::class.java, LiveSocketFactory::class.java, LiveSocket::class.java)
@@ -189,5 +287,8 @@ class FolderRepositoryTest {
         const val FAMILY = "Family"
         val WORK_IDS = (1..6).map { "work-$it" }.toSet()
         val FAMILY_IDS = (1..3).map { "family-$it" }.toSet()
+
+        /** How long a thread may take to reach the store or answer canUndo: generous for a loaded CI host. */
+        const val ANSWER_BOUND_S = 10L
     }
 }

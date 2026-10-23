@@ -620,6 +620,14 @@ object MsgrDimens {
     val undoBarGap = 12.dp
     val undoButtonPadding = 14.dp
 
+    /**
+     * MSGR-11.49-ANDROID: the bar floats 16dp above the screen's bottom edge (the shell already pads the system bars),
+     * and while it shows the scrolling column ends with its height, that inset and one gap, so Create folder is never
+     * under it.
+     */
+    val undoBarBottomInset = 16.dp
+    val undoBarReserved = undoBarHeight + undoBarBottomInset + foldersGap
+
     /** The delete / name sheet: 28dp top corners, 24dp top / 20dp sides / 32dp bottom inset, 14dp between items. */
     val folderSheetCorner = 28.dp
     val folderSheetTopPadding = 24.dp

@@ -1,19 +1,27 @@
 package app.msgr.android
 
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -22,6 +30,7 @@ import app.msgr.android.device.MsgrSettingsStore
 import app.msgr.android.ui.chatlist.ChatFoldersTags
 import app.msgr.android.ui.chatlist.ChatListTags
 import app.msgr.android.ui.chatlist.FolderUndoClock
+import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.core.chatlist.ChatFilter
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.chatlist.FolderRecord
@@ -114,14 +123,15 @@ class ChatFoldersScreenTest {
             compose.onNode(onScreen(hasText("3 chats"))).assertExists()
             // The built-in rows carry no actions at all.
             listOf("All chats", "Unread").forEach { builtIn ->
-                listOf("Delete", "Edit", "Reorder").forEach { verb ->
+                listOf("Delete", "Edit").forEach { verb ->
                     compose.onNode(hasContentDescription("$verb $builtIn")).assertDoesNotExist()
                 }
             }
-            // Measured, laid-out bounds of every action node — not just their presence.
+            // Measured, laid-out bounds of every action node — not just their presence. (MSGR-11.49-ANDROID: the
+            // reorder glyph is no longer an action; see nothingOffersADragToReorderThatDoesNothing.)
             val actions =
                 listOf("Back to chats") +
-                    listOf("Work", "Family").flatMap { listOf("Reorder $it", "Edit $it", "Delete $it") }
+                    listOf("Work", "Family").flatMap { listOf("Edit $it", "Delete $it") }
             actions.forEach { compose.onNode(hasContentDescription(it)).performScrollTo().assertFortyFourDp() }
             compose.onNode(button("Create folder")).performScrollTo().assertIsDisplayed().assertFortyFourDp()
         }
@@ -226,6 +236,81 @@ class ChatFoldersScreenTest {
         }
     }
 
+    @Test
+    fun theUndoBarIsOnScreenWithoutScrollingWhenFoldersOverflowTheViewport() {
+        // MSGR-11.49-ANDROID nit 2: enough folders that the card alone is taller than the viewport.
+        val extra = (1..EXTRA_FOLDERS).map { "Extra ${it.toString().padStart(2, '0')}" }
+        val dao = conversationDao()
+        runBlocking {
+            withContext(MsgrDb.dispatcher) { extra.forEach { check(dao.createFolderNow(it)) { "$it not created" } } }
+        }
+        openFolders {
+            compose.awaitNode(hasTestTag(ChatFoldersTags.row(extra.last())))
+            askDeleteWork()
+            compose.onNode(button("Delete folder")).performClick()
+            compose.awaitNode(hasTestTag(ChatFoldersTags.UNDO_BAR))
+
+            // Measured layout with no performScrollTo: the bar lies wholly inside the screen at its full height.
+            val screen = compose.onNode(hasTestTag(ChatFoldersTags.SCREEN)).getBoundsInRoot()
+            val bar = compose.onNode(hasTestTag(ChatFoldersTags.UNDO_BAR)).assertIsDisplayed().getBoundsInRoot()
+            val inside = bar.top >= screen.top && bar.bottom <= screen.bottom
+            assertTrue("undo bar $bar is not inside the screen $screen", inside)
+            val shown = bar.bottom - bar.top
+            assertTrue("undo bar $bar is clipped to $shown", shown >= MsgrDimens.undoBarHeight)
+            compose.onNode(button("Undo")).assertIsDisplayed().assertFortyFourDp()
+
+            // Scrolled to the very end, the column's reserved space keeps Create folder clear of the bar.
+            compose
+                .onNode(hasScrollAction() and hasAnyAncestor(hasTestTag(ChatFoldersTags.SCREEN)))
+                .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, SCROLL_TO_END_PX) }
+            val create = compose.onNode(button("Create folder")).assertIsDisplayed().getBoundsInRoot()
+            assertTrue("Create folder $create is under the undo bar $bar", create.bottom <= bar.top)
+        }
+    }
+
+    @Test
+    fun aRefusedNameIsTheFieldsOwnAnnouncedError() {
+        // MSGR-11.49-ANDROID nit 3: the refusal is tied to the field, not a detached line under it.
+        val message = "Enter a name for the folder"
+        openFolders {
+            compose.onNode(button("Create folder")).performScrollTo().performClick()
+            compose.awaitNode(hasTestTag(ChatFoldersTags.NAME_FIELD))
+            compose.onNode(button("Save")).performClick()
+            compose.waitUntil(ASYNC_TIMEOUT_MS) {
+                compose.onAllNodes(hasText(message), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // The field itself is in error (read by TalkBack with the field), and the message is its supporting text.
+            compose
+                .onNode(hasTestTag(ChatFoldersTags.NAME_FIELD))
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
+            val supporting = hasText(message) and hasAnyAncestor(hasTestTag(ChatFoldersTags.NAME_FIELD))
+            compose
+                .onNode(supporting, useUnmergedTree = true)
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+            // Nothing was written: no folder named blank.
+            assertEquals("folders after a refused Save", listOf("Work", "Family"), folderRecords().map { it.name })
+        }
+    }
+
+    @Test
+    fun nothingOffersADragToReorderThatDoesNothing() {
+        // MSGR-11.49-ANDROID nit 4: reorder is not implemented, so neither the intro nor a row may offer it.
+        openFolders {
+            compose.awaitNode(onScreen(hasText("Deleting a folder never deletes the chats in it.")))
+            compose.onNode(onScreen(hasText("Drag to reorder", substring = true))).assertDoesNotExist()
+            compose
+                .onAllNodes(hasContentDescription("Reorder", substring = true), useUnmergedTree = true)
+                .assertCountEquals(0)
+            // A user folder's row holds exactly two actions, Edit and Delete; the drawn glyph is no node at all.
+            listOf("Work", "Family").forEach { name ->
+                val inRow = hasClickAction() and hasAnyAncestor(hasTestTag(ChatFoldersTags.row(name)))
+                compose.onAllNodes(inRow, useUnmergedTree = true).assertCountEquals(2)
+            }
+        }
+    }
+
     // The DAO is fetched first: conversationDao() itself blocks on the single-writer dispatcher, so calling it from
     // inside a block already on that dispatcher would wait on itself.
     private fun folderRecords(): List<FolderRecord> {
@@ -257,5 +342,11 @@ class ChatFoldersScreenTest {
 
     private companion object {
         const val UNDO_WINDOW_MS = 5_000L
+
+        /** Folders added beside Work and Family so the card overflows any phone viewport (22 rows of 56dp+). */
+        const val EXTRA_FOLDERS = 20
+
+        /** A scroll far past any column's end; ScrollBy stops at the end. */
+        const val SCROLL_TO_END_PX = 100_000f
     }
 }

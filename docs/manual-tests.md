@@ -553,3 +553,36 @@ Expected observation:
   download for the thumbnail), and `adb logcat --pid=…` on either phone carries no url, title or description.
 
 Record: date, both device models + Android versions, app commit, the page used, and the server commit.
+
+## MSGR-8.7-ANDROID — call history and return to call across a real process restart
+
+Protects: the Calls tab is read from msgr.db's call rows, so history survives the process dying; one call leaves one
+row however its end arrives; and the return-to-call banner brings the user back to the SAME ringing or connected call.
+The instrumented tests (CallHistoryLifecycleTest, ReturnToCallBannerTest) reopen msgr.db and recreate the activity in
+one process; only a real device can kill the process for real or carry a connected call.
+
+Preconditions: two phones (A and B) with debug builds registered against the same server (with coturn), a chat
+between them, microphone permission granted on both.
+
+Actions:
+
+1. From A's chat with B tap **Voice call**; on B tap **Answer**. Talk for at least 20 s.
+2. On A tap **Minimize call** (or press Home, then reopen msgr): A shows the chat shell with the green
+   "Call with <B> · Tap to return" banner on top. Switch A between Chats, Calls and Settings.
+3. On A tap the banner.
+4. On B tap **Leave**.
+5. On A open the Calls tab. Then kill A's process (`adb shell am force-stop app.msgr.android`) and reopen msgr on A.
+6. On A tap the Calls-tab row's video callback button; on B tap **Decline**.
+
+Expected observation:
+
+- Step 2: the banner is on every tab; the call keeps running (B still hears A).
+- Step 3: A returns to the same call screen with its running duration; B sees no new incoming call.
+- Step 4: A's banner and call screen go away.
+- Step 5: before and after the kill, A's Calls tab shows exactly one "Outgoing voice call" row for B with its
+  duration, newest first, and B's shows "Incoming voice call" with the same duration.
+- Step 6: B rings with a video call; after Decline, B's Calls tab has a "Declined video call" row and A's an
+  "Unanswered video call" row, each once.
+- Throughout, `adb logcat --pid=…` on either phone carries no SDP, candidate, TURN credential or contact name.
+
+Record: date, both device models + Android versions, app commit, and the server commit.

@@ -1,5 +1,6 @@
 package app.msgr.core.messaging
 
+import app.msgr.core.calls.CallHistoryEntry
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.chatlist.MessagePreviewLine
 import app.msgr.core.content.AttachmentPointer
@@ -69,7 +70,8 @@ enum class MessageKind(
 
     /**
      * "Missed voice call" / "Voice call · 1:05" (MSGR-8.2-ANDROID): a system row for a 1:1 call that ended.
-     * [MessageRow.body] is app.msgr.core.calls.CallRecord's JSON (outcome, video, durationMs) — never an SDP.
+     * [MessageRow.body] is app.msgr.core.calls.CallRecord's JSON (outcome, video, durationMs, and since MSGR-8.7 the
+     * callId) — never an SDP. The Calls tab's history is these rows (MSGR-8.7-ANDROID).
      */
     Call("call"),
     ;
@@ -275,6 +277,13 @@ interface MessageStore :
         conversationId: String,
         limit: Int,
     ): List<MessageRow>
+
+    /**
+     * The newest [limit] call rows ([MessageKind.Call]) of every conversation, newest first (sentAt, then the later
+     * insert first), each with its conversation (MSGR-8.7-ANDROID): the Calls tab's history, read from the same rows
+     * the conversation shows, so the two never disagree. [limit] must be positive.
+     */
+    fun callHistory(limit: Int): List<CallHistoryEntry>
 
     /**
      * Up to [limit] messages of [conversationId] just older than its newest [skip], oldest first: one page walking

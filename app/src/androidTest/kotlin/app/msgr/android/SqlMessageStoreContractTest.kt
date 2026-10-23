@@ -119,6 +119,18 @@ class SqlMessageStoreContractTest : MessageStoreContractTest() {
     @Test
     override fun callRowsSetTheirOwnPreviewsAndAreNeverRead() = super.callRowsSetTheirOwnPreviewsAndAreNeverRead()
 
+    @Test
+    override fun aCallIdIsStoredOnceWhateverItsTerminalCallbacks() = super.aCallIdIsStoredOnceWhateverItsTerminalCallbacks()
+
+    @Test
+    override fun callHistoryIsEveryCallRowNewestFirstWithItsConversation() = super.callHistoryIsEveryCallRowNewestFirstWithItsConversation()
+
+    @Test
+    override fun callHistoryIsEmptyWithoutCallRows() = super.callHistoryIsEmptyWithoutCallRows()
+
+    @Test
+    override fun declinedAndUnansweredCallsAreNeverUnread() = super.declinedAndUnansweredCallsAreNeverUnread()
+
     private companion object {
         const val KEY_BYTES = 32
     }

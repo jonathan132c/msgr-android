@@ -183,6 +183,82 @@ class PreviewControllerTest {
         assertEquals(PreviewDraft.NoUrl, previews.draft.value, "the next draft starts clean")
     }
 
+    @Test
+    fun `release discards an unsent loaded thumbnail and leaves no preview`() {
+        val discarded = mutableListOf<PreparedThumbnail>()
+        val thumbnail = PreparedThumbnail(byteArrayOf(5), "outbox-5")
+        val previews =
+            controller(
+                generator = { PreviewDraft.Loaded(it, LinkPreview(it), thumbnail) },
+                discard = { discarded += it },
+            ).apply { setEnabled(true) }
+        previews.onDraftChanged("see $URL")
+        previews.generate()
+        assertEquals(PreviewDraft.Loaded(URL, LinkPreview(URL), thumbnail), previews.draft.value, "loaded")
+
+        previews.release()
+
+        assertEquals(listOf(thumbnail), discarded, "the unsent thumbnail left behind")
+        assertEquals(PreviewDraft.NoUrl, previews.draft.value, "state after release")
+    }
+
+    @Test
+    fun `release after the send discards nothing - the sent thumbnail is the sender's`() {
+        val discarded = mutableListOf<PreparedThumbnail>()
+        val thumbnail = PreparedThumbnail(byteArrayOf(6), "outbox-6")
+        val previews =
+            controller(
+                generator = { PreviewDraft.Loaded(it, LinkPreview(it), thumbnail) },
+                discard = { discarded += it },
+            ).apply { setEnabled(true) }
+        previews.onDraftChanged("see $URL")
+        previews.generate()
+        val sent = previews.takeForSend("see $URL")
+
+        previews.release()
+
+        assertEquals(thumbnail, sent?.thumbnail, "the sent thumbnail")
+        assertTrue(discarded.isEmpty(), "a sent thumbnail was discarded: $discarded")
+    }
+
+    @Test
+    fun `release with nothing loaded discards nothing`() {
+        val discarded = mutableListOf<PreparedThumbnail>()
+        val previews =
+            controller(
+                generator = { PreviewDraft.Failed(it, PreviewFailure.Timeout) },
+                discard = { discarded += it },
+            ).apply { setEnabled(true) }
+
+        previews.release()
+        previews.onDraftChanged("see $URL")
+        previews.release()
+        previews.onDraftChanged("see $URL")
+        previews.generate()
+        assertEquals(PreviewDraft.Failed(URL, PreviewFailure.Timeout), previews.draft.value, "failed")
+        previews.release()
+
+        assertTrue(discarded.isEmpty(), "discarded with nothing loaded: $discarded")
+    }
+
+    @Test
+    fun `a generate that lands after release is dropped and its thumbnail discarded`() {
+        val gate = CompletableDeferred<PreviewDraft>()
+        val discarded = mutableListOf<PreparedThumbnail>()
+        val previews = controller(generator = { gate.await() }, discard = { discarded += it })
+        previews.setEnabled(true)
+        previews.onDraftChanged("see $URL")
+        previews.generate()
+        assertEquals(PreviewDraft.Loading(URL), previews.draft.value, "loading")
+
+        previews.release()
+        val late = PreparedThumbnail(byteArrayOf(7), "outbox-late-7")
+        gate.complete(PreviewDraft.Loaded(URL, LinkPreview(URL), late))
+
+        assertEquals(PreviewDraft.NoUrl, previews.draft.value, "the released draft took the late preview")
+        assertEquals(listOf(late), discarded, "the late thumbnail was kept")
+    }
+
     private companion object {
         const val URL = "https://example.org/agenda"
         const val OTHER = "https://other.example/"

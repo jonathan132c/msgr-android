@@ -31,6 +31,12 @@ val msgrPublicBaseUrl: Provider<String> = providers.gradleProperty("MSGR_PUBLIC_
 val msgrHostPin: Provider<String> = providers.gradleProperty("MSGR_HOST_PIN").orElse("")
 val msgrHostPins: List<String> = msgrHostPin.get().split(',').map { it.trim() }.filter { it.isNotEmpty() }
 
+// MSGR LAB (lab/* branches only, never upstream main): -PMSGR_LAB_CA_FILE=<PEM> enables the `lab` build type, a
+// debuggable app.msgr.android.lab that trusts that one lab CA (and no other) for MSGR_BASE_URL's host only, under the
+// MSGR_HOST_PIN pin-set; every other host keeps the system-CA baseline and cleartext stays blocked everywhere. Unset
+// (CI, release, every upstream workflow) the lab variant is disabled and the build is exactly upstream's.
+val msgrLabCaFile: String? = providers.gradleProperty("MSGR_LAB_CA_FILE").orNull?.takeIf { it.isNotBlank() }
+
 // Detekt signal fixture (config/detekt/fixtures/bad/) joins the debug source set ONLY when CI asks for it with
 // -PdetektFixtures=true, so it never ships and the normal gate stays green.
 val detektFixtures: Boolean = providers.gradleProperty("detektFixtures").map { it.toBoolean() }.getOrElse(false)
@@ -82,6 +88,14 @@ android {
         debug {
             enableUnitTestCoverage = true
         }
+        // MSGR LAB: see msgrLabCaFile above. Debug in every respect except its id, name and network policy.
+        create("lab") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".lab"
+            versionNameSuffix = "-lab"
+            matchingFallbacks += "debug"
+            manifestPlaceholders["networkSecurityConfig"] = "@xml/network_security_config_lab"
+        }
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -122,6 +136,8 @@ android {
     }
 
     sourceSets {
+        // MSGR LAB: the lab build type logs like debug (MsgrLogger / CallStatsLog live in src/debug and src/release).
+        getByName("lab").kotlin.srcDir("src/debug/kotlin")
         if (detektFixtures) {
             getByName("debug").kotlin.srcDir(rootProject.file("config/detekt/fixtures/bad"))
         }
@@ -284,8 +300,77 @@ abstract class GeneratePinnedNetworkSecurityConfig : DefaultTask() {
     }
 }
 
+/** MSGR LAB: writes res/raw/msgr_lab_ca.pem and res/xml/network_security_config_lab.xml for the lab variant only. */
+abstract class GenerateLabNetworkSecurityConfig : DefaultTask() {
+    @get:Input
+    abstract val baseUrl: Property<String>
+
+    @get:Input
+    abstract val pins: ListProperty<String>
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val caFile: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val dir = outputDir.get().asFile
+        dir.deleteRecursively()
+        val pem = caFile.get().asFile.readText()
+        if (!pem.contains("-----BEGIN CERTIFICATE-----") || pem.contains("PRIVATE KEY")) {
+            throw GradleException("MSGR_LAB_CA_FILE must be a PEM CA certificate and nothing else (never a key)")
+        }
+        if (pins.get().isEmpty()) {
+            throw GradleException("the lab build requires MSGR_HOST_PIN (SHA-256 SPKI pin of the lab CA)")
+        }
+        val host = URI(baseUrl.get()).host
+        dir.resolve("raw").mkdirs()
+        dir.resolve("raw/msgr_lab_ca.pem").writeText(pem)
+        val pinLines = pins.get().joinToString("\n") { "            <pin digest=\"SHA-256\">$it</pin>" }
+        val xml = dir.resolve("xml/network_security_config_lab.xml")
+        xml.parentFile.mkdirs()
+        xml.writeText(
+            """
+            |<?xml version="1.0" encoding="utf-8"?>
+            |<!-- GENERATED for the MSGR LAB build type only (MSGR_LAB_CA_FILE) — do not edit, never in release. -->
+            |<network-security-config>
+            |    <base-config cleartextTrafficPermitted="false">
+            |        <trust-anchors>
+            |            <certificates src="system" />
+            |        </trust-anchors>
+            |    </base-config>
+            |    <domain-config cleartextTrafficPermitted="false">
+            |        <domain includeSubdomains="false">$host</domain>
+            |        <trust-anchors>
+            |            <certificates src="@raw/msgr_lab_ca" />
+            |        </trust-anchors>
+            |        <pin-set>
+            |$pinLines
+            |        </pin-set>
+            |    </domain-config>
+            |</network-security-config>
+            |
+            """.trimMargin(),
+        )
+    }
+}
+
 androidComponents {
+    // MSGR LAB: the lab variant exists only when MSGR_LAB_CA_FILE is given.
+    beforeVariants(selector().withBuildType("lab")) { it.enable = msgrLabCaFile != null }
     onVariants { variant ->
+        if (variant.buildType == "lab") {
+            val labGenerator =
+                tasks.register<GenerateLabNetworkSecurityConfig>("generateLabNetworkSecurityConfig") {
+                    baseUrl.set(msgrBaseUrl)
+                    pins.set(msgrHostPins)
+                    caFile.set(file(msgrLabCaFile!!))
+                }
+            variant.sources.res?.addGeneratedSourceDirectory(labGenerator, GenerateLabNetworkSecurityConfig::outputDir)
+        }
         // One generator per variant: AGP owns each task's output location and merges it into that variant's res.
         val generator =
             tasks.register<GeneratePinnedNetworkSecurityConfig>(

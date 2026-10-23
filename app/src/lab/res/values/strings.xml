@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MSGR LAB: the lab build type's launcher name, so it is never mistaken for the official app. -->
+<resources>
+    <string name="app_name">MSGR Lab</string>
+</resources>

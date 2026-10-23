@@ -4,6 +4,8 @@ import android.database.Cursor
 import androidx.sqlite.db.SupportSQLiteDatabase
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
+import app.msgr.core.chatlist.DeletedFolder
+import app.msgr.core.chatlist.FolderRecord
 import app.msgr.core.chatlist.MessagePreviewLine
 import app.msgr.core.messaging.ConversationScanRow
 import app.msgr.core.settings.SettingKeys
@@ -47,6 +49,11 @@ class ConversationDao internal constructor(
 
     /** Folder names in their chip order (Work, Family, then any the user adds). */
     val folders: Flow<List<String>> = version.map { onDb { sql.queryFolders() } }
+
+    /**
+     * How many conversations each folder holds, by name (MSGR-3.14-ANDROID: "N chats"); re-emitted after every write.
+     */
+    val folderCounts: Flow<Map<String, Int>> = version.map { onDb { FolderRows.chatCounts(sql) } }
 
     /** Conversation [id], or null when there is none; re-emitted after every write (the conversation header). */
     fun conversation(id: String): Flow<ConversationRow?> = version.map { onDb { conversationNow(id) } }
@@ -410,6 +417,49 @@ class ConversationDao internal constructor(
             }
         }
         changed()
+    }
+
+    // Folders (MSGR-3.14-ANDROID): SqlFolderStore's blocking half, for :core's FolderRepository. Each write is ONE
+    // transaction (FolderRows' SQL) and, when it changed anything, ONE [version] bump. Call on [MsgrDb.dispatcher].
+
+    /** Every folder with its position, in chip order. */
+    internal fun folderRecordsNow(): List<FolderRecord> = FolderRows.records(sql)
+
+    /** The ids of the conversations filed under [name]. */
+    internal fun conversationsInFolderNow(name: String): Set<String> = FolderRows.conversationsIn(sql, name)
+
+    /** Deletes folder [name], keeping its chats (un-filed); null when there is none. */
+    internal fun deleteFolderNow(
+        name: String,
+    ): DeletedFolder? = folderWrite({ it != null }) { FolderRows.delete(sql, name) }
+
+    /** Restores [deleted] at its position with its captured chats; false when its name is taken again. */
+    internal fun restoreFolderNow(
+        deleted: DeletedFolder,
+    ): Boolean = folderWrite({ it }) { FolderRows.restore(sql, deleted) }
+
+    /** Renames folder [from] to [to], re-filing its chats; false when [from] is missing or [to] taken. */
+    internal fun renameFolderNow(
+        from: String,
+        to: String,
+    ): Boolean = folderWrite({ it }) { FolderRows.rename(sql, from, to) }
+
+    /** Adds folder [name] at the end; false when it exists. */
+    internal fun createFolderNow(name: String): Boolean = folderWrite({ it }) { FolderRows.create(sql, name) }
+
+    private fun <T> folderWrite(
+        wrote: (T) -> Boolean,
+        block: () -> T,
+    ): T {
+        sql.beginTransaction()
+        val result =
+            try {
+                block().also { sql.setTransactionSuccessful() }
+            } finally {
+                sql.endTransaction()
+            }
+        if (wrote(result)) changed()
+        return result
     }
 
     /**

@@ -72,7 +72,7 @@ class ChatListBannerTest {
 
             override fun onMoreOptions() = Unit
 
-            override fun onNewFolder() = Unit
+            override fun onEditFolders() = Unit
         }
 
     private val ui =

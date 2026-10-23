@@ -2,6 +2,7 @@ package app.msgr.android.ui.chatlist
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +35,7 @@ import kotlinx.coroutines.withContext
 fun ChatListRoute(
     onOpenConversation: (String) -> Unit,
     onOpenRequests: () -> Unit,
+    onEditFolders: () -> Unit = {},
     clock: () -> Long = System::currentTimeMillis,
 ) {
     val context = LocalContext.current.applicationContext
@@ -60,7 +62,14 @@ fun ChatListRoute(
         // load() hands back the open store at once; if it is still opening, this waits rather than drop the write.
         scope.launch { openSettings(context)?.setSelectedFolderChip(it.key) }
     }
+    // A chosen chip whose folder was deleted (or renamed) on the Chat folders screen (MSGR-3.14-ANDROID) is dropped,
+    // so the stored chip — which that screen already moved to All (or the new name) — applies, and an undo that brings
+    // the folder back does not silently re-select a chip the settings no longer hold.
+    val chosenFolderGone =
+        ChatFilter.fromKey(filterKey).let { it is ChatFilter.Folder && folders != null && it.name !in folderNames }
+    LaunchedEffect(chosenFolderGone) { if (chosenFolderGone) filterKey = null }
     val openRequests = onOpenRequests
+    val editFolders = onEditFolders
     val actions =
         object : ChatListActions {
             override val row: ChatRowActions = DaoRowActions(dao, scope, onOpenConversation)
@@ -71,13 +80,13 @@ fun ChatListRoute(
 
             override fun onOpenRequests() = openRequests()
 
-            // Camera capture, the overflow menu and folder creation are later tickets; the buttons exist now so
-            // the header matches the canvas and has its accessible names.
+            // Camera capture and the overflow menu are later tickets; the buttons exist now so the header matches the
+            // canvas and has its accessible names.
             override fun onCamera() = Unit
 
             override fun onMoreOptions() = Unit
 
-            override fun onNewFolder() = Unit
+            override fun onEditFolders() = editFolders()
         }
     ChatListScreen(
         ui = ChatListUi(rows = rows, folders = folderNames, filter = selected, query = query),
@@ -160,7 +169,7 @@ private fun rememberSettingsStore(): MsgrSettingsStore? {
     return settings
 }
 
-private suspend fun openSettings(context: Context): MsgrSettingsStore? = try {
+internal suspend fun openSettings(context: Context): MsgrSettingsStore? = try {
     MsgrSettingsStore.load(context)
 } catch (e: CancellationException) {
     throw e

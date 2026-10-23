@@ -92,6 +92,15 @@ object MsgrColors {
 
     /** The selected tier card's background (#1F2A14), the same dark accent tint as a selected timer row. */
     val tierSelected = timerSelectedRow
+
+    // Chat folders (MSGR-3.14-ANDROID, Folders artboard): rows on [surface], the undo bar and Cancel on [surface2],
+    // the destructive Delete glyph and button in [warn] with [onWarn] text.
+
+    /** A folder row's reorder handle (#4A565B). */
+    val reorderHandle = waveformIdle
+
+    /** The dim behind the delete sheet: rgba(5,7,8,0.7). */
+    val sheetScrim = Color(0xB3050708)
 }
 
 /** Layout measurements from the design canvas (390-wide artboard); dp values, named for where they apply. */
@@ -149,7 +158,7 @@ object MsgrDimens {
     val chipBorder = 1.dp
     val chipRowBottomPadding = 10.dp
 
-    /** The dashed "New folder" chip's plus glyph and its dash pattern. */
+    /** The dashed round chip at the end of the chip row ("Edit folders" since MSGR-3.14-ANDROID): glyph and dashes. */
     val newFolderGlyphSize = 18.dp
     val newFolderDash = 4.dp
 
@@ -574,6 +583,48 @@ object MsgrDimens {
     val primaryButtonHeight = 52.dp
     val primaryButtonCorner = 18.dp
     val footerGap = 8.dp
+
+    // Chat folders (MSGR-3.14-ANDROID, Folders artboard).
+
+    /** The screen: 20dp side inset, 14dp between header, intro, card, Create folder and the undo bar. */
+    val foldersGap = 14.dp
+
+    /** The card: 20dp corners; 56dp rows split by a 1dp background-colored rule, 1dp between a row's two lines. */
+    val foldersCardCorner = 20.dp
+    val folderRowHeight = 56.dp
+    val folderRowDivider = 1.dp
+    val folderLineGap = 1.dp
+
+    /** A fixed row (All chats, Unread): 16dp start / 8dp end inset. A folder row: 6dp / 4dp, 4dp between controls. */
+    val fixedRowStartPadding = 16.dp
+    val fixedRowEndPadding = 8.dp
+    val folderRowStartPadding = 6.dp
+    val folderRowEndPadding = 4.dp
+    val folderRowGap = 4.dp
+
+    /** The reorder / edit / delete glyphs: 18dp inside 44dp targets (the artboard's 36dp-wide handle is widened). */
+    val folderGlyphSize = 18.dp
+
+    /** "Create folder": 52dp tall, 18dp corners, a 1dp dashed border (4dp dashes), 8dp glyph-to-label. */
+    val createFolderHeight = 52.dp
+    val createFolderCorner = 18.dp
+    val createFolderBorder = 1.dp
+    val createFolderDash = 4.dp
+    val createFolderGap = 8.dp
+
+    /** The undo bar: 52dp, 16dp corners, 16dp start / 6dp end inset, 12dp gap; Undo pads its label 14dp. */
+    val undoBarHeight = 52.dp
+    val undoBarCorner = 16.dp
+    val undoBarStartPadding = 16.dp
+    val undoBarEndPadding = 6.dp
+    val undoBarGap = 12.dp
+    val undoButtonPadding = 14.dp
+
+    /** The delete / name sheet: 28dp top corners, 24dp top / 20dp sides / 32dp bottom inset, 14dp between items. */
+    val folderSheetCorner = 28.dp
+    val folderSheetTopPadding = 24.dp
+    val folderSheetBottomPadding = 32.dp
+    val folderSheetGap = 14.dp
 }
 
 /**

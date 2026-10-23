@@ -68,30 +68,41 @@ internal fun FolderChip(
     }
 }
 
-/** The dashed round "New folder" button at the end of the chip row. */
+/**
+ * The dashed round "Edit folders" button at the end of the chip row (MSGR-3.14-ANDROID: it replaced 3.5's "New
+ * folder" plus and opens the Chat folders screen). The 36dp dashed circle is drawn inside a 44dp clickable node, so
+ * the node a test or TalkBack finds measures the touch floor itself, not just its touch slop.
+ */
 @Composable
-internal fun NewFolderChip(onClick: () -> Unit) {
+internal fun EditFoldersButton(onClick: () -> Unit) {
     Box(
         modifier =
         Modifier
-            .minimumInteractiveComponentSize()
-            .size(MsgrDimens.chipHeight)
+            .size(MinTouchTarget)
             .clip(RoundedCornerShape(MsgrDimens.chipCorner))
-            .drawBehind {
-                val width = MsgrDimens.chipBorder.toPx()
-                val dash = MsgrDimens.newFolderDash.toPx()
-                drawRoundRect(
-                    color = MsgrColors.border,
-                    cornerRadius = CornerRadius(MsgrDimens.chipCorner.toPx()),
-                    style = Stroke(width = width, pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash))),
-                )
-            }.clickable(role = Role.Button, onClick = onClick),
+            .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = ChatListIcons.plus,
-            contentDescription = stringResource(R.string.chat_list_new_folder),
-            tint = MsgrColors.muted,
-        )
+        Box(
+            modifier =
+            Modifier
+                .size(MsgrDimens.chipHeight)
+                .drawBehind {
+                    val width = MsgrDimens.chipBorder.toPx()
+                    val dash = MsgrDimens.newFolderDash.toPx()
+                    drawRoundRect(
+                        color = MsgrColors.border,
+                        cornerRadius = CornerRadius(MsgrDimens.chipCorner.toPx()),
+                        style = Stroke(width = width, pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash))),
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = ChatListIcons.editFolders,
+                contentDescription = stringResource(R.string.chat_list_edit_folders),
+                tint = MsgrColors.muted,
+            )
+        }
     }
 }

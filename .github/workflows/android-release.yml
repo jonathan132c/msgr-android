@@ -1,26 +1,17 @@
-# Nightly signed release bundle (.aab) on a hosted Linux runner (Linux minutes bill at 1x; ~10 min a night fits
-# the free tier), kept as a workflow artifact and — once the Play Console app exists — pushed to the internal
-# testing track. Signing uses the UPLOAD key only (Play App Signing holds the app key).
-#
-# Secrets: ANDROID_UPLOAD_KEYSTORE_B64 (base64 of the .jks), ANDROID_UPLOAD_STORE_PASSWORD,
-# ANDROID_UPLOAD_KEY_PASSWORD; alias is `upload`. Optional: PLAY_SERVICE_ACCOUNT_JSON + variable
-# PLAY_PUBLISH=true to publish (the FIRST bundle must be uploaded by hand in the Play Console; the API refuses
-# to create the app's first release). Variables MSGR_BASE_URL / MSGR_HOST_PIN feed gradle.properties' keys —
-# until the real host exists the build carries the committed `.invalid` placeholder.
-# versionCode = this workflow's run number (monotonic, what Play requires); versionName stays the repo's.
-#
-# The same build also keeps a signed release APK as its own artifact: a bundle cannot be installed on a device,
-# so until the Play internal track exists the APK is how the nightly reaches a phone. Artifacts of this private
-# repo are downloadable only by the owner, who unzips `app-release-apk-N.zip` and installs or forwards the APK
-# (`adb install`, or open it on the phone) — never add a tester as a collaborator: push access reaches the
-# signing secrets. It is signed with the UPLOAD key, Play's copy with the app key, so it must be uninstalled
-# before the Play build can be installed, and uninstalling wipes the account on that device.
-# Both artifacts are kept two days: the account's artifact storage allowance is 500 MB and each is ~70 MB.
+# Nightly signed bundles stay available for Play; Firebase testers receive a signed APK automatically.
+# Firebase uses GitHub OIDC with an App Distribution-only service account. Its signing key is the same
+# key as the first Firebase APK, so updating preserves testers' existing account and conversations.
+# Required variables: MSGR_BASE_URL, FIREBASE_PROJECT_ID, FIREBASE_APP_ID, FIREBASE_TESTER_GROUP,
+# FIREBASE_SERVICE_ACCOUNT, FIREBASE_WORKLOAD_IDENTITY_PROVIDER.
+# Required secrets: the existing upload-key secrets, FIREBASE_GOOGLE_SERVICES_JSON,
+# ANDROID_FIREBASE_KEYSTORE_B64 (the original Firebase APK's androiddebugkey keystore).
+# Play publishing remains optional (PLAY_PUBLISH=true + PLAY_SERVICE_ACCOUNT_JSON).
+# versionCode is this workflow's monotonically increasing run number.
 name: Android Release
 
 on:
   schedule:
-    - cron: '0 9 * * *'   # 02:00 Pacific
+    - cron: '0 9 * * *'   # 09:00 UTC: 02:00 PDT / 01:00 PST
   workflow_dispatch: {}
 
 permissions:
@@ -34,49 +25,80 @@ jobs:
   bundle:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+      FIREBASE_APP_ID: ${{ vars.FIREBASE_APP_ID }}
+      FIREBASE_TESTER_GROUP: ${{ vars.FIREBASE_TESTER_GROUP }}
+      FIREBASE_SERVICE_ACCOUNT: ${{ vars.FIREBASE_SERVICE_ACCOUNT }}
+      FIREBASE_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.FIREBASE_WORKLOAD_IDENTITY_PROVIDER }}
+      MSGR_BASE_URL: ${{ vars.MSGR_BASE_URL }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Verify nightly release configuration checks
+        run: python3 -m unittest discover -s test -p test_nightly_release.py -v
       - name: Upload keystore
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_B64 }}
         run: |
           test -n "$KEYSTORE_B64" || { echo '::error::secrets.ANDROID_UPLOAD_KEYSTORE_B64 is empty'; exit 1; }
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
-      - name: Firebase config
-        # MSGR-3.7-ANDROID: the real google-services.json (gitignored) comes from a secret. Without it the build keeps the
-        # committed placeholder, which never receives a push: allowed for the artifact-only nightly (with a warning),
-        # refused when publishing to Play.
+      - name: Validate Firebase and server configuration
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON }}
-          PLAY_PUBLISH: ${{ vars.PLAY_PUBLISH }}
         run: |
-          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-            echo "MSGR_FIREBASE_PLACEHOLDER_OK=false" >> "$GITHUB_ENV"
-          elif [ "$PLAY_PUBLISH" = "true" ]; then
-            echo '::error::secrets.FIREBASE_GOOGLE_SERVICES_JSON is empty; refusing to publish a build that cannot receive pushes'
-            exit 1
-          else
-            echo '::warning::secrets.FIREBASE_GOOGLE_SERVICES_JSON is empty; this nightly carries the Firebase placeholder and receives no pushes'
-            echo "MSGR_FIREBASE_PLACEHOLDER_OK=true" >> "$GITHUB_ENV"
-          fi
+          python3 - <<'PYCONFIG'
+          import json, os, re
+          from pathlib import Path
+          from urllib.parse import urlsplit
+
+          required = (
+              "MSGR_BASE_URL", "FIREBASE_PROJECT_ID", "FIREBASE_APP_ID", "FIREBASE_TESTER_GROUP",
+              "FIREBASE_SERVICE_ACCOUNT", "FIREBASE_WORKLOAD_IDENTITY_PROVIDER", "GOOGLE_SERVICES_JSON",
+          )
+          for name in required:
+              if not os.environ.get(name):
+                  raise SystemExit(f"Missing required release configuration: {name}")
+          url = urlsplit(os.environ["MSGR_BASE_URL"])
+          if (url.scheme != "https" or not url.hostname or url.username or url.password
+                  or url.hostname.endswith(".invalid") or url.hostname in ("localhost", "127.0.0.1", "::1")
+                  or url.path not in ("", "/") or url.query or url.fragment):
+              raise SystemExit("MSGR_BASE_URL must be a real HTTPS server root")
+          config = json.loads(os.environ["GOOGLE_SERVICES_JSON"])
+          if (config.get("project_info", {}).get("project_id") == "msgr-placeholder"
+                  or config.get("project_info", {}).get("project_id") != os.environ["FIREBASE_PROJECT_ID"]):
+              raise SystemExit("Firebase config belongs to a different project")
+          if not any(
+              client.get("client_info", {}).get("mobilesdk_app_id") == os.environ["FIREBASE_APP_ID"]
+              and client.get("client_info", {}).get("android_client_info", {}).get("package_name") == "app.msgr.android"
+              for client in config.get("client", [])
+          ):
+              raise SystemExit("Firebase App ID does not match the Android package in google-services.json")
+          if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", os.environ["FIREBASE_TESTER_GROUP"]):
+              raise SystemExit("FIREBASE_TESTER_GROUP must be a group alias")
+          Path("app/google-services.json").write_text(os.environ["GOOGLE_SERVICES_JSON"])
+          PYCONFIG
       - name: Build signed release bundle
         env:
           MSGR_UPLOAD_KEYSTORE: ${{ runner.temp }}/upload.jks
           MSGR_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
           MSGR_UPLOAD_KEY_ALIAS: upload
           MSGR_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
-          MSGR_BASE_URL: ${{ vars.MSGR_BASE_URL || 'https://chat.msgr.invalid' }}
           MSGR_HOST_PIN: ${{ vars.MSGR_HOST_PIN }}
         run: |
           ./gradlew :app:bundleRelease :app:assembleRelease \
-            -PMSGR_VERSION_CODE="${{ github.run_number }}" -PMSGR_BASE_URL="$MSGR_BASE_URL" -PMSGR_HOST_PIN="$MSGR_HOST_PIN" \
-            -PMSGR_FIREBASE_PLACEHOLDER_OK="$MSGR_FIREBASE_PLACEHOLDER_OK"
+            -PMSGR_VERSION_CODE="${{ github.run_number }}" -PMSGR_BASE_URL="$MSGR_BASE_URL" \
+            -PMSGR_PUBLIC_BASE_URL="$MSGR_BASE_URL" -PMSGR_HOST_PIN="$MSGR_HOST_PIN"
           test -f app/build/outputs/bundle/release/app-release.aab
           test -f app/build/outputs/apk/release/app-release.apk
       - uses: actions/upload-artifact@v4
@@ -89,6 +111,34 @@ jobs:
           name: app-release-apk-${{ github.run_number }}
           path: app/build/outputs/apk/release/app-release.apk
           retention-days: 2
+      - name: Sign the Firebase APK with its existing tester key
+        env:
+          FIREBASE_KEYSTORE_B64: ${{ secrets.ANDROID_FIREBASE_KEYSTORE_B64 }}
+        run: |
+          test -n "$FIREBASE_KEYSTORE_B64" || { echo '::error::ANDROID_FIREBASE_KEYSTORE_B64 is empty'; exit 1; }
+          umask 077
+          printf '%s' "$FIREBASE_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/firebase.jks"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -mindepth 2 -maxdepth 2 -name apksigner | sort -V | tail -1)
+          test -x "$APKSIGNER"
+          "$APKSIGNER" sign --ks "$RUNNER_TEMP/firebase.jks" --ks-key-alias androiddebugkey \
+            --ks-pass pass:android --key-pass pass:android \
+            --out "$RUNNER_TEMP/firebase-nightly.apk" app/build/outputs/apk/release/app-release.apk
+          "$APKSIGNER" verify --verbose "$RUNNER_TEMP/firebase-nightly.apk"
+      - name: Authenticate Firebase using GitHub identity
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ env.FIREBASE_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ env.FIREBASE_SERVICE_ACCOUNT }}
+          project_id: ${{ env.FIREBASE_PROJECT_ID }}
+      - name: Install Firebase CLI
+        run: npm install --global --ignore-scripts firebase-tools@15.34.1
+      - name: Distribute nightly APK to Firebase testers
+        run: |
+          printf 'msgr Android nightly\nBuild: %s\nCommit: %s\n' \
+            "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" > "$RUNNER_TEMP/release-notes.txt"
+          firebase appdistribution:distribute "$RUNNER_TEMP/firebase-nightly.apk" \
+            --project "$FIREBASE_PROJECT_ID" --app "$FIREBASE_APP_ID" \
+            --groups "$FIREBASE_TESTER_GROUP" --release-notes-file "$RUNNER_TEMP/release-notes.txt" --non-interactive
       - name: Publish to the Play internal track
         if: vars.PLAY_PUBLISH == 'true'
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
@@ -100,4 +150,4 @@ jobs:
           status: completed
       - name: Scrub
         if: always()
-        run: rm -f "$RUNNER_TEMP/upload.jks"
+        run: rm -f "$RUNNER_TEMP/upload.jks" "$RUNNER_TEMP/firebase.jks" "$RUNNER_TEMP/firebase-nightly.apk" app/google-services.json

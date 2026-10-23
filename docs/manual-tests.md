@@ -586,3 +586,36 @@ Expected observation:
 - Throughout, `adb logcat --pid=…` on either phone carries no SDP, candidate, TURN credential or contact name.
 
 Record: date, both device models + Android versions, app commit, and the server commit.
+
+## MSGR-3.14-ANDROID — Chat folders: delete, undo on the real clock, and no network
+
+Protects: deleting a folder from the Chat folders screen keeps its chats, the 5 s undo works on the wall clock (the
+instrumented `ChatFoldersScreenTest` pins the clock, so this is the one run on real time), a deleted selected chip
+falls back to All across a real process restart, and the whole flow makes no network request.
+`FolderRepositoryTest` pins the window's boundaries on the JVM; this step watches the device.
+
+Preconditions: a registered debug build with Work and Family, at least two chats filed in Work, and the Work chip
+selected on the chat list; `adb` attached.
+
+Actions:
+
+1. Run `adb shell dumpsys netstats detail` (or watch Android Studio's Network Inspector) and note the app's counters.
+2. On the chat list, tap the pencil "Edit folders" at the end of the chip row. Tap the bin next to Work, then
+   **Cancel**.
+3. Tap the bin next to Work again, then **Delete folder**. Within about two seconds, tap **Undo**.
+4. Delete Work again and wait ten seconds without touching anything.
+5. Tap "Back to chats", then force-stop the app (`adb shell am force-stop app.msgr.android`) and open it again.
+6. Repeat step 1.
+
+Expected observation:
+
+- Step 2: the screen shows "Chat folders", All chats and Unread with no buttons, Work and Family each with a handle,
+  pencil and bin; after Cancel, Work is still there with the same "N chats".
+- Step 3: Work disappears and 'Deleted "Work"' with Undo shows; after Undo, Work is back first with the same count.
+- Step 4: the bar disappears by itself about five seconds after the delete, and Work does not come back.
+- Step 5: after the restart the chip row shows All selected and no Work chip; every chat that was in Work is listed
+  under All.
+- Step 6: the app's network counters did not move because of steps 2-5 (background delivery traffic aside, which a
+  device in airplane mode with Wi-Fi off removes from the comparison).
+
+Record: date, device model + Android version, app commit, and the outcome of each expected observation in the PR.

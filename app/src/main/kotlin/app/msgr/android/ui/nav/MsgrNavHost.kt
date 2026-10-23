@@ -68,10 +68,12 @@ import kotlinx.coroutines.launch
 /**
  * Destinations drawn without the tab bar: a conversation, its safety-number screen and its Timer screen, the group
  * screens (MSGR-6.2-ANDROID: New group, Group info and the group's timer), the link-a-device scanner / confirm flow
- * (MSGR-7.2-ANDROID), and a call (MSGR-8.2-ANDROID).
+ * (MSGR-7.2-ANDROID), a call (MSGR-8.2-ANDROID), and Chat folders (MSGR-3.14-ANDROID: the Folders artboard has no tab
+ * bar).
  */
 private val FULL_SCREEN_ROUTES =
     setOf(
+        MsgrRoutes.CHAT_FOLDERS,
         MsgrRoutes.CONVERSATION,
         MsgrRoutes.SAFETY_NUMBER,
         MsgrRoutes.TIMER,
@@ -113,6 +115,9 @@ object MsgrRoutes {
 
     /** The message-request list the chat list's request banner opens (MSGR-5.6-ANDROID). */
     const val MESSAGE_REQUESTS = "chats/requests"
+
+    /** Chat folders (MSGR-3.14-ANDROID), from the chip row's "Edit folders"; full screen like the artboard. */
+    const val CHAT_FOLDERS = "chats/folders"
 
     /**
      * Settings → Privacy (MSGR-3.8-ANDROID), opened from the Settings tab's "Privacy" row. Nested under "settings/" so
@@ -342,8 +347,10 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
                 ChatListRoute(
                     onOpenConversation = { id -> navController.openConversation(id) },
                     onOpenRequests = { navController.navigate(MsgrRoutes.MESSAGE_REQUESTS) },
+                    onEditFolders = { navController.navigate(MsgrRoutes.CHAT_FOLDERS) { launchSingleTop = true } },
                 )
             }
+            chatFoldersDestinations(navController)
             composable(TopLevelTab.Stories.route) { TabTitleScreen(TopLevelTab.Stories.label) }
             // MSGR-8.7-ANDROID: the Calls tab's history.
             callsDestinations(navController)

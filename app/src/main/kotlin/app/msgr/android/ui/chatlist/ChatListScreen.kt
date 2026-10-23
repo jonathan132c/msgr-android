@@ -93,7 +93,8 @@ interface ChatListActions {
 
     fun onMoreOptions()
 
-    fun onNewFolder()
+    /** The chip row's "Edit folders" button: opens the Chat folders screen (MSGR-3.14-ANDROID). */
+    fun onEditFolders()
 }
 
 /**
@@ -226,7 +227,7 @@ private fun SearchField(
     )
 }
 
-/** All, the user's folders (Work, Family, …), Unread, then the dashed "New folder" button. */
+/** All, the user's folders (Work, Family, …), Unread, then the dashed "Edit folders" button (MSGR-3.14-ANDROID). */
 @Composable
 private fun FolderChips(
     folders: List<String>,
@@ -254,7 +255,7 @@ private fun FolderChips(
         chips.forEach { (filter, label) ->
             FolderChip(label = label, selected = filter == selected, onClick = { actions.onFilterSelect(filter) })
         }
-        NewFolderChip(onClick = actions::onNewFolder)
+        EditFoldersButton(onClick = actions::onEditFolders)
     }
 }
 

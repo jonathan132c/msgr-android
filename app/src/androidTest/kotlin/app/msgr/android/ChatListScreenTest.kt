@@ -109,8 +109,15 @@ class ChatListScreenTest {
                 .assertIsDisplayed()
                 .assertWidthIsAtLeast(44.dp)
                 .assertHeightIsAtLeast(44.dp)
-            // Folder chips scroll horizontally on compact emulator viewports.
-            compose.onNode(hasContentDescription("New folder")).performScrollTo().assertIsDisplayed()
+            // Folder chips scroll horizontally on compact emulator viewports. MSGR-3.14-ANDROID: the row ends in the
+            // "Edit folders" pencil, no longer 3.5's "New folder" plus.
+            compose
+                .onNode(hasContentDescription("Edit folders"))
+                .performScrollTo()
+                .assertIsDisplayed()
+                .assertWidthIsAtLeast(44.dp)
+                .assertHeightIsAtLeast(44.dp)
+            compose.onNode(hasContentDescription("New folder")).assertDoesNotExist()
             listOf("Camera", "More options").forEach {
                 compose.onNode(hasContentDescription(it)).assertIsDisplayed()
             }

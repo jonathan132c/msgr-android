@@ -223,6 +223,14 @@ object MsgrTypography {
             letterSpacing = 1.sp,
         )
 
+    /** The Chat folders delete sheet's title ('Delete "Work"?', MSGR-3.14-ANDROID): Bricolage 700, 22sp. */
+    val sheetTitle =
+        TextStyle(
+            fontFamily = BricolageGrotesque,
+            fontWeight = FontWeight.Bold,
+            fontSize = 22.sp,
+        )
+
     /** Codes, safety numbers, usernames: JetBrains Mono 500, 14sp. */
     val mono =
         TextStyle(

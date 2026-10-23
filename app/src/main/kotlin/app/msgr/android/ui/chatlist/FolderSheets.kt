@@ -25,8 +25,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import app.msgr.android.R
@@ -59,7 +62,8 @@ fun DeleteFolderSheet(
 
 /**
  * The name sheet for "Create folder" and "Edit <name>" (MSGR-3.14-ANDROID): one field, prefilled with the current
- * name when renaming, Save and Cancel; [FolderNameSheetUi.problem] shows under the field. The ticket calls it an
+ * name when renaming, Save and Cancel; [FolderNameSheetUi.problem] is the field's error (supporting text + error
+ * semantics, announced politely — MSGR-11.49-ANDROID). The ticket calls it an
  * existing sheet, but none existed before this ticket, so it is built here in the delete sheet's style. Public for
  * MSGR-3.15-ANDROID's "Edit folder".
  */
@@ -72,18 +76,36 @@ fun FolderNameSheet(
     val initial = (sheet.mode as? FolderNameMode.Rename)?.from.orEmpty()
     var name by remember(sheet.mode) { mutableStateOf(initial) }
     val title = if (sheet.mode is FolderNameMode.Rename) R.string.folders_rename_title else R.string.folders_create
+    val problem = sheet.problem?.let { stringResource(it) }
     FolderSheet(onDismiss = onDismiss, tag = ChatFoldersTags.NAME_SHEET) {
         SheetTitle(stringResource(title))
+        // MSGR-11.49-ANDROID: the refusal is the field's own error — its supporting text, its error semantics (so
+        // TalkBack reads it with the field) and a polite live region (so it is announced when Save is refused).
         OutlinedTextField(
             value = name,
             onValueChange = { name = it },
             label = { Text(stringResource(R.string.folders_name_label)) },
+            isError = problem != null,
+            supportingText =
+            problem?.let { message ->
+                {
+                    Text(
+                        text = message,
+                        style = MsgrTypography.caption,
+                        color = MsgrColors.warn,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+            },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             textStyle = MsgrTypography.body,
-            modifier = Modifier.fillMaxWidth().testTag(ChatFoldersTags.NAME_FIELD),
+            modifier =
+            Modifier
+                .fillMaxWidth()
+                .testTag(ChatFoldersTags.NAME_FIELD)
+                .semantics { problem?.let { error(it) } },
         )
-        sheet.problem?.let { Text(text = stringResource(it), style = MsgrTypography.caption, color = MsgrColors.warn) }
         SheetButton(stringResource(R.string.folders_save), MsgrColors.accent, MsgrColors.onAccent) { onSubmit(name) }
         SheetButton(stringResource(R.string.folders_cancel), MsgrColors.surface2, MsgrColors.text, onDismiss)
     }

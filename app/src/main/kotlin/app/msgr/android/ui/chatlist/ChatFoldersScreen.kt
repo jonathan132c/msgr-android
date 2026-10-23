@@ -36,7 +36,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -113,34 +113,55 @@ interface ChatFoldersActions {
 /**
  * The Chat folders screen (MSGR-3.14-ANDROID) as the Folders artboard draws it: "Back to chats", the title and intro,
  * one card holding the fixed All chats and Unread rows (no actions — they cannot be removed) and a row per user folder
- * with its reorder handle, "Edit <name>" and "Delete <name>", the dashed "Create folder", and — after a delete — the
- * in-screen undo bar. Stateless: [ChatFoldersRoute] supplies [ui] and [actions]. Every control is a 44dp node.
+ * with its (drawn-only) reorder glyph, "Edit <name>" and "Delete <name>", the dashed "Create folder", and — after a
+ * delete — the undo bar. Stateless: [ChatFoldersRoute] supplies [ui] and [actions]. Every control is a 44dp node.
+ *
+ * The undo bar is anchored to the bottom of the viewport, outside the scrolling column (MSGR-11.49-ANDROID): with
+ * enough folders, a bar laid out after the Create button was below the fold. While it shows, the column reserves its
+ * height at the end so the bar never covers Create folder.
  */
 @Composable
 fun ChatFoldersScreen(
     ui: ChatFoldersUi,
     actions: ChatFoldersActions,
 ) {
-    Column(
+    val inset = Modifier.padding(horizontal = MsgrDimens.screenHorizontalPadding)
+    Box(
         modifier =
         Modifier
             .fillMaxSize()
             .background(MsgrColors.background)
-            .verticalScroll(rememberScrollState())
             .testTag(ChatFoldersTags.SCREEN),
-        verticalArrangement = Arrangement.spacedBy(MsgrDimens.foldersGap),
     ) {
-        FoldersHeader(onBack = actions::onBack)
-        val inset = Modifier.padding(horizontal = MsgrDimens.screenHorizontalPadding)
-        Text(
-            text = stringResource(R.string.folders_intro),
-            style = MsgrTypography.backupsIntro,
-            color = MsgrColors.muted,
-            modifier = inset,
-        )
-        FoldersCard(ui.folders.orEmpty(), actions, inset)
-        CreateFolderButton(onClick = actions::onCreate, modifier = inset)
-        ui.undoName?.let { UndoBar(name = it, onUndo = actions::onUndo, modifier = inset) }
+        Column(
+            modifier =
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .then(if (ui.undoName != null) Modifier.padding(bottom = MsgrDimens.undoBarReserved) else Modifier),
+            verticalArrangement = Arrangement.spacedBy(MsgrDimens.foldersGap),
+        ) {
+            FoldersHeader(onBack = actions::onBack)
+            Text(
+                text = stringResource(R.string.folders_intro),
+                style = MsgrTypography.backupsIntro,
+                color = MsgrColors.muted,
+                modifier = inset,
+            )
+            FoldersCard(ui.folders.orEmpty(), actions, inset)
+            CreateFolderButton(onClick = actions::onCreate, modifier = inset)
+        }
+        ui.undoName?.let {
+            UndoBar(
+                name = it,
+                onUndo = actions::onUndo,
+                modifier =
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = MsgrDimens.undoBarBottomInset)
+                    .then(inset),
+            )
+        }
     }
     ui.confirmDelete?.let { name ->
         DeleteFolderSheet(name = name, onConfirm = actions::onConfirmDelete, onCancel = actions::onCancelDelete)
@@ -232,7 +253,7 @@ private fun FolderRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MsgrDimens.folderRowGap),
     ) {
-        ReorderHandle(stringResource(R.string.folders_reorder, folder.name))
+        ReorderGlyph()
         Column(
             modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {},
             verticalArrangement = Arrangement.spacedBy(MsgrDimens.folderLineGap),
@@ -260,13 +281,14 @@ private fun FolderRow(
 }
 
 /**
- * The artboard's "Reorder <name>" handle, at the 44dp floor. Drag-to-reorder has no task or criterion in
- * MSGR-3.14-ANDROID, so the handle is drawn and named but offers no action a user could trigger and see do nothing.
+ * The artboard's reorder glyph, drawn in its 44dp slot so the row keeps the artboard's layout. Drag-to-reorder has no
+ * task or criterion in MSGR-3.14-ANDROID, so the glyph is decoration only (MSGR-11.49-ANDROID): no accessible name, no
+ * focus, no action — nothing announces a drag that would do nothing, and the intro no longer offers one.
  */
 @Composable
-private fun ReorderHandle(description: String) {
+private fun ReorderGlyph() {
     Box(
-        modifier = Modifier.size(MinTouchTarget).semantics { contentDescription = description },
+        modifier = Modifier.size(MinTouchTarget).clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
     ) {
         Icon(imageVector = ChatListIcons.reorder, contentDescription = null, tint = MsgrColors.reorderHandle)

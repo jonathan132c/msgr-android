@@ -96,13 +96,18 @@ class PendingUndo internal constructor(
  * device: this class takes no transport of any kind, so no path from it can reach the network.
  *
  * Only one undo window is open at a time: a new delete closes the previous one. Blocking — the store call runs on the
- * caller's thread (msgr.db's single writer in the app).
+ * caller's thread (msgr.db's single writer in the app). The writers (delete, undo, commit) are serialized on one lock
+ * held across their store transaction; [canUndo] never takes it (MSGR-11.49-ANDROID), so the undo bar's main-thread
+ * poll answers at once instead of waiting out a write.
  */
 class FolderRepository(
     private val store: FolderStore,
     private val clock: () -> Long,
 ) {
     private val lock = Any()
+
+    // Read lock-free by canUndo. Every writer clears it BEFORE its store call, so a poll during a write answers false.
+    @Volatile
     private var open: PendingUndo? = null
 
     /** Every user folder in chip order. */
@@ -118,8 +123,11 @@ class FolderRepository(
         PendingUndo(deleted, clock() + UNDO_WINDOW_MS).also { open = it }
     }
 
-    /** True while [pending] can still be undone: it is the open window and its deadline has not been reached. */
-    fun canUndo(pending: PendingUndo): Boolean = synchronized(lock) { open === pending && clock() < pending.deadline }
+    /**
+     * True while [pending] can still be undone: it is the open window and its deadline has not been reached. Never
+     * blocks on a running delete or undo; [undo] itself re-checks under the lock.
+     */
+    fun canUndo(pending: PendingUndo): Boolean = open === pending && clock() < pending.deadline
 
     /** Restores [pending]'s folder if its window is still open; see [UndoResult] for the refusals. */
     fun undo(pending: PendingUndo): UndoResult = synchronized(lock) {

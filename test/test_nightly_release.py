@@ -57,7 +57,8 @@ class NightlyReleaseTests(unittest.TestCase):
 
     def test_invalid_server_roots_are_refused(self):
         for url in ('https://chat.msgr.invalid', 'http://relay.example.com', 'https://localhost',
-                    'https://relay.example.com/v1', 'https://relay.example.com?override=1'):
+                    'https://relay.example.com/v1', 'https://relay.example.com?override=1',
+                    'https://relay.example.com/'):
             with self.subTest(url=url):
                 self.check_config({'MSGR_BASE_URL': url})
 

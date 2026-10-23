@@ -72,8 +72,8 @@ jobs:
           url = urlsplit(os.environ["MSGR_BASE_URL"])
           if (url.scheme != "https" or not url.hostname or url.username or url.password
                   or url.hostname.endswith(".invalid") or url.hostname in ("localhost", "127.0.0.1", "::1")
-                  or url.path not in ("", "/") or url.query or url.fragment):
-              raise SystemExit("MSGR_BASE_URL must be a real HTTPS server root")
+                  or url.path or url.query or url.fragment):
+              raise SystemExit("MSGR_BASE_URL must be a real HTTPS server root without a trailing slash")
           config = json.loads(os.environ["GOOGLE_SERVICES_JSON"])
           if (config.get("project_info", {}).get("project_id") == "msgr-placeholder"
                   or config.get("project_info", {}).get("project_id") != os.environ["FIREBASE_PROJECT_ID"]):

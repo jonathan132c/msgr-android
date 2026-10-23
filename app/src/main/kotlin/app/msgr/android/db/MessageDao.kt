@@ -2,6 +2,7 @@ package app.msgr.android.db
 
 import android.database.Cursor
 import androidx.sqlite.db.SupportSQLiteDatabase
+import app.msgr.core.calls.CallHistoryEntry
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.chatlist.MessagePreview
 import app.msgr.core.chatlist.MessagePreviewLine
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
@@ -344,6 +346,29 @@ class MessageDao internal constructor(
                 ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toMessage()) } }
         // Only the window's attachments are read (MSGR-5.4-ANDROID) — the screen needs their state to open them.
         return withChildren(rows).asReversed()
+    }
+
+    override fun callHistory(limit: Int): List<CallHistoryEntry> {
+        require(limit > 0) { "limit must be positive, was $limit" }
+        val rows =
+            sql
+                .query(
+                    "$SELECT_MESSAGES WHERE kind = ? ORDER BY sent_at DESC, rowid DESC LIMIT ?",
+                    arrayOf<Any?>(MessageKind.Call.sql, limit),
+                ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toMessage()) } }
+        return rows.mapNotNull { row ->
+            conversations.conversationNow(row.conversationId)?.let { CallHistoryEntry(row, it) }
+        }
+    }
+
+    /**
+     * [callHistory], re-read after every write here and to the conversations (MSGR-8.7-ANDROID): a new call row, and a
+     * contact's resolved name retitling its conversation, both reach the Calls tab.
+     */
+    fun observeCallHistory(limit: Int): Flow<List<CallHistoryEntry>> {
+        require(limit > 0) { "limit must be positive, was $limit" }
+        return combine(version, conversations.writes) { _, _ -> }
+            .map { withContext(MsgrDb.dispatcher) { callHistory(limit) } }
     }
 
     override fun olderMessages(

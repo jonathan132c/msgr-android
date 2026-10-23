@@ -10,43 +10,59 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import java.util.UUID
 
-/** How a call ended, as the call system row records it (MSGR-8.2-ANDROID). */
+/** How a call ended, as the call system row records it (MSGR-8.2-ANDROID; Declined/Unanswered MSGR-8.7-ANDROID). */
 enum class CallOutcome(
     val wire: String,
 ) {
-    /** An incoming call that was never answered: rang out, declined, or the caller gave up. */
+    /** An incoming call that was never answered: it rang out, or the caller gave up. */
     Missed("missed"),
 
-    /** A call that connected (with its duration), or an outgoing one that never did (0:00). */
+    /** A call that connected, with its duration (before MSGR-8.7 also an outgoing one that never connected, 0:00). */
     Ended("ended"),
+
+    /** An incoming call the user declined (MSGR-8.7-ANDROID; stored as [Missed] before it). */
+    Declined("declined"),
+
+    /** An outgoing call that never connected — cancelled, busy, failed or unanswered (MSGR-8.7-ANDROID). */
+    Unanswered("unanswered"),
 }
 
 /**
  * What one finished call leaves in its conversation (MSGR-8.2-ANDROID): a [MessageKind.Call] row whose body is this
- * value's JSON, and the chat-list preview "Missed voice call" or "Voice call · m:ss". Holds no SDP, candidate or audio
- * level — nothing about the call's network path is ever persisted.
+ * value's JSON, and the chat-list preview "Missed voice call" or "Voice call · m:ss". It is also the Calls tab's
+ * history record (MSGR-8.7-ANDROID), keyed by [callId] so a repeated terminal callback stores it once. Holds no SDP,
+ * candidate or audio level — nothing about the call's network path is ever persisted.
  */
 data class CallRecord(
     val outcome: CallOutcome,
     val video: Boolean,
     val durationMs: Long = 0L,
+    /** The call's id (MSGR-8.7-ANDROID); null for a row stored before it was recorded. */
+    val callId: String? = null,
 ) {
-    /** The row body: `{"outcome":…,"video":…,"durationMs":…}`. */
+    /** The row body: `{"outcome":…,"video":…,"durationMs":…,"callId":…}` (callId only when known). */
     fun toBody(): String = buildJsonObject {
         put(OUTCOME, outcome.wire)
         put(VIDEO, video)
         put(DURATION, durationMs)
+        callId?.let { put(CALL_ID, it) }
     }.toString()
 
-    /** The line the conversation and the chat list show: "Missed voice call", "Video call · 1:05". */
+    /**
+     * The line the conversation and the chat list show: "Missed voice call", "Video call · 1:05", "Declined voice
+     * call", "Unanswered video call".
+     */
     fun summary(): String {
         val medium = if (video) "video" else "voice"
         return when (outcome) {
             CallOutcome.Missed -> "Missed $medium call"
+            CallOutcome.Declined -> "Declined $medium call"
+            CallOutcome.Unanswered -> "Unanswered $medium call"
             CallOutcome.Ended -> "${medium.replaceFirstChar(Char::uppercaseChar)} call · " +
                 ChatListFormat.duration(durationMs)
         }
@@ -57,8 +73,15 @@ data class CallRecord(
         private const val OUTCOME = "outcome"
         private const val VIDEO = "video"
         private const val DURATION = "durationMs"
+        private const val CALL_ID = "callId"
 
-        /** [body] as a record; null when it is not one (the row then renders as an ended voice call of 0:00). */
+        /** The message id prefix of a call row whose call id is known (MSGR-8.7-ANDROID). */
+        private const val ROW_ID_PREFIX = "call-"
+
+        /**
+         * [body] as a record; null when it is not one (the row then renders as an ended voice call of 0:00). A body
+         * without a callId (stored before MSGR-8.7-ANDROID) still reads, with a null [callId].
+         */
         fun fromBody(body: String?): CallRecord? {
             val json =
                 try {
@@ -69,17 +92,29 @@ data class CallRecord(
             val outcome = CallOutcome.entries.firstOrNull { it.wire == (json[OUTCOME] as? JsonPrimitive)?.content }
             val video = (json[VIDEO] as? JsonPrimitive)?.booleanOrNull
             val duration = (json[DURATION] as? JsonPrimitive)?.longOrNull?.coerceAtLeast(0L)
+            val callId = (json[CALL_ID] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
             return if (outcome != null && video != null && duration != null) {
-                CallRecord(outcome, video, duration)
+                CallRecord(outcome, video, duration, callId)
             } else {
                 null
             }
         }
 
         /**
+         * The messages-row id of [record]: derived from its call id when known (MSGR-8.7-ANDROID), so storing the same
+         * call twice — a repeated hangup, a second terminal callback, or a retry after the process restarted — is a
+         * refused duplicate in every [MessageStore], whatever its startedAt; a random id otherwise.
+         */
+        fun rowId(record: CallRecord): String {
+            val callId = record.callId ?: return UUID.randomUUID().toString()
+            return ROW_ID_PREFIX + callId
+        }
+
+        /**
          * Stores [record] as a call row in the conversation with [peerAci] (created when there is none, as a call can
-         * only be placed from or answered in a chat). A missed call is incoming and adds one unread; an ended call
-         * does not. [outgoing] names this device as the caller ([selfAci] is then the row's sender).
+         * only be placed from or answered in a chat). A missed incoming call adds one unread; nothing else does.
+         * [outgoing] names this device as the caller ([selfAci] is then the row's sender). Returns the row, or null
+         * when the store already holds this call (MSGR-8.7-ANDROID: one history record per call).
          */
         // detekt LongParameterList: each value is one fact of the finished call; a bundle adds a type for one call.
         @Suppress("LongParameterList")
@@ -91,11 +126,11 @@ data class CallRecord(
             record: CallRecord,
             startedAt: Long,
             now: Long,
-        ): MessageRow {
+        ): MessageRow? {
             val conversation = messages.directConversation(peerAci, now)
             val row =
                 MessageRow(
-                    id = UUID.randomUUID().toString(),
+                    id = rowId(record),
                     conversationId = conversation.id,
                     senderAci = if (outgoing) selfAci else peerAci,
                     sentAt = startedAt,
@@ -105,8 +140,8 @@ data class CallRecord(
                     status = null,
                     kind = MessageKind.Call,
                 )
-            messages.insertMessage(row, incoming = record.outcome == CallOutcome.Missed)
-            return row
+            val missed = !outgoing && record.outcome == CallOutcome.Missed
+            return row.takeIf { messages.insertMessage(row, incoming = missed) }
         }
     }
 }

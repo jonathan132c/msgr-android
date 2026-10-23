@@ -1,5 +1,6 @@
 package app.msgr.core.messaging
 
+import app.msgr.core.calls.CallHistoryEntry
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.chatlist.MessagePreview
@@ -105,6 +106,18 @@ class InMemoryMessageStore(
     ): List<MessageRow> {
         require(limit > 0) { "limit must be positive, was $limit" }
         return messages(conversationId).takeLast(limit)
+    }
+
+    @Synchronized
+    override fun callHistory(limit: Int): List<CallHistoryEntry> {
+        require(limit > 0) { "limit must be positive, was $limit" }
+        // Newest first: sentAt, then the later insert first — MessageDao's ORDER BY sent_at DESC, rowid DESC.
+        return rows.values
+            .filter { it.kind == MessageKind.Call }
+            .reversed()
+            .sortedByDescending { it.sentAt }
+            .mapNotNull { row -> conversations[row.conversationId]?.let { CallHistoryEntry(row, it) } }
+            .take(limit)
     }
 
     @Synchronized

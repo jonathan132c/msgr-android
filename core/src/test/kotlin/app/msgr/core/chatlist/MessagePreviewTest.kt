@@ -131,6 +131,19 @@ class MessagePreviewTest {
         assertEquals("Voice call · 0:00", line(row(MessageKind.Call, body = "not a record")), "unreadable call body")
     }
 
+    /** MSGR-8.7-ANDROID: declined and unanswered calls preview as their own wording; a callId changes nothing shown. */
+    @Test
+    fun `declined and unanswered call rows preview as their summary`() {
+        val declined = row(MessageKind.Call, body = CallRecord(CallOutcome.Declined, false, callId = "d").toBody())
+        val unanswered = row(MessageKind.Call, body = CallRecord(CallOutcome.Unanswered, true, callId = "u").toBody())
+        val missed = row(MessageKind.Call, body = CallRecord(CallOutcome.Missed, false, callId = "m").toBody())
+
+        assertEquals("Declined voice call", line(declined, "Mara"), "declined call preview")
+        assertEquals(PreviewKind.Text, MessagePreview.of(declined, "Mara")?.kind, "declined call preview kind")
+        assertEquals("Unanswered video call", line(unanswered), "unanswered call preview")
+        assertEquals("Missed voice call", line(missed, "Mara"), "missed call with a callId")
+    }
+
     @Test
     fun `a safety-number change notice has no preview`() {
         assertNull(MessagePreview.of(row(MessageKind.SafetyNumberChange), "Mara"), "safety-number notice")

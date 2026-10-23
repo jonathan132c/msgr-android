@@ -563,4 +563,16 @@
          never a conversation, a contact, a count or a size. -->
     <string name="notification_channel_backups">Backups</string>
     <string name="notification_backing_up">Backing up your chats</string>
+    <!-- The Calls tab (MSGR-8.7-ANDROID): call history from msgr.db's call rows, a callback per row, and the shell's
+         return-to-call banner while a call rings or lasts. The row's own wording ("Missed voice call") is :core's. -->
+    <string name="calls_empty">No calls yet</string>
+    <string name="calls_empty_hint">Calls you make or get from a chat show up here.</string>
+    <string name="calls_call_back_voice">Voice call %1$s</string>
+    <string name="calls_call_back_video">Video call %1$s</string>
+    <string name="calls_outgoing">Outgoing</string>
+    <string name="calls_incoming">Incoming</string>
+    <string name="calls_return_ringing">Calling %1$s · Tap to return</string>
+    <string name="calls_return_incoming">%1$s is calling · Tap to return</string>
+    <string name="calls_return_connected">Call with %1$s · Tap to return</string>
+    <string name="calls_return_label">Return to call</string>
 </resources>

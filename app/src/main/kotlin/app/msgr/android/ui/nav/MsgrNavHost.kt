@@ -296,9 +296,10 @@ private fun NavHostController.goTo(step: RegistrationStep) {
 }
 
 /**
- * The chat shell: the bottom tab bar from the Main artboard around a NavHost of the four tabs and their stubs, the
- * "New message" FAB above the bar on the Chats tab, Settings → Privacy, and FLAG_SECURE on every shell screen
- * whenever the block_screenshots setting is on (read live from msgr.db, MSGR-3.8-ANDROID).
+ * The chat shell: the bottom tab bar from the Main artboard around a NavHost of the four tabs (Stories still a stub;
+ * Calls the call history, MSGR-8.7-ANDROID), the "New message" FAB above the bar on the Chats tab, Settings → Privacy,
+ * the return-to-call banner on top while a call rings or lasts (MSGR-8.7-ANDROID), and FLAG_SECURE on every shell
+ * screen whenever the block_screenshots setting is on (read live from msgr.db, MSGR-3.8-ANDROID).
  */
 @Composable
 fun MsgrShell(navController: NavHostController = rememberNavController()) {
@@ -316,6 +317,8 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
         } else {
             ScaffoldDefaults.contentWindowInsets
         },
+        // MSGR-8.7-ANDROID: while a call rings or lasts, every shell screen but the call itself offers a way back.
+        topBar = { ReturnToCallBanner(route = backStackEntry?.destination?.route) },
         bottomBar = {
             // A conversation is full screen on the artboard: its composer sits where the tab bar would. So is its
             // safety-number screen.
@@ -341,9 +344,9 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
                     onOpenRequests = { navController.navigate(MsgrRoutes.MESSAGE_REQUESTS) },
                 )
             }
-            TopLevelTab.entries.filter { it != TopLevelTab.Chats && it != TopLevelTab.Settings }.forEach { tab ->
-                composable(tab.route) { TabTitleScreen(tab.label) }
-            }
+            composable(TopLevelTab.Stories.route) { TabTitleScreen(TopLevelTab.Stories.label) }
+            // MSGR-8.7-ANDROID: the Calls tab's history.
+            callsDestinations(navController)
             settingsDestinations(navController)
             contactsDestinations(navController)
             conversationDestinations(navController)

@@ -48,12 +48,14 @@ jobs:
           api-level: 35
           arch: x86_64
           disable-animations: true
-          script: ./gradlew connectedDebugAndroidTest --console=plain -Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.PrivacyFlagSecureTest,app.msgr.android.FlagSecureTest,app.msgr.android.FlagSecureRegisteredTest
+          script: bash scripts/ci/dispatcher-diagnostic.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: instrumented-results
-          path: app/build/reports/androidTests/
+          path: |
+            dispatcher-diagnostic/
+            app/build/reports/androidTests/
           if-no-files-found: error
           retention-days: 7
 

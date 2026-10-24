@@ -97,6 +97,7 @@
       ],
       "tests": [
         "app.msgr.android.Chat*",
+        "app.msgr.android.Folder*",
         "app.msgr.android.ConversationAcceptGateTest",
         "app.msgr.android.MessageRequestScreenTest"
       ]
@@ -206,7 +207,8 @@
   ],
   "safePaths": [
     "docs/**",
-    "README.md"
+    "README.md",
+    "CLAUDE.md"
   ],
   "fullOnly": [
     "app.msgr.android.LiveDeliveryUnauthorizedTest",

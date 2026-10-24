@@ -130,6 +130,10 @@ class PrivacyFlagSecureTest {
             val afterGap = maxOf(viewport.top.value - moved.top.value, moved.bottom.value - viewport.bottom.value, 0f)
             progress += "$bounds -> $moved (gap $gap -> $afterGap)"
             assertTrue("privacy swipe did not move toward the row: $progress", afterGap <= 0.5f || afterGap < gap - 0.5f)
+            if (afterGap <= 0.5f) {
+                row.assertIsDisplayed().performClick()
+                return
+            }
         }
         throw AssertionError("privacy row not displayed after 8 swipes: $progress")
     }
@@ -169,6 +173,8 @@ class PrivacyFlagSecureTest {
                         Snapshot.sendApplyNotifications()
                         trace("after Snapshot.sendApplyNotifications enabled=$enabled")
                     }
+                    trace("before explicit queued composition frame enabled=$enabled")
+                    compose.mainClock.advanceTimeByFrame()
                     trace("before cycle waitForIdle enabled=$enabled")
                     compose.waitForIdle()
                     trace("after cycle waitForIdle enabled=$enabled")

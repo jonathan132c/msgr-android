@@ -124,6 +124,8 @@ fun ConversationRoute(
         }
     }
     val safetyNumberChanged = gate.changed
+    // MSGR-2.14-ANDROID: the header's picture; opening the conversation refetches a due profile.
+    val peerAvatar = rememberPeerAvatar(runtime, peerAci)
     val attachments = rememberAttachmentController({ runtime }, { conversation })
     // MSGR-6.2-ANDROID: a group conversation's composer mode and "@" candidates, named by contact titles.
     val names = rememberContactTitles()
@@ -338,6 +340,7 @@ fun ConversationRoute(
             notice = messageActions.notice,
             // MSGR-8.7-ANDROID: the one call policy, shared with the Calls tab's callback buttons.
             callsEnabled = CallPolicy.canCall(conversation, safetyNumberChanged),
+            peerAvatar = peerAvatar,
         ),
         composer =
         composer.copy(

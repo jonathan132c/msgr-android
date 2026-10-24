@@ -14,9 +14,22 @@ object AttachmentBitmaps {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         open().use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxEdge) sample *= 2
+        val sample = sampleSize(bounds.outWidth, bounds.outHeight, maxEdge)
         val options = BitmapFactory.Options().apply { inSampleSize = sample }
         return open().use { BitmapFactory.decodeStream(it, null, options) }
+    }
+
+    /**
+     * The power-of-two inSampleSize that brings a [width] x [height] image's longest edge to at most [maxEdge] — the
+     * decode's memory bound, whatever dimensions the (untrusted) image declares. Pure, so it unit-tests on the JVM.
+     */
+    internal fun sampleSize(
+        width: Int,
+        height: Int,
+        maxEdge: Int,
+    ): Int {
+        var sample = 1
+        while (maxOf(width, height) / sample > maxEdge) sample *= 2
+        return sample
     }
 }

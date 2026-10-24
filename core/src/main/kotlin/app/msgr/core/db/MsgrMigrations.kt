@@ -235,6 +235,21 @@ object MsgrMigrations {
             )
         }
 
+    /**
+     * 0014 (MSGR-2.14-ANDROID): which picture a contact's cached avatar is. `avatar_id` is the avatar object's identity
+     * (its URL without the per-GET signature) and `avatar_at` when that file was last replaced, so a due refetch of an
+     * unchanged picture skips the download and keeps the decoded-avatar cache's version. Both NULL on older rows, which
+     * then download once more and fall back to `fetched_at` as their version. Numbered after 0013 (link previews),
+     * which shipped first; 0008's contacts table stays as shipped.
+     */
+    val CONTACT_AVATAR_IDENTITY =
+        Migration(14) { db ->
+            listOf(
+                "ALTER TABLE contacts ADD COLUMN avatar_id TEXT",
+                "ALTER TABLE contacts ADD COLUMN avatar_at INT",
+            ).forEach { db.execSQL(it) }
+        }
+
     /** Every migration, in order; what the app's database opens with. */
     val ALL: List<Migration> =
         listOf(
@@ -251,5 +266,6 @@ object MsgrMigrations {
             BACKUP_MEDIA,
             GROUPS,
             LINK_PREVIEWS,
+            CONTACT_AVATAR_IDENTITY,
         )
 }

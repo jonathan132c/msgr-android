@@ -27,6 +27,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -45,13 +46,18 @@ import app.msgr.core.chatlist.ChatListFilter
 import app.msgr.core.chatlist.ChatTimeFormatter
 import app.msgr.core.chatlist.ConversationRow
 
-/** Everything the chat list renders; [rows] is null until msgr.db has answered the first query. */
+/**
+ * Everything the chat list renders; [rows] is null until msgr.db has answered the first query. [avatars] holds
+ * already-decoded profile pictures by peer account (MSGR-2.14-ANDROID; the stateless screen tests' seam — the route
+ * decodes per row through ChatListScreen's photo slot instead); a direct row whose peer is absent shows initials.
+ */
 @Immutable
 data class ChatListUi(
     val rows: List<ConversationRow>?,
     val folders: List<String>,
     val filter: ChatFilter,
     val query: String,
+    val avatars: Map<String, ImageBitmap> = emptyMap(),
 )
 
 /** A row's tap and long-press menu actions; every write is local to this device (msgr.db). */
@@ -100,13 +106,16 @@ interface ChatListActions {
 /**
  * The chat list (MSGR-3.5-ANDROID) exactly as the Main artboard draws it: the "Chats" header with Camera and More
  * options, a device-only search, the folder chips, the message-request banner (only when requests exist) and the
- * conversations — pinned first, then most recent. Stateless: [ChatListRoute] supplies [ui] and [actions].
+ * conversations — pinned first, then most recent. Stateless: [ChatListRoute] supplies [ui] and [actions]. [photo] is
+ * a direct row's peer picture, asked only for the rows the list composes (MSGR-2.14-ANDROID): the route decodes there,
+ * per visible row; by default it reads [ChatListUi.avatars].
  */
 @Composable
 fun ChatListScreen(
     ui: ChatListUi,
     actions: ChatListActions,
     formatter: ChatTimeFormatter,
+    photo: @Composable (peerAci: String) -> ImageBitmap? = { ui.avatars[it] },
 ) {
     val rows = ui.rows
     Column(modifier = Modifier.fillMaxSize()) {
@@ -125,7 +134,13 @@ fun ChatListScreen(
                     contentPadding = PaddingValues(bottom = MsgrDimens.fabClearance),
                 ) {
                     items(visible, key = { it.id }) { row ->
-                        ChatRow(row = row, folders = ui.folders, formatter = formatter, actions = actions.row)
+                        ChatRow(
+                            row = row,
+                            folders = ui.folders,
+                            formatter = formatter,
+                            actions = actions.row,
+                            photo = row.peerAci?.let { photo(it) },
+                        )
                     }
                 }
             } else {

@@ -323,10 +323,39 @@ Expected observation:
 - At step 1 the screen shows the explanation and an **Allow access** button; the app keeps working.
 - At step 2 **no contacts prompt appears** at launch, on the message or in the background.
 - At step 3 the prompt appears exactly once; after allowing, A's number is listed as a match.
-- At step 5 B's chat list shows A as **"Ada Test"** with the avatar initials "AT" once A's first reply (which carries
-  A's profile key) arrives; before that B shows A's username or number, never the name.
+- At step 5 B's chat list shows A as **"Ada Test"** with A's photo in the avatar tile (MSGR-2.14-ANDROID; the
+  initials "AT" until the photo has been fetched) once A's first reply (which carries A's profile key) arrives;
+  before that B shows A's username or number, never the name.
 - At step 6 A's Privacy row reads Nobody (only after the server accepted it; offline, a notice says it failed and the
   row is unchanged), and B's new run **no longer lists A**.
+
+Record: date, both device models + Android versions, app commit, and the msgr-server commit in the PR or release notes.
+
+## MSGR-2.14-ANDROID — profile pictures between two phones, and a changed picture
+
+Why manual: the instrumented `ProfilePictureFlowTest` drives both clients against a local TLS relay. It does not use
+the real msgr-server or its object store (signed S3 URLs), and the photo picker cannot be driven there.
+
+Preconditions:
+
+- Two **real devices** A and B with debug builds, registered against the same msgr-server. A and B have exchanged a
+  message both ways, so each holds the other's profile key.
+
+Actions:
+
+1. On A, open **Settings** → **Profile**, pick a photo, tap **Save**.
+2. On B, open the conversation with A, go back to the chat list, then open the conversation again.
+3. On A, pick a **different** photo and **Save**. Wait more than one hour (the refresh window).
+4. On B, open the conversation with A, then go back to the chat list.
+5. On A, tap **Remove photo** and **Save**. Wait more than one hour. On B, open the conversation with A.
+
+Expected observation:
+
+- At step 2 B shows A's photo in the conversation header and in A's chat-list row. It never shows a broken image or an
+  error.
+- At step 4 the header, and then the chat-list row, show A's NEW photo. A second open inside the hour shows the photo
+  B already had, which is expected.
+- At step 5 B shows A's initials again, with no error.
 
 Record: date, both device models + Android versions, app commit, and the msgr-server commit in the PR or release notes.
 

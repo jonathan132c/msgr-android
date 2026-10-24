@@ -29,6 +29,12 @@ object ChatListTags {
     /** The verified check after a row's name (MSGR-2.6-ANDROID), present only for a verified peer. */
     fun verifiedBadge(id: String): String = "chatlist.verified.$id"
 
+    /** A row's profile picture (MSGR-2.14-ANDROID), present only while the peer's decoded avatar is shown. */
+    fun avatarPhoto(id: String): String = "chatlist.avatarPhoto.$id"
+
+    /** A row's initials placeholder, shown when there is no picture to show (MSGR-2.14-ANDROID). */
+    fun avatarInitials(id: String): String = "chatlist.avatarInitials.$id"
+
     /** A conversation row's tag: its id, so a test can find the row it seeded. */
     fun row(id: String): String = "chatlist.row.$id"
 }

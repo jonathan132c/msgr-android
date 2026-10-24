@@ -1,5 +1,6 @@
 package app.msgr.android.ui.conversation
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,7 +32,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -122,7 +125,7 @@ private fun ConversationHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         HeaderButton(ConversationIcons.back, stringResource(R.string.conversation_back), true, actions::onBack)
-        InitialsTile(state.title)
+        AvatarTile(state.title, state.peerAvatar)
         // Tapping the name opens "Verify safety number" (MSGR-2.6-ANDROID); in a group, Group info (MSGR-6.2-ANDROID).
         val isGroup = state.group != null
         val openLabel = stringResource(if (isGroup) R.string.group_open_info else R.string.safety_number_open)
@@ -146,9 +149,15 @@ private fun ConversationHeader(
     }
 }
 
-/** The 40dp initials tile, accent on the artboard's dark olive. */
+/**
+ * The 40dp header tile: the peer's profile picture when one is decoded (MSGR-2.14-ANDROID), else their initials,
+ * accent on the artboard's dark olive. The picture is decorative — the name beside it is the heading TalkBack reads.
+ */
 @Composable
-private fun InitialsTile(title: String) {
+private fun AvatarTile(
+    title: String,
+    photo: ImageBitmap?,
+) {
     Box(
         modifier =
         Modifier
@@ -157,11 +166,21 @@ private fun InitialsTile(title: String) {
             .background(MsgrColors.avatarTile),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = ChatListFormat.initials(title),
-            style = MsgrTypography.initials,
-            color = MsgrColors.accent,
-        )
+        if (photo != null) {
+            Image(
+                bitmap = photo,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().testTag(ConversationTags.HEADER_AVATAR_PHOTO),
+            )
+        } else {
+            Text(
+                text = ChatListFormat.initials(title),
+                style = MsgrTypography.initials,
+                color = MsgrColors.accent,
+                modifier = Modifier.testTag(ConversationTags.HEADER_AVATAR_INITIALS),
+            )
+        }
     }
 }
 

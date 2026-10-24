@@ -1,6 +1,7 @@
 package app.msgr.android
 
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -8,6 +9,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isOff
 import androidx.compose.ui.test.isOn
@@ -97,6 +104,36 @@ class PrivacyFlagSecureTest {
         return secure
     }
 
+    private fun tapBlockScreenshots() {
+        val rowMatcher = hasTestTag(PrivacyTags.BLOCK_SCREENSHOTS)
+        compose.awaitNode(rowMatcher and androidx.compose.ui.test.isEnabled())
+        val row = compose.onNode(rowMatcher)
+        val scroll = compose.onNode(hasTestTag(PrivacyTags.ROOT))
+        val deadline = SystemClock.uptimeMillis() + 10_000
+        val progress = mutableListOf<String>()
+        repeat(8) { attempt ->
+            val bounds = row.getUnclippedBoundsInRoot()
+            val viewport = scroll.getUnclippedBoundsInRoot()
+            val gap = maxOf(viewport.top.value - bounds.top.value, bounds.bottom.value - viewport.bottom.value, 0f)
+            trace("scroll attempt=$attempt row=$bounds viewport=$viewport gap=$gap")
+            if (gap <= 0.5f) {
+                row.assertIsDisplayed().performClick()
+                return
+            }
+            assertTrue("privacy scroll deadline: $progress", SystemClock.uptimeMillis() < deadline)
+            scroll.performTouchInput {
+                if (bounds.top > viewport.top) swipeUp() else swipeDown()
+            }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            val moved = row.getUnclippedBoundsInRoot()
+            val afterGap = maxOf(viewport.top.value - moved.top.value, moved.bottom.value - viewport.bottom.value, 0f)
+            progress += "$bounds -> $moved (gap $gap -> $afterGap)"
+            assertTrue("privacy swipe did not move toward the row: $progress", afterGap <= 0.5f || afterGap < gap - 0.5f)
+        }
+        throw AssertionError("privacy row not displayed after 8 swipes: $progress")
+    }
+
     @Test
     fun backgroundStateChangesApplyAndDisposeSecureHoldsOnTheMainLooper() {
         val held = mutableStateOf(false)
@@ -159,14 +196,14 @@ class PrivacyFlagSecureTest {
 
             // On: the flag is set, and it is still set on the chat list.
             compose.openPrivacy()
-            compose.tapPrivacyRow(PrivacyTags.BLOCK_SCREENSHOTS)
+            tapBlockScreenshots()
             compose.awaitNode(hasTestTag(PrivacyTags.BLOCK_SCREENSHOTS) and isOn())
             compose.openChats()
             compose.waitUntil(ASYNC_TIMEOUT_MS) { scenario.secure() }
 
             // Off: the flag clears on the chat list.
             compose.openPrivacy()
-            compose.tapPrivacyRow(PrivacyTags.BLOCK_SCREENSHOTS)
+            tapBlockScreenshots()
             compose.awaitNode(hasTestTag(PrivacyTags.BLOCK_SCREENSHOTS) and isOff())
             compose.openChats()
             compose.waitUntil(ASYNC_TIMEOUT_MS) { !scenario.secure() }

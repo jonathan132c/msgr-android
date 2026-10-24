@@ -70,9 +70,13 @@ fun ChatListRoute(
     LaunchedEffect(chosenFolderGone) { if (chosenFolderGone) filterKey = null }
     val openRequests = onOpenRequests
     val editFolders = onEditFolders
+    val counts by remember(dao) { dao?.folderCounts ?: emptyFlow() }.collectAsState(initial = emptyMap())
+    val menu = rememberFolderMenuController(dao, onEditFolders)
     val actions =
         object : ChatListActions {
             override val row: ChatRowActions = DaoRowActions(dao, scope, onOpenConversation)
+
+            override val folderMenu: FolderMenuActions = menu
 
             override fun onQueryChange(query: String) = setQuery(query)
 
@@ -89,7 +93,17 @@ fun ChatListRoute(
             override fun onEditFolders() = editFolders()
         }
     ChatListScreen(
-        ui = ChatListUi(rows = rows, folders = folderNames, filter = selected, query = query),
+        ui =
+        ChatListUi(
+            rows = rows,
+            folders = folderNames,
+            filter = selected,
+            query = query,
+            folderCounts = counts,
+            folderMenu = menu.menuFor,
+            confirmDelete = menu.confirming,
+            undoName = menu.pending?.deleted?.name,
+        ),
         actions = actions,
         formatter = formatter,
     )

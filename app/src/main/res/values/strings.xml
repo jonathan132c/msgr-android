@@ -106,6 +106,16 @@
     <string name="folders_name_blank">Enter a name for the folder</string>
     <string name="folders_name_taken">A folder with that name already exists</string>
 
+    <!-- Folder options menu (MSGR-3.15-ANDROID), copy as drawn on the FolderMenu artboard. A long press on a user folder
+         chip (or TalkBack's "Folder options" action) opens it; the delete sheet is 3.14's, unchanged. -->
+    <string name="chat_list_folder_options">Folder options</string>
+    <string name="chat_list_folder_menu_title">%1$s folder options</string>
+    <string name="chat_list_close_folder_options">Close folder options</string>
+    <string name="chat_list_edit_folder">Edit folder</string>
+    <string name="chat_list_reorder_folders">Reorder folders</string>
+    <string name="chat_list_delete_folder">Delete folder</string>
+    <string name="chat_list_folder_deleted">Deleted \"%1$s\". Chats kept in All.</string>
+
     <!-- Conversation (MSGR-3.6-ANDROID), copy as drawn on the Conversation artboard. The %s arguments are a timer
          label ("1 week"), a first name, or pinned text; no string here carries a message body on its own. -->
     <string name="conversation_back">Back to chats</string>

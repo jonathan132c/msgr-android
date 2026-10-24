@@ -31,4 +31,20 @@ object ChatListTags {
 
     /** A conversation row's tag: its id, so a test can find the row it seeded. */
     fun row(id: String): String = "chatlist.row.$id"
+
+    // Folder options menu (MSGR-3.15-ANDROID). "Delete folder" is both the menu's item and the confirm sheet's button,
+    // so the menu's nodes carry tags of their own.
+
+    /** The menu card, the full-screen scrim behind it, and its three items. */
+    const val FOLDER_MENU = "chatlist.folderMenu"
+    const val FOLDER_MENU_SCRIM = "chatlist.folderMenu.scrim"
+    const val FOLDER_MENU_EDIT = "chatlist.folderMenu.edit"
+    const val FOLDER_MENU_REORDER = "chatlist.folderMenu.reorder"
+    const val FOLDER_MENU_DELETE = "chatlist.folderMenu.delete"
+
+    /** The chat list's own undo bar after a delete from the menu. */
+    const val FOLDER_UNDO_BAR = "chatlist.folderUndoBar"
+
+    /** A chip in the chip row, by its filter's key (a folder may be named "All"). */
+    fun chip(key: String): String = "chatlist.chip.$key"
 }

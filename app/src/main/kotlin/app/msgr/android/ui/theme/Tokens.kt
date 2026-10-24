@@ -101,6 +101,15 @@ object MsgrColors {
 
     /** The dim behind the delete sheet: rgba(5,7,8,0.7). */
     val sheetScrim = Color(0xB3050708)
+
+    // Folder options menu (MSGR-3.15-ANDROID, FolderMenu artboard): the card on [surface2] with [border] rules, the
+    // header's count in [muted], and the destructive "Delete folder" in [warn].
+
+    /** The dim behind the chip's folder menu: rgba(5,7,8,0.6), lighter than [sheetScrim]'s 0.7. */
+    val menuScrim = Color(0x99050708)
+
+    /** The ring around the chip whose menu is open: the accent at 45 % (rgba(200,241,105,0.45)). */
+    val chipMenuRing = Color(0x73C8F169)
 }
 
 /** Layout measurements from the design canvas (390-wide artboard); dp values, named for where they apply. */
@@ -633,6 +642,43 @@ object MsgrDimens {
     val folderSheetTopPadding = 24.dp
     val folderSheetBottomPadding = 32.dp
     val folderSheetGap = 14.dp
+
+    // Folder options menu (MSGR-3.15-ANDROID, FolderMenu artboard).
+
+    /** The chip's ring while its menu is open (a 4dp spread), and its pressed scale (0.94 over 160ms). */
+    val chipMenuRing = 4.dp
+    const val CHIP_PRESSED_SCALE = 0.94f
+    const val CHIP_PRESS_ANIMATION_MS = 160
+
+    /** The menu card: 232dp wide, 20dp corners, 6dp below the pressed chip, kept 20dp inside the screen's sides. */
+    val folderMenuWidth = 232.dp
+    val folderMenuCorner = 20.dp
+    val folderMenuOffset = 6.dp
+    val folderMenuEdgeInset = screenHorizontalPadding
+
+    /** The card's lift (the artboard's `0 16px 40px rgba(0,0,0,0.6)` shadow, as a Material elevation). */
+    val folderMenuElevation = 16.dp
+
+    /** Its header: 12dp top / 16dp sides / 8dp bottom, 2dp between name and count; a 1dp [MsgrColors.border] rule. */
+    val folderMenuHeaderTop = 12.dp
+    val folderMenuHeaderHorizontal = 16.dp
+    val folderMenuHeaderBottom = 8.dp
+    val folderMenuHeaderGap = 2.dp
+    val folderMenuRule = 1.dp
+
+    /** An item: 48dp tall, 16dp side inset, 12dp glyph-to-label, an 18dp glyph. */
+    val folderMenuItemHeight = 48.dp
+    val folderMenuItemPadding = 16.dp
+    val folderMenuItemGap = 12.dp
+    val folderMenuGlyphSize = 18.dp
+
+    /**
+     * The chat list's undo bar ('Deleted "Work". Chats kept in All.'): the Folders bar's 52dp shape, 12dp in from the
+     * sides and 12dp above what is below it. The artboard has no FAB and puts it 12dp above the tab bar; the shell's
+     * "New message" FAB sits there, so the bar is lifted above it ([fabClearance]) rather than drawn under it.
+     */
+    val chatListUndoInset = 12.dp
+    val chatListUndoBottom = fabClearance + chatListUndoInset
 }
 
 /**

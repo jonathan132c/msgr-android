@@ -1,10 +1,12 @@
 package app.msgr.android.ui.chatlist
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,11 +26,21 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -45,14 +57,69 @@ import app.msgr.core.chatlist.ChatListFilter
 import app.msgr.core.chatlist.ChatTimeFormatter
 import app.msgr.core.chatlist.ConversationRow
 
-/** Everything the chat list renders; [rows] is null until msgr.db has answered the first query. */
+/**
+ * Everything the chat list renders; [rows] is null until msgr.db has answered the first query. MSGR-3.15-ANDROID: the
+ * chip menu's state — [folderMenu] names the folder whose options are open, [confirmDelete] the folder whose delete
+ * is being confirmed, [undoName] the deleted folder an Undo can still restore — and each folder's chat count.
+ */
 @Immutable
 data class ChatListUi(
     val rows: List<ConversationRow>?,
     val folders: List<String>,
     val filter: ChatFilter,
     val query: String,
+    val folderCounts: Map<String, Int> = emptyMap(),
+    val folderMenu: String? = null,
+    val confirmDelete: String? = null,
+    val undoName: String? = null,
 )
+
+/**
+ * The folder chip menu's controls (MSGR-3.15-ANDROID); [ChatListRoute] wires them to :core's FolderRepository and
+ * navigation. [None] does nothing, for screens and tests that render the chat list without it.
+ */
+interface FolderMenuActions {
+    /** A long press (or TalkBack's "Folder options") on user folder [name]'s chip. */
+    fun open(name: String)
+
+    /** The scrim or Back: closes the menu, writes nothing. */
+    fun dismiss()
+
+    /** "Edit folder" on folder [name]'s menu: the Chat folders screen. */
+    fun edit(name: String)
+
+    /** "Reorder folders": the Chat folders screen. */
+    fun reorder()
+
+    /** "Delete folder": the 3.14 confirmation sheet for [name]; nothing is written yet. */
+    fun askDelete(name: String)
+
+    fun confirmDelete()
+
+    fun cancelDelete()
+
+    /** The undo bar's Undo, while the repository's window is open. */
+    fun undo()
+
+    /** No menu wired: every control does nothing. */
+    object None : FolderMenuActions {
+        override fun open(name: String) = Unit
+
+        override fun dismiss() = Unit
+
+        override fun edit(name: String) = Unit
+
+        override fun reorder() = Unit
+
+        override fun askDelete(name: String) = Unit
+
+        override fun confirmDelete() = Unit
+
+        override fun cancelDelete() = Unit
+
+        override fun undo() = Unit
+    }
+}
 
 /** A row's tap and long-press menu actions; every write is local to this device (msgr.db). */
 interface ChatRowActions {
@@ -95,12 +162,21 @@ interface ChatListActions {
 
     /** The chip row's "Edit folders" button: opens the Chat folders screen (MSGR-3.14-ANDROID). */
     fun onEditFolders()
+
+    /** A user folder chip's menu (MSGR-3.15-ANDROID). */
+    val folderMenu: FolderMenuActions
+        get() = FolderMenuActions.None
 }
 
 /**
  * The chat list (MSGR-3.5-ANDROID) exactly as the Main artboard draws it: the "Chats" header with Camera and More
  * options, a device-only search, the folder chips, the message-request banner (only when requests exist) and the
  * conversations — pinned first, then most recent. Stateless: [ChatListRoute] supplies [ui] and [actions].
+ *
+ * MSGR-3.15-ANDROID (FolderMenu artboard): over it, while [ChatListUi.folderMenu] is set, the folder chip's menu
+ * (Back closes it); while [ChatListUi.confirmDelete] is set, 3.14's delete sheet; while [ChatListUi.undoName] is set,
+ * the undo bar above the "New message" FAB. Chip and row bounds are layout state only, so the menu can hang under
+ * the pressed chip wherever the row has scrolled.
  */
 @Composable
 fun ChatListScreen(
@@ -109,29 +185,98 @@ fun ChatListScreen(
     formatter: ChatTimeFormatter,
 ) {
     val rows = ui.rows
-    Column(modifier = Modifier.fillMaxSize()) {
-        ChatListHeader(actions)
-        SearchField(query = ui.query, onQueryChange = actions::onQueryChange)
-        FolderChips(ui.folders, ui.filter, actions)
-        if (rows != null) {
-            val requests = ChatListFilter.requestCount(rows)
-            if (requests > 0) RequestBanner(requests, onClick = actions::onOpenRequests)
-            val visible = ChatListFilter.visible(rows, ui.filter, ui.query)
-            val hasChats = rows.any { !it.request && !it.blocked }
-            if (hasChats) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().weight(1f).testTag(ChatListTags.LIST),
-                    // The New-message FAB floats over the list's end; this lets the last row's time and badge clear it.
-                    contentPadding = PaddingValues(bottom = MsgrDimens.fabClearance),
-                ) {
-                    items(visible, key = { it.id }) { row ->
-                        ChatRow(row = row, folders = ui.folders, formatter = formatter, actions = actions.row)
+    val layout = remember { ChipLayout() }
+    Box(modifier = Modifier.fillMaxSize().onGloballyPositioned { layout.origin = it.positionInRoot() }) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            ChatListHeader(actions)
+            SearchField(query = ui.query, onQueryChange = actions::onQueryChange)
+            FolderChips(ui, actions, layout)
+            if (rows != null) {
+                val requests = ChatListFilter.requestCount(rows)
+                if (requests > 0) RequestBanner(requests, onClick = actions::onOpenRequests)
+                val visible = ChatListFilter.visible(rows, ui.filter, ui.query)
+                val hasChats = rows.any { !it.request && !it.blocked }
+                if (hasChats) {
+                    // The New-message FAB floats over the list's end; this lets the last row's time and badge clear it
+                    // (and, while it shows, the undo bar above the FAB).
+                    val bottom =
+                        if (ui.undoName != null) {
+                            MsgrDimens.chatListUndoBottom + MsgrDimens.undoBarHeight
+                        } else {
+                            MsgrDimens.fabClearance
+                        }
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().weight(1f).testTag(ChatListTags.LIST),
+                        contentPadding = PaddingValues(bottom = bottom),
+                    ) {
+                        items(visible, key = { it.id }) { row ->
+                            ChatRow(row = row, folders = ui.folders, formatter = formatter, actions = actions.row)
+                        }
                     }
+                } else {
+                    EmptyState()
                 }
-            } else {
-                EmptyState()
             }
         }
+        FolderMenuLayer(ui, actions.folderMenu, layout)
+    }
+    ui.confirmDelete?.let { name ->
+        val menu = actions.folderMenu
+        DeleteFolderSheet(name = name, onConfirm = menu::confirmDelete, onCancel = menu::cancelDelete)
+    }
+}
+
+/** Where the chip row and each user folder's pill were last laid out, in root coordinates (layout state only). */
+private class ChipLayout {
+    var origin by mutableStateOf(Offset.Zero)
+    var row by mutableStateOf<Rect?>(null)
+    val chips = mutableStateMapOf<String, Rect>()
+
+    fun place(
+        name: String,
+        bounds: Rect,
+    ) {
+        if (chips[name] != bounds) chips[name] = bounds
+    }
+}
+
+/** The open folder menu (relative to the screen) and the undo bar; nothing while neither applies. */
+@Composable
+private fun BoxScope.FolderMenuLayer(
+    ui: ChatListUi,
+    menu: FolderMenuActions,
+    layout: ChipLayout,
+) {
+    val open = ui.folderMenu?.takeIf { ui.confirmDelete == null && it in ui.folders }
+    BackHandler(enabled = open != null) { menu.dismiss() }
+    if (open != null) {
+        FolderChipMenu(
+            anchor =
+            FolderMenuAnchor(
+                name = open,
+                chats = ui.folderCounts[open] ?: 0,
+                chip = layout.chips[open]?.translate(-layout.origin),
+                row = layout.row?.translate(-layout.origin),
+            ),
+            onDismiss = menu::dismiss,
+            onEdit = { menu.edit(open) },
+            onReorder = menu::reorder,
+            onDelete = { menu.askDelete(open) },
+        )
+    }
+    ui.undoName?.let { name ->
+        ChatListUndoBar(
+            name = name,
+            onUndo = menu::undo,
+            modifier =
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(
+                    start = MsgrDimens.chatListUndoInset,
+                    end = MsgrDimens.chatListUndoInset,
+                    bottom = MsgrDimens.chatListUndoBottom,
+                ),
+        )
     }
 }
 
@@ -227,21 +372,26 @@ private fun SearchField(
     )
 }
 
-/** All, the user's folders (Work, Family, …), Unread, then the dashed "Edit folders" button (MSGR-3.14-ANDROID). */
+/**
+ * All, the user's folders (Work, Family, …), Unread, then the dashed "Edit folders" button (MSGR-3.14-ANDROID). Only a
+ * user folder's chip opens the folder menu (MSGR-3.15-ANDROID); All and Unread get no long press and no custom action.
+ */
 @Composable
 private fun FolderChips(
-    folders: List<String>,
-    selected: ChatFilter,
+    ui: ChatListUi,
     actions: ChatListActions,
+    layout: ChipLayout,
 ) {
     val chips =
         listOf(ChatFilter.All to stringResource(R.string.chat_list_chip_all)) +
-            folders.map { ChatFilter.Folder(it) to it } +
+            ui.folders.map { ChatFilter.Folder(it) to it } +
             listOf(ChatFilter.Unread to stringResource(R.string.chat_list_chip_unread))
+    val menuOpen = ui.folderMenu.takeIf { ui.confirmDelete == null }
     Row(
         modifier =
         Modifier
             .fillMaxWidth()
+            .onGloballyPositioned { layout.row = it.boundsInRoot() }
             .horizontalScroll(rememberScrollState())
             .padding(
                 start = MsgrDimens.screenHorizontalPadding,
@@ -253,7 +403,21 @@ private fun FolderChips(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         chips.forEach { (filter, label) ->
-            FolderChip(label = label, selected = filter == selected, onClick = { actions.onFilterSelect(filter) })
+            val folder = (filter as? ChatFilter.Folder)?.name
+            FolderChip(
+                label = label,
+                selected = filter == ui.filter,
+                onClick = { actions.onFilterSelect(filter) },
+                tag = ChatListTags.chip(filter.key),
+                menu =
+                folder?.let { name ->
+                    ChipMenuHooks(
+                        open = name == menuOpen,
+                        onLongPress = { actions.folderMenu.open(name) },
+                        onPlaced = { bounds -> layout.place(name, bounds) },
+                    )
+                },
+            )
         }
         EditFoldersButton(onClick = actions::onEditFolders)
     }

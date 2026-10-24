@@ -27,6 +27,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -45,13 +46,17 @@ import app.msgr.core.chatlist.ChatListFilter
 import app.msgr.core.chatlist.ChatTimeFormatter
 import app.msgr.core.chatlist.ConversationRow
 
-/** Everything the chat list renders; [rows] is null until msgr.db has answered the first query. */
+/**
+ * Everything the chat list renders; [rows] is null until msgr.db has answered the first query. [avatars] holds the
+ * decoded profile pictures by peer account (MSGR-2.14-ANDROID); a direct row whose peer is absent shows initials.
+ */
 @Immutable
 data class ChatListUi(
     val rows: List<ConversationRow>?,
     val folders: List<String>,
     val filter: ChatFilter,
     val query: String,
+    val avatars: Map<String, ImageBitmap> = emptyMap(),
 )
 
 /** A row's tap and long-press menu actions; every write is local to this device (msgr.db). */
@@ -125,7 +130,13 @@ fun ChatListScreen(
                     contentPadding = PaddingValues(bottom = MsgrDimens.fabClearance),
                 ) {
                     items(visible, key = { it.id }) { row ->
-                        ChatRow(row = row, folders = ui.folders, formatter = formatter, actions = actions.row)
+                        ChatRow(
+                            row = row,
+                            folders = ui.folders,
+                            formatter = formatter,
+                            actions = actions.row,
+                            photo = row.peerAci?.let(ui.avatars::get),
+                        )
                     }
                 }
             } else {

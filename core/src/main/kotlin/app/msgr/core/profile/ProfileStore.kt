@@ -25,6 +25,11 @@ data class ContactProfile(
     val username: String? = null,
     val e164: String? = null,
     val keyShared: Boolean = false,
+    /**
+     * When the profile was last fetched and opened (contacts.fetched_at), or null before the first; [ProfileRefresh]
+     * reads it to decide when a refetch is due, and the decoded-avatar cache keys on it (MSGR-2.14-ANDROID).
+     */
+    val fetchedAt: Long? = null,
 ) {
     /** The chat-list title: [ContactTitle]'s one rule. */
     val title: String get() = ContactTitle.of(aci, name, username, e164)
@@ -124,7 +129,7 @@ class InMemoryProfileStore(
         avatarFile: String?,
         fetchedAt: Long,
     ) {
-        contacts[aci] = row(aci).copy(name = name, about = about, avatarFile = avatarFile)
+        contacts[aci] = row(aci).copy(name = name, about = about, avatarFile = avatarFile, fetchedAt = fetchedAt)
         this.fetchedAt[aci] = fetchedAt
     }
 

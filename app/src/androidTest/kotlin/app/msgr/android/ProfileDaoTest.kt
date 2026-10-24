@@ -113,6 +113,18 @@ class ProfileDaoTest {
     }
 
     @Test
+    fun fetchedAtRoundTripsAndAvatarVersionsListOnlyContactsWithAnAvatar() = runBlocking {
+        onDb {
+            it.profiles.setContactProfile(PEER, "Ada", null, PEER, 5L)
+            it.profiles.setContactProfile(OTHER, "Grace", null, null, 6L)
+        }
+
+        assertEquals("fetchedAt", 5L, onDb { it.profiles.contact(PEER)?.fetchedAt })
+        assertEquals("never fetched", null, onDb { it.profiles.contact(SELF)?.fetchedAt })
+        assertEquals("avatar versions (MSGR-2.14)", mapOf(PEER to 5L), db().profiles.avatarVersions.first())
+    }
+
+    @Test
     fun theSelfProfileIsStoredAndReEmitted() = runBlocking {
         val profile = SelfProfile("Ada", "Engines", "avatars/$SELF/AAAAAAAAAAAAAAAAAAAAAA", "x")
 

@@ -7,6 +7,7 @@ import app.msgr.core.profile.ProfileClient
 import app.msgr.core.profile.ProfileFetchRetry
 import app.msgr.core.profile.ProfileKey
 import app.msgr.core.profile.ProfilePublisher
+import app.msgr.core.profile.ProfileRefresh
 import app.msgr.core.profile.ProfileStore
 import app.msgr.core.profile.ProfileSync
 import app.msgr.core.profile.ProfileSyncResult
@@ -33,7 +34,7 @@ class ProfileRuntime internal constructor(
     val avatars: EncryptedAvatarStore,
     private val selfAci: String,
     private val scope: CoroutineScope,
-    clock: () -> Long,
+    private val clock: () -> Long,
 ) {
     private val sync = ProfileSync(client, store, blobs, avatars, clock, MsgrLogger)
     private val publisher = ProfilePublisher(client, blobs, store, selfAci, avatars, MsgrLogger)
@@ -84,6 +85,29 @@ class ProfileRuntime internal constructor(
                 if (again) fetches.abandon(aci)
             }
         }
+    }
+
+    /**
+     * The conversation with [aci] opened (MSGR-2.14-ANDROID): when [ProfileRefresh] says their profile is due — never
+     * opened, or fetched an hour or more ago — it is fetched again through [fetch], so a picture they set or changed
+     * since shows. Returns whether a fetch was requested. Blocking store read: call it off the main thread. Never
+     * throws.
+     */
+    fun refreshIfStale(aci: String): Boolean {
+        val due =
+            try {
+                ProfileRefresh.isDue(store.contact(aci), clock())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (
+                // detekt TooGenericExceptionCaught: SQLCipher or Keystore; a failed read only skips this refresh.
+                @Suppress("TooGenericExceptionCaught") e: Exception,
+            ) {
+                MsgrLogger.error(TAG, "profile_refresh_read_failed", e)
+                false
+            }
+        if (due) fetch(aci)
+        return due
     }
 
     private suspend fun fetchWithRetries(aci: String) {

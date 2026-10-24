@@ -86,9 +86,26 @@ class ProfileDao internal constructor(
 
     override fun contact(aci: String): ContactProfile? = sql
         .query(
-            "SELECT aci, profile_key, name, about, avatar_file, username, e164, key_shared FROM contacts WHERE aci = ?",
+            "SELECT aci, profile_key, name, about, avatar_file, username, e164, key_shared, fetched_at " +
+                "FROM contacts WHERE aci = ?",
             arrayOf<Any?>(aci),
         ).use { if (it.moveToFirst()) it.toContact() else null }
+
+    /**
+     * Every contact with a cached avatar and when its profile was fetched (MSGR-2.14-ANDROID), re-read after every
+     * write: the chat list's avatars, keyed so a refetched picture is decoded anew rather than served stale.
+     */
+    val avatarVersions: Flow<Map<String, Long>> =
+        version.map { withContext(MsgrDb.dispatcher) { avatarVersionsNow() } }
+
+    /** [avatarVersions]' query; call on [MsgrDb.dispatcher]. */
+    internal fun avatarVersionsNow(): Map<String, Long> = sql
+        .query("SELECT aci, fetched_at FROM contacts WHERE avatar_file IS NOT NULL AND fetched_at IS NOT NULL")
+        .use { cursor ->
+            buildMap {
+                while (cursor.moveToNext()) put(cursor.getString(0), cursor.getLong(1))
+            }
+        }
 
     override fun setContactProfileKey(
         aci: String,
@@ -226,6 +243,7 @@ class ProfileDao internal constructor(
             username = text(Col.USERNAME),
             e164 = text(Col.E164),
             keyShared = getInt(Col.KEY_SHARED) != 0,
+            fetchedAt = if (isNull(Col.FETCHED_AT)) null else getLong(Col.FETCHED_AT),
         )
     }
 
@@ -247,5 +265,6 @@ class ProfileDao internal constructor(
         const val USERNAME = 5
         const val E164 = 6
         const val KEY_SHARED = 7
+        const val FETCHED_AT = 8
     }
 }

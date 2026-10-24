@@ -1,5 +1,11 @@
 package app.msgr.android
 
+import android.os.Looper
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isOff
@@ -9,6 +15,10 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.privacy.AppLockController
 import app.msgr.android.ui.privacy.PrivacyTags
+import app.msgr.android.ui.registration.SecureWindow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -40,6 +50,43 @@ class PrivacyFlagSecureTest {
         var secure = false
         onActivity { secure = it.isWindowSecure() }
         return secure
+    }
+
+    @Test
+    fun backgroundStateChangesApplyAndDisposeSecureHoldsOnTheMainLooper() {
+        val held = mutableStateOf(false)
+        val phases = CopyOnWriteArrayList<Pair<String, Boolean>>()
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    if (held.value) {
+                        SecureWindow()
+                        DisposableEffect(Unit) {
+                            phases.add("enter" to (Looper.myLooper() == Looper.getMainLooper()))
+                            onDispose {
+                                phases.add("dispose" to (Looper.myLooper() == Looper.getMainLooper()))
+                            }
+                        }
+                    }
+                }
+            }
+            compose.waitForIdle()
+            repeat(10) {
+                for (enabled in listOf(true, false)) {
+                    runBlocking(Dispatchers.Default) {
+                        held.value = enabled
+                        Snapshot.sendApplyNotifications()
+                    }
+                    compose.waitForIdle()
+                    scenario.onActivity { activity ->
+                        assertEquals("secure hold follows background state", enabled, activity.isWindowSecure())
+                        val count = activity.window.decorView.getTag(R.id.msgr_secure_window_holds) as? Int ?: 0
+                        assertEquals("balanced secure holds", if (enabled) 1 else 0, count)
+                    }
+                }
+            }
+        }
+        assertEquals(List(10) { listOf("enter" to true, "dispose" to true) }.flatten(), phases.toList())
     }
 
     @Test

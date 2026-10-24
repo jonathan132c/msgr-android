@@ -1,6 +1,7 @@
 package app.msgr.android
 
 import android.os.Looper
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.DisposableEffect
@@ -26,6 +27,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
+import org.junit.runners.model.Statement
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.junit.runner.RunWith
 
 /**
@@ -41,13 +46,50 @@ class PrivacyFlagSecureTest {
     // The fake prompt answers "not authenticated", so the lock view stays up once shown.
     private val appLock = AppLockRule(authenticates = false)
 
+    private fun trace(event: String) = Log.i("DispatcherHarness", "privacy $event")
+
+    private fun marker(label: String) = TestRule { base, _ ->
+        object : Statement() {
+            override fun evaluate() {
+                trace("enter $label")
+                try { base.evaluate() } finally { trace("leave $label") }
+            }
+        }
+    }
+
+    private val diagnostic = TestRule { base, description ->
+        object : Statement() {
+            override fun evaluate() {
+                trace("fixture start ${description.methodName}")
+                val watchdog = Executors.newSingleThreadScheduledExecutor()
+                val dump = watchdog.scheduleAtFixedRate({
+                    trace("WATCHDOG 45-second real-time thread dump; clocks and state untouched")
+                    Thread.getAllStackTraces().forEach { (thread, frames) ->
+                        trace("THREAD ${thread.name} state=${thread.state}")
+                        frames.forEach { trace("  at $it") }
+                    }
+                }, 45, 45, TimeUnit.SECONDS)
+                try { base.evaluate() } finally {
+                    trace("fixture end ${description.methodName}")
+                    dump.cancel(false)
+                    watchdog.shutdownNow()
+                }
+            }
+        }
+    }
+
     @get:Rule
     val rules: RuleChain =
         RuleChain
-            .outerRule(SeededCredentialsRule())
+            .outerRule(diagnostic)
+            .around(SeededCredentialsRule())
+            .around(marker("credentials ready; DB next"))
             .around(FreshMsgrDbRule())
+            .around(marker("DB ready; app lock next"))
             .around(appLock)
+            .around(marker("app lock ready; Compose next"))
             .around(compose)
+            .around(marker("Compose ready; test next"))
 
     private fun ActivityScenario<MainActivity>.secure(): Boolean {
         var secure = false
@@ -59,28 +101,40 @@ class PrivacyFlagSecureTest {
     fun backgroundStateChangesApplyAndDisposeSecureHoldsOnTheMainLooper() {
         val held = mutableStateOf(false)
         val phases = CopyOnWriteArrayList<Pair<String, Boolean>>()
+        trace("before ComponentActivity launch")
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            trace("after ComponentActivity launch")
             scenario.onActivity { activity ->
+                trace("before setContent")
                 activity.setContent {
                     if (held.value) {
                         SecureWindow()
                         DisposableEffect(Unit) {
+                            trace("secure hold effect entered onMain=${Looper.myLooper() == Looper.getMainLooper()} secure=${activity.isWindowSecure()}")
                             phases.add("enter" to (Looper.myLooper() == Looper.getMainLooper()))
                             onDispose {
+                                trace("secure hold disposed onMain=${Looper.myLooper() == Looper.getMainLooper()}")
                                 phases.add("dispose" to (Looper.myLooper() == Looper.getMainLooper()))
                             }
                         }
                     }
                 }
             }
+            trace("content installed; before initial waitForIdle")
             compose.waitForIdle()
+            trace("after initial waitForIdle")
             repeat(10) {
                 for (enabled in listOf(true, false)) {
+                    trace("before background state cycle=$it enabled=$enabled")
                     runBlocking(Dispatchers.Default) {
                         held.value = enabled
+                        trace("before Snapshot.sendApplyNotifications enabled=$enabled")
                         Snapshot.sendApplyNotifications()
+                        trace("after Snapshot.sendApplyNotifications enabled=$enabled")
                     }
+                    trace("before cycle waitForIdle enabled=$enabled")
                     compose.waitForIdle()
+                    trace("after cycle waitForIdle enabled=$enabled")
                     scenario.onActivity { activity ->
                         assertEquals("secure hold follows background state", enabled, activity.isWindowSecure())
                         val count = activity.window.decorView.getTag(R.id.msgr_secure_window_holds) as? Int ?: 0
@@ -94,8 +148,11 @@ class PrivacyFlagSecureTest {
 
     @Test
     fun blockScreenshotsFollowsTheSwitchAndTheLockViewIsAlwaysSecure() {
+        trace("before MainActivity launch")
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            trace("after MainActivity launch; before Chats root query")
             compose.awaitNode(heading("Chats"))
+            trace("Chats root ready")
             // Secure until block_screenshots is read (MSGR-11.15-ANDROID): wait, bounded, for the stored off to clear it.
             compose.waitUntil(ASYNC_TIMEOUT_MS) { !scenario.secure() }
             assertEquals("chat list before the switch: FLAG_SECURE set", false, scenario.secure())

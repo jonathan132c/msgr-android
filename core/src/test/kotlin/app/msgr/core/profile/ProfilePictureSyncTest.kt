@@ -25,11 +25,13 @@ class ProfilePictureSyncTest {
 
     private class MemoryAvatars : AvatarCache {
         val stored = mutableMapOf<String, ByteArray>()
+        var puts = 0
 
         override fun put(
             aci: String,
             jpeg: ByteArray,
         ): String {
+            puts++
             stored[aci] = jpeg
             return aci
         }
@@ -37,6 +39,8 @@ class ProfilePictureSyncTest {
         override fun delete(aci: String) {
             stored.remove(aci)
         }
+
+        override fun contains(aci: String): Boolean = aci in stored
     }
 
     private class RecordingLogger : Logger {
@@ -99,7 +103,39 @@ class ProfilePictureSyncTest {
 
         assertEquals(ProfileSyncResult.Updated, bOpensConversation(), "B's open after the window")
         assertArrayEquals(JPEG_V2, bAvatars.stored[A], "B's avatar after A changed it")
-        assertEquals(now, bStore.contact(A)?.fetchedAt, "B's fetchedAt advanced (the decoded cache's version)")
+        assertEquals(now, bStore.contact(A)?.fetchedAt, "B's fetchedAt advanced")
+        assertEquals(now, bStore.contact(A)?.avatarAt, "B's avatarAt advanced (the decoded cache's version)")
+    }
+
+    @Test
+    fun `a due refetch of an unchanged picture neither downloads nor rewrites it`() {
+        publishA(AvatarChange.Set(JPEG_V1))
+        shareKeyWithB()
+        val gets = server.blobGets.size
+        val puts = bAvatars.puts
+        now = T0 + ProfileRefresh.REFRESH_AFTER_MS
+
+        assertEquals(ProfileSyncResult.Updated, bOpensConversation(), "B's refetch")
+        assertEquals(gets, server.blobGets.size, "B's object-store GETs for an unchanged picture: ${server.blobGets}")
+        assertEquals(puts, bAvatars.puts, "B's avatar writes for an unchanged picture")
+        assertArrayEquals(JPEG_V1, bAvatars.stored[A], "B's avatar")
+        assertEquals(A, bStore.contact(A)?.avatarFile, "B's avatar file reference")
+        assertEquals(now, bStore.contact(A)?.fetchedAt, "B's fetchedAt still advances (the refresh window)")
+        assertEquals(T0, bStore.contact(A)?.avatarAt, "B's avatarAt (the decoded cache's version) for the same picture")
+    }
+
+    @Test
+    fun `a due refetch downloads the same picture again when B's cached file is gone`() {
+        publishA(AvatarChange.Set(JPEG_V1))
+        shareKeyWithB()
+        bAvatars.stored.remove(A)
+        val gets = server.blobGets.size
+        now = T0 + ProfileRefresh.REFRESH_AFTER_MS
+
+        assertEquals(ProfileSyncResult.Updated, bOpensConversation(), "B's refetch")
+        assertEquals(gets + 1, server.blobGets.size, "B's object-store GETs for a lost file: ${server.blobGets}")
+        assertArrayEquals(JPEG_V1, bAvatars.stored[A], "B's avatar after the re-download")
+        assertEquals(now, bStore.contact(A)?.avatarAt, "B's avatarAt after the re-download")
     }
 
     @Test

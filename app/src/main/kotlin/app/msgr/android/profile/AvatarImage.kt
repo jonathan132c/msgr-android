@@ -1,10 +1,10 @@
 package app.msgr.android.profile
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import app.msgr.android.attachments.AttachmentBitmaps
 import app.msgr.android.attachments.ImageSanitizer
 import app.msgr.core.profile.ProfileCipher
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -32,6 +32,10 @@ object AvatarImage {
         return jpeg
     }
 
-    /** [jpeg] decoded for display, or null when it is not an image. */
-    fun decode(jpeg: ByteArray): Bitmap? = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
+    /**
+     * [jpeg] decoded for display, or null when it is not an image. Bounded to [MAX_EDGE] px like [prepare]: a
+     * contact's avatar is exactly the bytes the peer uploaded (only its ciphertext size is capped), so its declared
+     * dimensions are untrusted and a full-resolution decode could exhaust memory (MSGR-2.14-ANDROID review).
+     */
+    fun decode(jpeg: ByteArray): Bitmap? = AttachmentBitmaps.decode(MAX_EDGE) { ByteArrayInputStream(jpeg) }
 }

@@ -2,8 +2,9 @@ package app.msgr.android.profile
 
 /**
  * Contacts' decoded avatars in memory (MSGR-2.14-ANDROID), shared by the chat list and the conversation header, keyed
- * by account AND the profile's fetchedAt. EncryptedAvatarStore keeps one file per account under a constant name, so a
- * cache keyed on the account alone would keep showing the old picture after a refetch replaced the file (the stale
+ * by account AND the avatar's version (ProfileDao.avatarVersions: when its file was replaced). EncryptedAvatarStore
+ * keeps one file per account under a constant name, so a cache keyed on the account alone would keep showing the old
+ * picture after a refetch replaced the file (the stale
  * decoded-bitmap lesson of MSGR-11.43's DecodedPhotos): a newer [version] decodes anew and drops the older bitmap, and
  * a decode of an older version that finishes late never replaces a newer one. Plain Kotlin with the bitmap type a
  * parameter, so the keying rules unit-test on the JVM; bounded to [capacity] accounts, least recently used out first.

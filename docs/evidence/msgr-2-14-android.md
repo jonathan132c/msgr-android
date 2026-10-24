@@ -28,7 +28,13 @@ The reported symptom has three causes. Each one reproduces locally.
 ## What changed
 
 - `:core`
-  - `ContactProfile.fetchedAt`: `contacts.fetched_at`, a column since migration 0008, so no migration was added.
+  - `ContactProfile.fetchedAt`: `contacts.fetched_at`, a column since migration 0008.
+  - Review round: migration 0014 adds `contacts.avatar_id` (the avatar URL without its per-GET signature) and
+    `contacts.avatar_at` (when the file was replaced), carried as `StoredAvatar`. A due refetch whose avatar has the
+    same id, with the file still cached (`AvatarCache.contains`), skips the blob GET and the rewrite and keeps
+    `avatar_at`, which `ProfileDao.avatarVersions` serves as the decoded cache's version (`fetched_at` on older rows).
+    Pre-fix red: `ProfilePictureSyncTest`'s "a due refetch of an unchanged picture neither downloads nor rewrites it"
+    saw two object-store GETs (`X-Signature=0`, `X-Signature=1`) for the same object.
   - `ProfileRefresh.isDue`: a profile is due when it has a key AND it was never opened, OR it was fetched
     `REFRESH_AFTER_MS` (1 h) or more ago, OR its fetch is dated after "now".
 - `:app`

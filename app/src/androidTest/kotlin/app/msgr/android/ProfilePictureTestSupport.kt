@@ -250,6 +250,8 @@ class ProfileClientA(
             override fun delete(aci: String) {
                 received.remove(aci)
             }
+
+            override fun contains(aci: String): Boolean = received.containsKey(aci)
         }
 
     /** Publishes A's name and [avatar] change, as Settings → Profile's Save does. */

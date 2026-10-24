@@ -40,6 +40,8 @@ class EncryptedAvatarStore(
         file(aci).delete()
     }
 
+    override fun contains(aci: String): Boolean = file(aci).isFile
+
     /** [aci]'s cached avatar, decrypted into memory, or null when none is cached or it cannot be read. */
     fun read(aci: String): ByteArray? {
         val target = file(aci)

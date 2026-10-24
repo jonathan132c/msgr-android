@@ -19,6 +19,9 @@ interface AvatarCache {
 
     /** Deletes [aci]'s cached avatar; a no-op when there is none. */
     fun delete(aci: String)
+
+    /** Whether [aci]'s avatar is still cached, so a refetch of the same picture may skip the download. */
+    fun contains(aci: String): Boolean
 }
 
 /** What [ProfileSync.fetchContact] did; carries no profile data. */
@@ -82,15 +85,27 @@ class ProfileSync(
         val about =
             (ProfileCipher.decryptText(key, aci, ProfileField.About, fetched.aboutCiphertext) as? ProfileDecrypt.Text)
                 ?.value
-        val avatarFile =
+        val now = clock()
+        val held = contact.storedAvatar
+        val avatar =
             when (val url = fetched.avatarUrl) {
                 null -> {
                     avatars.delete(aci)
                     null
                 }
-                else -> fetchAvatar(aci, key, url) ?: contact.avatarFile
+                else -> {
+                    val id = avatarId(url)
+                    // MSGR-2.14-ANDROID review: the same picture as the cached one is neither downloaded nor rewritten,
+                    // and keeps its replacement time — the decoded-avatar cache's version — so it is not decoded anew.
+                    // A cached file that has gone is downloaded again.
+                    if (held != null && held.id == id && avatars.contains(aci)) {
+                        held
+                    } else {
+                        fetchAvatar(aci, key, url)?.let { StoredAvatar(it, id, now) } ?: held
+                    }
+                }
             }
-        store.setContactProfile(aci, name, about, avatarFile, clock())
+        store.setContactProfile(aci, name, about, avatar, now)
         return ProfileSyncResult.Updated
     }
 
@@ -145,8 +160,16 @@ class ProfileSync(
         }
     }
 
-    private companion object {
-        const val TAG = "msgr.profile"
-        val HTTP_OK = 200..299
+    /** The avatar identity rule. */
+    companion object {
+        private const val TAG = "msgr.profile"
+        private val HTTP_OK = 200..299
+
+        /**
+         * Which picture [url] serves: the URL without its query and fragment. GET /profile/{aci} signs the avatar's
+         * GET anew each time, but the object path is the avatarKey the owner claimed, minted fresh on every upload
+         * (`avatars/<aci>/<22 base64url>`), so the path changes exactly when the picture does.
+         */
+        fun avatarId(url: String): String = url.substringBefore('#').substringBefore('?')
     }
 }

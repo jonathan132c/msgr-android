@@ -7,6 +7,7 @@ import app.msgr.core.profile.ContactTitle
 import app.msgr.core.profile.ProfileKey
 import app.msgr.core.profile.ProfileStore
 import app.msgr.core.profile.SelfProfile
+import app.msgr.core.profile.StoredAvatar
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -86,21 +87,26 @@ class ProfileDao internal constructor(
 
     override fun contact(aci: String): ContactProfile? = sql
         .query(
-            "SELECT aci, profile_key, name, about, avatar_file, username, e164, key_shared, fetched_at " +
-                "FROM contacts WHERE aci = ?",
+            "SELECT aci, profile_key, name, about, avatar_file, username, e164, key_shared, fetched_at, avatar_id, " +
+                "avatar_at FROM contacts WHERE aci = ?",
             arrayOf<Any?>(aci),
         ).use { if (it.moveToFirst()) it.toContact() else null }
 
     /**
-     * Every contact with a cached avatar and when its profile was fetched (MSGR-2.14-ANDROID), re-read after every
-     * write: the chat list's avatars, keyed so a refetched picture is decoded anew rather than served stale.
+     * Every contact with a cached avatar and its version (MSGR-2.14-ANDROID): when the avatar file was last replaced
+     * (avatar_at, migration 0014), or the profile's fetched_at on a row from before it. Re-read after every write: the
+     * chat list's avatars, keyed so a replaced picture is decoded anew rather than served stale, while a refetch that
+     * found the same picture keeps the version and so the decoded bitmap.
      */
     val avatarVersions: Flow<Map<String, Long>> =
         version.map { withContext(MsgrDb.dispatcher) { avatarVersionsNow() } }
 
     /** [avatarVersions]' query; call on [MsgrDb.dispatcher]. */
     internal fun avatarVersionsNow(): Map<String, Long> = sql
-        .query("SELECT aci, fetched_at FROM contacts WHERE avatar_file IS NOT NULL AND fetched_at IS NOT NULL")
+        .query(
+            "SELECT aci, COALESCE(avatar_at, fetched_at) FROM contacts " +
+                "WHERE avatar_file IS NOT NULL AND COALESCE(avatar_at, fetched_at) IS NOT NULL",
+        )
         .use { cursor ->
             buildMap {
                 while (cursor.moveToNext()) put(cursor.getString(0), cursor.getLong(1))
@@ -124,13 +130,14 @@ class ProfileDao internal constructor(
         aci: String,
         name: String,
         about: String?,
-        avatarFile: String?,
+        avatar: StoredAvatar?,
         fetchedAt: Long,
     ) {
         ensureRow(aci)
         sql.execSQL(
-            "UPDATE contacts SET name = ?, about = ?, avatar_file = ?, fetched_at = ? WHERE aci = ?",
-            arrayOf<Any?>(name, about, avatarFile, fetchedAt, aci),
+            "UPDATE contacts SET name = ?, about = ?, avatar_file = ?, avatar_id = ?, avatar_at = ?, fetched_at = ? " +
+                "WHERE aci = ?",
+            arrayOf<Any?>(name, about, avatar?.file, avatar?.id, avatar?.at, fetchedAt, aci),
         )
         retitle(aci)
     }
@@ -244,6 +251,8 @@ class ProfileDao internal constructor(
             e164 = text(Col.E164),
             keyShared = getInt(Col.KEY_SHARED) != 0,
             fetchedAt = if (isNull(Col.FETCHED_AT)) null else getLong(Col.FETCHED_AT),
+            avatarId = text(Col.AVATAR_ID),
+            avatarAt = if (isNull(Col.AVATAR_AT)) null else getLong(Col.AVATAR_AT),
         )
     }
 
@@ -266,5 +275,7 @@ class ProfileDao internal constructor(
         const val E164 = 6
         const val KEY_SHARED = 7
         const val FETCHED_AT = 8
+        const val AVATAR_ID = 9
+        const val AVATAR_AT = 10
     }
 }

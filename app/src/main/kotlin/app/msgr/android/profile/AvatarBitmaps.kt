@@ -11,7 +11,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * Contacts' avatars for display (MSGR-2.14-ANDROID): decrypted from [EncryptedAvatarStore] into memory only, decoded
- * by [AvatarImage], and kept in the process-wide [ContactAvatars] cache keyed by (account, fetchedAt), so the chat list
+ * by [AvatarImage], and kept in the process-wide [ContactAvatars] cache keyed by (account, version), so the chat list
  * and the conversation header share one decode per picture and a refetched picture replaces the old one.
  */
 object AvatarBitmaps {
@@ -19,21 +19,20 @@ object AvatarBitmaps {
     val cache = ContactAvatars<ImageBitmap>()
 
     /**
-     * The avatars of [versions] (account to fetchedAt, from ProfileDao.avatarVersions), decoded on [io]; an account
-     * whose file is missing or unreadable is simply absent, so its tile shows initials. Never throws but cancellation.
+     * [aci]'s avatar at [version] (from ProfileDao.avatarVersions), decoded on [io] unless cached; null
+     * when the file is missing or unreadable, so the tile shows initials. One account per call: each caller (a visible
+     * chat-list row, the conversation header) asks only for what it draws, so the decoded set stays within the cache's
+     * capacity. Never throws but cancellation.
      */
     suspend fun load(
         context: Context,
-        versions: Map<String, Long>,
+        aci: String,
+        version: Long,
         io: CoroutineDispatcher = Dispatchers.IO,
-    ): Map<String, ImageBitmap> {
-        if (versions.isEmpty()) return emptyMap()
+    ): ImageBitmap? {
+        cache.peek(aci, version)?.let { return it }
         val store = EncryptedAvatarStore(context)
-        return withContext(io) {
-            buildMap {
-                versions.forEach { (aci, version) -> decode(store, aci, version)?.let { put(aci, it) } }
-            }
-        }
+        return withContext(io) { decode(store, aci, version) }
     }
 
     private fun decode(

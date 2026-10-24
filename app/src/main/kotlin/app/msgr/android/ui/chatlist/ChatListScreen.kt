@@ -47,8 +47,9 @@ import app.msgr.core.chatlist.ChatTimeFormatter
 import app.msgr.core.chatlist.ConversationRow
 
 /**
- * Everything the chat list renders; [rows] is null until msgr.db has answered the first query. [avatars] holds the
- * decoded profile pictures by peer account (MSGR-2.14-ANDROID); a direct row whose peer is absent shows initials.
+ * Everything the chat list renders; [rows] is null until msgr.db has answered the first query. [avatars] holds
+ * already-decoded profile pictures by peer account (MSGR-2.14-ANDROID; the stateless screen tests' seam — the route
+ * decodes per row through ChatListScreen's photo slot instead); a direct row whose peer is absent shows initials.
  */
 @Immutable
 data class ChatListUi(
@@ -105,13 +106,16 @@ interface ChatListActions {
 /**
  * The chat list (MSGR-3.5-ANDROID) exactly as the Main artboard draws it: the "Chats" header with Camera and More
  * options, a device-only search, the folder chips, the message-request banner (only when requests exist) and the
- * conversations — pinned first, then most recent. Stateless: [ChatListRoute] supplies [ui] and [actions].
+ * conversations — pinned first, then most recent. Stateless: [ChatListRoute] supplies [ui] and [actions]. [photo] is
+ * a direct row's peer picture, asked only for the rows the list composes (MSGR-2.14-ANDROID): the route decodes there,
+ * per visible row; by default it reads [ChatListUi.avatars].
  */
 @Composable
 fun ChatListScreen(
     ui: ChatListUi,
     actions: ChatListActions,
     formatter: ChatTimeFormatter,
+    photo: @Composable (peerAci: String) -> ImageBitmap? = { ui.avatars[it] },
 ) {
     val rows = ui.rows
     Column(modifier = Modifier.fillMaxSize()) {
@@ -135,7 +139,7 @@ fun ChatListScreen(
                             folders = ui.folders,
                             formatter = formatter,
                             actions = actions.row,
-                            photo = row.peerAci?.let(ui.avatars::get),
+                            photo = row.peerAci?.let { photo(it) },
                         )
                     }
                 }

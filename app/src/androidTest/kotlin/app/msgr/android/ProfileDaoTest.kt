@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.db.MsgrDb
 import app.msgr.core.profile.ProfileKey
 import app.msgr.core.profile.SelfProfile
+import app.msgr.core.profile.StoredAvatar
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -115,13 +116,24 @@ class ProfileDaoTest {
     @Test
     fun fetchedAtRoundTripsAndAvatarVersionsListOnlyContactsWithAnAvatar() = runBlocking {
         onDb {
-            it.profiles.setContactProfile(PEER, "Ada", null, PEER, 5L)
+            it.profiles.setContactProfile(PEER, "Ada", null, StoredAvatar(PEER), 5L)
             it.profiles.setContactProfile(OTHER, "Grace", null, null, 6L)
         }
 
         assertEquals("fetchedAt", 5L, onDb { it.profiles.contact(PEER)?.fetchedAt })
         assertEquals("never fetched", null, onDb { it.profiles.contact(SELF)?.fetchedAt })
         assertEquals("avatar versions (MSGR-2.14)", mapOf(PEER to 5L), db().profiles.avatarVersions.first())
+    }
+
+    /** MSGR-2.14 review: a known picture's version is when its file was replaced, so a later refetch keeps it. */
+    @Test
+    fun theAvatarIdentityRoundTripsAndItsReplacementTimeIsTheVersion() = runBlocking {
+        val avatar = StoredAvatar(PEER, "https://objects.test/avatars/$PEER/AAAAAAAAAAAAAAAAAAAAAA", 3L)
+        onDb { it.profiles.setContactProfile(PEER, "Ada", null, avatar, 9L) }
+
+        assertEquals("stored avatar", avatar, onDb { it.profiles.contact(PEER)?.storedAvatar })
+        assertEquals("fetchedAt", 9L, onDb { it.profiles.contact(PEER)?.fetchedAt })
+        assertEquals("avatar versions", mapOf(PEER to 3L), db().profiles.avatarVersions.first())
     }
 
     @Test

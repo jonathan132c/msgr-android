@@ -42,8 +42,8 @@ fun ChatListRoute(
     val dao = rememberConversationDao()
     val rows by remember(dao) { dao?.conversations ?: emptyFlow() }.collectAsState(initial = null)
     val folders by remember(dao) { dao?.folders ?: emptyFlow() }.collectAsState(initial = null)
-    // MSGR-2.14-ANDROID: contacts' profile pictures, re-decoded when a fetch changes one.
-    val avatars = rememberContactAvatars()
+    // MSGR-2.14-ANDROID: contacts' picture versions; each composed row decodes its own peer's, again only on a change.
+    val avatarVersions = rememberAvatarVersions()
     val settings = rememberSettingsStore()
     // Only the user's in-session choice is saved; until they pick one, the stored chip (once loaded) applies.
     var filterKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -91,9 +91,10 @@ fun ChatListRoute(
             override fun onEditFolders() = editFolders()
         }
     ChatListScreen(
-        ui = ChatListUi(rows = rows, folders = folderNames, filter = selected, query = query, avatars = avatars),
+        ui = ChatListUi(rows = rows, folders = folderNames, filter = selected, query = query),
         actions = actions,
         formatter = formatter,
+        photo = { peer -> rememberContactAvatar(peer, avatarVersions[peer]) },
     )
 }
 

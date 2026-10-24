@@ -36,7 +36,7 @@ internal fun rememberPeerAvatar(
         val dao = runtime?.db?.profiles ?: return@produceState
         val peer = peerAci ?: return@produceState
         dao.avatarVersions.map { it[peer] }.distinctUntilChanged().collect { version ->
-            value = version?.let { AvatarBitmaps.load(context, mapOf(peer to it), io)[peer] }
+            value = version?.let { AvatarBitmaps.load(context, peer, it, io) }
         }
     }
     return avatar

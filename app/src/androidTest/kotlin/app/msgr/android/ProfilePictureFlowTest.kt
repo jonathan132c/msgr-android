@@ -22,6 +22,7 @@ import app.msgr.core.profile.ProfileCipher
 import app.msgr.core.profile.ProfileDecrypt
 import app.msgr.core.profile.ProfileSyncResult
 import app.msgr.core.profile.PublishResult
+import app.msgr.core.profile.StoredAvatar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -135,7 +136,7 @@ class ProfilePictureFlowTest {
         onMsgrDb {
             val contact = checkNotNull(it.profiles.contact(ADA))
             val aged = System.currentTimeMillis() - 2 * HOUR_MS
-            it.profiles.setContactProfile(ADA, checkNotNull(contact.name), contact.about, contact.avatarFile, aged)
+            it.profiles.setContactProfile(ADA, checkNotNull(contact.name), contact.about, contact.storedAvatar, aged)
         }
         showList(true)
         compose.awaitUnmerged(hasTestTag(ChatListTags.avatarPhoto(conversationId)))
@@ -251,14 +252,16 @@ class ProfilePictureFlowTest {
         onMsgrDb {
             it.profiles.setContactProfileKey(ADA, ada.profileKey)
             // Fresh (not due), and naming a file EncryptedAvatarStore no longer has.
-            it.profiles.setContactProfile(ADA, ClientName.ADA, null, ADA, now)
+            it.profiles.setContactProfile(ADA, ClientName.ADA, null, StoredAvatar(ADA), now)
             it.profiles.setContactProfileKey(GRACE, ada.profileKey)
-            it.profiles.setContactProfile(GRACE, ClientName.GRACE, null, cacheAvatar(GRACE, AVATAR_V2), now)
+            val graces = StoredAvatar(cacheAvatar(GRACE, AVATAR_V2))
+            it.profiles.setContactProfile(GRACE, ClientName.GRACE, null, graces, now)
         }
         onList = true
         show()
 
-        // Grace's picture is the signal that the decode pass over every recorded avatar ran.
+        // Grace's picture is the signal that the composed rows decoded their peers' files (each row decodes its own);
+        // Ada's names a file that is gone, which yields nothing and caches nothing, so her tile stays initials.
         compose.awaitUnmerged(hasTestTag(ChatListTags.avatarPhoto(graceId)))
         compose.tagged(ChatListTags.avatarInitials(conversationId)).assertExists()
         compose.tagged(ChatListTags.avatarPhoto(conversationId)).assertDoesNotExist()

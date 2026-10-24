@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isOff
 import androidx.compose.ui.test.isOn
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -18,6 +19,7 @@ import app.msgr.android.ui.privacy.PrivacyTags
 import app.msgr.android.ui.registration.SecureWindow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -32,8 +34,9 @@ import org.junit.runner.RunWith
  * underneath it.
  */
 @RunWith(AndroidJUnit4::class)
+@OptIn(ExperimentalTestApi::class)
 class PrivacyFlagSecureTest {
-    private val compose = createEmptyComposeRule()
+    private val compose = createEmptyComposeRule(effectContext = StandardTestDispatcher())
 
     // The fake prompt answers "not authenticated", so the lock view stays up once shown.
     private val appLock = AppLockRule(authenticates = false)

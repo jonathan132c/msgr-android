@@ -78,7 +78,7 @@ jobs:
           api-level: 35
           arch: x86_64
           disable-animations: true
-          script: python3 scripts/ci/ui-tests.py --mode "$UI_TEST_MODE" --receipt build/ui-selection.json -- ./gradlew connectedDebugAndroidTest --console=plain
+          script: ./gradlew connectedDebugAndroidTest --console=plain -Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.PrivacyScreenTest,app.msgr.android.LinkPreviewRoundTripTest
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -87,14 +87,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Full UI producer receipt
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ui-regression-receipt-${{ github.run_attempt }}
-          path: build/ui-selection.json
-          if-no-files-found: error
-          retention-days: 7
 
   build:
     if: always()

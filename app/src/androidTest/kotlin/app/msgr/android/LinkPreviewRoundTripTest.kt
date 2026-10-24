@@ -18,7 +18,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.messaging.LinkPreviewRuntime
@@ -168,6 +171,11 @@ class LinkPreviewRoundTripTest {
 
         // 4. Restart: no composition, msgr.db closed, then the route again over what was stored.
         restart()
+        // The composer used the IME before the restart; dismiss it before inspecting the two full cards.
+        println("PREVIEW_RESTART before IME=" + ViewCompat.getRootWindowInsets(compose.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()))
+        Espresso.closeSoftKeyboard()
+        compose.waitForIdle()
+        println("PREVIEW_RESTART after IME=" + ViewCompat.getRootWindowInsets(compose.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()))
         val rows = storedRows().filter { it.body == body }
         val outgoing = rows.single { it.senderAci == SERVED_ACI }
         val incoming = rows.single { it.senderAci == peer.aci }

@@ -165,7 +165,7 @@ class PrivacyScreenTest {
         // The menu item, not the find-by-number row whose value also reads "Everyone".
         val menuItem = hasText("Everyone") and hasClickAction() and !hasText("Who can find me by number")
         compose.onNode(menuItem).performClick()
-        compose.onNode(hasContentDescription("Back to chats")).performClick()
+        compose.onNode(hasContentDescription("Back to chats")).performScrollTo().performClick()
         compose.waitForIdle()
 
         val expected = listOf("receipts:false", "applock:true", "number:Everyone", "back")

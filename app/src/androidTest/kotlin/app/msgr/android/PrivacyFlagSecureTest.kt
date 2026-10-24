@@ -25,7 +25,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.privacy.AppLockController
 import app.msgr.android.ui.privacy.PrivacyTags
 import app.msgr.android.ui.registration.SecureWindow
-import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -35,6 +34,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * MSGR-3.8-ANDROID: the Privacy screen's "Block screenshots" switch sets FLAG_SECURE on the chat list and clears it

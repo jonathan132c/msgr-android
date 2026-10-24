@@ -31,7 +31,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  regression:
+    uses: ./.github/workflows/claude-quality-gate.yml
+
   bundle:
+    needs: regression
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

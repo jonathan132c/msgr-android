@@ -48,11 +48,7 @@ jobs:
           api-level: 35
           arch: x86_64
           disable-animations: true
-          script: |
-            ./gradlew connectedDebugAndroidTest --console=plain -Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.PrivacyScreenTest,app.msgr.android.LinkPreviewRoundTripTest || {
-              adb exec-out run-as app.msgr.android cat files/preview-failure.png > app/build/reports/androidTests/preview-failure.png || true
-              exit 1
-            }
+          script: bash scripts/ci/preview-diagnostic.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

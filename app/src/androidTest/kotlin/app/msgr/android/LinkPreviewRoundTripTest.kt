@@ -18,9 +18,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.db.MsgrDb
@@ -171,16 +168,6 @@ class LinkPreviewRoundTripTest {
 
         // 4. Restart: no composition, msgr.db closed, then the route again over what was stored.
         restart()
-        // The composer used the IME before the restart; dismiss it before inspecting the two full cards.
-        assertTrue("PREVIEW_RESTART: IME must be visible before the experimental dismissal", compose.runOnIdle {
-            ViewCompat.getRootWindowInsets(compose.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
-        })
-        compose.runOnIdle {
-            val window = compose.activity.window
-            WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime())
-        }
-        compose.waitForIdle()
-        println("PREVIEW_RESTART after IME=" + ViewCompat.getRootWindowInsets(compose.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()))
         val rows = storedRows().filter { it.body == body }
         val outgoing = rows.single { it.senderAci == SERVED_ACI }
         val incoming = rows.single { it.senderAci == peer.aci }
@@ -201,12 +188,21 @@ class LinkPreviewRoundTripTest {
                 .onNodeWithTag(ConversationTags.previewDescription(row.id), useUnmergedTree = true)
                 .assertTextEquals(DESCRIPTION)
             // The original text is still the message's text, shown beside its card.
-            compose
-                .onNode(
-                    hasText(body) and hasAnyAncestor(hasTestTag(ConversationTags.message(row.id))),
-                    useUnmergedTree = true,
-                )
-                .assertIsDisplayed()
+            val bodyNode = compose.onNode(
+                hasText(body) and hasAnyAncestor(hasTestTag(ConversationTags.message(row.id))),
+                useUnmergedTree = true,
+            )
+            try {
+                bodyNode.assertIsDisplayed()
+            } catch (failure: AssertionError) {
+                val screenshot = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+                java.io.File(targetContext().filesDir, "preview-failure.png").outputStream().use {
+                    screenshot?.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+                }
+                throw AssertionError("PREVIEW_GEOMETRY $label body=${bodyNode.fetchSemanticsNode().boundsInRoot} " +
+                    "list=${compose.onNodeWithTag(ConversationTags.LIST).fetchSemanticsNode().boundsInRoot} " +
+                    "image=${compose.onNodeWithTag(ConversationTags.previewImage(row.id), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot}", failure)
+            }
             assertEquals("$label row body", body, row.body)
         }
 

@@ -11,7 +11,7 @@ description: Use when checking that a change is ready: runs msgr-android's gate 
 |---|---|---|---|
 | `check` | check | `./gradlew build check --console=plain` | compiles both modules; runs `:core:test`, `:app:testDebugUnitTest`, `:core:detekt`, `:app:detekt`, `:core:ktlintCheck`, `:app:ktlintCheck`, `:app:lintDebug` (warnings as errors); assembles debug + release |
 | `detekt-fixture` | check | `bash scripts/gate/detekt-fixture.sh` | runs `./gradlew detekt -PdetektFixtures=true` with the committed bad-Log fixture compiled in and REQUIRES it to fail naming `BadLogUsage.kt:<line>` — the signal pin that the ForbiddenMethodCall rule is live |
-| `instrumented` | test | `./gradlew mediumPhoneApi35DebugAndroidTest --console=plain` | boots a headless emulator (Gradle Managed Device, API 35) and runs every test under `app/src/androidTest` — the Compose-screen, FLAG_SECURE, Keystore and network-policy criteria live here |
+| `instrumented` | test | `python3 scripts/ci/ui-tests.py --mode focused --receipt build/ui-selection.json -- ./gradlew mediumPhoneApi35DebugAndroidTest --console=plain` | boots a headless emulator (Gradle Managed Device, API 35) and runs mandatory smoke/native contracts plus changed-feature UI tests under `app/src/androidTest` — the Compose-screen, FLAG_SECURE, Keystore and network-policy criteria live here |
 
 **Do NOT split `check` into per-task phases** (`:core:test`, `:app:lintDebug`, `:app:assembleDebug`, ...). `check` is Gradle's aggregate task and the acceptance criteria name this exact argv; a split run never executes detekt or ktlintCheck and proves nothing about them. The three rows above are already the independent phases.
 
@@ -32,3 +32,5 @@ A non-zero exit is red. Fix the reported failure and do not bypass it: never add
 ---
 
 The gate is exactly the three-row manifest above. A red result is fixed, never bypassed.
+
+The committed UI policy uses the merge-base against origin/main plus working changes. Shared, unmapped, deleted or missing-history changes use the full suite. Acceptance proofs remain required. `make gate UI_TEST_MODE=full` is the complete final gate; `make ui-full` runs all instrumentation. The runner and policy are generated from gantry tools/ui-regression; regenerate canonical sources rather than hand-editing copies.

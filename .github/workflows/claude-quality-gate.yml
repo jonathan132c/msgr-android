@@ -6,13 +6,17 @@ on:
   push:
     branches: [main]
   pull_request: {}
+  workflow_dispatch: {}
+  workflow_call: {}
+  schedule:
+    - cron: '41 7 * * *'
 
 permissions:
   contents: read
 
 concurrency:
-  group: claude-quality-gate-${{ github.ref }}
-  cancel-in-progress: true
+  group: claude-quality-gate-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   checks:
@@ -20,6 +24,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -44,10 +50,15 @@ jobs:
           retention-days: 7
 
   instrumented:
+    env:
+      UI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      UI_TEST_MODE: ${{ github.event_name == 'pull_request' && 'focused' || 'full' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -67,12 +78,21 @@ jobs:
           api-level: 35
           arch: x86_64
           disable-animations: true
-          script: ./gradlew connectedDebugAndroidTest --console=plain
+          script: python3 scripts/ci/ui-tests.py --mode "$UI_TEST_MODE" --receipt build/ui-selection.json -- ./gradlew connectedDebugAndroidTest --console=plain
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: instrumented-results
           path: app/build/reports/androidTests/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Full UI producer receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-regression-receipt-${{ github.run_attempt }}
+          path: build/ui-selection.json
           if-no-files-found: error
           retention-days: 7
 

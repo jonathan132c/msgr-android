@@ -16,6 +16,12 @@ object ConversationTags {
     /** The header's name, which opens the safety-number screen (MSGR-2.6-ANDROID). */
     const val OPEN_SAFETY_NUMBER = "conversation.openSafetyNumber"
 
+    /** The header tile's profile picture (MSGR-2.14-ANDROID), present only while the peer's avatar is shown. */
+    const val HEADER_AVATAR_PHOTO = "conversation.headerAvatarPhoto"
+
+    /** The header tile's initials placeholder, shown when there is no picture to show (MSGR-2.14-ANDROID). */
+    const val HEADER_AVATAR_INITIALS = "conversation.headerAvatarInitials"
+
     /** The header's timer subtitle, which opens the Timer screen (MSGR-5.2-ANDROID). */
     const val OPEN_TIMER = "conversation.openTimer"
 

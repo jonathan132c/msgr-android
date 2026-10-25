@@ -29,7 +29,11 @@ class FakeProfileServer {
     val calls = mutableListOf<Call>()
     val profiles = mutableMapOf<String, String>()
     val objects = mutableMapOf<String, ByteArray>()
+
+    /** Every object-store GET, by its URL (signature included). */
+    val blobGets = mutableListOf<String>()
     private var minted = 0
+    private var signed = 0
 
     /** The msgr API as account [callerAci] sees it. */
     fun transport(callerAci: String): HttpTransport = object : HttpTransport {
@@ -57,7 +61,8 @@ class FakeProfileServer {
             url: String,
             sink: OutputStream,
         ): Int {
-            val body = objects[url.removePrefix(BLOB_BASE)] ?: return 404
+            blobGets += url
+            val body = objects[url.removePrefix(BLOB_BASE).substringBefore('?')] ?: return 404
             sink.write(body)
             return 200
         }
@@ -88,14 +93,17 @@ class FakeProfileServer {
         else -> HttpResponse(404, "{}")
     }
 
-    /** What GET serves for a stored PUT body: the ciphertexts, an identity key, and the avatar as a presigned URL. */
+    /**
+     * What GET serves for a stored PUT body: the ciphertexts, an identity key, and the avatar as a presigned URL —
+     * signed anew on every GET, like the real server's, so only the object path identifies the picture.
+     */
     private fun served(stored: String): String {
         val body = Json.parseToJsonElement(stored) as JsonObject
         return buildJsonObject {
             put("nameCiphertext", body.getValue("nameCiphertext"))
             put("aboutCiphertext", body.getValue("aboutCiphertext"))
             put("identityKey", "BQ==")
-            body["avatarKey"]?.jsonPrimitive?.content?.let { put("avatarUrl", "$BLOB_BASE$it") }
+            body["avatarKey"]?.jsonPrimitive?.content?.let { put("avatarUrl", "$BLOB_BASE$it?X-Signature=${signed++}") }
         }.toString()
     }
 

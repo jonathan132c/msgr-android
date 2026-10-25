@@ -103,6 +103,11 @@ data class ConversationUiState(
      * whose safety number is not waiting to be accepted.
      */
     val callsEnabled: Boolean = true,
+    /**
+     * The peer's decoded profile picture for the header tile (MSGR-2.14-ANDROID), or null — no key shared, no picture,
+     * or an unreadable file — when the tile shows the initials of [title].
+     */
+    val peerAvatar: ImageBitmap? = null,
 ) {
     /** A count only: the title and messages must not reach a log line by accident. */
     override fun toString(): String = "ConversationUiState(messages=${messages.size})"

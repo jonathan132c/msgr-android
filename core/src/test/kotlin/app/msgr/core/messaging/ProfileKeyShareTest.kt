@@ -134,6 +134,8 @@ class ProfileKeyShareTest {
         ): String = error("no avatar expected")
 
         override fun delete(aci: String) = Unit
+
+        override fun contains(aci: String): Boolean = false
     }
 
     private companion object {

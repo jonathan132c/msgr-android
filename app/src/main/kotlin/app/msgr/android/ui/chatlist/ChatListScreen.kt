@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInRoot
@@ -58,9 +59,12 @@ import app.msgr.core.chatlist.ChatTimeFormatter
 import app.msgr.core.chatlist.ConversationRow
 
 /**
- * Everything the chat list renders; [rows] is null until msgr.db has answered the first query. MSGR-3.15-ANDROID: the
- * chip menu's state — [folderMenu] names the folder whose options are open, [confirmDelete] the folder whose delete
- * is being confirmed, [undoName] the deleted folder an Undo can still restore — and each folder's chat count.
+ * Everything the chat list renders; [rows] is null until msgr.db has answered the first query. [avatars] holds
+ * already-decoded profile pictures by peer account (MSGR-2.14-ANDROID; the stateless screen tests' seam — the route
+ * decodes per row through ChatListScreen's photo slot instead); a direct row whose peer is absent shows initials.
+ * MSGR-3.15-ANDROID: the chip menu's state — [folderMenu] names the folder whose options are open, [confirmDelete]
+ * the folder whose delete is being confirmed, [undoName] the deleted folder an Undo can still restore — and each
+ * folder's chat count.
  */
 @Immutable
 data class ChatListUi(
@@ -68,6 +72,7 @@ data class ChatListUi(
     val folders: List<String>,
     val filter: ChatFilter,
     val query: String,
+    val avatars: Map<String, ImageBitmap> = emptyMap(),
     val folderCounts: Map<String, Int> = emptyMap(),
     val folderMenu: String? = null,
     val confirmDelete: String? = null,
@@ -171,7 +176,9 @@ interface ChatListActions {
 /**
  * The chat list (MSGR-3.5-ANDROID) exactly as the Main artboard draws it: the "Chats" header with Camera and More
  * options, a device-only search, the folder chips, the message-request banner (only when requests exist) and the
- * conversations — pinned first, then most recent. Stateless: [ChatListRoute] supplies [ui] and [actions].
+ * conversations — pinned first, then most recent. Stateless: [ChatListRoute] supplies [ui] and [actions]. [photo] is
+ * a direct row's peer picture, asked only for the rows the list composes (MSGR-2.14-ANDROID): the route decodes there,
+ * per visible row; by default it reads [ChatListUi.avatars].
  *
  * MSGR-3.15-ANDROID (FolderMenu artboard): over it, while [ChatListUi.folderMenu] is set, the folder chip's menu
  * (Back closes it); while [ChatListUi.confirmDelete] is set, 3.14's delete sheet; while [ChatListUi.undoName] is set,
@@ -183,6 +190,7 @@ fun ChatListScreen(
     ui: ChatListUi,
     actions: ChatListActions,
     formatter: ChatTimeFormatter,
+    photo: @Composable (peerAci: String) -> ImageBitmap? = { ui.avatars[it] },
 ) {
     val rows = ui.rows
     val layout = remember { ChipLayout() }
@@ -210,7 +218,13 @@ fun ChatListScreen(
                         contentPadding = PaddingValues(bottom = bottom),
                     ) {
                         items(visible, key = { it.id }) { row ->
-                            ChatRow(row = row, folders = ui.folders, formatter = formatter, actions = actions.row)
+                            ChatRow(
+                                row = row,
+                                folders = ui.folders,
+                                formatter = formatter,
+                                actions = actions.row,
+                                photo = row.peerAci?.let { photo(it) },
+                            )
                         }
                     }
                 } else {

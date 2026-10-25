@@ -168,9 +168,10 @@ private class FoldersController(
 
 /**
  * Keeps the persisted chat-list chip pointing at a folder that exists: when it is folder [from], it becomes folder
- * [to], or All when [to] is null (the folder was deleted). Any other selection is left alone.
+ * [to], or All when [to] is null (the folder was deleted). Any other selection is left alone. Shared with the chat
+ * list's folder menu (MSGR-3.15-ANDROID), whose delete applies the same fallback.
  */
-private suspend fun moveSelectedChip(
+internal suspend fun moveSelectedChip(
     context: Context,
     from: String,
     to: String?,
@@ -181,5 +182,8 @@ private suspend fun moveSelectedChip(
     }
 }
 
-/** How often, at most, the undo bar re-asks the repository whether its window is still open. */
-private const val UNDO_POLL_MS = 250L
+/**
+ * How often, at most, an undo bar re-asks the repository whether its window is still open (this screen's and, since
+ * MSGR-3.15-ANDROID, the chat list's).
+ */
+internal const val UNDO_POLL_MS = 250L

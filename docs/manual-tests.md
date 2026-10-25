@@ -648,3 +648,39 @@ Expected observation:
   device in airplane mode with Wi-Fi off removes from the comparison).
 
 Record: date, device model + Android version, app commit, and the outcome of each expected observation in the PR.
+
+## MSGR-3.15-ANDROID — Folder chip menu: haptic, press scale, TalkBack action, real-clock undo
+
+Protects: the claims of the folder chip menu that an emulator cannot measure. The instrumented
+`ChatListFolderMenuTest` proves the menu, the delete/undo flow and the "Folder options" custom action over msgr.db on
+a pinned clock, and `FolderChipHapticTest` proves one LongPress request through a recording `LocalHapticFeedback`; the
+physical buzz, the visible 0.94 scale-down (a `graphicsLayer` scale moves no semantics bounds), what TalkBack says and
+the undo window on the wall clock are watched here.
+
+Preconditions: a registered debug build on a real phone with touch feedback on (Settings → Sound & vibration), with
+Work and Family, at least two chats filed in Work, and All selected on the chat list.
+
+Actions:
+
+1. Press and hold the Work chip.
+2. Tap the dimmed list below the menu. Then hold Work again and use the system Back gesture.
+3. Press and hold the All chip, then the Unread chip.
+4. Hold Work, tap **Delete folder**, then **Delete folder** on the sheet. Within about two seconds tap **Undo**.
+5. Delete Work the same way again and wait ten seconds without touching anything.
+6. Turn TalkBack on, focus the Family chip, open TalkBack's actions menu and choose **Folder options**.
+
+Expected observation:
+
+- Step 1: while the finger is down the chip shrinks slightly (to about 94 %), the phone gives one short tick when the
+  menu opens, and Work keeps its unselected look with a soft accent ring; the card under it reads "Work", "N chats",
+  Edit folder, Reorder folders and a red Delete folder. All stays selected.
+- Step 2: each time only the menu closes; the list, the selection and the folders are unchanged.
+- Step 3: no menu, no tick and no change of selection: All stays selected when the finger lifts off Unread.
+- Step 4: Work leaves the chip row and 'Deleted "Work". Chats kept in All.' shows above the New message button;
+  after Undo, Work is back between All and Family with the same count.
+- Step 5: the bar disappears by itself about five seconds after the delete, and Work does not come back; its chats
+  are listed under All.
+- Step 6: TalkBack lists "Folder options" among Family's actions, and choosing it opens the same menu for Family. On
+  All or Unread the action is not offered.
+
+Record: date, device model + Android version, app commit, and the outcome of each expected observation in the PR.

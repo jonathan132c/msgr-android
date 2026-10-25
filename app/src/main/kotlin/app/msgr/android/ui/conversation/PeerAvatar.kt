@@ -15,10 +15,14 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 /**
- * The conversation header's picture of [peerAci] (MSGR-2.14-ANDROID), null for a group, before the runtime is up, or
- * while the peer has no decoded avatar (the tile shows initials). Opening the conversation is the profile's refresh
- * trigger: [app.msgr.android.profile.ProfileRuntime.refreshIfStale] fetches it again when it is due, and the picture
- * follows msgr.db's avatar versions, so a refetch that brought a changed picture redraws the header while it is open.
+ * The conversation header's picture of [peerAci] (MSGR-2.14-ANDROID), null for a group or while the peer has no
+ * decoded avatar (the tile shows initials). Opening the conversation is the profile's refresh trigger:
+ * [app.msgr.android.profile.ProfileRuntime.refreshIfStale] fetches it again when it is due, and the picture follows
+ * msgr.db's avatar versions, so a refetch that brought a changed picture redraws the header while it is open.
+ *
+ * Starts from the decoded-avatar cache (MSGR-11.52-ANDROID), like the chat-list row's rememberContactAvatar: a peer
+ * whose picture is already decoded shows it from the first frame — even before the runtime is up — instead of
+ * flashing initials until the versions flow emits, which then reconciles it to the current version (or to none).
  */
 @Composable
 internal fun rememberPeerAvatar(
@@ -32,7 +36,8 @@ internal fun rememberPeerAvatar(
         val peer = peerAci ?: return@LaunchedEffect
         withContext(io) { ready.profiles.refreshIfStale(peer) }
     }
-    val avatar by produceState<ImageBitmap?>(initialValue = null, runtime, peerAci) {
+    val seed = peerAci?.let { AvatarBitmaps.cache.peekLatest(it) }
+    val avatar by produceState(initialValue = seed, runtime, peerAci) {
         val dao = runtime?.db?.profiles ?: return@produceState
         val peer = peerAci ?: return@produceState
         dao.avatarVersions.map { it[peer] }.distinctUntilChanged().collect { version ->

@@ -17,13 +17,15 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,20 +37,18 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import app.msgr.android.R
-import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
@@ -78,13 +78,20 @@ internal fun FolderChipMenu(
         val chip = anchor.chip
         val rightmost = max(inset, constraints.maxWidth - menuWidth - inset)
         val x = (chip?.left?.roundToInt() ?: inset).coerceIn(inset, rightmost)
-        val y = (chip?.bottom?.roundToInt() ?: 0) + gap
+        val chipTop = chip?.top?.roundToInt() ?: 0
+        val chipBottom = chip?.bottom?.roundToInt() ?: 0
+        val maxHeight = constraints.maxHeight
+        // The card's measured height, so a short screen (landscape, split screen) keeps all of it, Delete included.
+        var cardHeight by remember { mutableIntStateOf(0) }
         val title = stringResource(R.string.chat_list_folder_menu_title, anchor.name)
         MenuScrim(row = anchor.row, onDismiss = onDismiss)
         Column(
             modifier =
             Modifier
-                .offset { IntOffset(x, y) }
+                .offset {
+                    val placement = FolderMenuPlacement(chipTop, chipBottom, gap, inset, maxHeight)
+                    IntOffset(x, placement.top(cardHeight))
+                }.onSizeChanged { cardHeight = it.height }
                 .width(MsgrDimens.folderMenuWidth)
                 .shadow(MsgrDimens.folderMenuElevation, RoundedCornerShape(MsgrDimens.folderMenuCorner))
                 .clip(RoundedCornerShape(MsgrDimens.folderMenuCorner))
@@ -119,6 +126,30 @@ internal fun FolderChipMenu(
                 color = MsgrColors.warn,
                 onClick = onDelete,
             )
+        }
+    }
+}
+
+/**
+ * The card's vertical place, in pixels of the chat list screen: [gap] under the chip (its [chipBottom]) when the whole
+ * card fits above the screen's bottom [inset]; else [gap] above the chip (its [chipTop]) when it fits there; else as
+ * low as fits, never above the screen's top [inset] — the card is always kept inside [maxHeight].
+ */
+internal class FolderMenuPlacement(
+    private val chipTop: Int,
+    private val chipBottom: Int,
+    private val gap: Int,
+    private val inset: Int,
+    private val maxHeight: Int,
+) {
+    fun top(height: Int): Int {
+        val below = chipBottom + gap
+        val above = chipTop - gap - height
+        val lowest = maxHeight - inset - height
+        return when {
+            below <= lowest -> below
+            above >= inset -> above
+            else -> max(inset, lowest)
         }
     }
 }
@@ -158,7 +189,7 @@ private fun MenuScrim(
 @Composable
 private fun MenuHeader(
     name: String,
-    chats: Int,
+    chats: Int?,
 ) {
     Column(
         modifier =
@@ -179,11 +210,14 @@ private fun MenuHeader(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(
-            text = pluralStringResource(R.plurals.folders_chat_count, chats, chats),
-            style = MsgrTypography.caption,
-            color = MsgrColors.muted,
-        )
+        // No count until it has been read: an unknown count is left out rather than shown as a wrong one.
+        if (chats != null) {
+            Text(
+                text = pluralStringResource(R.plurals.folders_chat_count, chats, chats),
+                style = MsgrTypography.caption,
+                color = MsgrColors.muted,
+            )
+        }
     }
 }
 
@@ -225,49 +259,22 @@ private fun MenuItem(
 
 /**
  * The chat list's undo bar after a delete from the folder menu: 'Deleted "<name>". Chats kept in All.' with Undo, a
- * polite live region like the artboard's role=status bar. Shown while the repository's 5 s window is open.
+ * polite live region like the artboard's role=status bar, lifted by the artboard's `0 8px 24px` shadow. The Folders
+ * screen's bar (shared [FolderUndoBar]) with this copy, up to two lines, growing from 52dp rather than fixed at it.
+ * Shown while the repository's 5 s window is open.
  */
 @Composable
 internal fun ChatListUndoBar(
     name: String,
     onUndo: () -> Unit,
     modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier =
-        modifier
-            .fillMaxWidth()
-            .heightIn(min = MsgrDimens.undoBarHeight)
-            .clip(RoundedCornerShape(MsgrDimens.undoBarCorner))
-            .background(MsgrColors.surface2)
-            .semantics { liveRegion = LiveRegionMode.Polite }
-            .testTag(ChatListTags.FOLDER_UNDO_BAR)
-            .padding(start = MsgrDimens.undoBarStartPadding, end = MsgrDimens.undoBarEndPadding),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(MsgrDimens.undoBarGap),
-    ) {
-        Text(
-            text = stringResource(R.string.chat_list_folder_deleted, name),
-            style = MsgrTypography.body,
-            color = MsgrColors.text,
-            modifier = Modifier.weight(1f),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Box(
-            modifier =
-            Modifier
-                .heightIn(min = MinTouchTarget)
-                .widthIn(min = MinTouchTarget)
-                .clickable(role = Role.Button, onClick = onUndo)
-                .padding(horizontal = MsgrDimens.undoButtonPadding),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = stringResource(R.string.folders_undo),
-                style = MsgrTypography.bodyStrong,
-                color = MsgrColors.accent,
-            )
-        }
-    }
-}
+) = FolderUndoBar(
+    text = stringResource(R.string.chat_list_folder_deleted, name),
+    tag = ChatListTags.FOLDER_UNDO_BAR,
+    onUndo = onUndo,
+    modifier =
+    modifier
+        .shadow(MsgrDimens.chatListUndoElevation, RoundedCornerShape(MsgrDimens.undoBarCorner))
+        .heightIn(min = MsgrDimens.undoBarHeight),
+    maxLines = 2,
+)

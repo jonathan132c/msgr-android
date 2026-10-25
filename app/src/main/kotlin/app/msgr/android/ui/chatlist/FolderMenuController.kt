@@ -55,7 +55,8 @@ internal fun rememberFolderMenuController(
 /** What the open folder menu shows and where: the folder, its chat count, and the laid-out chip it hangs from. */
 internal data class FolderMenuAnchor(
     val name: String,
-    val chats: Int,
+    /** The folder's chat count; null until it has been read, when the header shows no count. */
+    val chats: Int?,
     /** The pressed chip's drawn pill, relative to the chat list screen (null until it has been laid out). */
     val chip: Rect?,
     /** The chip row, relative to the screen: drawn above the scrim, as the artboard's z-index puts it. */

@@ -7,13 +7,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.ui.chatlist.ChatListActions
 import app.msgr.android.ui.chatlist.ChatListScreen
@@ -33,8 +44,11 @@ import org.junit.runner.RunWith
 /**
  * The folder chip's long-press haptic (MSGR-3.15-ANDROID), through the stateless [ChatListScreen] under a recording
  * [LocalHapticFeedback]: one LongPress tick when a user folder's menu opens by touch, none for a tap or for a long
- * press on a built-in chip. The physical buzz itself (and the 0.94 press scale) is a real-device check in
- * docs/manual-tests.md — an emulator has no actuator, and a graphicsLayer scale moves no semantics bounds.
+ * press on a built-in chip; and every chip, built-in or not, takes keyboard focus and is selected by Enter or the
+ * D-pad centre key without opening a menu (the gesture layer must not lose what selectable() gave). Also, from the
+ * review: an open menu hides everything behind it from accessibility, and a count not yet read is left out of the
+ * header. The physical buzz itself (and the 0.94 press scale) is a real-device check in docs/manual-tests.md — an
+ * emulator has no actuator, and a graphicsLayer scale moves no semantics bounds.
  */
 @RunWith(AndroidJUnit4::class)
 class FolderChipHapticTest {
@@ -45,7 +59,7 @@ class FolderChipHapticTest {
     private val opened = mutableListOf<String>()
     private val selections = mutableListOf<ChatFilter>()
 
-    private fun show() {
+    private fun show(counts: Map<String, Int>? = mapOf("Work" to 6)) {
         compose.setContent {
             var menu by remember { mutableStateOf<String?>(null) }
             val actions =
@@ -87,7 +101,7 @@ class FolderChipHapticTest {
                             folders = listOf("Work"),
                             filter = ChatFilter.All,
                             query = "",
-                            folderCounts = mapOf("Work" to 6),
+                            folderCounts = counts,
                             folderMenu = menu,
                         ),
                         actions = actions,
@@ -149,6 +163,57 @@ class FolderChipHapticTest {
         assertEquals("menus opened", listOf("Work"), opened)
         // TalkBack gives its own feedback for an action; the chip's tick belongs to the touch long press only.
         assertEquals("haptics", emptyList<HapticFeedbackType>(), haptics.performed)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun everyChipTakesKeyboardFocusAndEnterOrDpadCentreSelectsItWithoutAMenu() {
+        show()
+        chip(ChatFilter.Unread).requestFocus()
+        chip(ChatFilter.Unread).assertIsFocused()
+        chip(ChatFilter.Unread).performKeyInput { pressKey(Key.Enter) }
+        compose.waitForIdle()
+        assertEquals("selections after Enter on Unread", listOf<ChatFilter>(ChatFilter.Unread), selections)
+        chip(ChatFilter.Folder("Work")).requestFocus()
+        chip(ChatFilter.Folder("Work")).assertIsFocused()
+        chip(ChatFilter.Folder("Work")).performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.waitForIdle()
+        assertEquals(
+            "selections after D-pad centre on Work",
+            listOf(ChatFilter.Unread, ChatFilter.Folder("Work")),
+            selections,
+        )
+        // A key selects; only the long press and the "Folder options" action open a folder's menu.
+        assertEquals("menus opened", emptyList<String>(), opened)
+        assertEquals("haptics", emptyList<HapticFeedbackType>(), haptics.performed)
+    }
+
+    @Test
+    fun anOpenMenuHidesTheChatListBehindItFromAccessibility() {
+        show()
+        val hidden = hasAnyAncestor(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))
+        // Closed: nothing is hidden.
+        chip(ChatFilter.All).assert(!hidden)
+        chip(ChatFilter.Folder("Work")).performTouchInput { longClick() }
+        compose.waitUntil(ASYNC_TIMEOUT_MS) { opened.isNotEmpty() }
+        compose.onNode(hasTestTag(ChatListTags.FOLDER_MENU)).assertExists()
+        // Open: the header, search and chips behind the scrim are hidden; the card and the scrim are not.
+        chip(ChatFilter.All).assert(hidden)
+        chip(ChatFilter.Folder("Work")).assert(hidden)
+        compose.onNode(hasTestTag(ChatListTags.SEARCH_FIELD)).assert(hidden)
+        compose.onNode(hasTestTag(ChatListTags.FOLDER_MENU)).assert(!hidden)
+        compose.onNode(hasTestTag(ChatListTags.FOLDER_MENU_SCRIM)).assert(!hidden)
+    }
+
+    @Test
+    fun aCountNotYetReadIsLeftOutOfTheMenuHeader() {
+        show(counts = null)
+        chip(ChatFilter.Folder("Work")).performTouchInput { longClick() }
+        compose.waitUntil(ASYNC_TIMEOUT_MS) { opened.isNotEmpty() }
+        val inMenu = hasAnyAncestor(hasTestTag(ChatListTags.FOLDER_MENU))
+        compose.onNode(hasText("Work") and inMenu).assertExists()
+        // Neither "0 chats" nor any other count: the header holds the folder's name only.
+        compose.onNode(hasText("chat", substring = true) and inMenu).assertDoesNotExist()
     }
 
     /** Records every haptic the composition asks for. */

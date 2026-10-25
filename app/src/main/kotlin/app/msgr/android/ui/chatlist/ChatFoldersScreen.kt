@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -34,11 +33,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import app.msgr.android.R
@@ -344,48 +341,18 @@ private fun CreateFolderButton(
     }
 }
 
-/** 'Deleted "<name>"' with Undo: a polite live region, like the artboard's role=status bar. */
+/**
+ * The Folders screen's undo bar: 'Deleted "<name>"' with Undo, the fixed 52dp bar the scrolling column reserves room
+ * for (MSGR-11.49-ANDROID).
+ */
 @Composable
 private fun UndoBar(
     name: String,
     onUndo: () -> Unit,
     modifier: Modifier,
-) {
-    Row(
-        modifier =
-        modifier
-            .fillMaxWidth()
-            .height(MsgrDimens.undoBarHeight)
-            .clip(RoundedCornerShape(MsgrDimens.undoBarCorner))
-            .background(MsgrColors.surface2)
-            .semantics { liveRegion = LiveRegionMode.Polite }
-            .testTag(ChatFoldersTags.UNDO_BAR)
-            .padding(start = MsgrDimens.undoBarStartPadding, end = MsgrDimens.undoBarEndPadding),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(MsgrDimens.undoBarGap),
-    ) {
-        Text(
-            text = stringResource(R.string.folders_deleted, name),
-            style = MsgrTypography.body,
-            color = MsgrColors.text,
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Box(
-            modifier =
-            Modifier
-                .heightIn(min = MinTouchTarget)
-                .widthIn(min = MinTouchTarget)
-                .clickable(role = Role.Button, onClick = onUndo)
-                .padding(horizontal = MsgrDimens.undoButtonPadding),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = stringResource(R.string.folders_undo),
-                style = MsgrTypography.bodyStrong,
-                color = MsgrColors.accent,
-            )
-        }
-    }
-}
+) = FolderUndoBar(
+    text = stringResource(R.string.folders_deleted, name),
+    tag = ChatFoldersTags.UNDO_BAR,
+    onUndo = onUndo,
+    modifier = modifier.height(MsgrDimens.undoBarHeight),
+)

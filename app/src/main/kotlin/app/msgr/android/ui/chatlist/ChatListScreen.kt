@@ -27,7 +27,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -47,6 +46,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import app.msgr.android.R
@@ -64,7 +64,8 @@ import app.msgr.core.chatlist.ConversationRow
  * decodes per row through ChatListScreen's photo slot instead); a direct row whose peer is absent shows initials.
  * MSGR-3.15-ANDROID: the chip menu's state — [folderMenu] names the folder whose options are open, [confirmDelete]
  * the folder whose delete is being confirmed, [undoName] the deleted folder an Undo can still restore — and each
- * folder's chat count.
+ * folder's chat count ([folderCounts] null while not read yet: the menu header then shows no count rather than a
+ * wrong one; a folder missing from a read map holds no chats).
  */
 @Immutable
 data class ChatListUi(
@@ -73,7 +74,7 @@ data class ChatListUi(
     val filter: ChatFilter,
     val query: String,
     val avatars: Map<String, ImageBitmap> = emptyMap(),
-    val folderCounts: Map<String, Int> = emptyMap(),
+    val folderCounts: Map<String, Int>? = emptyMap(),
     val folderMenu: String? = null,
     val confirmDelete: String? = null,
     val undoName: String? = null,
@@ -194,8 +195,16 @@ fun ChatListScreen(
 ) {
     val rows = ui.rows
     val layout = remember { ChipLayout() }
+    val menuShown = openMenuFolder(ui) != null
     Box(modifier = Modifier.fillMaxSize().onGloballyPositioned { layout.origin = it.positionInRoot() }) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        // While the folder menu is open it is modal for accessibility too: TalkBack reaches only the card and the
+        // "Close folder options" scrim, never the header, search, chips or rows behind them.
+        Column(
+            modifier =
+            Modifier
+                .fillMaxSize()
+                .then(if (menuShown) Modifier.semantics { hideFromAccessibility() } else Modifier),
+        ) {
             ChatListHeader(actions)
             SearchField(query = ui.query, onQueryChange = actions::onQueryChange)
             FolderChips(ui, actions, layout)
@@ -240,18 +249,34 @@ fun ChatListScreen(
     }
 }
 
-/** Where the chip row and each user folder's pill were last laid out, in root coordinates (layout state only). */
+/**
+ * Where the chip row and each user folder's pill were last laid out, in root coordinates (layout state only). Every
+ * chip's bounds go to a plain map, so a scrolling chip row writes no snapshot state; only the chip whose menu is open
+ * also publishes its bounds as state, so its open menu follows it when the row moves.
+ */
 private class ChipLayout {
     var origin by mutableStateOf(Offset.Zero)
     var row by mutableStateOf<Rect?>(null)
-    val chips = mutableStateMapOf<String, Rect>()
+    private val chips = HashMap<String, Rect>()
+    private var openChip by mutableStateOf<Rect?>(null)
 
     fun place(
         name: String,
         bounds: Rect,
+        open: Boolean,
     ) {
-        if (chips[name] != bounds) chips[name] = bounds
+        chips[name] = bounds
+        if (open && openChip != bounds) openChip = bounds
     }
+
+    /** [name]'s last laid-out bounds; read while its menu is open, so a move of that chip recomposes the reader. */
+    fun chip(name: String): Rect? = openChip.let { chips[name] }
+}
+
+/** The folder whose menu is drawn: the open one, unless its delete is being confirmed or it is gone. */
+private fun openMenuFolder(ui: ChatListUi): String? {
+    val open = ui.folderMenu ?: return null
+    return open.takeIf { ui.confirmDelete == null && it in ui.folders }
 }
 
 /** The open folder menu (relative to the screen) and the undo bar; nothing while neither applies. */
@@ -261,15 +286,15 @@ private fun BoxScope.FolderMenuLayer(
     menu: FolderMenuActions,
     layout: ChipLayout,
 ) {
-    val open = ui.folderMenu?.takeIf { ui.confirmDelete == null && it in ui.folders }
+    val open = openMenuFolder(ui)
     BackHandler(enabled = open != null) { menu.dismiss() }
     if (open != null) {
         FolderChipMenu(
             anchor =
             FolderMenuAnchor(
                 name = open,
-                chats = ui.folderCounts[open] ?: 0,
-                chip = layout.chips[open]?.translate(-layout.origin),
+                chats = ui.folderCounts?.let { it[open] ?: 0 },
+                chip = layout.chip(open)?.translate(-layout.origin),
                 row = layout.row?.translate(-layout.origin),
             ),
             onDismiss = menu::dismiss,
@@ -428,7 +453,7 @@ private fun FolderChips(
                     ChipMenuHooks(
                         open = name == menuOpen,
                         onLongPress = { actions.folderMenu.open(name) },
-                        onPlaced = { bounds -> layout.place(name, bounds) },
+                        onPlaced = { bounds -> layout.place(name, bounds, open = name == menuOpen) },
                     )
                 },
             )

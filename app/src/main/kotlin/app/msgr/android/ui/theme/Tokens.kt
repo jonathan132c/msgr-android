@@ -679,6 +679,9 @@ object MsgrDimens {
      */
     val chatListUndoInset = 12.dp
     val chatListUndoBottom = fabClearance + chatListUndoInset
+
+    /** Its lift (the artboard's `0 8px 24px rgba(0,0,0,0.5)` shadow, as a Material elevation). */
+    val chatListUndoElevation = 8.dp
 }
 
 /**

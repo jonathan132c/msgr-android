@@ -2,10 +2,16 @@ package app.msgr.android.ui.chatlist
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Indication
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -33,6 +39,11 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -96,6 +107,7 @@ internal fun FolderChip(
     val hooks by rememberUpdatedState(menu)
     val haptics by rememberUpdatedState(LocalHapticFeedback.current)
     var pressed by remember { mutableStateOf(false) }
+    val interactions = remember { MutableInteractionSource() }
     val scale by animateFloatAsState(
         targetValue = if (pressed) MsgrDimens.CHIP_PRESSED_SCALE else 1f,
         animationSpec = tween(MsgrDimens.CHIP_PRESS_ANIMATION_MS),
@@ -126,7 +138,8 @@ internal fun FolderChip(
             }.drawBehind { if (hooks?.open == true) drawMenuRing() }
             .clip(shape)
             .then(look)
-            .chipGestures(onPressed = { pressed = it }, onTap = { tap() }, onLongPress = openByTouch)
+            .chipFocus(interactions, LocalIndication.current, onTap = { tap() })
+            .chipGestures(interactions, onPressed = { pressed = it }, onTap = { tap() }, onLongPress = openByTouch)
             .chipSemantics(selected = selected, onTap = { tap() }, folderOptions = options)
             .then(if (tag.isEmpty()) Modifier else Modifier.testTag(tag))
             .padding(horizontal = MsgrDimens.chipHorizontalPadding),
@@ -144,19 +157,24 @@ internal fun FolderChip(
  * A tap selects; a long press never selects — detectTapGestures never reports a tap after a long press it handled. So
  * the long-press branch is always installed: a chip with a menu ([onLongPress] non-null) opens it, and a built-in chip
  * (null) swallows the hold, so lifting after it selects nothing. Without that branch a held built-in chip would be
- * selected on release. Only a chip with a menu reacts to the press itself ([onPressed], the 0.94 scale).
+ * selected on release. Only a chip with a menu reacts to the press itself ([onPressed], the 0.94 scale); every chip
+ * reports its presses to [interactions], so the ripple shows on All and Unread too.
  */
 private fun Modifier.chipGestures(
+    interactions: MutableInteractionSource,
     onPressed: (Boolean) -> Unit,
     onTap: () -> Unit,
     onLongPress: (() -> Unit)?,
 ): Modifier {
     val hasMenu = onLongPress != null
-    return pointerInput(hasMenu) {
+    return pointerInput(hasMenu, interactions) {
         detectTapGestures(
-            onPress = {
+            onPress = { offset ->
                 onPressed(hasMenu)
-                tryAwaitRelease()
+                val press = PressInteraction.Press(offset)
+                interactions.emit(press)
+                val released = tryAwaitRelease()
+                interactions.emit(if (released) PressInteraction.Release(press) else PressInteraction.Cancel(press))
                 onPressed(false)
             },
             onLongPress = { _: Offset -> onLongPress?.invoke() },
@@ -164,6 +182,26 @@ private fun Modifier.chipGestures(
         )
     }
 }
+
+/**
+ * What 3.5's selectable() gave every chip and the gesture layer alone does not: the press/focus ripple over
+ * [interactions] (which [chipGestures] feeds), keyboard / D-pad focus, and activation of a focused chip by Enter,
+ * numpad Enter, the D-pad centre key or Space on release, as clickable() does. Keys never open a folder's menu (that
+ * stays the long press and the "Folder options" action). The key handler sits before focusable() so it sees the
+ * focused chip's key events.
+ */
+private fun Modifier.chipFocus(
+    interactions: MutableInteractionSource,
+    ripple: Indication,
+    onTap: () -> Unit,
+): Modifier = indication(interactions, ripple)
+    .onKeyEvent { event ->
+        val activates = event.key in ChipActivationKeys
+        if (activates && event.type == KeyEventType.KeyUp) onTap()
+        activates
+    }.focusable(interactionSource = interactions)
+
+private val ChipActivationKeys = setOf(Key.Enter, Key.NumPadEnter, Key.DirectionCenter, Key.Spacebar)
 
 /**
  * The gesture layer replaced 3.5's selectable(), so the Tab role, the selected state and the click action are set

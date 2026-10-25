@@ -22,6 +22,7 @@ import app.msgr.core.chatlist.ConversationRow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -72,8 +73,15 @@ fun ChatListRoute(
     LaunchedEffect(chosenFolderGone) { if (chosenFolderGone) filterKey = null }
     val openRequests = onOpenRequests
     val editFolders = onEditFolders
-    val counts by remember(dao) { dao?.folderCounts ?: emptyFlow() }.collectAsState(initial = emptyMap())
     val menu = rememberFolderMenuController(dao, onEditFolders)
+    // The folder counts feed only an open menu's header, so the GROUP BY query runs on msgr.db's single writer only
+    // while a menu is open; closing it stops the collection and forgets the counts (null = not read yet), so the next
+    // menu shows no count until this opening's first read arrives — never "0 chats" nor a count from an earlier one.
+    val menuOpen = menu.menuFor != null
+    val counts by remember(dao, menuOpen) {
+        val source = dao?.folderCounts
+        if (menuOpen && source != null) source else flowOf(null)
+    }.collectAsState(initial = null)
     val actions =
         object : ChatListActions {
             override val row: ChatRowActions = DaoRowActions(dao, scope, onOpenConversation)

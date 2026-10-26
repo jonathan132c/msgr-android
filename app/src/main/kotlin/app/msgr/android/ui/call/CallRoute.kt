@@ -30,10 +30,12 @@ import app.msgr.android.calls.CallPermissions
 import app.msgr.android.calls.CallRequest
 import app.msgr.android.calls.CallRuntime
 import app.msgr.android.calls.CallView
+import app.msgr.android.calls.RequestCallPermissions
 import app.msgr.android.messaging.Messaging
 import app.msgr.core.calls.CallState
 import app.msgr.core.chatlist.ChatListFormat
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
@@ -61,7 +63,7 @@ fun CallRoute(
     val runner = remember(app) { RequestRunner(app) }
     val scope = rememberCoroutineScope()
     val permissions =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        rememberLauncherForActivityResult(RequestCallPermissions()) {
             runner.onPermissions(runtime, scope)
         }
     val camera =
@@ -177,7 +179,8 @@ private class RequestRunner(
         scope: CoroutineScope,
     ) {
         job =
-            scope.launch {
+            // The result updates UI state and may show a Toast after suspending on the runtime's I/O work.
+            scope.launch(Dispatchers.Main.immediate) {
                 try {
                     val ok =
                         Messaging.guarded("call_setup_failed") {

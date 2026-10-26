@@ -25,12 +25,39 @@ data class ContactProfile(
     val username: String? = null,
     val e164: String? = null,
     val keyShared: Boolean = false,
+    /**
+     * When the profile was last fetched and opened (contacts.fetched_at), or null before the first; [ProfileRefresh]
+     * reads it to decide when a refetch is due (MSGR-2.14-ANDROID); the decoded-avatar cache keys on [avatarAt].
+     */
+    val fetchedAt: Long? = null,
+    /** Which picture [avatarFile] holds: [StoredAvatar.id] (contacts.avatar_id), null when unknown. */
+    val avatarId: String? = null,
+    /** When [avatarFile] was last replaced: [StoredAvatar.at] (contacts.avatar_at), null when unknown. */
+    val avatarAt: Long? = null,
 ) {
+    /** The cached avatar as [ProfileStore.setContactProfile] takes it, or null when none is cached. */
+    val storedAvatar: StoredAvatar? get() = avatarFile?.let { StoredAvatar(it, avatarId, avatarAt) }
+
     /** The chat-list title: [ContactTitle]'s one rule. */
     val title: String get() = ContactTitle.of(aci, name, username, e164)
 
     /** Flags only: a name, number or key never reaches a log line. */
     override fun toString(): String = "ContactProfile(key=${profileKey != null}, name=${name != null})"
+}
+
+/**
+ * A contact's cached avatar (MSGR-2.14-ANDROID): the [file] reference [AvatarCache.put] returned, which picture it is
+ * ([id]: the avatar object's URL without its per-GET signature, [ProfileSync.avatarId]) and when the file was last
+ * replaced ([at]). A refetch whose avatar has the same [id] keeps all three, so the picture is neither downloaded again
+ * nor decoded anew: the decoded-avatar cache keys on [at], falling back to fetchedAt when it is unknown.
+ */
+data class StoredAvatar(
+    val file: String,
+    val id: String? = null,
+    val at: Long? = null,
+) {
+    /** Flags only: the file reference and the object path name the account. */
+    override fun toString(): String = "StoredAvatar(id=${id != null})"
 }
 
 /**
@@ -57,12 +84,12 @@ interface ProfileStore {
         key: ProfileKey,
     ): Boolean
 
-    /** Stores [aci]'s decrypted profile, fetched at [fetchedAt]; [avatarFile] null clears the cached avatar. */
+    /** Stores [aci]'s decrypted profile, fetched at [fetchedAt]; [avatar] null clears the cached avatar. */
     fun setContactProfile(
         aci: String,
         name: String,
         about: String?,
-        avatarFile: String?,
+        avatar: StoredAvatar?,
         fetchedAt: Long,
     )
 
@@ -121,10 +148,18 @@ class InMemoryProfileStore(
         aci: String,
         name: String,
         about: String?,
-        avatarFile: String?,
+        avatar: StoredAvatar?,
         fetchedAt: Long,
     ) {
-        contacts[aci] = row(aci).copy(name = name, about = about, avatarFile = avatarFile)
+        contacts[aci] =
+            row(aci).copy(
+                name = name,
+                about = about,
+                avatarFile = avatar?.file,
+                avatarId = avatar?.id,
+                avatarAt = avatar?.at,
+                fetchedAt = fetchedAt,
+            )
         this.fetchedAt[aci] = fetchedAt
     }
 

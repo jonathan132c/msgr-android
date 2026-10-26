@@ -1,0 +1,219 @@
+{
+  "version": 1,
+  "kind": "gradle",
+  "testRoots": [
+    {
+      "path": "app/src/androidTest/kotlin",
+      "target": "androidTest"
+    }
+  ],
+  "smoke": [
+    "app.msgr.android.RegistrationUiTest",
+    "app.msgr.android.NavShellTest",
+    "app.msgr.android.ConversationScreenTest"
+  ],
+  "always": [
+    "app.msgr.android.AppLockAvailabilityTest",
+    "app.msgr.android.AppLockGateTest",
+    "app.msgr.android.AttachmentExifStripTest",
+    "app.msgr.android.BackupWorkTest",
+    "app.msgr.android.BlockScreenshotsTest",
+    "app.msgr.android.CleartextBlockedTest",
+    "app.msgr.android.ConversationReferenceGeometryTest",
+    "app.msgr.android.DbKeyKeystoreTest",
+    "app.msgr.android.EncryptedAttachmentStoreTest",
+    "app.msgr.android.FlagSecureRegisteredTest",
+    "app.msgr.android.FlagSecureTest",
+    "app.msgr.android.MsgrDbEncryptionTest",
+    "app.msgr.android.NotificationPreviewTest",
+    "app.msgr.android.PrivacyFlagSecureTest",
+    "app.msgr.android.ProfileDaoTest",
+    "app.msgr.android.ProtocolStoreRestartTest",
+    "app.msgr.android.SeededNetworkIsolationTest",
+    "app.msgr.android.SettingsDaoTest",
+    "app.msgr.android.SqlBackupRowStoreContractTest",
+    "app.msgr.android.SqlCipherIdentityRowTest",
+    "app.msgr.android.SqlCipherProtocolStoreContractTest",
+    "app.msgr.android.SqlFolderStoreContractTest",
+    "app.msgr.android.SqlGroupStoreContractTest",
+    "app.msgr.android.SqlLinkPreviewStoreContractTest",
+    "app.msgr.android.SqlMessageActionStoreContractTest",
+    "app.msgr.android.SqlMessageExpiryContractTest",
+    "app.msgr.android.SqlMessageStoreContractTest"
+  ],
+  "features": [
+    {
+      "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/conversation/*LinkPreview*.kt",
+        "app/src/main/kotlin/app/msgr/android/ui/conversation/*Links*.kt"
+      ],
+      "tests": [
+        "app.msgr.android.*LinkPreview*",
+        "app.msgr.android.ConversationLinksTest"
+      ]
+    },
+    {
+      "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/conversation/ImageViewer*.kt"
+      ],
+      "tests": [
+        "app.msgr.android.ImageViewer*"
+      ]
+    },
+    {
+      "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/conversation/ViewOnce*.kt"
+      ],
+      "tests": [
+        "app.msgr.android.ViewOnceViewerTest"
+      ]
+    },
+    {
+      "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/conversation/*Timer*.kt"
+      ],
+      "tests": [
+        "app.msgr.android.*Timer*",
+        "app.msgr.android.ConversationRetention*"
+      ]
+    },
+    {
+      "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/conversation/**"
+      ],
+      "tests": [
+        "app.msgr.android.*Conversation*",
+        "app.msgr.android.*LinkPreview*",
+        "app.msgr.android.*Attachment*",
+        "app.msgr.android.*ImageViewer*",
+        "app.msgr.android.*ViewOnce*",
+        "app.msgr.android.*Voice*",
+        "app.msgr.android.*Timer*"
+      ]
+    },
+    {
+      "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/chatlist/**"
+      ],
+      "tests": [
+        "app.msgr.android.Chat*",
+        "app.msgr.android.Folder*",
+        "app.msgr.android.ConversationAcceptGateTest",
+        "app.msgr.android.MessageRequestScreenTest"
+      ]
+    },
+    {
+      "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/privacy/**"
+      ],
+      "tests": [
+        "app.msgr.android.*Privacy*",
+        "app.msgr.android.*BlockScreenshots*",
+        "app.msgr.android.*RegistrationLockPin*",
+        "app.msgr.android.*AppLock*"
+      ]
+    },
+    {
+      "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/registration/**"
+      ],
+      "tests": [
+        "app.msgr.android.*Registration*"
+      ]
+    },
+    {
+      "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/username/**"
+      ],
+      "tests": [
+        "app.msgr.android.*Username*"
+      ]
+    },
+    {
+      "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/backups/**"
+      ],
+      "tests": [
+        "app.msgr.android.*Backup*",
+        "app.msgr.android.*Restore*"
+      ]
+    },
+    {
+      "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/devices/**"
+      ],
+      "tests": [
+        "app.msgr.android.*LinkDevice*",
+        "app.msgr.android.*LinkedDevice*",
+        "app.msgr.android.LinkCamera*"
+      ]
+    },
+    {
+      "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/group/**"
+      ],
+      "tests": [
+        "app.msgr.android.*Group*"
+      ]
+    },
+    {
+      "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/safety/**"
+      ],
+      "tests": [
+        "app.msgr.android.*SafetyNumber*"
+      ]
+    },
+    {
+      "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/profile/**"
+      ],
+      "tests": [
+        "app.msgr.android.*Profile*"
+      ]
+    },
+    {
+      "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/contacts/**"
+      ],
+      "tests": [
+        "app.msgr.android.*FindContacts*"
+      ]
+    },
+    {
+      "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/call/**"
+      ],
+      "tests": [
+        "app.msgr.android.*Call*"
+      ]
+    },
+    {
+      "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/calls/**"
+      ],
+      "tests": [
+        "app.msgr.android.*Call*"
+      ]
+    },
+    {
+      "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/restore/**"
+      ],
+      "tests": [
+        "app.msgr.android.*Restore*"
+      ]
+    }
+  ],
+  "safePaths": [
+    "docs/**",
+    "README.md",
+    "CLAUDE.md"
+  ],
+  "fullOnly": [
+    "app.msgr.android.LiveDeliveryUnauthorizedTest",
+    "app.msgr.android.LiveDeliveryUpgradeTest",
+    "app.msgr.android.NotificationRedactionTest",
+    "app.msgr.android.NotificationStartupTest"
+  ]
+}

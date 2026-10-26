@@ -2,7 +2,10 @@ package app.msgr.android.calls
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 
 /**
@@ -10,6 +13,18 @@ import androidx.core.content.ContextCompat
  * answering a call asks for RECORD_AUDIO, and turning the camera on (or a video call) for CAMERA — never at launch.
  */
 internal object CallPermissions {
+    /** The package manager's answer: what [check] is outside tests. */
+    val system: (Context, String) -> Boolean = { context, permission ->
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+    }
+
+    /**
+     * The one permission check every call path reads. Only instrumented tests replace it (MSGR-8.7-ANDROID): a runtime
+     * grant cannot be revoked in-process — revoking kills the app — so a test of the "not granted" path needs it.
+     */
+    @Volatile
+    var check: (Context, String) -> Boolean = system
+
     /** True when RECORD_AUDIO is granted: no call starts or is answered without it. */
     fun microphone(context: Context): Boolean = granted(context, Manifest.permission.RECORD_AUDIO)
 
@@ -25,8 +40,36 @@ internal object CallPermissions {
         Manifest.permission.CAMERA.takeIf { video && !camera(context) },
     )
 
-    private fun granted(
+    /** True when [permission] is granted, by [check]. */
+    fun granted(
         context: Context,
         permission: String,
-    ): Boolean = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+    ): Boolean = check(context, permission)
+}
+
+/**
+ * The system's RequestMultiplePermissions, except that its "already granted" shortcut reads [CallPermissions] — the
+ * check the call screen made before asking — so the shortcut and that check can never disagree.
+ */
+internal class RequestCallPermissions : ActivityResultContract<Array<String>, Map<String, Boolean>>() {
+    private val system = ActivityResultContracts.RequestMultiplePermissions()
+
+    override fun createIntent(
+        context: Context,
+        input: Array<String>,
+    ): Intent = system.createIntent(context, input)
+
+    override fun parseResult(
+        resultCode: Int,
+        intent: Intent?,
+    ): Map<String, Boolean> = system.parseResult(resultCode, intent)
+
+    override fun getSynchronousResult(
+        context: Context,
+        input: Array<String>,
+    ): SynchronousResult<Map<String, Boolean>>? = if (input.all { CallPermissions.granted(context, it) }) {
+        SynchronousResult(input.associateWith { true })
+    } else {
+        null
+    }
 }

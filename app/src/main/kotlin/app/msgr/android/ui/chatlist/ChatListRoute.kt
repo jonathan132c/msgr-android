@@ -2,6 +2,7 @@ package app.msgr.android.ui.chatlist
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +22,7 @@ import app.msgr.core.chatlist.ConversationRow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -34,12 +36,15 @@ import kotlinx.coroutines.withContext
 fun ChatListRoute(
     onOpenConversation: (String) -> Unit,
     onOpenRequests: () -> Unit,
+    onEditFolders: () -> Unit = {},
     clock: () -> Long = System::currentTimeMillis,
 ) {
     val context = LocalContext.current.applicationContext
     val dao = rememberConversationDao()
     val rows by remember(dao) { dao?.conversations ?: emptyFlow() }.collectAsState(initial = null)
     val folders by remember(dao) { dao?.folders ?: emptyFlow() }.collectAsState(initial = null)
+    // MSGR-2.14-ANDROID: contacts' picture versions; each composed row decodes its own peer's, again only on a change.
+    val avatarVersions = rememberAvatarVersions()
     val settings = rememberSettingsStore()
     // Only the user's in-session choice is saved; until they pick one, the stored chip (once loaded) applies.
     var filterKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -60,10 +65,28 @@ fun ChatListRoute(
         // load() hands back the open store at once; if it is still opening, this waits rather than drop the write.
         scope.launch { openSettings(context)?.setSelectedFolderChip(it.key) }
     }
+    // A chosen chip whose folder was deleted (or renamed) on the Chat folders screen (MSGR-3.14-ANDROID) is dropped,
+    // so the stored chip — which that screen already moved to All (or the new name) — applies, and an undo that brings
+    // the folder back does not silently re-select a chip the settings no longer hold.
+    val chosenFolderGone =
+        ChatFilter.fromKey(filterKey).let { it is ChatFilter.Folder && folders != null && it.name !in folderNames }
+    LaunchedEffect(chosenFolderGone) { if (chosenFolderGone) filterKey = null }
     val openRequests = onOpenRequests
+    val editFolders = onEditFolders
+    val menu = rememberFolderMenuController(dao, onEditFolders)
+    // The folder counts feed only an open menu's header, so the GROUP BY query runs on msgr.db's single writer only
+    // while a menu is open; closing it stops the collection and forgets the counts (null = not read yet), so the next
+    // menu shows no count until this opening's first read arrives — never "0 chats" nor a count from an earlier one.
+    val menuOpen = menu.menuFor != null
+    val counts by remember(dao, menuOpen) {
+        val source = dao?.folderCounts
+        if (menuOpen && source != null) source else flowOf(null)
+    }.collectAsState(initial = null)
     val actions =
         object : ChatListActions {
             override val row: ChatRowActions = DaoRowActions(dao, scope, onOpenConversation)
+
+            override val folderMenu: FolderMenuActions = menu
 
             override fun onQueryChange(query: String) = setQuery(query)
 
@@ -71,18 +94,29 @@ fun ChatListRoute(
 
             override fun onOpenRequests() = openRequests()
 
-            // Camera capture, the overflow menu and folder creation are later tickets; the buttons exist now so
-            // the header matches the canvas and has its accessible names.
+            // Camera capture and the overflow menu are later tickets; the buttons exist now so the header matches the
+            // canvas and has its accessible names.
             override fun onCamera() = Unit
 
             override fun onMoreOptions() = Unit
 
-            override fun onNewFolder() = Unit
+            override fun onEditFolders() = editFolders()
         }
     ChatListScreen(
-        ui = ChatListUi(rows = rows, folders = folderNames, filter = selected, query = query),
+        ui =
+        ChatListUi(
+            rows = rows,
+            folders = folderNames,
+            filter = selected,
+            query = query,
+            folderCounts = counts,
+            folderMenu = menu.menuFor,
+            confirmDelete = menu.confirming,
+            undoName = menu.pending?.deleted?.name,
+        ),
         actions = actions,
         formatter = formatter,
+        photo = { peer -> rememberContactAvatar(peer, avatarVersions[peer]) },
     )
 }
 
@@ -160,7 +194,7 @@ private fun rememberSettingsStore(): MsgrSettingsStore? {
     return settings
 }
 
-private suspend fun openSettings(context: Context): MsgrSettingsStore? = try {
+internal suspend fun openSettings(context: Context): MsgrSettingsStore? = try {
     MsgrSettingsStore.load(context)
 } catch (e: CancellationException) {
     throw e

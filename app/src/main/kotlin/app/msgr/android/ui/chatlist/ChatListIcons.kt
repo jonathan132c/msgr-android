@@ -41,8 +41,38 @@ internal object ChatListIcons {
     val search: ImageVector =
         stroke("search", MsgrDimens.searchIconSize, STROKE, circle(cx = 11f, cy = 11f, r = 6.5f), "M16 16l4.5 4.5")
 
-    /** The dashed "New folder" chip's plus. */
-    val plus: ImageVector = stroke("plus", MsgrDimens.newFolderGlyphSize, STROKE, "M12 5v14M5 12h14")
+    /** The dashed "Edit folders" chip's pencil (MSGR-3.14-ANDROID; the Folders artboard's edit glyph). */
+    val editFolders: ImageVector = stroke("edit-folders", MsgrDimens.newFolderGlyphSize, STROKE, PENCIL)
+
+    // Chat folders screen (MSGR-3.14-ANDROID, Folders artboard).
+
+    /** "Back to chats". */
+    val back: ImageVector = stroke("back", MsgrDimens.backGlyphSize, STROKE, "M15 5l-7 7 7 7")
+
+    /** A folder row's "Edit <name>" pencil. */
+    val edit: ImageVector = stroke("edit", MsgrDimens.folderGlyphSize, STROKE, PENCIL)
+
+    /** A folder row's "Delete <name>" bin. */
+    val trash: ImageVector =
+        stroke("trash", MsgrDimens.folderGlyphSize, STROKE, "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")
+
+    /** The reorder handle's three dot rows (y centres in the 24-unit viewport); declared before [reorder] reads it. */
+    private val REORDER_ROWS = listOf(6f, 12f, 18f)
+
+    /** A folder row's reorder handle: six filled dots. */
+    val reorder: ImageVector =
+        ImageVector
+            .Builder("reorder", MsgrDimens.folderGlyphSize, MsgrDimens.folderGlyphSize, UNITS, UNITS)
+            .apply {
+                val dots =
+                    REORDER_ROWS.flatMap { y ->
+                        listOf(circle(cx = 9f, cy = y, r = DOT_R), circle(cx = 15f, cy = y, r = DOT_R))
+                    }
+                dots.forEach { dot -> addPath(pathData = addPathNodes(dot), fill = SolidColor(Color.Black)) }
+            }.build()
+
+    /** "Create folder"'s plus (2-unit stroke). */
+    val plus: ImageVector = stroke("plus", MsgrDimens.folderGlyphSize, FAB_STROKE, "M12 5v14M5 12h14")
 
     /** Message-request banner: a person. */
     val person: ImageVector =
@@ -62,12 +92,14 @@ internal object ChatListIcons {
         stroke("note", MsgrDimens.avatarGlyphSize, STROKE, "M6 3h9l4 4v14H6V3z", "M9 11h7M9 15h5")
 
     /** The "New message" FAB: a pen (2-unit stroke). */
-    val pen: ImageVector = stroke("pen", MsgrDimens.fabGlyphSize, FAB_STROKE, "M4 20l1-4L16 5l3 3L8 19l-4 1z")
+    val pen: ImageVector = stroke("pen", MsgrDimens.fabGlyphSize, FAB_STROKE, PENCIL)
 
+    private const val PENCIL = "M4 20l1-4L16 5l3 3L8 19l-4 1z"
     private const val UNITS = 24f
     private const val STROKE = 1.8f
     private const val FAB_STROKE = 2f
     private const val DOT_RADIUS = 1.8f
+    private const val DOT_R = 1.6f
 
     private fun stroke(
         name: String,

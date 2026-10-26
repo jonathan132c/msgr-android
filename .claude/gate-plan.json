@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "phases": [
+    {
+      "name": "check",
+      "kind": "check",
+      "argv": [
+        "./gradlew",
+        "build",
+        "check",
+        "--console=plain"
+      ],
+      "cwd": "."
+    },
+    {
+      "name": "detekt-fixture",
+      "kind": "check",
+      "argv": [
+        "bash",
+        "scripts/gate/detekt-fixture.sh"
+      ],
+      "cwd": "."
+    },
+    {
+      "name": "instrumented",
+      "kind": "test",
+      "argv": [
+        "python3",
+        "scripts/ci/ui-tests.py",
+        "--mode",
+        "focused",
+        "--receipt",
+        "build/ui-selection.json",
+        "--",
+        "./gradlew",
+        "mediumPhoneApi35DebugAndroidTest",
+        "--console=plain"
+      ],
+      "cwd": "."
+    }
+  ]
+}

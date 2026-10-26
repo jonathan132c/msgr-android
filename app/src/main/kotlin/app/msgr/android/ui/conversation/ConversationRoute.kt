@@ -25,6 +25,7 @@ import app.msgr.android.messaging.Messaging
 import app.msgr.android.messaging.MessagingRuntime
 import app.msgr.android.ui.chatlist.rememberConversationDao
 import app.msgr.android.ui.registration.SecureWindow
+import app.msgr.core.calls.CallPolicy
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
@@ -123,6 +124,8 @@ fun ConversationRoute(
         }
     }
     val safetyNumberChanged = gate.changed
+    // MSGR-2.14-ANDROID: the header's picture; opening the conversation refetches a due profile.
+    val peerAvatar = rememberPeerAvatar(runtime, peerAci)
     val attachments = rememberAttachmentController({ runtime }, { conversation })
     // MSGR-6.2-ANDROID: a group conversation's composer mode and "@" candidates, named by contact titles.
     val names = rememberContactTitles()
@@ -335,7 +338,9 @@ fun ConversationRoute(
             menu = messageActions.menu,
             scrollTo = messageActions.scrollTo,
             notice = messageActions.notice,
-            callsEnabled = callsEnabled(conversation, safetyNumberChanged),
+            // MSGR-8.7-ANDROID: the one call policy, shared with the Calls tab's callback buttons.
+            callsEnabled = CallPolicy.canCall(conversation, safetyNumberChanged),
+            peerAvatar = peerAvatar,
         ),
         composer =
         composer.copy(
@@ -397,15 +402,6 @@ private fun uiState(
     messages = messages,
     peerTyping = peerTyping,
 )
-
-/**
- * Whether the header may start a call (MSGR-8.2-ANDROID): a loaded 1:1 conversation that is neither a request nor
- * blocked, and whose peer's changed safety number is not waiting to be accepted.
- */
-private fun callsEnabled(
-    conversation: ConversationRow?,
-    safetyNumberChanged: Boolean,
-): Boolean = conversation?.peerAci != null && !conversation.request && !conversation.blocked && !safetyNumberChanged
 
 /** Request, blocked or neither (MSGR-5.6-ANDROID), from the conversation row and whether the user just reported. */
 private fun requestState(

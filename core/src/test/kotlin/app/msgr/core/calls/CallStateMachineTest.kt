@@ -93,7 +93,10 @@ class CallStateMachineTest {
         assertEquals(CallState.Ended, state(), "state after the remote hangup")
         val answered = sent.map { it.second }
         assertTrue(sentOf(CallMessageType.Hangup).isEmpty(), "a remote hangup was answered with $answered")
-        assertEquals(CallRecord(CallOutcome.Ended, video = false, durationMs = 65_000), machine.snapshot.value.record())
+        assertEquals(
+            CallRecord(CallOutcome.Ended, video = false, durationMs = 65_000, callId = CALL_ID),
+            machine.snapshot.value.record(),
+        )
     }
 
     @Test
@@ -146,18 +149,90 @@ class CallStateMachineTest {
         assertTrue(machine.tick(), "the incoming call did not ring out")
         assertEquals(CallState.Ended, state(), "state after ringing out")
         assertTrue(sent.isEmpty(), "ringing out sent ${sent.map { it.second }}")
-        assertEquals(CallRecord(CallOutcome.Missed, video = false), machine.snapshot.value.record(), "the record")
+        assertEquals(
+            CallRecord(CallOutcome.Missed, video = false, callId = CALL_ID),
+            machine.snapshot.value.record(),
+            "the record",
+        )
     }
 
+    /** MSGR-8.7-ANDROID: a declined call is its own history outcome (before it, the record said Missed). */
     @Test
-    fun `decline sends one hangup with reason declined and records a missed call`() {
+    fun `decline sends one hangup with reason declined and records a declined call`() {
         machine.onSignal(PEER, offer())
 
         assertTrue(machine.decline(), "decline() refused while ringing")
 
         assertEquals(CallEndReason.Declined, sentOf(CallMessageType.Hangup).single().second.reason, "hangup reason")
         assertEquals(TransitionReason.Declined, machine.snapshot.value.endReason, "end reason")
-        assertEquals(CallOutcome.Missed, machine.snapshot.value.record()?.outcome, "a declined call's record")
+        assertEquals(
+            CallRecord(CallOutcome.Declined, video = false, callId = CALL_ID),
+            machine.snapshot.value.record(),
+            "a declined call's record",
+        )
+    }
+
+    /**
+     * MSGR-8.7-ANDROID: an outgoing call that never connected — rang out, or cancelled by this side — is unanswered,
+     * with no duration (before it, the record was an ended call of 0:00), and keeps its callId.
+     */
+    @Test
+    fun `an outgoing call that never connected records an unanswered call with its callId`() {
+        machine.startOutgoing(PEER, CALL_ID, OFFER_SDP, video = true)
+        now += CallStateMachine.RING_TIMEOUT_MS
+        machine.tick()
+
+        assertEquals(
+            CallRecord(CallOutcome.Unanswered, video = true, callId = CALL_ID),
+            machine.snapshot.value.record(),
+            "a rung-out outgoing call's record",
+        )
+
+        machine.startOutgoing(PEER, "cancelled", OFFER_SDP, video = false)
+        now += 2_000
+        machine.hangup()
+        assertEquals(
+            CallRecord(CallOutcome.Unanswered, video = false, callId = "cancelled"),
+            machine.snapshot.value.record(),
+            "a cancelled outgoing call's record",
+        )
+    }
+
+    /**
+     * MSGR-8.7-ANDROID: the return-to-call banner follows inProgress. Ringing (either way) and connected show it; the
+     * ring timeout running out hides it — a timer expiry, with no user action.
+     */
+    @Test
+    fun `return to call is offered while ringing and connected and ends when the ring times out`() {
+        machine.startOutgoing(PEER, CALL_ID, OFFER_SDP, video = false)
+        assertTrue(machine.snapshot.value.inProgress, "outgoing ringing: ${machine.snapshot.value.state}")
+        now += CallStateMachine.RING_TIMEOUT_MS - 1
+        machine.tick()
+        assertTrue(machine.snapshot.value.inProgress, "just before the timeout: ${machine.snapshot.value.state}")
+
+        now += 1
+        assertTrue(machine.tick(), "the ring did not time out")
+        assertFalse(machine.snapshot.value.inProgress, "after the timeout: ${machine.snapshot.value.state}")
+
+        machine.onSignal(PEER, offer(callId = "incoming"))
+        assertTrue(machine.snapshot.value.inProgress, "incoming ringing: ${machine.snapshot.value.state}")
+        machine.answer(ANSWER_SDP)
+        assertTrue(machine.snapshot.value.inProgress, "connected: ${machine.snapshot.value.state}")
+    }
+
+    /** MSGR-8.7-ANDROID: an explicit end — this side's Leave or the peer's hangup — hides the banner at once. */
+    @Test
+    fun `return to call ends with an explicit hangup on either side`() {
+        machine.onSignal(PEER, offer())
+        machine.answer(ANSWER_SDP)
+        assertTrue(machine.hangup(), "hangup() refused")
+        assertFalse(machine.snapshot.value.inProgress, "after this side's hangup: ${machine.snapshot.value.state}")
+
+        machine.startOutgoing(PEER, "second", OFFER_SDP, video = false)
+        machine.onSignal(PEER, Content.Call("second", CallMessageType.Answer, sdp = ANSWER_SDP))
+        machine.onSignal(PEER, Content.Call("second", CallMessageType.Hangup, reason = CallEndReason.Normal))
+        assertFalse(machine.snapshot.value.inProgress, "after the peer's hangup: ${machine.snapshot.value.state}")
+        assertEquals(0L, now - T0, "no time passed: the end was explicit, not a timeout")
     }
 
     @Test

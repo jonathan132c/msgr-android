@@ -323,10 +323,39 @@ Expected observation:
 - At step 1 the screen shows the explanation and an **Allow access** button; the app keeps working.
 - At step 2 **no contacts prompt appears** at launch, on the message or in the background.
 - At step 3 the prompt appears exactly once; after allowing, A's number is listed as a match.
-- At step 5 B's chat list shows A as **"Ada Test"** with the avatar initials "AT" once A's first reply (which carries
-  A's profile key) arrives; before that B shows A's username or number, never the name.
+- At step 5 B's chat list shows A as **"Ada Test"** with A's photo in the avatar tile (MSGR-2.14-ANDROID; the
+  initials "AT" until the photo has been fetched) once A's first reply (which carries A's profile key) arrives;
+  before that B shows A's username or number, never the name.
 - At step 6 A's Privacy row reads Nobody (only after the server accepted it; offline, a notice says it failed and the
   row is unchanged), and B's new run **no longer lists A**.
+
+Record: date, both device models + Android versions, app commit, and the msgr-server commit in the PR or release notes.
+
+## MSGR-2.14-ANDROID — profile pictures between two phones, and a changed picture
+
+Why manual: the instrumented `ProfilePictureFlowTest` drives both clients against a local TLS relay. It does not use
+the real msgr-server or its object store (signed S3 URLs), and the photo picker cannot be driven there.
+
+Preconditions:
+
+- Two **real devices** A and B with debug builds, registered against the same msgr-server. A and B have exchanged a
+  message both ways, so each holds the other's profile key.
+
+Actions:
+
+1. On A, open **Settings** → **Profile**, pick a photo, tap **Save**.
+2. On B, open the conversation with A, go back to the chat list, then open the conversation again.
+3. On A, pick a **different** photo and **Save**. Wait more than one hour (the refresh window).
+4. On B, open the conversation with A, then go back to the chat list.
+5. On A, tap **Remove photo** and **Save**. Wait more than one hour. On B, open the conversation with A.
+
+Expected observation:
+
+- At step 2 B shows A's photo in the conversation header and in A's chat-list row. It never shows a broken image or an
+  error.
+- At step 4 the header, and then the chat-list row, show A's NEW photo. A second open inside the hour shows the photo
+  B already had, which is expected.
+- At step 5 B shows A's initials again, with no error.
 
 Record: date, both device models + Android versions, app commit, and the msgr-server commit in the PR or release notes.
 
@@ -553,3 +582,105 @@ Expected observation:
   download for the thumbnail), and `adb logcat --pid=…` on either phone carries no url, title or description.
 
 Record: date, both device models + Android versions, app commit, the page used, and the server commit.
+
+## MSGR-8.7-ANDROID — call history and return to call across a real process restart
+
+Protects: the Calls tab is read from msgr.db's call rows, so history survives the process dying; one call leaves one
+row however its end arrives; and the return-to-call banner brings the user back to the SAME ringing or connected call.
+The instrumented tests (CallHistoryLifecycleTest, ReturnToCallBannerTest) reopen msgr.db and recreate the activity in
+one process; only a real device can kill the process for real or carry a connected call.
+
+Preconditions: two phones (A and B) with debug builds registered against the same server (with coturn), a chat
+between them, microphone permission granted on both.
+
+Actions:
+
+1. From A's chat with B tap **Voice call**; on B tap **Answer**. Talk for at least 20 s.
+2. On A tap **Minimize call** (or press Home, then reopen msgr): A shows the chat shell with the green
+   "Call with <B> · Tap to return" banner on top. Switch A between Chats, Calls and Settings.
+3. On A tap the banner.
+4. On B tap **Leave**.
+5. On A open the Calls tab. Then kill A's process (`adb shell am force-stop app.msgr.android`) and reopen msgr on A.
+6. On A tap the Calls-tab row's video callback button; on B tap **Decline**.
+
+Expected observation:
+
+- Step 2: the banner is on every tab; the call keeps running (B still hears A).
+- Step 3: A returns to the same call screen with its running duration; B sees no new incoming call.
+- Step 4: A's banner and call screen go away.
+- Step 5: before and after the kill, A's Calls tab shows exactly one "Outgoing voice call" row for B with its
+  duration, newest first, and B's shows "Incoming voice call" with the same duration.
+- Step 6: B rings with a video call; after Decline, B's Calls tab has a "Declined video call" row and A's an
+  "Unanswered video call" row, each once.
+- Throughout, `adb logcat --pid=…` on either phone carries no SDP, candidate, TURN credential or contact name.
+
+Record: date, both device models + Android versions, app commit, and the server commit.
+
+## MSGR-3.14-ANDROID — Chat folders: delete, undo on the real clock, and no network
+
+Protects: deleting a folder from the Chat folders screen keeps its chats, the 5 s undo works on the wall clock (the
+instrumented `ChatFoldersScreenTest` pins the clock, so this is the one run on real time), a deleted selected chip
+falls back to All across a real process restart, and the whole flow makes no network request.
+`FolderRepositoryTest` pins the window's boundaries on the JVM; this step watches the device.
+
+Preconditions: a registered debug build with Work and Family, at least two chats filed in Work, and the Work chip
+selected on the chat list; `adb` attached.
+
+Actions:
+
+1. Run `adb shell dumpsys netstats detail` (or watch Android Studio's Network Inspector) and note the app's counters.
+2. On the chat list, tap the pencil "Edit folders" at the end of the chip row. Tap the bin next to Work, then
+   **Cancel**.
+3. Tap the bin next to Work again, then **Delete folder**. Within about two seconds, tap **Undo**.
+4. Delete Work again and wait ten seconds without touching anything.
+5. Tap "Back to chats", then force-stop the app (`adb shell am force-stop app.msgr.android`) and open it again.
+6. Repeat step 1.
+
+Expected observation:
+
+- Step 2: the screen shows "Chat folders", All chats and Unread with no buttons, Work and Family each with a handle,
+  pencil and bin; after Cancel, Work is still there with the same "N chats".
+- Step 3: Work disappears and 'Deleted "Work"' with Undo shows; after Undo, Work is back first with the same count.
+- Step 4: the bar disappears by itself about five seconds after the delete, and Work does not come back.
+- Step 5: after the restart the chip row shows All selected and no Work chip; every chat that was in Work is listed
+  under All.
+- Step 6: the app's network counters did not move because of steps 2-5 (background delivery traffic aside, which a
+  device in airplane mode with Wi-Fi off removes from the comparison).
+
+Record: date, device model + Android version, app commit, and the outcome of each expected observation in the PR.
+
+## MSGR-3.15-ANDROID — Folder chip menu: haptic, press scale, TalkBack action, real-clock undo
+
+Protects: the claims of the folder chip menu that an emulator cannot measure. The instrumented
+`ChatListFolderMenuTest` proves the menu, the delete/undo flow and the "Folder options" custom action over msgr.db on
+a pinned clock, and `FolderChipHapticTest` proves one LongPress request through a recording `LocalHapticFeedback`; the
+physical buzz, the visible 0.94 scale-down (a `graphicsLayer` scale moves no semantics bounds), what TalkBack says and
+the undo window on the wall clock are watched here.
+
+Preconditions: a registered debug build on a real phone with touch feedback on (Settings → Sound & vibration), with
+Work and Family, at least two chats filed in Work, and All selected on the chat list.
+
+Actions:
+
+1. Press and hold the Work chip.
+2. Tap the dimmed list below the menu. Then hold Work again and use the system Back gesture.
+3. Press and hold the All chip, then the Unread chip.
+4. Hold Work, tap **Delete folder**, then **Delete folder** on the sheet. Within about two seconds tap **Undo**.
+5. Delete Work the same way again and wait ten seconds without touching anything.
+6. Turn TalkBack on, focus the Family chip, open TalkBack's actions menu and choose **Folder options**.
+
+Expected observation:
+
+- Step 1: while the finger is down the chip shrinks slightly (to about 94 %), the phone gives one short tick when the
+  menu opens, and Work keeps its unselected look with a soft accent ring; the card under it reads "Work", "N chats",
+  Edit folder, Reorder folders and a red Delete folder. All stays selected.
+- Step 2: each time only the menu closes; the list, the selection and the folders are unchanged.
+- Step 3: no menu, no tick and no change of selection: All stays selected when the finger lifts off Unread.
+- Step 4: Work leaves the chip row and 'Deleted "Work". Chats kept in All.' shows above the New message button;
+  after Undo, Work is back between All and Family with the same count.
+- Step 5: the bar disappears by itself about five seconds after the delete, and Work does not come back; its chats
+  are listed under All.
+- Step 6: TalkBack lists "Folder options" among Family's actions, and choosing it opens the same menu for Family. On
+  All or Unread the action is not offered.
+
+Record: date, device model + Android version, app commit, and the outcome of each expected observation in the PR.

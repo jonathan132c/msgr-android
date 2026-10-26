@@ -81,20 +81,30 @@ data class CallSnapshot(
     /** Why it ended, or null while it lasts. */
     val endReason: TransitionReason? = null,
 ) {
-    /** True while a call is ringing or connected: every new offer gets busy. */
+    /**
+     * True while a call is ringing or connected: every new offer gets busy, and the shell offers "return to call"
+     * (MSGR-8.7-ANDROID). A ring timeout, a hangup on either side, a decline or a failure ends it.
+     */
     val inProgress: Boolean
         get() = state == CallState.OutgoingRinging || state == CallState.IncomingRinging || state == CallState.Connected
 
     /**
-     * The system row an ended call leaves (MSGR-8.2-ANDROID): an incoming call that never connected is missed;
-     * anything else ended, lasting from connect to end (0 when it never connected). Null while the call lasts.
+     * The system row and Calls-tab record an ended call leaves (MSGR-8.2-ANDROID, MSGR-8.7-ANDROID), keyed by
+     * [callId]: a call that connected ended, lasting from connect to end; one that never did is unanswered when this
+     * device placed it, declined when the user declined it here, and missed otherwise. Null while the call lasts.
      */
     fun record(): CallRecord? {
         if (state != CallState.Ended) return null
         val connected = connectedAt
         val duration = if (connected != null) (endedAt ?: connected) - connected else 0L
-        val outcome = if (!outgoing && connected == null) CallOutcome.Missed else CallOutcome.Ended
-        return CallRecord(outcome, video, duration.coerceAtLeast(0L))
+        val outcome =
+            when {
+                connected != null -> CallOutcome.Ended
+                outgoing -> CallOutcome.Unanswered
+                endReason == TransitionReason.Declined -> CallOutcome.Declined
+                else -> CallOutcome.Missed
+            }
+        return CallRecord(outcome, video, duration.coerceAtLeast(0L), callId)
     }
 }
 

@@ -41,7 +41,8 @@
     <string name="chat_list_title">Chats</string>
     <string name="chat_list_camera">Camera</string>
     <string name="chat_list_more_options">More options</string>
-    <string name="chat_list_new_folder">New folder</string>
+    <!-- MSGR-3.14-ANDROID: the chip row's pencil, replacing 3.5's "New folder" plus; opens Chat folders. -->
+    <string name="chat_list_edit_folders">Edit folders</string>
     <string name="chat_list_search_placeholder">Search on this device</string>
     <string name="chat_list_chip_all">All</string>
     <string name="chat_list_chip_unread">Unread</string>
@@ -76,6 +77,44 @@
     <!-- New-message username lookup (MSGR-3.9-ANDROID). -->
     <string name="chat_list_new_message_no_user">No one has that username</string>
     <string name="chat_list_new_message_lookup_failed">Could not look up that username. Check your connection and try again.</string>
+
+    <!-- Chat folders (MSGR-3.14-ANDROID), copy as drawn on the Folders artboard; the name sheet is this ticket's own. -->
+    <string name="folders_back">Back to chats</string>
+    <string name="folders_title">Chat folders</string>
+    <!-- MSGR-11.49-ANDROID: the artboard's "Drag to reorder." is dropped; folders cannot be reordered yet. -->
+    <string name="folders_intro">Deleting a folder never deletes the chats in it.</string>
+    <string name="folders_all_chats">All chats</string>
+    <string name="folders_all_chats_rule">Always first, can\'t be removed</string>
+    <string name="folders_unread">Unread</string>
+    <string name="folders_unread_rule">Built-in filter, can\'t be removed</string>
+    <plurals name="folders_chat_count">
+        <item quantity="one">%d chat</item>
+        <item quantity="other">%d chats</item>
+    </plurals>
+    <string name="folders_edit">Edit %1$s</string>
+    <string name="folders_delete">Delete %1$s</string>
+    <string name="folders_create">Create folder</string>
+    <string name="folders_delete_title">Delete \"%1$s\"?</string>
+    <string name="folders_delete_body">The folder is removed. Its chats stay in All chats.</string>
+    <string name="folders_delete_confirm">Delete folder</string>
+    <string name="folders_cancel">Cancel</string>
+    <string name="folders_deleted">Deleted \"%1$s\"</string>
+    <string name="folders_undo">Undo</string>
+    <string name="folders_rename_title">Rename folder</string>
+    <string name="folders_name_label">Folder name</string>
+    <string name="folders_save">Save</string>
+    <string name="folders_name_blank">Enter a name for the folder</string>
+    <string name="folders_name_taken">A folder with that name already exists</string>
+
+    <!-- Folder options menu (MSGR-3.15-ANDROID), copy as drawn on the FolderMenu artboard. A long press on a user folder
+         chip (or TalkBack's "Folder options" action) opens it; the delete sheet is 3.14's, unchanged. -->
+    <string name="chat_list_folder_options">Folder options</string>
+    <string name="chat_list_folder_menu_title">%1$s folder options</string>
+    <string name="chat_list_close_folder_options">Close folder options</string>
+    <string name="chat_list_edit_folder">Edit folder</string>
+    <string name="chat_list_reorder_folders">Reorder folders</string>
+    <string name="chat_list_delete_folder">Delete folder</string>
+    <string name="chat_list_folder_deleted">Deleted \"%1$s\". Chats kept in All.</string>
 
     <!-- Conversation (MSGR-3.6-ANDROID), copy as drawn on the Conversation artboard. The %s arguments are a timer
          label ("1 week"), a first name, or pinned text; no string here carries a message body on its own. -->
@@ -563,4 +602,16 @@
          never a conversation, a contact, a count or a size. -->
     <string name="notification_channel_backups">Backups</string>
     <string name="notification_backing_up">Backing up your chats</string>
+    <!-- The Calls tab (MSGR-8.7-ANDROID): call history from msgr.db's call rows, a callback per row, and the shell's
+         return-to-call banner while a call rings or lasts. The row's own wording ("Missed voice call") is :core's. -->
+    <string name="calls_empty">No calls yet</string>
+    <string name="calls_empty_hint">Calls you make or get from a chat show up here.</string>
+    <string name="calls_call_back_voice">Voice call %1$s</string>
+    <string name="calls_call_back_video">Video call %1$s</string>
+    <string name="calls_outgoing">Outgoing</string>
+    <string name="calls_incoming">Incoming</string>
+    <string name="calls_return_ringing">Calling %1$s · Tap to return</string>
+    <string name="calls_return_incoming">%1$s is calling · Tap to return</string>
+    <string name="calls_return_connected">Call with %1$s · Tap to return</string>
+    <string name="calls_return_label">Return to call</string>
 </resources>

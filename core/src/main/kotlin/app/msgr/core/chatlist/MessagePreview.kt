@@ -31,7 +31,8 @@ data class MessagePreviewLine(
  * - text → its body; an unreadable document → "Unsupported message";
  * - a text that mentions this account (MSGR-6.2-ANDROID) → "@you: " before the body, and `mention: true` in the meta,
  *   which the chat list draws as the "@" badge;
- * - a call row (MSGR-8.2-ANDROID) → [PreviewKind.MissedCall] or [PreviewKind.EndedCall] ("Voice call · 1:05").
+ * - a call row (MSGR-8.2-ANDROID) → [PreviewKind.MissedCall] or [PreviewKind.EndedCall] ("Voice call · 1:05"), or
+ *   (MSGR-8.7-ANDROID) the text "Declined voice call" / "Unanswered voice call".
  *
  * A timer change and a safety-number change notice (MSGR-2.6-ANDROID) have no preview (null): neither ever
  * replaces the last message's line.
@@ -73,10 +74,15 @@ object MessagePreview {
 
     /**
      * A call row (MSGR-8.2-ANDROID): missed → [PreviewKind.MissedCall], ended → [PreviewKind.EndedCall] with its
-     * `durationMs`; `video: true` only for a video call. An unreadable body reads as an ended voice call of 0:00.
+     * `durationMs`; `video: true` only for a video call. Declined and unanswered (MSGR-8.7-ANDROID) → their summary
+     * as plain text ("Declined voice call"), which every build renders as it is. An unreadable body reads as an ended
+     * voice call of 0:00.
      */
     private fun call(row: MessageRow): MessagePreviewLine {
         val record = CallRecord.fromBody(row.body) ?: CallRecord(CallOutcome.Ended, video = false)
+        if (record.outcome == CallOutcome.Declined || record.outcome == CallOutcome.Unanswered) {
+            return MessagePreviewLine(PreviewKind.Text, record.summary())
+        }
         val missed = record.outcome == CallOutcome.Missed
         val meta =
             buildJsonObject {

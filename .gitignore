@@ -14,3 +14,5 @@ __pycache__/
 
 # Ephemeral Google credentials created by the GitHub OIDC authentication action.
 gha-creds-*.json
+# UI producer receipts and local plan inspection.
+.build/

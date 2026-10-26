@@ -2,8 +2,8 @@ package app.msgr.android.ui.conversation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import app.msgr.android.messaging.MessagingRuntime
@@ -22,7 +22,9 @@ import kotlinx.coroutines.withContext
  *
  * Starts from the decoded-avatar cache (MSGR-11.52-ANDROID), like the chat-list row's rememberContactAvatar: a peer
  * whose picture is already decoded shows it from the first frame — even before the runtime is up — instead of
- * flashing initials until the versions flow emits, which then reconciles it to the current version (or to none).
+ * flashing initials until the versions flow emits, which then reconciles it to the current version (or to none). The
+ * seed is keyed on [peerAci], not read once: ConversationRoute's peer arrives from a flow that starts at null, so a
+ * once-only initial value (produceState's) would keep that first null and the cache would never be consulted.
  */
 @Composable
 internal fun rememberPeerAvatar(
@@ -36,13 +38,13 @@ internal fun rememberPeerAvatar(
         val peer = peerAci ?: return@LaunchedEffect
         withContext(io) { ready.profiles.refreshIfStale(peer) }
     }
-    val seed = peerAci?.let { AvatarBitmaps.cache.peekLatest(it) }
-    val avatar by produceState(initialValue = seed, runtime, peerAci) {
-        val dao = runtime?.db?.profiles ?: return@produceState
-        val peer = peerAci ?: return@produceState
+    val avatar = remember(peerAci) { mutableStateOf(peerAci?.let { AvatarBitmaps.cache.peekLatest(it) }) }
+    LaunchedEffect(runtime, peerAci) {
+        val dao = runtime?.db?.profiles ?: return@LaunchedEffect
+        val peer = peerAci ?: return@LaunchedEffect
         dao.avatarVersions.map { it[peer] }.distinctUntilChanged().collect { version ->
-            value = version?.let { AvatarBitmaps.load(context, peer, it, io) }
+            avatar.value = version?.let { AvatarBitmaps.load(context, peer, it, io) }
         }
     }
-    return avatar
+    return avatar.value
 }

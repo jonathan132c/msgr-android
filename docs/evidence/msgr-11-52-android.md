@@ -69,3 +69,42 @@ pre-fix signal is a compile failure by construction, not an assertion red, and i
   Result: `BUILD SUCCESSFUL`, exit 0, with `allWarningsAsErrors` on (only :app changed; :core is untouched).
 
 The full gate, `./gradlew build check`, is the lane's Gate step and was not run here.
+
+## Repair round 1 (PR review)
+
+| Item | Cause | Change |
+| --- | --- | --- |
+| [important] the header's cache seed was never used in production | `produceState(initialValue = seed, runtime, peerAci)` stores `initialValue` once; ConversationRoute's `peerAci` comes from `collectAsState(initial = null)`, so the first composition remembered null and the later non-null seed was ignored | `rememberPeerAvatar` holds the picture in `remember(peerAci) { mutableStateOf(peekLatest) }`, so a peer that arrives later is seeded from the cache; the versions-flow collector is a `LaunchedEffect(runtime, peerAci)` writing that state |
+| [nit] a 16 MiB budget of 512 px tiles holds only 16 accounts | `AvatarImage.decode` decoded contacts' avatars at `MAX_EDGE` (1 MiB a tile) | new `AvatarImage.DISPLAY_EDGE = MAX_EDGE / 2` (256 px, above a 48dp tile's 192 px at xxxhdpi) for display decodes; 64 x 256 KiB = the 16 MiB budget. `MAX_EDGE` and `prepare()` (upload) unchanged |
+
+Tests: `PeerAvatarSeedTest.theSeedFollowsAPeerThatArrivesAfterTheFirstComposition` (peer null at the first
+composition, then set — the production shape) and `ContactAvatarsTest.a full capacity of display-size tiles fits the
+default byte budget`.
+
+Pre-fix reds (phase `repair1-prefix-red`, `--resource device`; phase `repair1-nit-prefix-red`, `--resource build`):
+
+- `./gradlew mediumPhoneApi35DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.PeerAvatarSeedTest`:
+  3 tests, 1 failed, `BUILD FAILED`, exit 1 — `java.lang.AssertionError: avatar at the first composition with the
+  peer: [(null, null), (2a1f6c0e-…, null)] expected same:<AndroidImageBitmap@3c5b89d> was not:<null>`.
+- `./gradlew :app:testDebugUnitTest --tests app.msgr.android.profile.ContactAvatarsTest` with the new case decoding at
+  the pre-fix edge (`AvatarImage.MAX_EDGE`): 11 tests, 1 failed, `BUILD FAILED`, exit 1 — `accounts kept of 64 at a
+  512 px edge ==> expected: <64> but was: <16>`.
+
+Post-fix:
+
+- Phase `repair1-postfix-device` (`--resource device`): `./gradlew mediumPhoneApi35DebugAndroidTest
+  -Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.PeerAvatarSeedTest,app.msgr.android.ProfilePictureFlowTest,app.msgr.android.ProfileAvatarScreenTest`:
+  12 tests, 0 failed, `BUILD SUCCESSFUL`, exit 0.
+- Phase `repair1-postfix-jvm` (`--resource build`): `./gradlew :app:compileDebugUnitTestKotlin
+  :app:compileDebugAndroidTestKotlin :app:testDebugUnitTest --tests app.msgr.android.profile.ContactAvatarsTest`:
+  `BUILD SUCCESSFUL`, exit 0 (11 ContactAvatarsTest cases).
+
+ktlint and detekt were not run in this round; they are part of the lane's full gate.
+
+## Repair round 2 (gate)
+
+Round 1's gate failed on detekt, not on the logic. Phase `repair2-style` (`--resource device`):
+`./gradlew :app:ktlintCheck :app:detekt :app:compileDebugUnitTestKotlin :app:compileDebugAndroidTestKotlin --continue`
+→ `BUILD FAILED`, exit 1 — `ContactAvatarsTest.kt:153:1: Line detected, which is longer than the defined maximum line
+length in the code style. [MaxLineLength]` (the round-1 assertion, 123 characters). The assertion's arguments now sit
+one per line with a trailing comma; its message and values are unchanged.

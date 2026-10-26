@@ -1,5 +1,8 @@
 package app.msgr.android
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -39,6 +42,29 @@ class PeerAvatarSeedTest {
         compose.waitForIdle()
 
         assertSame("avatar at the first composition: ${firstFrames.firstOrNull()}", decoded, firstFrames.first())
+    }
+
+    /**
+     * The production shape (MSGR-11.52 review): ConversationRoute's `peerAci` comes from a flow collected with
+     * `initial = null`, so the first composition has no peer and the seed must follow the peer once it arrives.
+     */
+    @Test
+    fun theSeedFollowsAPeerThatArrivesAfterTheFirstComposition() {
+        val decoded = ImageBitmap(EDGE, EDGE)
+        AvatarBitmaps.cache.get(PEER, V1) { decoded }
+        var peer by mutableStateOf<String?>(null)
+        val frames = mutableListOf<Pair<String?, ImageBitmap?>>()
+
+        compose.setContent {
+            val current = peer
+            frames += current to rememberPeerAvatar(runtime = null, peerAci = current)
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { peer = PEER }
+        compose.waitForIdle()
+
+        val firstWithPeer = frames.firstOrNull { it.first == PEER }
+        assertSame("avatar at the first composition with the peer: $frames", decoded, firstWithPeer?.second)
     }
 
     @Test

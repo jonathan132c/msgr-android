@@ -86,8 +86,9 @@ class ContactAvatars<T : Any>(
         const val DEFAULT_CAPACITY = 64
 
         /**
-         * Decoded bytes kept: 16 MiB, i.e. 16 full-size tiles — AvatarImage.MAX_EDGE 512 px squared at 4 bytes per
-         * ARGB_8888 pixel is 1 MiB each — a visible chat list plus the conversation header. Smaller pictures fit more.
+         * Decoded bytes kept: 16 MiB, i.e. [DEFAULT_CAPACITY] display-size tiles — AvatarImage decodes to DISPLAY_EDGE
+         * 256 px, which squared at 4 bytes per ARGB_8888 pixel is 256 KiB each — so the byte bound never undercuts the
+         * count for avatars decoded that way, and only an unbounded producer's larger bitmaps are trimmed by it.
          */
         const val DEFAULT_MAX_BYTES = 16L * 1024 * 1024
         private const val LOAD_FACTOR = 0.75f

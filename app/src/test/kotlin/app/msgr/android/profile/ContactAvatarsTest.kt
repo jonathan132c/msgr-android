@@ -137,12 +137,38 @@ class ContactAvatarsTest {
         assertEquals(0, decodes, "decodes")
     }
 
+    /**
+     * MSGR-11.52 review: the default byte budget must not undercut the default count. Every tile decoded at the
+     * display edge AvatarBitmaps uses, at ARGB_8888 like AvatarBitmaps.cache's sizer, a full capacity of accounts stays
+     * cached, so a chat list of 64 pictured contacts keeps every cache hit.
+     */
+    @Test
+    fun `a full capacity of display-size tiles fits the default byte budget`() {
+        val defaults = ContactAvatars<Tile>(sizeOf = { it.edge.toLong() * it.edge * ARGB_BYTES })
+        val accounts = (0 until ContactAvatars.DEFAULT_CAPACITY).map { "aci-$it" }
+        accounts.forEach { aci -> defaults.get(aci, V1) { Tile(DECODED_EDGE) } }
+
+        val kept = accounts.count { defaults.peek(it, V1) != null }
+
+        assertEquals(
+            ContactAvatars.DEFAULT_CAPACITY,
+            kept,
+            "accounts kept of ${accounts.size} at a $DECODED_EDGE px edge",
+        )
+    }
+
+    private class Tile(
+        val edge: Int,
+    )
+
     private fun bytes(value: String): Long = value.length.toLong()
 
     private fun tile(fill: Char): String = fill.toString().repeat(TILE.toInt())
 
     private companion object {
         const val TILE = 10L
+        const val ARGB_BYTES = 4L
+        const val DECODED_EDGE = AvatarImage.DISPLAY_EDGE
         const val PEER = "2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f"
         const val V1 = 1_700_000_000_000L
         const val V2 = V1 + 3_600_000L

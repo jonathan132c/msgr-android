@@ -71,7 +71,7 @@ import kotlinx.coroutines.launch
  * (MSGR-7.2-ANDROID), a call (MSGR-8.2-ANDROID), and Chat folders (MSGR-3.14-ANDROID: the Folders artboard has no tab
  * bar).
  */
-private val FULL_SCREEN_ROUTES =
+internal val FULL_SCREEN_ROUTES =
     setOf(
         MsgrRoutes.CHAT_FOLDERS,
         MsgrRoutes.CONVERSATION,
@@ -311,6 +311,8 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     SecureWindowWhen(secure = rememberBlockScreenshots())
     var composing by rememberSaveable { mutableStateOf(false) }
+    // MSGR-11.53-ANDROID: the chat list's open folder menu (its dismiss), so it stays modal past the screen's edge.
+    var folderMenuDismiss by remember { mutableStateOf<(() -> Unit)?>(null) }
     Scaffold(
         containerColor = MsgrColors.background,
         contentColor = MsgrColors.text,
@@ -324,18 +326,12 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
         },
         // MSGR-8.7-ANDROID: while a call rings or lasts, every shell screen but the call itself offers a way back.
         topBar = { ReturnToCallBanner(route = backStackEntry?.destination?.route) },
-        bottomBar = {
-            // A conversation is full screen on the artboard: its composer sits where the tab bar would. So is its
-            // safety-number screen.
-            if (backStackEntry?.destination?.route !in FULL_SCREEN_ROUTES) {
-                MsgrTabBar(
-                    currentDestination = backStackEntry?.destination,
-                    onSelect = { tab -> navController.navigateToTab(tab) },
-                )
-            }
-        },
+        bottomBar = { ShellTabBar(navController, backStackEntry?.destination, folderMenuDismiss) },
         floatingActionButton = {
-            if (backStackEntry?.destination?.route == MsgrRoutes.CHATS) NewMessageFab(onClick = { composing = true })
+            // Not composed under an open folder menu: the screen's scrim already dims its place.
+            if (backStackEntry?.destination?.route == MsgrRoutes.CHATS && folderMenuDismiss == null) {
+                NewMessageFab(onClick = { composing = true })
+            }
         },
     ) { innerPadding ->
         NavHost(
@@ -348,6 +344,7 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
                     onOpenConversation = { id -> navController.openConversation(id) },
                     onOpenRequests = { navController.navigate(MsgrRoutes.MESSAGE_REQUESTS) },
                     onEditFolders = { navController.navigate(MsgrRoutes.CHAT_FOLDERS) { launchSingleTop = true } },
+                    onFolderMenuChange = { dismiss -> folderMenuDismiss = dismiss },
                 )
             }
             chatFoldersDestinations(navController)
@@ -372,7 +369,7 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
 }
 
 @Composable
-private fun MsgrTabBar(
+internal fun MsgrTabBar(
     currentDestination: NavDestination?,
     onSelect: (TopLevelTab) -> Unit,
 ) {

@@ -18,6 +18,13 @@ object AvatarImage {
     /** The longest edge an avatar keeps: plenty for a 48dp tile, and far below 1 MiB as JPEG. */
     const val MAX_EDGE = 512
 
+    /**
+     * The longest edge a contact's avatar is decoded to for display (MSGR-11.52-ANDROID review): the tiles draw at
+     * 40-48dp, at most 192 px even at xxxhdpi, so half of [MAX_EDGE] loses nothing on screen — and at 256 KiB of
+     * ARGB_8888 pixels a tile, ContactAvatars' full 64-account capacity fits its 16 MiB budget.
+     */
+    const val DISPLAY_EDGE = MAX_EDGE / 2
+
     private const val QUALITY = 85
 
     /** The avatar JPEG of the image [open] reads (opened twice); throws IOException when it cannot be one. */
@@ -33,9 +40,10 @@ object AvatarImage {
     }
 
     /**
-     * [jpeg] decoded for display, or null when it is not an image. Bounded to [MAX_EDGE] px like [prepare]: a
-     * contact's avatar is exactly the bytes the peer uploaded (only its ciphertext size is capped), so its declared
-     * dimensions are untrusted and a full-resolution decode could exhaust memory (MSGR-2.14-ANDROID review).
+     * [jpeg] decoded for display, or null when it is not an image. Bounded to [DISPLAY_EDGE] px: a contact's avatar
+     * is exactly the bytes the peer uploaded (only its ciphertext size is capped), so its declared dimensions are
+     * untrusted and a full-resolution decode could exhaust memory (MSGR-2.14-ANDROID review); and the display size,
+     * not the upload size, keeps a chat list's worth of decoded tiles inside the cache's byte budget (MSGR-11.52).
      */
-    fun decode(jpeg: ByteArray): Bitmap? = AttachmentBitmaps.decode(MAX_EDGE) { ByteArrayInputStream(jpeg) }
+    fun decode(jpeg: ByteArray): Bitmap? = AttachmentBitmaps.decode(DISPLAY_EDGE) { ByteArrayInputStream(jpeg) }
 }

@@ -51,6 +51,12 @@ object ChatListTags {
     /** The chat list's own undo bar after a delete from the menu. */
     const val FOLDER_UNDO_BAR = "chatlist.folderUndoBar"
 
+    /**
+     * The shell's dim over the tab bar while a folder menu is open (MSGR-11.53-ANDROID): the screen's scrim stops at
+     * the chat list's edge, so the shell carries the modality on past it.
+     */
+    const val SHELL_MENU_SCRIM = "chatlist.folderMenu.shellScrim"
+
     /** A chip in the chip row, by its filter's key (a folder may be named "All"). */
     fun chip(key: String): String = "chatlist.chip.$key"
 }

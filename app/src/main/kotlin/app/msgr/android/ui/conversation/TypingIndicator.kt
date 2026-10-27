@@ -31,10 +31,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.platform.LocalContext
@@ -127,26 +129,40 @@ private fun TypingDot(
     )
 }
 
-/** Paints the text's glyphs with the sweeping muted -> text -> muted gradient at the clock's shimmer offset. */
+/**
+ * Paints the text's glyphs with the sweeping muted -> text -> muted gradient at the clock's shimmer offset. The
+ * brush is built once per layout size (the band's width depends only on the text's width) and each frame only
+ * translates it to the clock's offset, so a frame allocates no new gradient or shader.
+ */
 private fun Modifier.shimmer(clock: State<Float>): Modifier {
     val offscreen = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-    return offscreen.drawWithContent {
-        drawContent()
-        val span = TypingMotion.shimmerSpan(TypingMotion.shimmerFraction(clock.elapsedMs()), size.width)
-        drawRect(
-            brush =
+    return offscreen.drawWithCache {
+        // Band-local: x 0 is the span's start. Both end stops are the base color, and the default clamp tiling
+        // extends that base over the text outside the band, exactly as a gradient placed at the span would.
+        val brush =
             Brush.horizontalGradient(
                 0f to MsgrColors.typingShimmerBase,
                 MsgrDimens.TYPING_SHIMMER_BAND_START to MsgrColors.typingShimmerBase,
                 MsgrDimens.TYPING_SHIMMER_BAND_MID to MsgrColors.typingShimmerHighlight,
                 MsgrDimens.TYPING_SHIMMER_BAND_END to MsgrColors.typingShimmerBase,
                 1f to MsgrColors.typingShimmerBase,
-                startX = span.startX,
-                endX = span.endX,
-            ),
-            // Only where the text already drew: the gradient replaces the glyphs' muted color.
-            blendMode = BlendMode.SrcIn,
-        )
+                startX = 0f,
+                endX = MsgrDimens.TYPING_SHIMMER_SIZE * size.width,
+            )
+        onDrawWithContent {
+            drawContent()
+            // Read in the draw phase only, so a frame redraws this layer without recomposing or relaying out.
+            val span = TypingMotion.shimmerSpan(TypingMotion.shimmerFraction(clock.elapsedMs()), size.width)
+            translate(left = span.startX) {
+                drawRect(
+                    brush = brush,
+                    topLeft = Offset(-span.startX, 0f),
+                    size = size,
+                    // Only where the text already drew: the gradient replaces the glyphs' muted color.
+                    blendMode = BlendMode.SrcIn,
+                )
+            }
+        }
     }
 }
 

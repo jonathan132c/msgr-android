@@ -371,10 +371,12 @@ class ConversationDao internal constructor(
     /**
      * Inserts every restored conversation of [rows] exactly as given (MSGR-9.2-ANDROID: archived id, kind, peer,
      * title, pinned, muted, timer and the importer's preview), with ONE [version] bump. Call on [MsgrDb.dispatcher],
-     * inside MessageDao's restore transaction so the conversations commit with their messages.
+     * inside MessageDao's restore transaction so the conversations commit with their messages. A direct conversation is
+     * archived under its peer aci, never a derived title (MSGR-2.11-ANDROID: that may be an address-book name), so it
+     * takes [titleFor]'s title when this device already knows the contact; ProfileDao retitles it as profiles arrive.
      */
     internal fun importNow(rows: List<ConversationRow>) {
-        rows.forEach { row ->
+        rows.map(::withLocalTitle).forEach { row ->
             if (conversationNow(row.id) != null) {
                 val values = android.content.ContentValues().apply {
                     put("kind", row.kind.sql)
@@ -417,6 +419,12 @@ class ConversationDao internal constructor(
             }
         }
         changed()
+    }
+
+    /** [row] retitled by [titleFor] when it is a direct conversation with a contact this device knows. */
+    private fun withLocalTitle(row: ConversationRow): ConversationRow {
+        val known = row.peerAci?.takeIf { row.kind == ConversationKind.Direct }?.let(titleFor)
+        return if (known != null) row.copy(title = known) else row
     }
 
     // Folders (MSGR-3.14-ANDROID): SqlFolderStore's blocking half, for :core's FolderRepository. Each write is ONE

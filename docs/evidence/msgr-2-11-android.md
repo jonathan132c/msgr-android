@@ -111,7 +111,7 @@ Result: `BUILD SUCCESSFUL`, Gradle exit 0. ktlint, detekt (core + app, debug + r
 | Suite | Passed | What it pins |
 | --- | --- | --- |
 | ContactTitleTest | 7/7 | the chain (AC1), the presence table (AC2), trimming/blanks, flags-only toString |
-| MsgrMigrationsTest | 17/17 | 0014, 1..14 contiguous, nothing older edited |
+| MsgrMigrationsTest | 17/17 | pre-renumber run: 0014, 1..14 contiguous, nothing older edited (re-run after the renumbering in section 7) |
 | ProfileSyncTest | 8/8 | number-only fallback unchanged |
 | ContactDiscoveryTest | 7/7 | discovery request bodies stay hashes only (no name reaches the wire) |
 | DiscoveryClientTest | 4/4 | discovery wire shapes unchanged |
@@ -130,7 +130,107 @@ Artifacts: `core/build/test-results/test/*.xml`, `app/build/test-results/testDeb
 Static check: `rg -in '"unknown"|>unknown<|unknown contact' app/src/main core/src/main` — one hit, a code comment in
 `AttachmentUploader.kt` about an unknown size; no rendered title.
 
-### 3. The gate
+### 3. Review round 1: the address-book name reached the secure-backup archive
 
-The full `./gradlew build check` is the lane's own Gate step and was not run here. The manual MSGR-2.11 step in
+The review found that the "never uploaded" statement above was false once backups are on:
+`ProfileDao.recordDiscoveredNow` / `retitle` write the `ContactTitle` result (possibly the address-book name) into
+`conversations.title`, and `BackupScan.conversationRecord` archived that column (`title = row.title ?: row.peerAci`),
+so the name went into every encrypted daily archive and onto any device restored from it.
+
+Fix (the privacy wording is kept; the code is brought back to it):
+- `:core` `backup/BackupScan.kt`: a **direct** conversation archives `title = peerAci`, never the derived title. Group
+  and Note to Self titles are archived as before. The archive schema is unchanged; docs/content-schema.md now states
+  the rule (its codec vector is unchanged — a reader accepts any string).
+- `:app` `db/ConversationDao.kt` `importNow`: a restored direct conversation takes `titleFor` (ProfileDao's
+  `ContactTitle`) when this device already knows the contact, else the archived aci; ProfileDao retitles it as
+  profiles, usernames or a Find contacts run arrive.
+
+Pre-fix RED (phase `red-proof`), with only the new test added:
+
+```
+./gradlew :core:test --tests app.msgr.core.backup.BackupArchiveTest
+```
+
+`BUILD FAILED`: 7 run, 1 failed — `a direct conversation archives its peer aci as its title, never a device contact
+name, a group its title()` — `AssertionFailedError at BackupArchiveTest.kt:269` (the archive's lines contained the
+contact name).
+
+Post-fix (phases `green-proof`, `compile-check`, `lint-check`): `BackupArchiveTest` (the new case, and the round
+trip now expecting the direct conversation back under its peer aci), `BackupClientTest`, `BackupSchemaVectorsTest`,
+`BackupSnapshotConsistencyTest`, `BackupStreamingTest`, `BackupCancellationTest`, `BackupMemoryBudgetTest`,
+`BackupWriterFairnessTest`, `InMemoryBackupRowStoreContractTest` all pass; `:app:compileDebugUnitTestKotlin`,
+`:app:compileDebugAndroidTestKotlin`, `:core:detekt` and `:app:detekt` clean. The restore-side `titleFor` path is
+instrumented-only (msgr.db) and was not run on a device in this round.
+
+### 4. Repair round 3: a restored chat's photos preview named the peer by its aci
+
+Archiving a direct conversation under its peer aci (section 3) also made the restore's preview sender the aci:
+`BackupArchive.conversationRow` names an incoming newest message's sender by `record.title`, `MessagePreview` stores
+it as preview_meta's `sender`, and nothing rewrote it when ProfileDao later retitled the chat — so a direct chat whose
+newest message was incoming photos read "<aci> sent N photos" for good.
+
+Fix: `:core` `chatlist/ChatListFormat.kt` — an incoming photos preview in a **direct** conversation names the sender by
+the conversation's current title (the only other sender is the peer), so it follows every retitle; a group keeps its
+stored member name, and this device's own photos stay "Sent N photos". Stored preview_meta is unchanged.
+
+Pre-fix RED (phase `red-proof`), with only the new BackupArchiveTest case added:
+
+```
+./gradlew :core:test --tests app.msgr.core.backup.BackupArchiveTest
+```
+
+`BUILD FAILED`: 8 run, 1 failed — `a restored direct chat whose newest message is incoming photos previews the name
+the device retitles it to()` — `expected: <Ana sent 3 photos> but was: <00000000-0000-4000-8000-00000000000b sent 3
+photos>` at BackupArchiveTest.kt:302.
+
+Post-fix (phase `green-proof`): BackupArchiveTest, ChatListFormatTest (new: direct/untitled/group/own photos senders)
+and MessagePreviewTest pass; `:app:compileDebugUnitTestKotlin` and `:app:compileDebugAndroidTestKotlin` clean. New
+instrumented `RestoredDirectTitleTest` (msgr.db) covers the restore-side `titleFor` retitle in `importNow` — a known
+peer restored as the local name, an unknown one as its aci, a group as its title — and the photos preview naming the
+known peer; it was compiled, not run on a device, in this round.
+
+### 5. The gate
+
+Repair round 4 ran `./gradlew --continue build check --console=plain` (phase `red-proof-gate`): `BUILD FAILED` on
+one task only, `:core:detektTest` — `ChatListFormatTest.kt:71:1 ... [MaxLineLength]`, a 121-column comment the round 3
+test added (`:core:detekt` depends on `detektTest`; round 3 had compiled the tests but not run detekt). Every other
+task, including `:core:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleRelease`, `:app:check` and
+`:app:build`, passed or was up to date. Fix: the comment is wrapped onto two lines; no code change. Post-fix
+(phase `green-proof-detekt`): `./gradlew --continue :core:detekt :core:ktlintCheck :core:compileTestKotlin :core:test
+--tests app.msgr.core.chatlist.ChatListFormatTest` — `BUILD SUCCESSFUL`. The full gate was not re-run after the fix
+in this round; the lane's own Gate step runs it. `RestoredDirectTitleTest` (instrumented) is still compiled only, not
+run on a device.
+
+### 6. Repair round 5: the gate's instrumented phase
+
+Repair round 4's lane gate passed `check` and `detekt-fixture`, then failed `instrumented` on one of 427 tests:
+`ConversationRouteTest.openingTheSeededConversationShowsItUnderFlagSecure`, `ComposeTimeoutException: Condition
+still not satisfied after 10000 ms` at ConversationScreenTest.kt:667 — the wait for the seeded `mara` chat row on a
+cold launch (the "Chats" heading was already up). The same wait in the next test of that class took 1.3 s, and
+`RestoredDirectTitleTest` passed. It could not be made red locally: `ConversationRouteTest` +
+`RestoredDirectTitleTest` (phase `red-proof-route`) 3/3 green, and the gate's order
+`ConversationRetentionRouteTest`, `ConversationRetentionTest`, `ConversationRouteTest` (phase
+`red-proof-route-order`) 8/8 green. The diff does not touch that path (the seeded row is an `upsert`, not a restore,
+and its preview is text, not photos), so this is recorded as a load-dependent timeout, cause unproven.
+
+Change: `ConversationRouteTest` waits for the seeded row after a cold launch through `awaitSeededRow`, a named
+30 s bound (`COLD_LAUNCH_TIMEOUT_MS`) on the row's own appearance; the shared 10 s `ASYNC_TIMEOUT_MS` is unchanged.
+Post-change (phase `green-proof-route`, managed device `mediumPhoneApi35`, 2026-10-27T08:08Z):
+`ConversationRouteTest` 2/2 and `RestoredDirectTitleTest` 1/1 green — the first device run of the restore-side
+`titleFor` retitle. The full instrumented phase has not been re-run since; the lane's Gate step runs it.
+
+### 7. Review round 1 nit: the migration rows re-run after the renumbering
+
+The section 2 `MsgrMigrationsTest` row came from a run that predates the renumbering to 0015; it is now marked as
+such. Re-run against the code being merged (phase `repair6-targeted`):
+
+```
+./gradlew --continue :core:test --tests app.msgr.core.db.MsgrMigrationsTest --tests app.msgr.core.backup.BackupArchiveTest --tests app.msgr.core.chatlist.ChatListFormatTest :core:compileTestKotlin :core:detekt :core:ktlintCheck :app:compileDebugUnitTestKotlin :app:compileDebugAndroidTestKotlin :app:detekt :app:ktlintCheck --console=plain
+```
+
+`BUILD SUCCESSFUL`: `MsgrMigrationsTest` 18/18 (1..15 contiguous, 0014 = CONTACT_AVATAR_IDENTITY, 0015 =
+CONTACT_NAME, nothing older edited), `BackupArchiveTest` 8/8,
+`ChatListFormatTest` 18/18; detekt and ktlint clean on both modules; `:app` unit and androidTest sources compile.
+
+The manual MSGR-2.11 step in
 docs/manual-tests.md (a real address book and the permission dialog) is outstanding and is recorded in the PR.

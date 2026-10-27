@@ -58,7 +58,7 @@ class ProfileSyncTest {
         assertEquals(ProfileSyncResult.Undecryptable, result, "fetch without a key -> $result")
         assertNull(bStore.contact(A)?.name, "B stored a name it could not have read")
         assertEquals("ada.07", bStore.contact(A)?.title, "B's title with a username")
-        val numberOnly = InMemoryProfileStore().also { it.recordDiscovered(A, "+15555550100", T0) }
+        val numberOnly = InMemoryProfileStore().also { it.recordDiscovered(A, "+15555550100", null, T0) }
         assertEquals("+15555550100", numberOnly.contact(A)?.title, "title with only a discovered number")
     }
 

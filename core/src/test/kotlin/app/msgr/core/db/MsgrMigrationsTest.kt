@@ -40,10 +40,10 @@ class MsgrMigrationsTest {
     }
 
     @Test
-    fun `0003 settings through 0013 link previews, contiguous`() {
+    fun `0003 settings through 0014 contact name, contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13), versions, "shipped versions $versions")
+        assertEquals((1..14).toList(), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
         val fifth = MsgrMigrations.ALL[4]
@@ -64,8 +64,20 @@ class MsgrMigrationsTest {
         assertEquals(MsgrMigrations.BACKUP_MEDIA, eleventh, "eleventh migration $eleventh")
         assertEquals(11, MsgrMigrations.BACKUP_MEDIA.version, "0011's version")
         assertEquals(MsgrMigrations.GROUPS, MsgrMigrations.ALL[11], "twelfth migration ${MsgrMigrations.ALL[11]}")
-        assertEquals(MsgrMigrations.LINK_PREVIEWS, last, "last migration $last")
-        assertEquals(13, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        assertEquals(MsgrMigrations.LINK_PREVIEWS, MsgrMigrations.ALL[12], "13th migration ${MsgrMigrations.ALL[12]}")
+        assertEquals(MsgrMigrations.CONTACT_NAME, last, "last migration $last")
+        assertEquals(14, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+    }
+
+    /** MSGR-2.11-ANDROID: the address-book name as a NEW nullable contacts column; 0008 stays as shipped. */
+    @Test
+    fun `0014 adds contacts contact_name without touching 0008 or seeding rows`() {
+        val statements = RecordingSql().also { MsgrMigrations.CONTACT_NAME.apply(it) }.statements
+
+        assertEquals(listOf("ALTER TABLE contacts ADD COLUMN contact_name TEXT"), statements, "0014 ran $statements")
+        assertEquals(14, MsgrMigrations.CONTACT_NAME.version, "0014's version")
+        val older = statementsBefore(14)
+        assertTrue(older.none { "contact_name" in it }, "an older migration was edited")
     }
 
     /** MSGR-5.12-ANDROID: one preview row per message, its thumbnail an attachments row, nothing older edited. */

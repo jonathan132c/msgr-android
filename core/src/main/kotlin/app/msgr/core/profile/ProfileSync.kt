@@ -28,7 +28,7 @@ sealed interface ProfileSyncResult {
 
     /**
      * No key is stored for the contact, or it does not open what the server holds: nothing is stored, so the title
-     * stays the username / number fallback ([ContactTitle]).
+     * stays the username / address-book name / number fallback ([ContactTitle]).
      */
     data object Undecryptable : ProfileSyncResult
 

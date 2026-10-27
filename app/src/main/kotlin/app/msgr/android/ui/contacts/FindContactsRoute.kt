@@ -163,7 +163,8 @@ internal fun startsOnOpen(
 
 /**
  * The screen state: the permission question first, then the run. A match is titled the way msgr.db titles the contact
- * ([DiscoveryState.Done.titles]: name, username, then number), with the number beneath when they differ.
+ * ([DiscoveryState.Done.titles]: name, username, address-book name, then number), with the number beneath when they
+ * differ.
  */
 internal fun uiState(
     permission: Boolean,

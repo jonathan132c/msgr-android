@@ -14,7 +14,8 @@ data class SelfProfile(
 
 /**
  * What this device knows about one contact (MSGR-2.8-ANDROID): the profile key they shared, the profile it opened,
- * the username it was found by, the number discovery matched, and whether this device has shared ITS key with them.
+ * the username it was found by, the number discovery matched, the name the address book gives that number
+ * ([contactName], MSGR-2.11-ANDROID: local only, never uploaded) and whether this device has shared ITS key with them.
  */
 data class ContactProfile(
     val aci: String,
@@ -25,9 +26,10 @@ data class ContactProfile(
     val username: String? = null,
     val e164: String? = null,
     val keyShared: Boolean = false,
+    val contactName: String? = null,
 ) {
     /** The chat-list title: [ContactTitle]'s one rule. */
-    val title: String get() = ContactTitle.of(aci, name, username, e164)
+    val title: String get() = ContactTitle.of(aci, name, username, contactName, e164)
 
     /** Flags only: a name, number or key never reaches a log line. */
     override fun toString(): String = "ContactProfile(key=${profileKey != null}, name=${name != null})"
@@ -72,10 +74,15 @@ interface ProfileStore {
     /** A message carrying this device's profile key reached [aci]'s devices. */
     fun markKeyShared(aci: String)
 
-    /** Contact discovery matched [aci] to address-book number [e164] at [at]; stored locally only. */
+    /**
+     * Contact discovery matched [aci] to address-book number [e164] at [at]; stored locally only. [contactName] is the
+     * name the address book gives that number (MSGR-2.11-ANDROID), or null when it gives none — a null clears an older
+     * one, so a renamed or removed address-book entry stops titling the contact on the next run.
+     */
     fun recordDiscovered(
         aci: String,
         e164: String,
+        contactName: String?,
         at: Long,
     )
 
@@ -137,9 +144,10 @@ class InMemoryProfileStore(
     override fun recordDiscovered(
         aci: String,
         e164: String,
+        contactName: String?,
         at: Long,
     ) {
-        contacts[aci] = row(aci).copy(e164 = e164)
+        contacts[aci] = row(aci).copy(e164 = e164, contactName = contactName)
     }
 
     override fun recordUsername(

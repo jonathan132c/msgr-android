@@ -117,6 +117,6 @@ class SchemaMigratorTest {
                 listOf("backup_media") +
                 listOf("groups", "group_members") +
                 listOf("message_link_previews")
-        assertEquals(expected, tables, "migrations 0001..0014 created $tables")
+        assertEquals(expected, tables, "migrations 0001..0015 created $tables")
     }
 }

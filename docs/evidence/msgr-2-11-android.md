@@ -23,8 +23,10 @@ apart rather than claiming a string fix.
 - `:core` `profile/ProfileStore.kt`: `ContactProfile.contactName` (toString stays flags-only);
   `ProfileStore.recordDiscovered(aci, e164, contactName, at)` — a null clears an older name, so a renamed or removed
   card stops titling the contact on the next run. `InMemoryProfileStore` mirrors it.
-- `:core` `db/MsgrMigrations.kt`: NEW migration 0014 `ALTER TABLE contacts ADD COLUMN contact_name TEXT`; 0008 is
-  untouched.
+- `:core` `db/MsgrMigrations.kt`: NEW migration `ALTER TABLE contacts ADD COLUMN contact_name TEXT`; 0008 is
+  untouched. First written as 0014; renumbered to 0015 when merging main, because MSGR-2.14-ANDROID shipped 0014
+  (`contacts.avatar_id` + `avatar_at`) first and a shipped migration is never edited. The runs below predate that
+  renumbering.
 - `:app` `db/ProfileDao.kt`: reads/writes `contact_name`; `recordDiscoveredAsync`/`recordDiscoveredNow` take
   `List<DiscoveredRecord(aci, e164, contactName?)>`. The MSGR-11.24 invariants are kept: one transaction, the retitle
   inside it, one version bump per batch. ConversationDao is unchanged (`directConversationNow` already titles a new
@@ -52,8 +54,8 @@ to, so it shows the username.
   username beats contact name; the reported repro (no name, no username → the contact name, never the number or aci);
   trimming; blank contact name absent; the exhaustive 8-row presence table of (name, username, contactName) with and
   without a number (AC2); `ContactProfile.title` reads the new field and `toString` stays flags-only.
-- `MsgrMigrationsTest` (:core): 1..14 contiguous, CONTACT_NAME last, 0014's exact statement, no older migration
-  mentions `contact_name`.
+- `MsgrMigrationsTest` (:core): contiguous, CONTACT_NAME last, its exact statement, no older migration mentions
+  `contact_name` (after the merge with main: 1..15, 0014 = CONTACT_AVATAR_IDENTITY, 0015 = CONTACT_NAME).
 - `ProfileSyncTest` (:core): call site updated, behaviour unchanged.
 - `ContactNamesTest` (:app JVM, new): own-number join, national-format book number joins the E.164 match, a match
   without a named number gets null (never another contact's name), blank names absent / first named card wins,

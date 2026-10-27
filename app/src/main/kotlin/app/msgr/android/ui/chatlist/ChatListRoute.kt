@@ -2,6 +2,7 @@ package app.msgr.android.ui.chatlist
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -9,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -22,6 +24,7 @@ import app.msgr.core.chatlist.ConversationRow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -29,7 +32,9 @@ import kotlinx.coroutines.withContext
  * The Chats tab: [ChatListScreen] over msgr.db's [ConversationDao], with the selected chip restored from and saved
  * to [MsgrSettingsStore]. Both stores are opened off the main thread (Keystore IPC never runs in a composition), so
  * a stored chip that is still loading shows All until the store arrives. [clock] feeds the time column, so a test
- * can pin "now".
+ * can pin "now". [onFolderMenuChange] gets the menu's dismiss while a folder menu is drawn and null otherwise (also
+ * when the route leaves), so the shell can carry the menu's modality over the FAB and tab bar it owns
+ * (MSGR-11.53-ANDROID).
  */
 @Composable
 fun ChatListRoute(
@@ -37,11 +42,14 @@ fun ChatListRoute(
     onOpenRequests: () -> Unit,
     onEditFolders: () -> Unit = {},
     clock: () -> Long = System::currentTimeMillis,
+    onFolderMenuChange: ((() -> Unit)?) -> Unit = {},
 ) {
     val context = LocalContext.current.applicationContext
     val dao = rememberConversationDao()
     val rows by remember(dao) { dao?.conversations ?: emptyFlow() }.collectAsState(initial = null)
     val folders by remember(dao) { dao?.folders ?: emptyFlow() }.collectAsState(initial = null)
+    // MSGR-2.14-ANDROID: contacts' picture versions; each composed row decodes its own peer's, again only on a change.
+    val avatarVersions = rememberAvatarVersions()
     val settings = rememberSettingsStore()
     // Only the user's in-session choice is saved; until they pick one, the stored chip (once loaded) applies.
     var filterKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -70,9 +78,20 @@ fun ChatListRoute(
     LaunchedEffect(chosenFolderGone) { if (chosenFolderGone) filterKey = null }
     val openRequests = onOpenRequests
     val editFolders = onEditFolders
+    val menu = rememberFolderMenuController(dao, onEditFolders)
+    // The folder counts feed only an open menu's header, so the GROUP BY query runs on msgr.db's single writer only
+    // while a menu is open; closing it stops the collection and forgets the counts (null = not read yet), so the next
+    // menu shows no count until this opening's first read arrives — never "0 chats" nor a count from an earlier one.
+    val menuOpen = menu.menuFor != null
+    val counts by remember(dao, menuOpen) {
+        val source = dao?.folderCounts
+        if (menuOpen && source != null) source else flowOf(null)
+    }.collectAsState(initial = null)
     val actions =
         object : ChatListActions {
             override val row: ChatRowActions = DaoRowActions(dao, scope, onOpenConversation)
+
+            override val folderMenu: FolderMenuActions = menu
 
             override fun onQueryChange(query: String) = setQuery(query)
 
@@ -88,11 +107,41 @@ fun ChatListRoute(
 
             override fun onEditFolders() = editFolders()
         }
+    val ui =
+        ChatListUi(
+            rows = rows,
+            folders = folderNames,
+            filter = selected,
+            query = query,
+            folderCounts = counts,
+            folderMenu = menu.menuFor,
+            confirmDelete = menu.confirming,
+            undoName = menu.pending?.deleted?.name,
+        )
+    ReportFolderMenu(drawn = openMenuFolder(ui) != null, menu = menu, onChange = onFolderMenuChange)
     ChatListScreen(
-        ui = ChatListUi(rows = rows, folders = folderNames, filter = selected, query = query),
+        ui = ui,
         actions = actions,
         formatter = formatter,
+        photo = { peer -> rememberContactAvatar(peer, avatarVersions[peer]) },
     )
+}
+
+/**
+ * Tells the shell whether a folder menu is [drawn] — the same rule as the screen's scrim — handing it [menu]'s
+ * dismiss, and null once the menu closes or the route leaves (MSGR-11.53-ANDROID).
+ */
+@Composable
+private fun ReportFolderMenu(
+    drawn: Boolean,
+    menu: FolderMenuActions,
+    onChange: ((() -> Unit)?) -> Unit,
+) {
+    val report by rememberUpdatedState(onChange)
+    DisposableEffect(drawn, menu) {
+        report(if (drawn) menu::dismiss else null)
+        onDispose { report(null) }
+    }
 }
 
 /** Row actions as msgr.db writes; each one bumps the DAO's change counter, so the list re-renders itself. */

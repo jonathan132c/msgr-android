@@ -40,10 +40,10 @@ class MsgrMigrationsTest {
     }
 
     @Test
-    fun `0003 settings through 0014 contact name, contiguous`() {
+    fun `0003 settings through 0015 contact name, contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals((1..14).toList(), versions, "shipped versions $versions")
+        assertEquals((1..15).toList(), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
         val fifth = MsgrMigrations.ALL[4]
@@ -64,20 +64,40 @@ class MsgrMigrationsTest {
         assertEquals(MsgrMigrations.BACKUP_MEDIA, eleventh, "eleventh migration $eleventh")
         assertEquals(11, MsgrMigrations.BACKUP_MEDIA.version, "0011's version")
         assertEquals(MsgrMigrations.GROUPS, MsgrMigrations.ALL[11], "twelfth migration ${MsgrMigrations.ALL[11]}")
-        assertEquals(MsgrMigrations.LINK_PREVIEWS, MsgrMigrations.ALL[12], "13th migration ${MsgrMigrations.ALL[12]}")
+        val thirteenth = MsgrMigrations.ALL[12]
+        assertEquals(MsgrMigrations.LINK_PREVIEWS, thirteenth, "thirteenth migration $thirteenth")
+        val fourteenth = MsgrMigrations.ALL[13]
+        assertEquals(MsgrMigrations.CONTACT_AVATAR_IDENTITY, fourteenth, "fourteenth migration $fourteenth")
         assertEquals(MsgrMigrations.CONTACT_NAME, last, "last migration $last")
-        assertEquals(14, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        assertEquals(15, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
     }
 
-    /** MSGR-2.11-ANDROID: the address-book name as a NEW nullable contacts column; 0008 stays as shipped. */
+    /** MSGR-2.11-ANDROID: the address-book name as a NEW nullable contacts column; 0008 and 0014 stay as shipped. */
     @Test
-    fun `0014 adds contacts contact_name without touching 0008 or seeding rows`() {
+    fun `0015 adds contacts contact_name without touching an older migration or seeding rows`() {
         val statements = RecordingSql().also { MsgrMigrations.CONTACT_NAME.apply(it) }.statements
 
-        assertEquals(listOf("ALTER TABLE contacts ADD COLUMN contact_name TEXT"), statements, "0014 ran $statements")
-        assertEquals(14, MsgrMigrations.CONTACT_NAME.version, "0014's version")
-        val older = statementsBefore(14)
+        assertEquals(listOf("ALTER TABLE contacts ADD COLUMN contact_name TEXT"), statements, "0015 ran $statements")
+        assertEquals(15, MsgrMigrations.CONTACT_NAME.version, "0015's version")
+        val older = statementsBefore(15)
         assertTrue(older.none { "contact_name" in it }, "an older migration was edited")
+    }
+
+    /** MSGR-2.14-ANDROID: the cached avatar's identity and replacement time as NEW contacts columns; 0008 untouched. */
+    @Test
+    fun `0014 adds contacts avatar_id and avatar_at without touching an older migration`() {
+        val statements = RecordingSql().also { MsgrMigrations.CONTACT_AVATAR_IDENTITY.apply(it) }.statements
+
+        assertEquals(
+            listOf("ALTER TABLE contacts ADD COLUMN avatar_id TEXT", "ALTER TABLE contacts ADD COLUMN avatar_at INT"),
+            statements,
+            "0014 ran $statements",
+        )
+        assertEquals(14, MsgrMigrations.CONTACT_AVATAR_IDENTITY.version, "0014's version")
+        val older = statementsBefore(14)
+        // Whole words: 0012's groups.avatar_attachment_id is a different column.
+        val column = Regex("""\bavatar_(id|at)\b""")
+        assertTrue(older.none { column.containsMatchIn(it) }, "an older migration was edited")
     }
 
     /** MSGR-5.12-ANDROID: one preview row per message, its thumbnail an attachments row, nothing older edited. */

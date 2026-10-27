@@ -29,6 +29,34 @@ object ChatListTags {
     /** The verified check after a row's name (MSGR-2.6-ANDROID), present only for a verified peer. */
     fun verifiedBadge(id: String): String = "chatlist.verified.$id"
 
+    /** A row's profile picture (MSGR-2.14-ANDROID), present only while the peer's decoded avatar is shown. */
+    fun avatarPhoto(id: String): String = "chatlist.avatarPhoto.$id"
+
+    /** A row's initials placeholder, shown when there is no picture to show (MSGR-2.14-ANDROID). */
+    fun avatarInitials(id: String): String = "chatlist.avatarInitials.$id"
+
     /** A conversation row's tag: its id, so a test can find the row it seeded. */
     fun row(id: String): String = "chatlist.row.$id"
+
+    // Folder options menu (MSGR-3.15-ANDROID). "Delete folder" is both the menu's item and the confirm sheet's button,
+    // so the menu's nodes carry tags of their own.
+
+    /** The menu card, the full-screen scrim behind it, and its three items. */
+    const val FOLDER_MENU = "chatlist.folderMenu"
+    const val FOLDER_MENU_SCRIM = "chatlist.folderMenu.scrim"
+    const val FOLDER_MENU_EDIT = "chatlist.folderMenu.edit"
+    const val FOLDER_MENU_REORDER = "chatlist.folderMenu.reorder"
+    const val FOLDER_MENU_DELETE = "chatlist.folderMenu.delete"
+
+    /** The chat list's own undo bar after a delete from the menu. */
+    const val FOLDER_UNDO_BAR = "chatlist.folderUndoBar"
+
+    /**
+     * The shell's dim over the tab bar while a folder menu is open (MSGR-11.53-ANDROID): the screen's scrim stops at
+     * the chat list's edge, so the shell carries the modality on past it.
+     */
+    const val SHELL_MENU_SCRIM = "chatlist.folderMenu.shellScrim"
+
+    /** A chip in the chip row, by its filter's key (a folder may be named "All"). */
+    fun chip(key: String): String = "chatlist.chip.$key"
 }

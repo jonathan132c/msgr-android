@@ -7,6 +7,7 @@ import app.msgr.core.profile.ContactTitle
 import app.msgr.core.profile.ProfileKey
 import app.msgr.core.profile.ProfileStore
 import app.msgr.core.profile.SelfProfile
+import app.msgr.core.profile.StoredAvatar
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,7 +31,7 @@ data class DiscoveredRecord(
 /**
  * msgr.db's profile tables (migration 0008, MSGR-2.8-ANDROID) as :core's [ProfileStore]: this account's profile key and
  * published profile (profile_self) and what is known about each contact (contacts). Decrypted names, about text,
- * address-book numbers and address-book names (contacts.contact_name, migration 0014, MSGR-2.11-ANDROID) live only
+ * address-book numbers and address-book names (contacts.contact_name, migration 0015, MSGR-2.11-ANDROID) live only
  * here, inside SQLCipher.
  *
  * Blocking, like MessageDao: every [ProfileStore] call must run on [MsgrDb.dispatcher] (Messaging wraps this class with
@@ -100,10 +101,31 @@ class ProfileDao internal constructor(
 
     override fun contact(aci: String): ContactProfile? = sql
         .query(
-            "SELECT aci, profile_key, name, about, avatar_file, username, e164, key_shared, contact_name " +
-                "FROM contacts WHERE aci = ?",
+            "SELECT aci, profile_key, name, about, avatar_file, username, e164, key_shared, fetched_at, avatar_id, " +
+                "avatar_at, contact_name FROM contacts WHERE aci = ?",
             arrayOf<Any?>(aci),
         ).use { if (it.moveToFirst()) it.toContact() else null }
+
+    /**
+     * Every contact with a cached avatar and its version (MSGR-2.14-ANDROID): when the avatar file was last replaced
+     * (avatar_at, migration 0014), or the profile's fetched_at on a row from before it. Re-read after every write: the
+     * chat list's avatars, keyed so a replaced picture is decoded anew rather than served stale, while a refetch that
+     * found the same picture keeps the version and so the decoded bitmap.
+     */
+    val avatarVersions: Flow<Map<String, Long>> =
+        version.map { withContext(MsgrDb.dispatcher) { avatarVersionsNow() } }
+
+    /** [avatarVersions]' query; call on [MsgrDb.dispatcher]. */
+    internal fun avatarVersionsNow(): Map<String, Long> = sql
+        .query(
+            "SELECT aci, COALESCE(avatar_at, fetched_at) FROM contacts " +
+                "WHERE avatar_file IS NOT NULL AND COALESCE(avatar_at, fetched_at) IS NOT NULL",
+        )
+        .use { cursor ->
+            buildMap {
+                while (cursor.moveToNext()) put(cursor.getString(0), cursor.getLong(1))
+            }
+        }
 
     override fun setContactProfileKey(
         aci: String,
@@ -122,13 +144,14 @@ class ProfileDao internal constructor(
         aci: String,
         name: String,
         about: String?,
-        avatarFile: String?,
+        avatar: StoredAvatar?,
         fetchedAt: Long,
     ) {
         ensureRow(aci)
         sql.execSQL(
-            "UPDATE contacts SET name = ?, about = ?, avatar_file = ?, fetched_at = ? WHERE aci = ?",
-            arrayOf<Any?>(name, about, avatarFile, fetchedAt, aci),
+            "UPDATE contacts SET name = ?, about = ?, avatar_file = ?, avatar_id = ?, avatar_at = ?, fetched_at = ? " +
+                "WHERE aci = ?",
+            arrayOf<Any?>(name, about, avatar?.file, avatar?.id, avatar?.at, fetchedAt, aci),
         )
         retitle(aci)
     }
@@ -249,6 +272,9 @@ class ProfileDao internal constructor(
             username = text(Col.USERNAME),
             e164 = text(Col.E164),
             keyShared = getInt(Col.KEY_SHARED) != 0,
+            fetchedAt = if (isNull(Col.FETCHED_AT)) null else getLong(Col.FETCHED_AT),
+            avatarId = text(Col.AVATAR_ID),
+            avatarAt = if (isNull(Col.AVATAR_AT)) null else getLong(Col.AVATAR_AT),
             contactName = text(Col.CONTACT_NAME),
         )
     }
@@ -271,6 +297,9 @@ class ProfileDao internal constructor(
         const val USERNAME = 5
         const val E164 = 6
         const val KEY_SHARED = 7
-        const val CONTACT_NAME = 8
+        const val FETCHED_AT = 8
+        const val AVATAR_ID = 9
+        const val AVATAR_AT = 10
+        const val CONTACT_NAME = 11
     }
 }

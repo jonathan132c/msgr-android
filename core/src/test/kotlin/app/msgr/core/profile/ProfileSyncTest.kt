@@ -34,6 +34,8 @@ class ProfileSyncTest {
         override fun delete(aci: String) {
             stored.remove(aci)
         }
+
+        override fun contains(aci: String): Boolean = aci in stored
     }
 
     private fun publishA(avatar: AvatarChange = AvatarChange.Keep): PublishResult = ProfilePublisher(

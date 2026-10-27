@@ -236,13 +236,28 @@ object MsgrMigrations {
         }
 
     /**
-     * 0014 (MSGR-2.11-ANDROID): `contacts.contact_name` — the name the device's address book gives the number
+     * 0014 (MSGR-2.14-ANDROID): which picture a contact's cached avatar is. `avatar_id` is the avatar object's identity
+     * (its URL without the per-GET signature) and `avatar_at` when that file was last replaced, so a due refetch of an
+     * unchanged picture skips the download and keeps the decoded-avatar cache's version. Both NULL on older rows, which
+     * then download once more and fall back to `fetched_at` as their version. Numbered after 0013 (link previews),
+     * which shipped first; 0008's contacts table stays as shipped.
+     */
+    val CONTACT_AVATAR_IDENTITY =
+        Migration(14) { db ->
+            listOf(
+                "ALTER TABLE contacts ADD COLUMN avatar_id TEXT",
+                "ALTER TABLE contacts ADD COLUMN avatar_at INT",
+            ).forEach { db.execSQL(it) }
+        }
+
+    /**
+     * 0015 (MSGR-2.11-ANDROID): `contacts.contact_name` — the name the device's address book gives the number
      * discovery matched, so a contact with no profile name and no username is titled by it instead of a number
      * ([app.msgr.core.profile.ContactTitle]). Kept only here, inside SQLCipher; never logged or uploaded. A NEW column,
-     * so 0008 stays as shipped; numbered after 0013 (link previews), which shipped first.
+     * so 0008 stays as shipped; numbered after 0014 (contact avatar identity, MSGR-2.14), which shipped first.
      */
     val CONTACT_NAME =
-        Migration(14) { db ->
+        Migration(15) { db ->
             db.execSQL("ALTER TABLE contacts ADD COLUMN contact_name TEXT")
         }
 
@@ -262,6 +277,7 @@ object MsgrMigrations {
             BACKUP_MEDIA,
             GROUPS,
             LINK_PREVIEWS,
+            CONTACT_AVATAR_IDENTITY,
             CONTACT_NAME,
         )
 }

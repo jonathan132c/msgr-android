@@ -1,12 +1,14 @@
 package app.msgr.android.ui.chatlist
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -26,6 +28,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -54,6 +58,7 @@ internal fun ChatRow(
     folders: List<String>,
     formatter: ChatTimeFormatter,
     actions: ChatRowActions,
+    photo: ImageBitmap? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Box {
@@ -68,7 +73,7 @@ internal fun ChatRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(MsgrDimens.chatRowGap),
         ) {
-            Avatar(row)
+            Avatar(row, photo)
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(MsgrDimens.chatRowLineGap),
@@ -81,8 +86,16 @@ internal fun ChatRow(
     }
 }
 
+/**
+ * The row's tile: the contact's profile picture when one is cached and decoded (MSGR-2.14-ANDROID), else their
+ * initials — no key shared yet, no picture, or a file that cannot be read all fall back here, never to an error.
+ * The picture is decorative: the title beside it already names the contact for TalkBack.
+ */
 @Composable
-private fun Avatar(row: ConversationRow) {
+private fun Avatar(
+    row: ConversationRow,
+    photo: ImageBitmap?,
+) {
     Box(
         modifier =
         Modifier
@@ -91,14 +104,23 @@ private fun Avatar(row: ConversationRow) {
             .background(MsgrColors.surface2),
         contentAlignment = Alignment.Center,
     ) {
-        if (row.kind == ConversationKind.Self) {
-            Icon(imageVector = ChatListIcons.note, contentDescription = null, tint = MsgrColors.text)
-        } else {
-            Text(
-                text = ChatListFormat.initials(ChatListFormat.displayTitle(row)),
-                style = MsgrTypography.bodyStrong,
-                color = MsgrColors.text,
-            )
+        when {
+            row.kind == ConversationKind.Self ->
+                Icon(imageVector = ChatListIcons.note, contentDescription = null, tint = MsgrColors.text)
+            photo != null ->
+                Image(
+                    bitmap = photo,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().testTag(ChatListTags.avatarPhoto(row.id)),
+                )
+            else ->
+                Text(
+                    text = ChatListFormat.initials(ChatListFormat.displayTitle(row)),
+                    style = MsgrTypography.bodyStrong,
+                    color = MsgrColors.text,
+                    modifier = Modifier.testTag(ChatListTags.avatarInitials(row.id)),
+                )
         }
     }
 }

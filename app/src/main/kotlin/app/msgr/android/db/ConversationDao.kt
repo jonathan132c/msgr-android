@@ -44,6 +44,13 @@ class ConversationDao internal constructor(
      */
     internal var titleFor: (peerAci: String) -> String? = { null }
 
+    /**
+     * The title a direct conversation with an account is ARCHIVED under (MSGR-2.11-ANDROID: ProfileDao's ContactTitle
+     * without the address-book name, which never leaves the device), or null when nothing is known about the account
+     * — then the stored title, which cannot be an address-book name, is archived. MsgrDb sets it once.
+     */
+    internal var archiveTitleFor: (peerAci: String) -> String? = { null }
+
     /** Every conversation, pinned first and then most recent first; re-emitted after every write. */
     val conversations: Flow<List<ConversationRow>> = version.map { onDb { sql.queryConversations() } }
 
@@ -349,10 +356,13 @@ class ConversationDao internal constructor(
         .query("$SELECT_CONVERSATIONS ORDER BY rowid")
         .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toRow()) } }
 
-    /** A bounded creation-order scan; rowids survive updates of restored duplicate ids. */
+    /**
+     * A bounded creation-order scan; rowids survive updates of restored duplicate ids. It is the backup's source, so
+     * a direct conversation carries [archiveTitleFor]'s title, never the address-book name (MSGR-2.11-ANDROID).
+     */
     internal fun pageNow(after: Long, limit: Int): List<ConversationScanRow> {
         require(limit > 0)
-        return sql.query(
+        val page = sql.query(
             "${SELECT_CONVERSATIONS.replace("FROM conversations", " , rowid FROM conversations")} " +
                 "WHERE rowid > ? ORDER BY rowid LIMIT ?",
             arrayOf<Any?>(after, limit),
@@ -363,6 +373,13 @@ class ConversationDao internal constructor(
                 }
             }
         }
+        return page.map { entry -> entry.copy(row = withArchiveTitle(entry.row)) }
+    }
+
+    /** [row] titled by [archiveTitleFor] when it is a direct conversation with a contact this device knows. */
+    private fun withArchiveTitle(row: ConversationRow): ConversationRow {
+        val safe = row.peerAci?.takeIf { row.kind == ConversationKind.Direct }?.let(archiveTitleFor)
+        return if (safe != null) row.copy(title = safe) else row
     }
 
     /** True when there is no conversation at all: the only store a restore writes into. */
@@ -372,8 +389,8 @@ class ConversationDao internal constructor(
      * Inserts every restored conversation of [rows] exactly as given (MSGR-9.2-ANDROID: archived id, kind, peer,
      * title, pinned, muted, timer and the importer's preview), with ONE [version] bump. Call on [MsgrDb.dispatcher],
      * inside MessageDao's restore transaction so the conversations commit with their messages. A direct conversation is
-     * archived under its peer aci, never a derived title (MSGR-2.11-ANDROID: that may be an address-book name), so it
-     * takes [titleFor]'s title when this device already knows the contact; ProfileDao retitles it as profiles arrive.
+     * archived under a title without the address-book name (MSGR-2.11-ANDROID, [archiveTitleFor]); it takes
+     * [titleFor]'s title when this device already knows the contact, else keeps the archived one.
      */
     internal fun importNow(rows: List<ConversationRow>) {
         rows.map(::withLocalTitle).forEach { row ->

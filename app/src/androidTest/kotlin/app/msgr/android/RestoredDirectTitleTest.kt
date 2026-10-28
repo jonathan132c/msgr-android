@@ -24,9 +24,9 @@ import java.security.SecureRandom
 import java.util.UUID
 
 /**
- * MSGR-2.11-ANDROID: an archive names a direct conversation by its peer aci (never a device contact name), so the
- * restore (ConversationDao.importNow over SQLCipher) titles it from what this device knows — ProfileDao's titleFor —
- * and the chat list's photos preview names the peer by that title, never by the raw aci.
+ * MSGR-2.11-ANDROID: an archive carries a direct conversation's title derived without the device contact name, and
+ * the restore (ConversationDao.importNow over SQLCipher) prefers what this device knows — ProfileDao's titleFor — and
+ * otherwise keeps that archived human title, so the chat list and its photos preview never show the raw aci.
  */
 @RunWith(AndroidJUnit4::class)
 class RestoredDirectTitleTest {
@@ -58,15 +58,18 @@ class RestoredDirectTitleTest {
         val imported =
             store.importBackupStream { sink ->
                 sink.conversation(ConversationRow("known", ConversationKind.Direct, peerAci = KNOWN, title = KNOWN))
-                sink.conversation(ConversationRow("other", ConversationKind.Direct, peerAci = OTHER, title = OTHER))
+                sink.conversation(
+                    ConversationRow("other", ConversationKind.Direct, peerAci = OTHER, title = OTHER_ARCHIVED),
+                )
                 sink.conversation(ConversationRow("group", ConversationKind.Group, title = GROUP_TITLE))
                 sink.archiveMessage(photos)
             }
 
         assertTrue("the restore was refused", imported)
         val titles = store.allConversations().associate { it.id to it.title }
-        val expected = mapOf("known" to KNOWN_NAME, "other" to OTHER, "group" to GROUP_TITLE)
+        val expected = mapOf("known" to KNOWN_NAME, "other" to OTHER_ARCHIVED, "group" to GROUP_TITLE)
         assertEquals("restored titles $titles", expected, titles)
+        assertFalse("a restored title is a raw aci: $titles", titles.values.any { it == KNOWN || it == OTHER })
         val known = checkNotNull(store.conversation("known")) { "the known conversation was not restored" }
         val preview = ChatListFormat.preview(known).text
         assertEquals("restored preview $preview", "$KNOWN_NAME sent $PHOTOS photos", preview)
@@ -91,6 +94,7 @@ class RestoredDirectTitleTest {
         const val KNOWN = "00000000-0000-4000-8000-00000000000b"
         const val OTHER = "00000000-0000-4000-8000-00000000000c"
         const val KNOWN_NAME = "Ana"
+        const val OTHER_ARCHIVED = "bea.42"
         const val GROUP_TITLE = "Team"
     }
 }

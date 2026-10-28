@@ -72,6 +72,11 @@ class ProfileDao internal constructor(
     /** The title [aci]'s direct conversation should carry, or null when nothing is known about them. */
     internal fun titleNow(aci: String): String? = contact(aci)?.title
 
+    /** [titleNow] without the address-book name (MSGR-2.11-ANDROID): what a secure backup may archive, or null. */
+    internal fun archiveTitleNow(aci: String): String? = contact(aci)?.let {
+        ContactTitle.of(it.aci, it.name, it.username, null, it.e164)
+    }
+
     override fun selfProfileKey(): ProfileKey {
         val bytes =
             sql.query("SELECT profile_key FROM profile_self WHERE id = 1").use {

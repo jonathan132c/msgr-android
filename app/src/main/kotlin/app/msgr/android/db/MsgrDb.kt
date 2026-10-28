@@ -72,7 +72,11 @@ class MsgrDb private constructor(
      * The profile tables (MSGR-2.8-ANDROID): this account's profile key and profile, and every known contact's. Its
      * contact titles feed new direct conversations, and a changed one retitles the conversation via [conversations].
      */
-    val profiles: ProfileDao = ProfileDao(sql, conversations).also { dao -> conversations.titleFor = dao::titleNow }
+    val profiles: ProfileDao =
+        ProfileDao(sql, conversations).also { dao ->
+            conversations.titleFor = dao::titleNow
+            conversations.archiveTitleFor = dao::archiveTitleNow
+        }
 
     /** The single instance, the single-writer dispatcher, and the encrypted-open recipe tests reuse. */
     companion object {

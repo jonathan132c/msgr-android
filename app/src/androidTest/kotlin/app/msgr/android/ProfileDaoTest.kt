@@ -103,6 +103,26 @@ class ProfileDaoTest {
         assertEquals("stored number", "+15555550100", stored?.e164)
     }
 
+    /**
+     * MSGR-2.11-ANDROID: the backup scan (MessageDao.conversationsPage) titles a direct conversation by ContactTitle
+     * WITHOUT the address-book name, so that name never enters an archive, while the chat list keeps showing it — and
+     * a profile name or username, which are safe to archive, still go into the backup rather than the raw aci.
+     */
+    @Test
+    fun theBackupScanTitlesADirectConversationWithoutTheContactName() = runBlocking {
+        val conversations = db().conversations
+        val id = conversations.createOrOpenDirect(PEER)
+        fun scanned() = onDb { msgr -> msgr.messages.conversationsPage(0, PAGE).single { it.row.id == id }.row.title }
+
+        db().profiles.recordDiscoveredAsync(listOf(DiscoveredRecord(PEER, "+15555550100", "Ada (book)")))
+        assertEquals("chat-list title", "Ada (book)", conversations.conversation(id).first()?.title)
+        assertEquals("archived title with only a contact name", "+15555550100", scanned())
+        onDb { it.profiles.recordUsername(PEER, "ada.07") }
+        assertEquals("archived title with a username", "ada.07", scanned())
+        onDb { it.profiles.setContactProfile(PEER, "Ada Lovelace", null, null, 2L) }
+        assertEquals("archived title with a name", "Ada Lovelace", scanned())
+    }
+
     /** A later run without a name for the number (renamed or removed card) stops titling the contact by the old one. */
     @Test
     fun aLaterRunWithoutAContactNameClearsTheOldOne() = runBlocking {
@@ -220,5 +240,6 @@ class ProfileDaoTest {
         const val PEER = "7c9e2b4d-1a3f-4e5b-8c6d-0f1e2a3b4c5d"
         const val OTHER = "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a"
         const val SELF = "2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f"
+        const val PAGE = 10
     }
 }

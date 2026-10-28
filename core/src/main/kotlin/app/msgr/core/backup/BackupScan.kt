@@ -205,17 +205,16 @@ internal class BackupScan(
 
     private companion object {
         /**
-         * A direct conversation's title is derived on device ([app.msgr.core.profile.ContactTitle]) and may be the
-         * device address-book name (MSGR-2.11-ANDROID), which is never uploaded — so the archive names a direct
-         * conversation by its peer aci and the restoring device retitles it from what it knows. A group title is the
-         * group's own state and is archived as is.
+         * The scan row's title is the one safe to archive: the store derives a direct conversation's title without
+         * the device address-book name (MSGR-2.11-ANDROID: profile name, username, number, then aci), so a restore
+         * shows a human name rather than the raw aci. A group title is the group's own state and is archived as is.
          */
         fun conversationRecord(row: ConversationRow): BackupRecord.Conversation = BackupRecord.Conversation(
             id = row.id,
             kind = row.kind.sql,
             peerAci = row.peerAci,
             groupId = if (row.kind == ConversationKind.Group) row.id else null,
-            title = (if (row.kind == ConversationKind.Direct) null else row.title) ?: row.peerAci.orEmpty(),
+            title = row.title ?: row.peerAci.orEmpty(),
             pinned = row.pinned,
             muted = row.muted,
             timerSeconds = row.expireTimerSeconds.coerceAtLeast(0),

@@ -232,5 +232,45 @@ such. Re-run against the code being merged (phase `repair6-targeted`):
 CONTACT_NAME, nothing older edited), `BackupArchiveTest` 8/8,
 `ChatListFormatTest` 18/18; detekt and ktlint clean on both modules; `:app` unit and androidTest sources compile.
 
+### 8. Review round 2: a restored direct chat was titled by the raw aci
+
+Section 3 archived every direct conversation under its `peerAci`. The archive has no contacts record, so on a fresh
+device `importNow`'s `titleFor` finds nothing and the restored chat list, conversation header and photos preview read
+a UUID — worse than the "unknown" AC2 forbids — and profile names, usernames and numbers, which are safe to archive,
+were thrown away with the address-book name.
+
+Fix: the archive carries the title derived WITHOUT the address-book name.
+- `:app` `db/ProfileDao.kt` `archiveTitleNow`: `ContactTitle.of(aci, name, username, null, e164)`.
+- `:app` `db/ConversationDao.kt` `pageNow` (the backup scan's only conversation source, via
+  `MessageDao.conversationsPage`): a direct conversation with a known contact is scanned under `archiveTitleFor`
+  (wired in `MsgrDb`); with no contact row its stored title cannot be an address-book name and is kept.
+- `:core` `backup/BackupScan.kt`: archives the scan row's title as is (`row.title ?: row.peerAci`).
+- `importNow` still prefers this device's own `titleFor`, otherwise keeps the archived human title.
+- docs/content-schema.md states the rule.
+
+Pre-fix (phase `red-proof-archive-title`: `BackupScan` temporarily back to
+`(if (row.kind == ConversationKind.Direct) null else row.title) ?: row.peerAci.orEmpty()`, then
+`./gradlew :core:test --tests app.msgr.core.backup.BackupArchiveTest`): `BUILD FAILED`, 8 tests, 2 failed —
+`a direct conversation archives the title its store scans, never the raw aci, a group its title()`
+(AssertionFailedError at BackupArchiveTest.kt:268) and `sealing then opening and importing into an empty store
+reproduces messages and conversations row for row()` (BackupArchiveTest.kt:227).
+
+Post-fix (phase `targeted-compile-test`):
+
+```
+./gradlew --continue :core:test --tests app.msgr.core.backup.BackupArchiveTest --tests app.msgr.core.profile.ContactTitleTest --tests app.msgr.core.db.MsgrMigrationsTest :core:compileTestKotlin :app:compileDebugUnitTestKotlin :app:compileDebugAndroidTestKotlin
+```
+
+`BUILD SUCCESSFUL`; `:app` unit and androidTest sources compile.
+
+The lane gate then failed `:app:ktlintMainSourceSetCheck` (`ProfileDao.kt:76:57`, standard:function-signature:
+`archiveTitleNow`'s body started on the next line although its first line fits after the signature); reproduced
+locally (phase `red-ktlint`) and fixed by moving the `contact(aci)?.let {` onto the signature line. Re-run (phase
+`green-targeted`): `./gradlew --continue ktlintCheck detekt :core:test --tests app.msgr.core.backup.BackupArchiveTest
+--tests app.msgr.core.profile.ContactTitleTest :app:compileDebugUnitTestKotlin :app:compileDebugAndroidTestKotlin`
+`BUILD SUCCESSFUL`; (phase `targeted-instrumented`) `./gradlew :app:mediumPhoneApi35DebugAndroidTest
+-Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.ProfileDaoTest,app.msgr.android.RestoredDirectTitleTest`
+15 tests, 0 failures, including `theBackupScanTitlesADirectConversationWithoutTheContactName`.
+
 The manual MSGR-2.11 step in
 docs/manual-tests.md (a real address book and the permission dialog) is outstanding and is recorded in the PR.

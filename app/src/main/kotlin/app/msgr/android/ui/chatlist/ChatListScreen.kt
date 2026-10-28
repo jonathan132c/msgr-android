@@ -1,12 +1,10 @@
 package app.msgr.android.ui.chatlist
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,6 +40,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -184,7 +184,8 @@ interface ChatListActions {
  * MSGR-3.15-ANDROID (FolderMenu artboard): over it, while [ChatListUi.folderMenu] is set, the folder chip's menu
  * (Back closes it); while [ChatListUi.confirmDelete] is set, 3.14's delete sheet; while [ChatListUi.undoName] is set,
  * the undo bar above the "New message" FAB. Chip and row bounds are layout state only, so the menu can hang under
- * the pressed chip wherever the row has scrolled.
+ * the pressed chip wherever the row has scrolled. MSGR-11.53-ANDROID: the bar lies under an open menu's scrim, and the
+ * list reserves the bar's measured height (it grows to two lines), not a fixed 52dp.
  */
 @Composable
 fun ChatListScreen(
@@ -196,6 +197,9 @@ fun ChatListScreen(
     val rows = ui.rows
     val layout = remember { ChipLayout() }
     val menuShown = openMenuFolder(ui) != null
+    // The undo bar's measured height (MSGR-11.53-ANDROID): up to two lines, so it can be taller than its 52dp minimum.
+    var undoBarPx by remember { mutableIntStateOf(0) }
+    val undoBarHeight = with(LocalDensity.current) { undoBarPx.toDp() }.coerceAtLeast(MsgrDimens.undoBarHeight)
     Box(modifier = Modifier.fillMaxSize().onGloballyPositioned { layout.origin = it.positionInRoot() }) {
         // While the folder menu is open it is modal for accessibility too: TalkBack reaches only the card and the
         // "Close folder options" scrim, never the header, search, chips or rows behind them.
@@ -215,10 +219,10 @@ fun ChatListScreen(
                 val hasChats = rows.any { !it.request && !it.blocked }
                 if (hasChats) {
                     // The New-message FAB floats over the list's end; this lets the last row's time and badge clear it
-                    // (and, while it shows, the undo bar above the FAB).
+                    // (and, while it shows, the undo bar above the FAB, at its measured height).
                     val bottom =
                         if (ui.undoName != null) {
-                            MsgrDimens.chatListUndoBottom + MsgrDimens.undoBarHeight
+                            MsgrDimens.chatListUndoBottom + undoBarHeight
                         } else {
                             MsgrDimens.fabClearance
                         }
@@ -241,7 +245,7 @@ fun ChatListScreen(
                 }
             }
         }
-        FolderMenuLayer(ui, actions.folderMenu, layout)
+        FolderMenuLayer(ui, actions.folderMenu, layout, onUndoBarHeight = { undoBarPx = it })
     }
     ui.confirmDelete?.let { name ->
         val menu = actions.folderMenu
@@ -254,7 +258,7 @@ fun ChatListScreen(
  * chip's bounds go to a plain map, so a scrolling chip row writes no snapshot state; only the chip whose menu is open
  * also publishes its bounds as state, so its open menu follows it when the row moves.
  */
-private class ChipLayout {
+internal class ChipLayout {
     var origin by mutableStateOf(Offset.Zero)
     var row by mutableStateOf<Rect?>(null)
     private val chips = HashMap<String, Rect>()
@@ -271,52 +275,6 @@ private class ChipLayout {
 
     /** [name]'s last laid-out bounds; read while its menu is open, so a move of that chip recomposes the reader. */
     fun chip(name: String): Rect? = openChip.let { chips[name] }
-}
-
-/** The folder whose menu is drawn: the open one, unless its delete is being confirmed or it is gone. */
-private fun openMenuFolder(ui: ChatListUi): String? {
-    val open = ui.folderMenu ?: return null
-    return open.takeIf { ui.confirmDelete == null && it in ui.folders }
-}
-
-/** The open folder menu (relative to the screen) and the undo bar; nothing while neither applies. */
-@Composable
-private fun BoxScope.FolderMenuLayer(
-    ui: ChatListUi,
-    menu: FolderMenuActions,
-    layout: ChipLayout,
-) {
-    val open = openMenuFolder(ui)
-    BackHandler(enabled = open != null) { menu.dismiss() }
-    if (open != null) {
-        FolderChipMenu(
-            anchor =
-            FolderMenuAnchor(
-                name = open,
-                chats = ui.folderCounts?.let { it[open] ?: 0 },
-                chip = layout.chip(open)?.translate(-layout.origin),
-                row = layout.row?.translate(-layout.origin),
-            ),
-            onDismiss = menu::dismiss,
-            onEdit = { menu.edit(open) },
-            onReorder = menu::reorder,
-            onDelete = { menu.askDelete(open) },
-        )
-    }
-    ui.undoName?.let { name ->
-        ChatListUndoBar(
-            name = name,
-            onUndo = menu::undo,
-            modifier =
-            Modifier
-                .align(Alignment.BottomCenter)
-                .padding(
-                    start = MsgrDimens.chatListUndoInset,
-                    end = MsgrDimens.chatListUndoInset,
-                    bottom = MsgrDimens.chatListUndoBottom,
-                ),
-        )
-    }
 }
 
 @Composable

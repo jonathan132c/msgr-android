@@ -132,3 +132,16 @@ deleted on decrypt; the last-resort Kyber key never is.
 `app/src/main/res/font/` bundles static weights of Bricolage Grotesque,
 Hanken Grotesk and JetBrains Mono (SIL Open Font License 1.1; license texts in
 `app/src/main/assets/licenses/`).
+
+## Nightly tester releases
+
+The Android Release workflow runs daily at **09:00 UTC** (02:00 PDT / 01:00 PST),
+and can also be started manually from GitHub Actions. It publishes a Firebase APK
+from `main` to the `nightly-testers` group, which emails testers when a new build
+is ready. Manage membership in Firebase App Distribution → Testers & Groups.
+
+The workflow requires real server and Firebase configuration and fails if either
+is missing or mismatched. GitHub authenticates with a dedicated App Distribution
+service account using OIDC. The Firebase APK keeps the first tester build's signing
+key so updates preserve existing app data; Play bundles retain their upload key.
+The workflow run number supplies the increasing Android version code.

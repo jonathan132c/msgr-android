@@ -96,6 +96,12 @@ object ConversationTags {
     /** The reaction chips under message [id]. */
     fun reactions(id: String): String = "conversation.reactions.$id"
 
+    /** The "<Name> is typing" row (MSGR-3.16-ANDROID): one polite live-region description for the whole row. */
+    const val TYPING_ROW = "conversation.typingRow"
+
+    /** Typing dot [index] (0, 1, 2 from the start); each is hidden from accessibility, so only tests find it. */
+    fun typingDot(index: Int): String = "conversation.typingDot.$index"
+
     /** A message row's tag: its id, so a test can find the row it seeded. */
     fun message(id: String): String = "conversation.message.$id"
 }

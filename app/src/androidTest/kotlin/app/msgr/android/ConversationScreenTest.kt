@@ -659,12 +659,21 @@ class ConversationRouteTest {
 
     private fun Activity.secure(): Boolean = (window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
 
+    /**
+     * The seeded row on a cold launch: the chat list's first msgr.db emission, which follows the activity's own
+     * store and settings opens, so it gets [COLD_LAUNCH_TIMEOUT_MS] rather than the per-step bound — a loaded
+     * gate run once missed the 10 s step bound here while the same wait in the next test took about a second.
+     */
+    private fun awaitSeededRow() = compose.waitUntil(COLD_LAUNCH_TIMEOUT_MS) {
+        compose.onAllNodes(chatRow("mara")).fetchSemanticsNodes().isNotEmpty()
+    }
+
     @Test
     fun openingTheSeededConversationShowsItUnderFlagSecure() {
         seedConversationFixture()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             compose.awaitNode(heading("Chats"))
-            compose.awaitNode(chatRow("mara"))
+            awaitSeededRow()
             compose.onNode(chatRow("mara")).performClick()
 
             compose.awaitNode(hasTestTag(ConversationTags.ROOT))
@@ -704,7 +713,7 @@ class ConversationRouteTest {
         seedConversations(other)
 
         ActivityScenario.launch(MainActivity::class.java).use {
-            compose.awaitNode(chatRow("mara"))
+            awaitSeededRow()
             compose.onNode(chatRow("mara")).performClick()
             compose.awaitNode(hasText("Newer row 39"))
             compose.scrollListToNode(ConversationTags.LIST, hasText("Sentinel row"))
@@ -751,5 +760,8 @@ class ConversationRouteTest {
 
     private companion object {
         const val OTHER_ACI = "00000000-0000-4000-8000-0000000000b1"
+
+        /** Bound for the first msgr.db-backed chat row after a cold activity launch (see awaitSeededRow). */
+        const val COLD_LAUNCH_TIMEOUT_MS = 30_000L
     }
 }

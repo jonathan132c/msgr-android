@@ -67,6 +67,22 @@ class ChatListFormatTest {
     }
 
     @Test
+    fun `a direct chat's incoming photos name the peer by the current title, a group by its member, own photos none`() {
+        // MSGR-2.11-ANDROID: the stored sender may be a stale name or a restored chat's aci;
+        // the chat was retitled since.
+        val photos = row(kind = "photos", meta = """{"sender":"$ACI","count":3}""")
+        val direct = ChatListFormat.preview(photos.copy(title = "Mara")).text
+        val untitled = ChatListFormat.preview(photos).text
+        val group = ChatListFormat.preview(photos.copy(kind = ConversationKind.Group, title = "Team")).text
+        val own = ChatListFormat.preview(row(kind = "photos", meta = """{"count":2}""").copy(title = "Mara")).text
+
+        assertEquals("Mara sent 3 photos", direct, "direct photos preview $direct")
+        assertEquals("$ACI sent 3 photos", untitled, "untitled direct photos preview $untitled")
+        assertEquals("$ACI sent 3 photos", group, "group photos preview $group")
+        assertEquals("Sent 2 photos", own, "own photos preview $own")
+    }
+
+    @Test
     fun `a missed call previews as Missed voice call`() {
         val preview = ChatListFormat.preview(row(kind = "missed_call"))
 
@@ -152,4 +168,8 @@ class ChatListFormatTest {
         meta: String? = null,
         draft: String? = null,
     ) = ConversationRow(id = "c1", previewKind = kind, previewText = text, previewMeta = meta, draft = draft)
+
+    private companion object {
+        const val ACI = "00000000-0000-4000-8000-00000000000b"
+    }
 }

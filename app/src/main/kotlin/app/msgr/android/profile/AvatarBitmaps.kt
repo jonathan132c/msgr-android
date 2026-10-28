@@ -15,8 +15,11 @@ import kotlinx.coroutines.withContext
  * and the conversation header share one decode per picture and a refetched picture replaces the old one.
  */
 object AvatarBitmaps {
-    /** The one decoded-avatar cache. */
-    val cache = ContactAvatars<ImageBitmap>()
+    /**
+     * The one decoded-avatar cache, byte-budgeted by each bitmap's ARGB_8888 pixel bytes (MSGR-11.52-ANDROID): width x
+     * height x 4, from the Compose type alone so the sizer needs no Android Bitmap.
+     */
+    val cache = ContactAvatars<ImageBitmap>(sizeOf = { it.width.toLong() * it.height * BYTES_PER_ARGB_PIXEL })
 
     /**
      * [aci]'s avatar at [version] (from ProfileDao.avatarVersions), decoded on [io] unless cached; null
@@ -52,4 +55,5 @@ object AvatarBitmaps {
     }
 
     private const val LOG_TAG = "msgr.profile"
+    private const val BYTES_PER_ARGB_PIXEL = 4L
 }

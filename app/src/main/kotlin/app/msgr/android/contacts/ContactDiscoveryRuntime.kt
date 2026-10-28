@@ -36,8 +36,8 @@ sealed interface DiscoveryState {
     /**
      * Finished at [finishedAt] (epoch ms): [matches] are the accounts found; [complete] is false when the rate
      * limit cut it short. Find contacts shows a recent Done again instead of starting a new run. [titles] maps a
-     * match's account id to its title as msgr.db recorded it (ContactTitle: name, username, then number —
-     * MSGR-11.24-ANDROID); a match missing from it is shown by its number.
+     * match's account id to its title as msgr.db recorded it (ContactTitle: name, username, address-book name, then
+     * number — MSGR-11.24-ANDROID, MSGR-2.11-ANDROID); a match missing from it is shown by its number.
      */
     data class Done(
         val matches: List<DiscoveredContact>,
@@ -56,8 +56,9 @@ sealed interface DiscoveryState {
  * The process-wide contact-discovery run (MSGR-2.8-ANDROID). It runs on its own process-lifetime scope, not the
  * screen's: paced to the server's two lookups a minute, a large address book takes about a minute, and leaving "Find
  * contacts" must not cancel it. Only the user opening "Find contacts" (with READ_CONTACTS held) starts it — nothing
- * here runs at launch, foreground or on a message. Matches are recorded in msgr.db's contacts table (number kept
- * locally only), which retitles any existing conversation with that account.
+ * here runs at launch, foreground or on a message. Matches are recorded in msgr.db's contacts table (number and the
+ * address-book name joined to it by [ContactNames] kept locally only — only numbers enter discovery), which retitles
+ * any existing conversation with that account.
  *
  * The pacing sleeps the run's thread (core's [ContactDiscovery] is pure JVM, so its sleeper is [Thread.sleep]) for up
  * to minutes, so the run has its own thread ([discoveryDispatcher], MSGR-11.24-ANDROID) instead of holding one of the
@@ -93,14 +94,17 @@ object ContactDiscoveryRuntime {
         if (runtime == null) {
             DiscoveryState.Failed
         } else {
-            val numbers = ContactsReader.numbers(app)
+            val entries = ContactsReader.entries(app)
+            val national = ContactsReader.nationalNormalizer(app)
+            // Numbers only into discovery (MSGR-2.11-ANDROID): the names stay here, for the local title join below.
             val result =
-                discovery.run(numbers, runtime.selfAci, ContactsReader.nationalNormalizer(app)) { done, total ->
+                discovery.run(entries.map { it.number }, runtime.selfAci, national) { done, total ->
                     mutable.value = DiscoveryState.Running(done, total)
                 }
             when (result) {
                 is DiscoveryRunResult.Done -> {
-                    val titles = runtime.db.profiles.recordDiscoveredAsync(result.contacts.map { it.aci to it.e164 })
+                    val records = ContactNames.join(result.contacts, ContactNames.byE164(entries, national))
+                    val titles = runtime.db.profiles.recordDiscoveredAsync(records)
                     DiscoveryState.Done(result.contacts, result.complete, System.currentTimeMillis(), titles)
                 }
                 is DiscoveryRunResult.Failed -> DiscoveryState.Failed

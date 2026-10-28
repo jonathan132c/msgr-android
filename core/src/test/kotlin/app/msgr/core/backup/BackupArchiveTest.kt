@@ -1,5 +1,6 @@
 package app.msgr.core.backup
 
+import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.content.AttachmentPointer
@@ -253,6 +254,51 @@ class BackupArchiveTest {
     }
 
     @Test
+    fun `a direct conversation archives the title its store scans, never the raw aci, a group its title`() {
+        // MSGR-2.11-ANDROID: the store's scan row carries the title that is safe to archive (msgr.db's ConversationDao
+        // derives it without the device address-book name), so a restore on a fresh device shows that human name —
+        // a profile name, username or number — rather than the peer's raw account id.
+        val store = InMemoryMessageStore()
+        store.putConversation(ConversationRow(CONVERSATION, ConversationKind.Direct, peerAci = PEER, title = "Ana"))
+        store.putConversation(ConversationRow(GROUP, ConversationKind.Group, title = GROUP_TITLE))
+
+        val records = archive.records(store, T0, BackupTier.Free)
+
+        val titles = records.filterIsInstance<BackupRecord.Conversation>().associate { it.id to it.title }
+        assertEquals(mapOf(CONVERSATION to "Ana", GROUP to GROUP_TITLE), titles, "archived conversation titles")
+    }
+
+    @Test
+    fun `a restored direct chat whose newest message is incoming photos previews the name the device retitles it to`() {
+        // MSGR-2.11-ANDROID: a restore keeps the archived title until the device retitles the conversation from what
+        // it knows; the photos preview must follow that retitle, never show the raw aci.
+        val store = InMemoryMessageStore()
+        store.putConversation(ConversationRow(CONVERSATION, ConversationKind.Direct, peerAci = PEER, title = "Ana"))
+        val photos = (0 until PHOTOS).map { StoredAttachment(it, pointer("photo-$it"), AttachmentState.Ready) }
+        val row =
+            MessageRow(
+                "photos",
+                CONVERSATION,
+                PEER,
+                T0,
+                status = MessageStatus.Read,
+                kind = MessageKind.Attachment,
+                attachments = photos,
+            )
+        check(store.insertMessage(row, incoming = true))
+        val records = archive.decode(archive.encode(archive.records(store, T0 + 1, BackupTier.Free)))
+        val batch = archive.toImport(checkNotNull(records) { "the archive did not parse" })
+        val restored = InMemoryMessageStore()
+        check(restored.importBackup(checkNotNull(batch) { "the archive did not map to rows" }))
+
+        val retitled = restored.allConversations().single().copy(title = "Ana")
+        val preview = ChatListFormat.preview(retitled).text
+
+        assertEquals("Ana sent $PHOTOS photos", preview, "restored photos preview after the retitle")
+        assertFalse(PEER in preview, "the preview shows the raw aci: $preview")
+    }
+
+    @Test
     fun `an archive whose header is not first or whose line is unreadable is refused`() {
         val good = BackupRecords.write(BackupRecord.Header(T0, BackupTier.Free))
         val message = """{"t":"message","conversationId":"c","senderAci":"$PEER","timestamp":1,"status":"read"}"""
@@ -316,6 +362,7 @@ class BackupArchiveTest {
         const val T0 = 1_700_000_000_000L
         const val ORDINARY = 10
         const val PHOTO_INDEX = 6
+        const val PHOTOS = 3
         const val HOUR_SECONDS = 3_600
         const val CONVERSATION = "conv-ana"
         const val SELF = "00000000-0000-4000-8000-00000000000a"
@@ -324,6 +371,8 @@ class BackupArchiveTest {
         const val SECRET = "short-lived"
         const val ELIGIBLE_TEXT = "kept-quote-marker"
         const val GONE_AT = T0 - 5_000
+        const val GROUP = "group-team"
+        const val GROUP_TITLE = "Team"
 
         val SHAPES =
             mapOf(

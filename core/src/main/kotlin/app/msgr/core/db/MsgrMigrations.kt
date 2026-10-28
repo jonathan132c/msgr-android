@@ -250,6 +250,17 @@ object MsgrMigrations {
             ).forEach { db.execSQL(it) }
         }
 
+    /**
+     * 0015 (MSGR-2.11-ANDROID): `contacts.contact_name` — the name the device's address book gives the number
+     * discovery matched, so a contact with no profile name and no username is titled by it instead of a number
+     * ([app.msgr.core.profile.ContactTitle]). Kept only here, inside SQLCipher; never logged or uploaded. A NEW column,
+     * so 0008 stays as shipped; numbered after 0014 (contact avatar identity, MSGR-2.14), which shipped first.
+     */
+    val CONTACT_NAME =
+        Migration(15) { db ->
+            db.execSQL("ALTER TABLE contacts ADD COLUMN contact_name TEXT")
+        }
+
     /** Every migration, in order; what the app's database opens with. */
     val ALL: List<Migration> =
         listOf(
@@ -267,5 +278,6 @@ object MsgrMigrations {
             GROUPS,
             LINK_PREVIEWS,
             CONTACT_AVATAR_IDENTITY,
+            CONTACT_NAME,
         )
 }

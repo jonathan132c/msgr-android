@@ -21,8 +21,10 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.msgr.android.db.DiscoveredRecord
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.ui.chatlist.ChatListTags
+import app.msgr.android.ui.conversation.ConversationTags
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
 import kotlinx.coroutines.runBlocking
@@ -172,6 +174,32 @@ class ChatListScreenTest {
             compose.awaitNode(chatRow("dad"))
             compose.onNode(hasTestTag(ChatListTags.verifiedBadge("mara")), useUnmergedTree = true).assertIsDisplayed()
             compose.onNode(hasTestTag(ChatListTags.verifiedBadge("dad")), useUnmergedTree = true).assertDoesNotExist()
+        }
+    }
+
+    /**
+     * MSGR-2.11-ANDROID AC1/AC2: a peer known only through the address book (no profile name, no username) is listed by
+     * their contact name, written by the discovery batch and retitled through ProfileDao — not by the aci or number —
+     * and the conversation opened from that row carries the same name in its header (one title, every surface).
+     * Text presence only: no layout changes here, so no geometry is measured.
+     */
+    @Test
+    fun aContactKnownOnlyByTheirAddressBookNameIsListedAndHeadedByIt() {
+        val peer = "00000000-0000-4000-8000-0000000000e0"
+        seedConversations(ConversationRow(id = "ada", peerAci = peer, title = peer, lastMessageAt = now))
+        runBlocking {
+            MsgrDb.get(targetContext()).profiles.recordDiscoveredAsync(
+                listOf(DiscoveredRecord(peer, "+15555550100", "Ada Lovelace")),
+            )
+        }
+        launch {
+            compose.awaitNode(chatRow("ada") and hasText("Ada Lovelace"))
+            compose.onNode(chatRow("ada")).assert(!hasText(peer)).assert(!hasText("+15555550100"))
+
+            compose.onNode(chatRow("ada")).performClick()
+            compose.awaitNode(hasTestTag(ConversationTags.ROOT))
+            compose.awaitNode(heading("Ada Lovelace"))
+            compose.onNode(heading(peer)).assertDoesNotExist()
         }
     }
 

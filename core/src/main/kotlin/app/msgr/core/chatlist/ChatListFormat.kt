@@ -77,7 +77,7 @@ object ChatListFormat {
         val line =
             when (PreviewKind.fromSql(row.previewKind)) {
                 PreviewKind.Voice -> "Voice message · " + duration(meta.long("durationMs") ?: 0L)
-                PreviewKind.Photos -> photos(meta.string("sender"), meta.int("count") ?: 1)
+                PreviewKind.Photos -> photos(photosSender(row, meta.string("sender")), meta.int("count") ?: 1)
                 PreviewKind.MissedCall -> if (video) "Missed video call" else "Missed voice call"
                 PreviewKind.EndedCall ->
                     (if (video) "Video call · " else "Voice call · ") + duration(meta.long("durationMs") ?: 0L)
@@ -115,6 +115,21 @@ object ChatListFormat {
     fun duration(millis: Long): String {
         val seconds = millis.coerceAtLeast(0L) / MILLIS_PER_SECOND
         return "%d:%02d".format(Locale.ROOT, seconds / SECONDS_PER_MINUTE, seconds % SECONDS_PER_MINUTE)
+    }
+
+    /**
+     * Who sent an incoming photos preview: in a direct conversation the only other sender is the peer, so it is the
+     * conversation's CURRENT title (MSGR-2.11-ANDROID) — the name stored with the preview may predate a retitle, or be
+     * the bare aci a restore titles the chat with until this device knows the contact. [stored] is null for this
+     * device's own photos, which stay "Sent …"; a group keeps the stored member name.
+     */
+    private fun photosSender(
+        row: ConversationRow,
+        stored: String?,
+    ): String? {
+        if (stored.isNullOrBlank()) return stored
+        val title = row.title?.takeIf { row.kind == ConversationKind.Direct && it.isNotBlank() }
+        return title ?: stored
     }
 
     private fun photos(

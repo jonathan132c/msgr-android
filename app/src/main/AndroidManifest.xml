@@ -32,9 +32,11 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Contact discovery (MSGR-2.8-ANDROID): a dangerous (runtime) permission, requested ONLY when the user opens
          "Find contacts" (never at launch, never in the background; denied means the app carries on without discovery
-         and asks again only from that screen). ContactsReader projects phone numbers only - never names, photos or any
-         other column - and they are normalized and HMAC-hashed on the device; no raw number or name is uploaded, and
-         matches are kept only in the SQLCipher database. -->
+         and asks again only from that screen). ContactsReader projects phone numbers and the contact's display name
+         only - never photos or any other column. The numbers are normalized and HMAC-hashed on the device for
+         discovery; the names never enter discovery and are used only to title a match that has no profile name or
+         username (MSGR-2.11-ANDROID). No raw number or name is uploaded or logged, and matches (with their address-book
+         name) are kept only in the SQLCipher database. No new permission: the same grant, asked from the same screen. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- 1:1 calls (MSGR-8.2-ANDROID). RECORD_AUDIO and CAMERA above are reused: asked at runtime when the user places or
          answers a call (the camera only for video), the mic and camera open only while a call lasts, and media goes

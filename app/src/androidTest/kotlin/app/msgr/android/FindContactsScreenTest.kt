@@ -3,6 +3,7 @@ package app.msgr.android
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -220,6 +221,26 @@ class FindContactsScreenTest {
 
         assertEquals("starts with a one-minute-old result", emptyList<String>(), starts.toList())
         compose.onNode(hasTestTag(FindContactsTags.match(PEER))).assertExists()
+    }
+
+    /** MSGR-2.11-ANDROID: a match msgr.db titled by its address-book name shows that name, its number beneath. */
+    @Test
+    fun aMatchKnownOnlyByItsAddressBookNameShowsThatName() {
+        val found = DiscoveredContact(PEER, "+15555550100")
+        val done =
+            DiscoveryState.Done(
+                listOf(found),
+                complete = true,
+                finishedAt = NOW - 60_000L,
+                titles = mapOf(PEER to "Ada Lovelace"),
+            )
+
+        openRoute(done)
+
+        compose
+            .onNode(hasTestTag(FindContactsTags.match(PEER)))
+            .assert(hasText("Ada Lovelace"))
+            .assert(hasText("+15555550100"))
     }
 
     /** Opens the route with the permission held over [state]; returns the recorded discovery starts. */

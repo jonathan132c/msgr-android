@@ -322,14 +322,53 @@ Expected observation:
 
 - At step 1 the screen shows the explanation and an **Allow access** button; the app keeps working.
 - At step 2 **no contacts prompt appears** at launch, on the message or in the background.
-- At step 3 the prompt appears exactly once; after allowing, A's number is listed as a match.
+- At step 3 the prompt appears exactly once; after allowing, A is listed as a match — by the name B's address book
+  gives A's number (MSGR-2.11-ANDROID), with the number beneath; by the number alone when the card has no name.
 - At step 5 B's chat list shows A as **"Ada Test"** with A's photo in the avatar tile (MSGR-2.14-ANDROID; the
   initials "AT" until the photo has been fetched) once A's first reply (which carries A's profile key) arrives;
-  before that B shows A's username or number, never the name.
+  before that B shows A's username, else B's address-book name for A, else the number — never the profile name.
 - At step 6 A's Privacy row reads Nobody (only after the server accepted it; offline, a notice says it failed and the
   row is unchanged), and B's new run **no longer lists A**.
 
 Record: date, both device models + Android versions, app commit, and the msgr-server commit in the PR or release notes.
+
+## MSGR-2.11-ANDROID — added contact titled by profile name, then username, then contact name
+
+Why manual: the contacts permission dialog and a real address book cannot be driven by the tests, which pin the rule
+(`ContactTitleTest`), the join from a match back to its address-book name (`ContactNamesTest`), its storage and
+retitling (`ProfileDaoTest`) and the chat-list row and conversation header (`ChatListScreenTest`).
+
+Preconditions:
+
+- Two **real devices** A and B with debug builds installed, registered against the same msgr-server.
+- A has **no profile name** (Settings → Profile left empty) and **no username** (Settings → Username not set up), and
+  A's number is discoverable (Privacy → Who can find me by number → Everyone).
+- B's address book holds A's number under the name **"Ada Book"**. B has never chatted with A.
+
+Actions:
+
+1. On B, open **New message** → **Find contacts**, allow access if asked, and wait for the run to finish.
+2. On B, tap A's match, send A the message "hi", then go back to the chat list.
+3. On B, open the conversation with A.
+4. On A, set up the username `ada.07`; on B, start a chat with A from **New message** by that username.
+5. On A, set the profile name "Ada Test"; send B a message (it carries A's profile key).
+6. Throughout, on B: `adb logcat --pid=$(adb shell pidof app.msgr.android)`.
+
+Expected observation:
+
+- At step 1 A's match reads **"Ada Book"** with A's number beneath — never "unknown", the number alone or an id.
+- At step 2 B's chat list shows A's row as **"Ada Book"** with initials "AB".
+- At step 3 the conversation header reads **"Ada Book"**.
+- At step 4 the row and header read **"ada.07"** (the username outranks the contact name).
+- At step 5, once A's message arrives, they read **"Ada Test"** (the profile name outranks both).
+- Logcat never carries "Ada Book", A's number or any other contact name; only constant event names.
+
+Accepted behaviour, not a defect: renaming A in B's address book changes the title at B's next Find contacts run, not
+before; the stored name stays in msgr.db (SQLCipher, never uploaded) after the contacts permission is revoked, as the
+discovered number already did; a contact found only by username has no number to join a name to and falls back to the
+username.
+
+Record: date, both device models + Android versions, app commit, and the outcome of each step in the PR.
 
 ## MSGR-2.14-ANDROID — profile pictures between two phones, and a changed picture
 

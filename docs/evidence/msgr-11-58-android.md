@@ -58,3 +58,20 @@ Every command goes through
 
 The instrumented `ConversationTypingTest` and the full gate `./gradlew build check` are the lane's Gate/Acceptance
 steps and were not run in the Implement phase.
+
+## Gate (AC2: the repo's gate passes)
+
+The lane's Gate step then ran the repo's full gate on the implemented, staged tree
+(`a398b0c42bb83700f6b31055c28bea4675855118`, before the lane committed it as `e9751e9b`), gate manifest `6659984f5ddf…`, execution `f048c42f5f2a…`. Every
+required phase completed with exit 0 (gate attempt 3 on 2026-10-27; attempt 1 never started a command, it ran out of
+time in the device queue; attempt 2's `instrumented` phase exited 1, followed by one gate-repair round before attempt 3):
+
+| Phase | Command | Lifecycle run | Exit |
+| --- | --- | --- | --- |
+| `check` | `./gradlew build check --console=plain` | `cfd6336f091442f2adabae64f501a53d` | 0 |
+| `detekt-fixture` | `bash scripts/gate/detekt-fixture.sh` | `43499b3c8eeb4e8583d46fff302d9325` | 0 |
+| `instrumented` | `python3 scripts/ci/ui-tests.py --mode focused --receipt build/ui-selection.json -- ./gradlew mediumPhoneApi35DebugAndroidTest --console=plain` | `bc7416639b4a49f5a14dee27f11c940c` | 0 |
+
+`check` is the repo's gate (CLAUDE.md: "The gate is exactly `./gradlew build check`"): both modules compiled, the
+:core and :app unit tests, lint with warnings as errors, and the debug and release APKs. The lane re-runs the gate on
+every later tree of this branch, including the one that adds this section.

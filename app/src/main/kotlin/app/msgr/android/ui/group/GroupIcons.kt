@@ -48,6 +48,14 @@ internal object GroupIcons {
             "M12 9v4l2.5 2M9.5 2.5h5",
         )
 
+    /** Members header (MSGR-6.4-ANDROID): "Add members", a person with a plus. */
+    val addPerson: ImageVector =
+        stroke("add_person", "M5.5 8a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0z", "M3 20a6 6 0 0 1 12 0M18 8v6M15 11h6")
+
+    /** Add members (MSGR-6.4-ANDROID): a selected chip's remove cross, and a checked row's tick. */
+    val remove: ImageVector = stroke("remove", "M6 6l12 12M18 6L6 18")
+    val check: ImageVector = stroke("check", "M5 12.5l4.5 4.5L19 7.5")
+
     private const val UNITS = 24f
     private const val STROKE = 1.8f
 

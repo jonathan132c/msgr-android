@@ -105,6 +105,9 @@ class SqlMessageStoreContractTest : MessageStoreContractTest() {
     override fun aSafetyNumberChangeNoticeRoundTripsAndIsNeitherPreviewNorUnread() = super.aSafetyNumberChangeNoticeRoundTripsAndIsNeitherPreviewNorUnread()
 
     @Test
+    override fun aMembersAddedRowRoundTripsItsNamesAndIsNeitherPreviewNorUnread() = super.aMembersAddedRowRoundTripsItsNamesAndIsNeitherPreviewNorUnread()
+
+    @Test
     override fun attachmentsArePersistedWithTheirRowInPointerOrder() = super.attachmentsArePersistedWithTheirRowInPointerOrder()
 
     @Test

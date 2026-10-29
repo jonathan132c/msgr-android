@@ -5,6 +5,7 @@ import app.msgr.core.content.Quote
 import app.msgr.core.log.Logger
 import app.msgr.core.messaging.ContentSender
 import app.msgr.core.messaging.ExpiryRules
+import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.MessageStatus
 import app.msgr.core.messaging.MessageStore
@@ -110,10 +111,19 @@ class GroupManager(
         return changeState(groupId) { it.copy(timerSeconds = seconds) }
     }
 
-    /** Adds [acis] as members (addMembers), then shares the group key and this device's sender key with them. */
+    /**
+     * Adds [acis] as members (addMembers) in ONE PATCH /groups/{id} at the revision on record (one 409 retry, rebuilt
+     * from the relay's roster), then shares the group key and this device's sender key with them.
+     *
+     * MSGR-6.4-ANDROID: once the PATCH went through, exactly one [MessageKind.MembersAdded] row ("You added Mara and
+     * Jonas") is written to the group's transcript, naming those it actually added by [names] (aci → short name) in
+     * the order they were asked for. The row records the roster change, which has happened, so it is written even when
+     * the key share that follows fails — that failure is still what this returns.
+     */
     fun addMembers(
         groupId: String,
         acis: List<String>,
+        names: Map<String, String> = emptyMap(),
     ): GroupOutcome {
         val record = store.group(groupId) ?: return GroupFailure.NotFound
         val allowed = { current: GroupRecord -> mayAct(current, GroupPermission.AddMembers) }
@@ -128,7 +138,29 @@ class GroupManager(
                 val members = current.members + joining
                 GroupChange(members = members) to current.copy(members = members)
             }
-        return if (outcome is GroupOutcome.Patched) shareAfter(groupId, added) ?: outcome else outcome
+        if (outcome !is GroupOutcome.Patched) return outcome
+        recordAdded(groupId, added.mapNotNull { names[it] })
+        logger?.info(TAG, "group_members_added")
+        return shareAfter(groupId, added) ?: outcome
+    }
+
+    /** The one "You added …" system row of an addMembers that went through, outgoing so it is never unread. */
+    private fun recordAdded(
+        groupId: String,
+        names: List<String>,
+    ) {
+        val now = clock()
+        val row =
+            MessageRow(
+                id = UUID.randomUUID().toString(),
+                conversationId = groupId,
+                senderAci = selfAci,
+                sentAt = now,
+                receivedAt = now,
+                body = AddMembersRules.namesBody(names),
+                kind = MessageKind.MembersAdded,
+            )
+        messages.insertMessage(row, incoming = false)
     }
 
     /** Makes member [aci] an admin (admins only). */

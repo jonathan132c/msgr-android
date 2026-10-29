@@ -364,7 +364,8 @@ Expected observation:
 - Logcat never carries "Ada Book", A's number or any other contact name; only constant event names.
 
 Accepted behaviour, not a defect: renaming A in B's address book changes the title at B's next Find contacts run, not
-before; the stored name stays in msgr.db (SQLCipher, never uploaded) after the contacts permission is revoked, as the
+before, and deleting A's entry clears the name at B's next complete run (MSGR-11.62-ANDROID; a run cut short by the
+rate limit clears nothing); the stored name stays in msgr.db (SQLCipher, never uploaded) after the contacts permission is revoked, as the
 discovered number already did; a contact found only by username has no number to join a name to and falls back to the
 username.
 

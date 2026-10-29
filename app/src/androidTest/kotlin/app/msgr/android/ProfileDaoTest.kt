@@ -177,6 +177,71 @@ class ProfileDaoTest {
         assertEquals("writes announced", before, db().profiles.writes.value)
     }
 
+    /**
+     * MSGR-11.62-ANDROID (review nit on MSGR-2.11-ANDROID): a contact whose entry was deleted from the address book is
+     * not matched by the next run at all, so no record could clear its name. A COMPLETE run clears it — in SQLCipher,
+     * across a reopen — and retitles the chat by the next fallback, while a name the run still saw, a username-only
+     * contact and the deleted contact's number are untouched. Pre-fix the name stayed and kept titling the chat.
+     */
+    @Test
+    fun aCompleteRunClearsTheContactNameOfAnEntryDeletedFromTheAddressBook() = runBlocking {
+        val conversations = db().conversations
+        val id = conversations.createOrOpenDirect(PEER)
+        onDb { it.profiles.recordUsername(SELF, "grace.01") }
+        val bob = DiscoveredRecord(OTHER, "+15555550101", "Bob")
+        db().profiles.recordDiscoveredAsync(listOf(DiscoveredRecord(PEER, "+15555550100", "Ada (book)"), bob), true)
+        assertEquals("title before the deletion", "Ada (book)", conversations.conversation(id).first()?.title)
+
+        val titles = db().profiles.recordDiscoveredAsync(listOf(bob), complete = true)
+        closeMsgrDb()
+
+        val peer = onDb { it.profiles.contact(PEER) }
+        assertEquals("titles of the run's matches", mapOf(OTHER to "Bob"), titles)
+        assertEquals("deleted entry's stored contact name", null, peer?.contactName)
+        assertEquals("deleted entry's stored number", "+15555550100", peer?.e164)
+        assertEquals("retitled conversation", "+15555550100", db().conversations.conversation(id).first()?.title)
+        assertEquals("a name still in the book", "Bob", onDb { it.profiles.contact(OTHER)?.contactName })
+        assertEquals("a username-only contact", "grace.01", onDb { it.profiles.contact(SELF)?.title })
+    }
+
+    /** MSGR-11.62-ANDROID: a run cut short (or without the address book) did not see every entry and clears nothing. */
+    @Test
+    fun anIncompleteRunKeepsTheContactNameOfAnEntryItDidNotMatch() = runBlocking {
+        val conversations = db().conversations
+        val id = conversations.createOrOpenDirect(PEER)
+        db().profiles.recordDiscoveredAsync(listOf(DiscoveredRecord(PEER, "+15555550100", "Ada (book)")), true)
+
+        db().profiles.recordDiscoveredAsync(listOf(DiscoveredRecord(OTHER, "+15555550101", "Bob")), complete = false)
+        db().profiles.recordDiscoveredAsync(emptyList(), complete = false)
+
+        assertEquals("stored contact name", "Ada (book)", onDb { it.profiles.contact(PEER)?.contactName })
+        assertEquals("title", "Ada (book)", conversations.conversation(id).first()?.title)
+    }
+
+    /**
+     * MSGR-11.62-ANDROID: a complete run over an emptied address book matches nothing yet must still clear every name
+     * (pre-fix an empty run returned before writing anything), announcing once; with no name left, it writes nothing.
+     */
+    @Test
+    fun aCompleteRunOverAnEmptiedAddressBookClearsEveryNameOnce() = runBlocking {
+        val conversations = db().conversations
+        val id = conversations.createOrOpenDirect(PEER)
+        db().profiles.recordDiscoveredAsync(listOf(DiscoveredRecord(PEER, "+15555550100", "Ada (book)")), true)
+        val profilesBefore = db().profiles.writes.value
+        val conversationsBefore = conversations.writes.value
+
+        val titles = db().profiles.recordDiscoveredAsync(emptyList(), complete = true)
+
+        assertEquals("titles", emptyMap<String, String>(), titles)
+        assertEquals("stored contact name", null, onDb { it.profiles.contact(PEER)?.contactName })
+        assertEquals("retitled conversation", "+15555550100", conversations.conversation(id).first()?.title)
+        assertEquals("profile writes announced", profilesBefore + 1, db().profiles.writes.value)
+        assertEquals("chat-list writes announced", conversationsBefore + 1, conversations.writes.value)
+
+        db().profiles.recordDiscoveredAsync(emptyList(), complete = true)
+        assertEquals("writes announced with no name left", profilesBefore + 1, db().profiles.writes.value)
+    }
+
     @Test
     fun aNewConversationWithAKnownContactStartsWithTheirTitle() = runBlocking {
         db().profiles.recordUsernameAsync(PEER, "ada.07")

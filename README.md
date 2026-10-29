@@ -29,7 +29,16 @@ CI additionally proves the detekt gate is live: it compiles the committed
 `config/detekt/fixtures/bad/BadLogUsage.kt` into `:app`'s debug source set with
 `./gradlew detekt -PdetektFixtures=true` and requires that run to FAIL naming
 the fixture. Instrumented tests (`app/src/androidTest`) need a device:
-`./gradlew :app:connectedDebugAndroidTest`.
+`./gradlew :app:connectedDebugAndroidTest`, or a Gradle managed device —
+`./gradlew mediumPhoneApi35DebugAndroidTest` (Medium Phone, 411dp wide) or
+`./gradlew narrowPhoneApi35DebugAndroidTest` (Nexus One, 320dp wide, the width of
+CI's default emulator; MSGR-17.3). Run a layout assertion on both: a test that is
+green only on the wider screen can still be red in CI (ChatListFolderMenuNarrowTest
+lays the chat list out 320dp wide on any device for exactly this). `./gradlew check`
+also runs `python3 -m unittest discover -s test -p 'test_ui_*.py'` (the root
+`uiScheduleCheck` task, MSGR-17.3). It keeps
+`android-release.yml` and `ui-regression-nightly.yml` scheduled and dispatchable,
+and keeps both on the full instrumented suite, which uploads its producer receipt.
 
 Build properties (`gradle.properties`, overridable with `-P`):
 

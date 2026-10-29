@@ -44,6 +44,16 @@ val coverageCheck = tasks.register<Exec>("coverageCheck") {
     }
     commandLine("python3", "scripts/ci/coverage.py")
 }
+// MSGR-17.3-ANDROID: the release + nightly workflows stay scheduled, dispatchable and on the full instrumented suite
+// with its producer receipt (test/test_ui_schedule.py, pure stdlib). On the check aggregate so every gate run executes
+// it; no declared outputs, so it is never skipped as up to date.
+val uiScheduleCheck = tasks.register<Exec>("uiScheduleCheck") {
+    workingDir = rootDir
+    commandLine("python3", "-m", "unittest", "discover", "-s", "test", "-p", "test_ui_*.py", "-v")
+}
 subprojects {
-    tasks.matching { it.name == "check" }.configureEach { dependsOn(coverageCheck) }
+    tasks.matching { it.name == "check" }.configureEach {
+        dependsOn(coverageCheck)
+        dependsOn(uiScheduleCheck)
+    }
 }

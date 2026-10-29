@@ -81,6 +81,16 @@ class GroupRuntime internal constructor(
         description: String,
     ): GroupOutcome = act { manager.editInfo(groupId, name, description) }
 
+    /**
+     * Adds [acis] as members (addMembers, MSGR-6.4-ANDROID): one PATCH, the group key to their devices, and one "You
+     * added …" row naming them by [names] (aci → short name).
+     */
+    suspend fun addMembers(
+        groupId: String,
+        acis: List<String>,
+        names: Map<String, String>,
+    ): GroupOutcome = act { manager.addMembers(groupId, acis, names) }
+
     /** Makes [aci] an admin (admins). */
     suspend fun makeAdmin(
         groupId: String,

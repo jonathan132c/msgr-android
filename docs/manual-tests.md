@@ -460,6 +460,38 @@ Expected observation:
 
 Record: date, the three device models + Android versions, app commit, and the msgr-server commit.
 
+## MSGR-6.4-ANDROID — add people to a group, one of them with two devices
+
+Why manual: the JVM `GroupAddMembersFlowTest` proves one PATCH, the group key on every new device and the "You added"
+row over FakeGroupServer, and the instrumented `AddMembersScreenTest` / `AddMembersFlowTest` drive the screen over
+fakes. Neither uses a live msgr-server with MSGR-1.14-SERVER deployed, a real READ_CONTACTS dialog or a member whose
+second phone is linked.
+
+Preconditions:
+
+- Devices A, B and C (C with a second, linked device C2 — MSGR-7.2) on debug builds, registered against one
+  msgr-server; A is admin of "Tenants Union" with B as a member; A has direct chats with B and C; C is in A's address
+  book and discoverable. READ_CONTACTS has never been granted on A.
+
+Actions:
+
+1. On A, Group info → **Add members**. Check Recent chats lists C with a "Messaged …" line and B as **Already in this
+   group** (checked, dimmed, a tap changes nothing).
+2. Type C's username in **Search name or username** with the network off (airplane mode); the list filters. Turn the
+   network on again.
+3. Open **Contacts**: **Find contacts** shows, and no number is on screen. Tap it, allow the permission; once discovery
+   finishes, C shows "In your contacts" and is already checked if picked under Recent chats.
+4. Pick C, tap **Add 1 person** → **Add to group**.
+5. On A, set the Permissions row **Add members** → **Admins only**; then on B (a member) open Group info.
+
+Expected observation:
+
+- At step 4 A shows "1 person added" and the group transcript gains "You added <C's first name>"; C and C2 both open
+  the group and decrypt A's next message.
+- At step 5 B sees no **Add members** button.
+
+Record: date, device models + Android versions, app commit, and the msgr-server commit.
+
 ## MSGR-8.2-ANDROID — relayed video call
 
 Protects: that "Always relay calls" really routes a call's media through the TURN relay — so the peer never learns
@@ -724,3 +756,94 @@ Expected observation:
   All or Unread the action is not offered.
 
 Record: date, device model + Android version, app commit, and the outcome of each expected observation in the PR.
+
+## MSGR-17.3-ANDROID — pending publication obligations
+
+Both steps below are **pending**: they need the pushed repair commit and GitHub Actions, so only an executed run
+records a pass. A procedure, a fixture, a local run, or a focused PR run does not. The behavior they check is
+already covered before merge by automation:
+- `ChatListFolderMenuNarrowTest`, in the gate's `instrumented` phase: the chat list laid out 320dp wide on any
+  device, where the fork point's card-left pin is red and the repaired one green. (`make ui-narrow` reruns the whole
+  `ChatListFolderMenuTest` class on the 320dp `narrowPhoneApi35` device; that is an optional local check, not a gate
+  phase.)
+- The committed workflow configuration, checked by `test/test_ui_schedule.py` in the gate's `check` phase
+  (`./gradlew build check` → root `uiScheduleCheck`). It checks that both
+  workflows have a five-field cron and `workflow_dispatch`, that both reuse `claude-quality-gate.yml`, that the
+  gate selects `full` off PRs and uploads `ui-regression-receipt-<run_attempt>`, and that `build` aggregates
+  `checks` + `instrumented`.
+
+Identity for both steps: `<repair-sha>` is the commit the lane ships for MSGR-17.3-ANDROID (`git rev-parse HEAD` on
+the pushed branch `<repair-branch>`). A run on any other SHA does not count. Evidence location: the PR description
+and `docs/evidence/msgr-17-3-android.md`, under "Producer proofs". Record the run URL, `headSha`, the jobs JSON and
+the receipt JSON verbatim. Keep downloaded artifacts outside the repository, in a new empty directory such as
+`/tmp/msgr-17-3-<run-id>`; never commit them.
+
+### MSGR-17.3-ANDROID — AC1 (pending)
+
+Original obligation (verbatim, pending): Given the failure evidence, when gh workflow run android-release.yml runs at the repair commit, then the full suite passes.
+
+Actions and commands:
+1. `gh workflow run android-release.yml --repo jonathan132c/msgr-android --ref <repair-branch>`.
+   - If the branch carries main's Firebase step (#55), this run also distributes a nightly APK to the tester group.
+     Get the owner's agreement before dispatching, and leave `PLAY_PUBLISH` unset.
+2. `gh run list --repo jonathan132c/msgr-android --workflow android-release.yml --branch <repair-branch> -L 1 --json databaseId,headSha,event,url`.
+   Then `gh run watch <run-id> --repo jonathan132c/msgr-android --exit-status`.
+3. `gh run view <run-id> --repo jonathan132c/msgr-android --json conclusion,headSha,jobs --jq '{conclusion,headSha,jobs:[.jobs[]|{name,conclusion}]}'`.
+4. `gh run download <run-id> --repo jonathan132c/msgr-android -n ui-regression-receipt-1 -n instrumented-results -D /tmp/msgr-17-3-<run-id>`.
+   Then `jq '{head,mode,reason,exitCode,complete,executionState,workflowRun}' /tmp/msgr-17-3-<run-id>/ui-regression-receipt-1/ui-selection.json`.
+   Use `-<attempt>` instead of `-1` for a re-run attempt.
+
+Expected observations:
+- `headSha` == `<repair-sha>` and `event` == `workflow_dispatch`. The run `conclusion` is `success`.
+- Each of `regression / checks`, `regression / instrumented`, `regression / build` and `bundle` reports `success`.
+  None is `skipped`.
+- The receipt shows:
+  - `head` == `<repair-sha>`, `mode` == `full`, `reason` == `explicit-full`.
+  - `exitCode` == 0, `complete` == true, `executionState` == `completed`.
+  - `workflowRun` == `<run-id>`.
+- The `instrumented` log shows `Finished 413 tests` or more, with `0 failed`. In
+  `instrumented-results/connected/debug/app.msgr.android.ChatListFolderMenuTest.html`,
+  `longPressOnWorkOpensItsMenuUnderTheChipWithoutSelectingIt` passes on the 320dp emulator. That is the test that
+  went red in run 40179513911.
+
+### MSGR-17.3-ANDROID — AC2 (pending)
+
+Original obligation (verbatim, pending): Given the nightly workflow, when a full-suite canary runs at the repair commit, then all required jobs pass and its producer receipt identifies that commit; the default-branch schedule is configured and enabled.
+
+Local requirement (binding, unchanged): the default-branch schedule is configured and enabled.
+
+Actions and commands:
+1. Canary: `gh workflow run ui-regression-nightly.yml --repo jonathan132c/msgr-android --ref <repair-branch>`.
+2. `gh run list --repo jonathan132c/msgr-android --workflow ui-regression-nightly.yml --branch <repair-branch> -L 1 --json databaseId,headSha,event,url`.
+   Then `gh run watch <run-id> --repo jonathan132c/msgr-android --exit-status`.
+3. `gh run view <run-id> --repo jonathan132c/msgr-android --json conclusion,headSha,jobs --jq '{conclusion,headSha,jobs:[.jobs[]|{name,conclusion}]}'`.
+4. `gh run download <run-id> --repo jonathan132c/msgr-android -n ui-regression-receipt-1 -D /tmp/msgr-17-3-<run-id>`.
+   Then `jq '{head,mode,exitCode,complete,executionState,workflowRun}' /tmp/msgr-17-3-<run-id>/ui-regression-receipt-1/ui-selection.json`.
+5. Schedule, after merge:
+   - `gh api repos/jonathan132c/msgr-android/actions/workflows/ui-regression-nightly.yml --jq '{state,path}'`, and
+     the same for `android-release.yml`.
+   - `git show origin/main:.github/workflows/ui-regression-nightly.yml | head -10` and
+     `git show origin/main:.github/workflows/android-release.yml | head -30`.
+6. First scheduled run after merge:
+   - `gh run list --repo jonathan132c/msgr-android --workflow ui-regression-nightly.yml --event schedule -L 1 --json databaseId,headSha,conclusion`.
+   - If it ran at the merge commit of `<repair-sha>`, use the same for `android-release.yml`.
+
+Expected observations:
+- The canary's `headSha` == `<repair-sha>`, and its `conclusion` is `success`.
+- `full / checks`, `full / instrumented` and `full / build` each report `success`.
+- The receipt shows:
+  - `head` == `<repair-sha>`. The producer writes this from `git rev-parse HEAD` in its own checkout.
+  - `mode` == `full`, `exitCode` == 0, `complete` == true, `executionState` == `completed`.
+  - `workflowRun` == `<run-id>`.
+- Both workflows report `state` == `active`.
+- On main, `ui-regression-nightly.yml` keeps `cron: '17 7 * * *'` and `android-release.yml` keeps
+  `cron: '0 9 * * *'`, each with `workflow_dispatch`.
+- The first scheduled runs after the merge conclude `success`.
+
+Readback before merge, from the default branch at 2026-10-28:
+- Both workflows were `active`: `android-release.yml` (id 378129927) and `ui-regression-nightly.yml`
+  (id 394864425). Both crons were present.
+- `claude-quality-gate.yml` itself is `disabled_manually`. That only disables its own push/PR triggers. Both
+  scheduled workflows still reach it through `workflow_call`; runs 40662032990 and 40649904284 executed its jobs
+  on 2026-10-28.
+- See `docs/evidence/msgr-17-3-android-nightly-config.json`.

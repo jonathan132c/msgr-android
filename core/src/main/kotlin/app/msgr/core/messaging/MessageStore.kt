@@ -74,6 +74,14 @@ enum class MessageKind(
      * callId) — never an SDP. The Calls tab's history is these rows (MSGR-8.7-ANDROID).
      */
     Call("call"),
+
+    /**
+     * "You added Mara and Jonas" (MSGR-6.4-ANDROID): the system row this device writes into a group's transcript after
+     * its PATCH /groups/{id} added people. [MessageRow.body] holds the added people's first names as a JSON array
+     * (app.msgr.core.groups.AddMembersRules.namesBody), joined at render time. Never the chat-list preview, never
+     * unread, never archived. An older build reads the stored text as [Unsupported].
+     */
+    MembersAdded("members_added"),
     ;
 
     /** Lookup from the stored TEXT, and the text an unreadable document shows as. */

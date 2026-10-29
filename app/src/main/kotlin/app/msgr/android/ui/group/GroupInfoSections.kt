@@ -64,10 +64,13 @@ import java.util.Locale
 
 /** A section header ("PERMISSIONS", "MEMBERS"): drawn uppercase at 28dp, read in sentence case as a heading. */
 @Composable
-internal fun SectionTitle(label: String) {
+internal fun SectionTitle(
+    label: String,
+    modifier: Modifier = Modifier,
+) {
     Box(
         modifier =
-        Modifier
+        modifier
             .fillMaxWidth()
             .height(MsgrDimens.groupSectionHeaderHeight)
             .padding(horizontal = MsgrDimens.screenHorizontalPadding)

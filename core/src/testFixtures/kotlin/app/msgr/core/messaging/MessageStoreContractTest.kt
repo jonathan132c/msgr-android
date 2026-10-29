@@ -174,6 +174,38 @@ abstract class MessageStoreContractTest {
         check(after.unreadCount == before.unreadCount + 1) { "unread ${before.unreadCount} -> ${after.unreadCount}" }
     }
 
+    /**
+     * MSGR-6.4-ANDROID: a "You added …" row round-trips its kind and its names body, and is neither the preview nor
+     * unread — the group's last message stays the chat-list line.
+     */
+    @Test
+    open fun aMembersAddedRowRoundTripsItsNamesAndIsNeitherPreviewNorUnread() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        store.insertMessage(incoming(conversation.id, T0 + 100), incoming = true)
+        val before = checkNotNull(store.conversation(conversation.id))
+        val added =
+            MessageRow(
+                id = "added",
+                conversationId = conversation.id,
+                senderAci = SELF,
+                sentAt = T0 + 200,
+                receivedAt = T0 + 200,
+                body = """["Mara","Jonas"]""",
+                kind = MessageKind.MembersAdded,
+            )
+
+        check(store.insertMessage(added, incoming = false)) { "the members-added row was refused" }
+
+        val read = store.message("added")
+        check(read?.kind == MessageKind.MembersAdded) { "read back as kind ${read?.kind}" }
+        check(read?.body == """["Mara","Jonas"]""") { "body read back as ${read?.body}" }
+        val after = checkNotNull(store.conversation(conversation.id))
+        check(after.previewText == before.previewText) { "preview '${before.previewText}' -> '${after.previewText}'" }
+        check(after.unreadCount == before.unreadCount) { "unread ${before.unreadCount} -> ${after.unreadCount}" }
+        check(after.lastMessageAt == before.lastMessageAt) { "last ${before.lastMessageAt} -> ${after.lastMessageAt}" }
+    }
+
     @Test
     open fun messagesComeBackOldestFirst() {
         val store = newStore()

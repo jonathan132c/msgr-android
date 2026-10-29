@@ -6,22 +6,27 @@ import app.msgr.core.messaging.MessagingPrefs
 import app.msgr.core.messaging.Party
 import app.msgr.core.messaging.ReceiveResult
 import app.msgr.core.messaging.TypingState
+import org.signal.libsignal.protocol.IdentityKeyPair
 
 /**
  * One group member over [FakeRelay] (MSGR-6.2-ANDROID): a [Party] (real libsignal stores, 1:1 sender) plus the group
  * stack wired the way :app wires it — a [GroupManager], a [GroupSender], and a [MessageReceiver] whose group half
- * is a [GroupReceiver]. Mailboxes are pumped explicitly, so nothing waits.
+ * is a [GroupReceiver]. Mailboxes are pumped explicitly, so nothing waits. A linked device of an account
+ * (MSGR-6.4-ANDROID) is another GroupParty with the same aci, its own [deviceId] and the account's [identity].
  */
 class GroupParty(
     aci: String,
     private val relay: FakeRelay,
     clock: () -> Long,
+    deviceId: Int = 1,
+    identity: IdentityKeyPair = IdentityKeyPair.generate(),
 ) {
-    val party = Party(aci, relay, clock)
+    val party = Party(aci, relay, clock, deviceId = deviceId, identity = identity)
     val aci: String get() = party.aci
     val groups = InMemoryGroupStore(party.messages)
     val client = GroupClient(party.http, party.logger)
-    val sender = GroupSender(party.protocol, groups, client, party.sender, aci, logger = party.logger)
+    val sender =
+        GroupSender(party.protocol, groups, client, party.sender, aci, selfDeviceId = deviceId, logger = party.logger)
     val manager =
         GroupManager(groups, party.messages, client, sender, party.sender, aci, clock, logger = party.logger)
     val inbound = GroupReceiver(party.protocol, groups, party.messages, manager, client, aci, clock, party.logger)

@@ -18,6 +18,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import app.msgr.android.R
 import app.msgr.android.messaging.Messaging
+import app.msgr.android.ui.group.AddMembersRoute
 import app.msgr.android.ui.group.CreateGroupRoute
 import app.msgr.android.ui.group.GroupInfoRoute
 import app.msgr.android.ui.group.GroupTimerRoute
@@ -27,7 +28,7 @@ import app.msgr.core.groups.GroupOutcome
 
 // Shell pieces added by MSGR-6.2-ANDROID: New group, Group info and its timer, and joining by invite link.
 
-/** New group, Group info and the group timer, registered inside [MsgrShell]'s NavHost. */
+/** New group, Group info, the group timer and Add members, registered inside [MsgrShell]'s NavHost. */
 internal fun NavGraphBuilder.groupDestinations(navController: NavHostController) {
     composable(MsgrRoutes.CREATE_GROUP) {
         CreateGroupRoute(
@@ -46,6 +47,15 @@ internal fun NavGraphBuilder.groupDestinations(navController: NavHostController)
             onBack = { navController.popBackStack() },
             onLeft = { navController.navigateToTab(TopLevelTab.Chats) },
             onOpenTimer = { navController.openGroup(MsgrRoutes.GROUP_TIMER, id) },
+            onOpenAddMembers = { navController.openGroup(MsgrRoutes.ADD_MEMBERS, id) },
+        )
+    }
+    // MSGR-6.4-ANDROID: back and the done state's "Back to group" both return to Group info.
+    composable(MsgrRoutes.ADD_MEMBERS) { entry ->
+        AddMembersRoute(
+            groupId = entry.arguments?.getString(MsgrRoutes.CONVERSATION_ARG).orEmpty(),
+            onBack = { navController.popBackStack() },
+            onBackToGroup = { navController.popBackStack() },
         )
     }
     composable(MsgrRoutes.GROUP_TIMER) { entry ->

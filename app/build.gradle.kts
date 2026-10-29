@@ -139,6 +139,17 @@ android {
                     apiLevel = 35
                     systemImageSource = "google"
                 }
+                // MSGR-17.3-ANDROID: CI's instrumented job (reactivecircus/android-emulator-runner, no profile) boots a
+                // 320x640 mdpi screen — 320dp wide, 91dp narrower than Medium Phone — so a layout assertion verified only
+                // on mediumPhoneApi35 can still go red there. Nexus One is 320dp wide too:
+                // `./gradlew narrowPhoneApi35DebugAndroidTest` (or `make ui-narrow`) reproduces CI's width locally. Not a
+                // gate phase: the gate's narrow proof is ChatListFolderMenuNarrowTest, which lays the screen out 320dp
+                // wide on mediumPhoneApi35 too.
+                create("narrowPhoneApi35") {
+                    device = "Nexus One"
+                    apiLevel = 35
+                    systemImageSource = "google"
+                }
             }
         }
     }

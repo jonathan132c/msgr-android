@@ -1,0 +1,570 @@
+{
+  "ticket": "MSGR-6.4-ANDROID",
+  "proposal": {
+    "file": "contracts/msgr-6-4-android.yaml",
+    "sha256": "267f712e21f2c68b0fd6df6df245db5a68f41ee1e60c58bcfc118a3e92d44113",
+    "coverage": "implemented-candidate-proposal"
+  },
+  "store_copy_matches_proposal": true,
+  "upstream_published_records": [
+    {
+      "key": "MSGR-1.14-SERVER",
+      "file": "build/contract-gate/green/MSGR/contracts/msgr-1-14-server.yaml",
+      "sha256": "7a4b113d59537de5f652ac5e0261e08330cd1ae307f0f85f1302865a4eb3b6fe",
+      "matches_published_store_record": true,
+      "referenced_files": []
+    },
+    {
+      "key": "MSGR-6.2-ANDROID",
+      "file": "build/contract-gate/green/MSGR/contracts/msgr-6-2-android.yaml",
+      "sha256": "35d0d36b1dd92fde26acbb3e9ccca592e1dacbcbc7395835e4cc3f30bf6fa98e",
+      "matches_published_store_record": true,
+      "referenced_files": []
+    }
+  ],
+  "pair_resolution": [
+    {
+      "name": "msgr-server-patch-group-request-v1",
+      "producers_of": [
+        "MSGR-1.14-SERVER"
+      ],
+      "consumers_of": [
+        "MSGR-6.4-ANDROID"
+      ],
+      "requires_equals_proposal": true,
+      "pass": true
+    },
+    {
+      "name": "msgr-server-group-record-response-v1",
+      "producers_of": [
+        "MSGR-1.14-SERVER"
+      ],
+      "consumers_of": [
+        "MSGR-6.4-ANDROID"
+      ],
+      "requires_equals_proposal": true,
+      "pass": true
+    },
+    {
+      "name": "content-document-group-key",
+      "producers_of": [
+        "MSGR-6.2-ANDROID"
+      ],
+      "consumers_of": [
+        "MSGR-6.4-ANDROID"
+      ],
+      "requires_equals_proposal": true,
+      "pass": true
+    }
+  ],
+  "gate_runs": [
+    {
+      "case": "green-server",
+      "gate_key": "MSGR-1.14-SERVER",
+      "mutation": "unchanged records",
+      "mutated_record": null,
+      "expected_exit": 0,
+      "exit": 0,
+      "producer": {
+        "key": "MSGR-1.14-SERVER",
+        "file": "build/contract-gate/green-server/MSGR/contracts/msgr-1-14-server.yaml",
+        "sha256": "7a4b113d59537de5f652ac5e0261e08330cd1ae307f0f85f1302865a4eb3b6fe",
+        "matches_published_store_record": true,
+        "referenced_files": []
+      },
+      "consumers": [
+        {
+          "key": "MSGR-6.4-ANDROID",
+          "file": "build/contract-gate/green-server/MSGR/contracts/msgr-6-4-android.yaml",
+          "sha256": "267f712e21f2c68b0fd6df6df245db5a68f41ee1e60c58bcfc118a3e92d44113",
+          "coverage": "implemented-candidate-proposal",
+          "names": [
+            "msgr-server-patch-group-request-v1",
+            "msgr-server-group-record-response-v1"
+          ],
+          "referenced_files": []
+        }
+      ],
+      "checker_saw_pair_names": true,
+      "counts_as_compatibility_evidence": true,
+      "breaking": false,
+      "error": false,
+      "severity": "safe",
+      "breaking_consumers": [],
+      "details": [],
+      "pass": true
+    },
+    {
+      "case": "green-groups",
+      "gate_key": "MSGR-6.2-ANDROID",
+      "mutation": "unchanged records",
+      "mutated_record": null,
+      "expected_exit": 0,
+      "exit": 0,
+      "producer": {
+        "key": "MSGR-6.2-ANDROID",
+        "file": "build/contract-gate/green-groups/MSGR/contracts/msgr-6-2-android.yaml",
+        "sha256": "35d0d36b1dd92fde26acbb3e9ccca592e1dacbcbc7395835e4cc3f30bf6fa98e",
+        "matches_published_store_record": true,
+        "referenced_files": []
+      },
+      "consumers": [
+        {
+          "key": "MSGR-6.4-ANDROID",
+          "file": "build/contract-gate/green-groups/MSGR/contracts/msgr-6-4-android.yaml",
+          "sha256": "267f712e21f2c68b0fd6df6df245db5a68f41ee1e60c58bcfc118a3e92d44113",
+          "coverage": "implemented-candidate-proposal",
+          "names": [
+            "content-document-group-key"
+          ],
+          "referenced_files": []
+        }
+      ],
+      "checker_saw_pair_names": true,
+      "counts_as_compatibility_evidence": true,
+      "breaking": false,
+      "error": false,
+      "severity": "safe",
+      "breaking_consumers": [],
+      "details": [],
+      "pass": true
+    },
+    {
+      "case": "red-field-patch-revision",
+      "gate_key": "MSGR-1.14-SERVER",
+      "mutation": "patch request no longer carries the required field 'revision' (fields + wire)",
+      "mutated_record": "msgr-1-14-server.yaml",
+      "expected_exit": 1,
+      "exit": 1,
+      "producer": {
+        "key": "MSGR-1.14-SERVER",
+        "file": "build/contract-gate/red-field-patch-revision/MSGR/contracts/msgr-1-14-server.yaml",
+        "sha256": "95d8023b46937956bf33d5256a3dfeb8774b197057748996ee4d54aa3e81dd70",
+        "matches_published_store_record": false,
+        "referenced_files": []
+      },
+      "consumers": [
+        {
+          "key": "MSGR-6.4-ANDROID",
+          "file": "build/contract-gate/red-field-patch-revision/MSGR/contracts/msgr-6-4-android.yaml",
+          "sha256": "267f712e21f2c68b0fd6df6df245db5a68f41ee1e60c58bcfc118a3e92d44113",
+          "coverage": "implemented-candidate-proposal",
+          "names": [
+            "msgr-server-patch-group-request-v1",
+            "msgr-server-group-record-response-v1"
+          ],
+          "referenced_files": []
+        }
+      ],
+      "checker_saw_pair_names": true,
+      "counts_as_compatibility_evidence": false,
+      "breaking": true,
+      "error": false,
+      "severity": "breaking",
+      "breaking_consumers": [
+        "MSGR-6.4-ANDROID"
+      ],
+      "details": [
+        "MSGR-6.4-ANDROID requires field(s) ['revision'] absent from the proposed contract",
+        "MSGR-6.4-ANDROID: field 'revision': the consumer asserts wire facts the producer publishes none for"
+      ],
+      "pass": true
+    },
+    {
+      "case": "red-wire-record-id",
+      "gate_key": "MSGR-1.14-SERVER",
+      "mutation": "group record serializes 'id' as 'groupId'",
+      "mutated_record": "msgr-1-14-server.yaml",
+      "expected_exit": 1,
+      "exit": 1,
+      "producer": {
+        "key": "MSGR-1.14-SERVER",
+        "file": "build/contract-gate/red-wire-record-id/MSGR/contracts/msgr-1-14-server.yaml",
+        "sha256": "bd6623ea20aaf47e1df297aeaaca767f1101fbf752228efb9580adb07182f5c3",
+        "matches_published_store_record": false,
+        "referenced_files": []
+      },
+      "consumers": [
+        {
+          "key": "MSGR-6.4-ANDROID",
+          "file": "build/contract-gate/red-wire-record-id/MSGR/contracts/msgr-6-4-android.yaml",
+          "sha256": "267f712e21f2c68b0fd6df6df245db5a68f41ee1e60c58bcfc118a3e92d44113",
+          "coverage": "implemented-candidate-proposal",
+          "names": [
+            "msgr-server-patch-group-request-v1",
+            "msgr-server-group-record-response-v1"
+          ],
+          "referenced_files": []
+        }
+      ],
+      "checker_saw_pair_names": true,
+      "counts_as_compatibility_evidence": false,
+      "breaking": true,
+      "error": false,
+      "severity": "breaking",
+      "breaking_consumers": [
+        "MSGR-6.4-ANDROID"
+      ],
+      "details": [
+        "MSGR-6.4-ANDROID: field 'id': producer serializes it as 'groupId' but the consumer decodes 'id'"
+      ],
+      "pass": true
+    },
+    {
+      "case": "red-optional-patch-members",
+      "gate_key": "MSGR-1.14-SERVER",
+      "mutation": "consumer expectation asserts patch 'members' always present (optional: false); the producer may omit it",
+      "mutated_record": "msgr-6-4-android.yaml",
+      "expected_exit": 1,
+      "exit": 1,
+      "producer": {
+        "key": "MSGR-1.14-SERVER",
+        "file": "build/contract-gate/red-optional-patch-members/MSGR/contracts/msgr-1-14-server.yaml",
+        "sha256": "7a4b113d59537de5f652ac5e0261e08330cd1ae307f0f85f1302865a4eb3b6fe",
+        "matches_published_store_record": true,
+        "referenced_files": []
+      },
+      "consumers": [
+        {
+          "key": "MSGR-6.4-ANDROID",
+          "file": "build/contract-gate/red-optional-patch-members/MSGR/contracts/msgr-6-4-android.yaml",
+          "sha256": "a088bdaeeb58ac3fcdf0bca26dd60c0050cf61a55943078cd43716aa8dc375a0",
+          "coverage": "expectation-fixture",
+          "names": [
+            "msgr-server-patch-group-request-v1",
+            "msgr-server-group-record-response-v1"
+          ],
+          "referenced_files": []
+        }
+      ],
+      "checker_saw_pair_names": true,
+      "counts_as_compatibility_evidence": false,
+      "breaking": true,
+      "error": false,
+      "severity": "breaking",
+      "breaking_consumers": [
+        "MSGR-6.4-ANDROID"
+      ],
+      "details": [
+        "MSGR-6.4-ANDROID: field 'members': producer may omit it but the consumer requires it present"
+      ],
+      "pass": true
+    },
+    {
+      "case": "red-nullable-groupkey-revision",
+      "gate_key": "MSGR-6.2-ANDROID",
+      "mutation": "groupKey content 'revision' becomes nullable; the consumer cannot decode null",
+      "mutated_record": "msgr-6-2-android.yaml",
+      "expected_exit": 1,
+      "exit": 1,
+      "producer": {
+        "key": "MSGR-6.2-ANDROID",
+        "file": "build/contract-gate/red-nullable-groupkey-revision/MSGR/contracts/msgr-6-2-android.yaml",
+        "sha256": "a2d0d532442c11c8ef7d90767bfa825b49969eb5c0ac21270e015c54677562eb",
+        "matches_published_store_record": false,
+        "referenced_files": []
+      },
+      "consumers": [
+        {
+          "key": "MSGR-6.4-ANDROID",
+          "file": "build/contract-gate/red-nullable-groupkey-revision/MSGR/contracts/msgr-6-4-android.yaml",
+          "sha256": "267f712e21f2c68b0fd6df6df245db5a68f41ee1e60c58bcfc118a3e92d44113",
+          "coverage": "implemented-candidate-proposal",
+          "names": [
+            "content-document-group-key"
+          ],
+          "referenced_files": []
+        }
+      ],
+      "checker_saw_pair_names": true,
+      "counts_as_compatibility_evidence": false,
+      "breaking": true,
+      "error": false,
+      "severity": "breaking",
+      "breaking_consumers": [
+        "MSGR-6.4-ANDROID"
+      ],
+      "details": [
+        "MSGR-6.4-ANDROID: field 'revision': producer may emit null but the consumer cannot decode null"
+      ],
+      "pass": true
+    },
+    {
+      "case": "red-enum-patch-role",
+      "gate_key": "MSGR-1.14-SERVER",
+      "mutation": "patch request members.role enum gains 'owner'; the consumer's [admin, member, pending] does not coerce",
+      "mutated_record": "msgr-1-14-server.yaml",
+      "expected_exit": 1,
+      "exit": 1,
+      "producer": {
+        "key": "MSGR-1.14-SERVER",
+        "file": "build/contract-gate/red-enum-patch-role/MSGR/contracts/msgr-1-14-server.yaml",
+        "sha256": "48a62d896d20e1227211ad6c70938e97c41f712f68e30814e8976afc3adbad57",
+        "matches_published_store_record": false,
+        "referenced_files": []
+      },
+      "consumers": [
+        {
+          "key": "MSGR-6.4-ANDROID",
+          "file": "build/contract-gate/red-enum-patch-role/MSGR/contracts/msgr-6-4-android.yaml",
+          "sha256": "267f712e21f2c68b0fd6df6df245db5a68f41ee1e60c58bcfc118a3e92d44113",
+          "coverage": "implemented-candidate-proposal",
+          "names": [
+            "msgr-server-patch-group-request-v1",
+            "msgr-server-group-record-response-v1"
+          ],
+          "referenced_files": []
+        }
+      ],
+      "checker_saw_pair_names": true,
+      "counts_as_compatibility_evidence": false,
+      "breaking": true,
+      "error": false,
+      "severity": "breaking",
+      "breaking_consumers": [
+        "MSGR-6.4-ANDROID"
+      ],
+      "details": [
+        "MSGR-6.4-ANDROID: field 'members.role': producer emits ['owner'] which the consumer's enum ['admin', 'member', 'pending'] cannot decode (exact, case-sensitive wire spellings; declare coercesUnknown: true if the consumer coerces unknowns)"
+      ],
+      "pass": true
+    },
+    {
+      "case": "red-enum-permission",
+      "gate_key": "MSGR-1.14-SERVER",
+      "mutation": "group record permissions.addMembers enum gains 'everyone'; the consumer's [admins, members] does not coerce",
+      "mutated_record": "msgr-1-14-server.yaml",
+      "expected_exit": 1,
+      "exit": 1,
+      "producer": {
+        "key": "MSGR-1.14-SERVER",
+        "file": "build/contract-gate/red-enum-permission/MSGR/contracts/msgr-1-14-server.yaml",
+        "sha256": "c3722d29ccbf770e79cc7214d5f80c3dd19878bb83c2758431d8973ede78a04a",
+        "matches_published_store_record": false,
+        "referenced_files": []
+      },
+      "consumers": [
+        {
+          "key": "MSGR-6.4-ANDROID",
+          "file": "build/contract-gate/red-enum-permission/MSGR/contracts/msgr-6-4-android.yaml",
+          "sha256": "267f712e21f2c68b0fd6df6df245db5a68f41ee1e60c58bcfc118a3e92d44113",
+          "coverage": "implemented-candidate-proposal",
+          "names": [
+            "msgr-server-patch-group-request-v1",
+            "msgr-server-group-record-response-v1"
+          ],
+          "referenced_files": []
+        }
+      ],
+      "checker_saw_pair_names": true,
+      "counts_as_compatibility_evidence": false,
+      "breaking": true,
+      "error": false,
+      "severity": "breaking",
+      "breaking_consumers": [
+        "MSGR-6.4-ANDROID"
+      ],
+      "details": [
+        "MSGR-6.4-ANDROID: field 'permissions.addMembers': producer emits ['everyone'] which the consumer's enum ['admins', 'members'] cannot decode (exact, case-sensitive wire spellings; declare coercesUnknown: true if the consumer coerces unknowns)"
+      ],
+      "pass": true
+    },
+    {
+      "case": "coerce-enum-record-role",
+      "gate_key": "MSGR-1.14-SERVER",
+      "mutation": "group record members.role enum gains 'owner'; the consumer declares coercesUnknown: true",
+      "mutated_record": "msgr-1-14-server.yaml",
+      "expected_exit": 0,
+      "exit": 0,
+      "producer": {
+        "key": "MSGR-1.14-SERVER",
+        "file": "build/contract-gate/coerce-enum-record-role/MSGR/contracts/msgr-1-14-server.yaml",
+        "sha256": "bf929379676682ce0ab47b486d6fcade75d33b62eeed42794373f5cd3741cec7",
+        "matches_published_store_record": false,
+        "referenced_files": []
+      },
+      "consumers": [
+        {
+          "key": "MSGR-6.4-ANDROID",
+          "file": "build/contract-gate/coerce-enum-record-role/MSGR/contracts/msgr-6-4-android.yaml",
+          "sha256": "267f712e21f2c68b0fd6df6df245db5a68f41ee1e60c58bcfc118a3e92d44113",
+          "coverage": "implemented-candidate-proposal",
+          "names": [
+            "msgr-server-patch-group-request-v1",
+            "msgr-server-group-record-response-v1"
+          ],
+          "referenced_files": []
+        }
+      ],
+      "checker_saw_pair_names": true,
+      "counts_as_compatibility_evidence": true,
+      "breaking": false,
+      "error": false,
+      "severity": "safe",
+      "breaking_consumers": [],
+      "details": [],
+      "pass": true
+    },
+    {
+      "case": "unverifiable-record-role",
+      "gate_key": "MSGR-1.14-SERVER",
+      "mutation": "group record publishes no wire entry for members.role while the consumer asserts its enum",
+      "mutated_record": "msgr-1-14-server.yaml",
+      "expected_exit": 2,
+      "exit": 2,
+      "producer": {
+        "key": "MSGR-1.14-SERVER",
+        "file": "build/contract-gate/unverifiable-record-role/MSGR/contracts/msgr-1-14-server.yaml",
+        "sha256": "7f41a892a7005b9056564b0d4f31f2be84155592d46daa312a0d1ec3514c6c15",
+        "matches_published_store_record": false,
+        "referenced_files": []
+      },
+      "consumers": [
+        {
+          "key": "MSGR-6.4-ANDROID",
+          "file": "build/contract-gate/unverifiable-record-role/MSGR/contracts/msgr-6-4-android.yaml",
+          "sha256": "267f712e21f2c68b0fd6df6df245db5a68f41ee1e60c58bcfc118a3e92d44113",
+          "coverage": "implemented-candidate-proposal",
+          "names": [
+            "msgr-server-patch-group-request-v1",
+            "msgr-server-group-record-response-v1"
+          ],
+          "referenced_files": []
+        }
+      ],
+      "checker_saw_pair_names": true,
+      "counts_as_compatibility_evidence": false,
+      "breaking": false,
+      "error": true,
+      "severity": "unknown",
+      "breaking_consumers": [],
+      "details": [
+        "msgr-server-group-record-response-v1: could not run \u2014 unverifiable wire assertion(s) \u2014 publish the producer's `wire:` block for the named field(s), or repair the malformed entry: MSGR-6.4-ANDROID: field 'members.role': the consumer asserts wire facts the producer publishes none for"
+      ],
+      "pass": true
+    },
+    {
+      "case": "noop-consumer-only",
+      "gate_key": "MSGR-6.4-ANDROID",
+      "mutation": "the consumer-only proposal gated by itself: exposes nothing, so exit 0 checks nothing (NOT evidence)",
+      "mutated_record": null,
+      "expected_exit": 0,
+      "exit": 0,
+      "consumer": {
+        "key": "MSGR-6.4-ANDROID",
+        "file": "build/contract-gate/noop-consumer-only/MSGR/contracts/msgr-6-4-android.yaml",
+        "sha256": "267f712e21f2c68b0fd6df6df245db5a68f41ee1e60c58bcfc118a3e92d44113",
+        "matches_published_store_record": false,
+        "referenced_files": []
+      },
+      "contracts_checked": [],
+      "counts_as_compatibility_evidence": false,
+      "breaking": false,
+      "error": false,
+      "severity": "safe",
+      "breaking_consumers": [],
+      "details": [],
+      "pass": true
+    }
+  ],
+  "publish": {
+    "store": "build/contract-gate/publish/MSGR",
+    "command": "contract_gate.py <isolated-store> MSGR-6.4-ANDROID --worktree <worktree> --publish --json",
+    "record_absent_before": true,
+    "proposal_unchanged_since_gate_runs": true,
+    "exit": 0,
+    "published": true,
+    "copied_files": [],
+    "contracts_checked": [],
+    "read_back": {
+      "file": "build/contract-gate/publish/MSGR/contracts/msgr-6-4-android.yaml",
+      "sha256": "e3123f6a2a8ba2cfa1e4e7bd6729c425e363ea290e80d581393c0d0ccff6a041",
+      "parses_equal_to_proposal": true,
+      "exposes": [],
+      "referenced_files": [],
+      "referenced_files_match_worktree": true
+    },
+    "store_files_changed": [
+      "msgr-6-4-android.yaml"
+    ],
+    "pair_resolution_after_publish": [
+      {
+        "name": "msgr-server-patch-group-request-v1",
+        "producers_of": [
+          "MSGR-1.14-SERVER"
+        ],
+        "consumers_of": [
+          "MSGR-6.4-ANDROID"
+        ],
+        "requires_equals_proposal": true,
+        "pass": true
+      },
+      {
+        "name": "msgr-server-group-record-response-v1",
+        "producers_of": [
+          "MSGR-1.14-SERVER"
+        ],
+        "consumers_of": [
+          "MSGR-6.4-ANDROID"
+        ],
+        "requires_equals_proposal": true,
+        "pass": true
+      },
+      {
+        "name": "content-document-group-key",
+        "producers_of": [
+          "MSGR-6.2-ANDROID"
+        ],
+        "consumers_of": [
+          "MSGR-6.4-ANDROID"
+        ],
+        "requires_equals_proposal": true,
+        "pass": true
+      }
+    ],
+    "producer_gates_after_publish": [
+      {
+        "gate_key": "MSGR-1.14-SERVER",
+        "exit": 0,
+        "breaking": false,
+        "error": false,
+        "consumers": [
+          {
+            "key": "MSGR-6.4-ANDROID",
+            "file": "build/contract-gate/publish/MSGR/contracts/msgr-6-4-android.yaml",
+            "sha256": "e3123f6a2a8ba2cfa1e4e7bd6729c425e363ea290e80d581393c0d0ccff6a041",
+            "coverage": "registered-store",
+            "names": [
+              "msgr-server-patch-group-request-v1",
+              "msgr-server-group-record-response-v1"
+            ],
+            "referenced_files": []
+          }
+        ],
+        "pass": true
+      },
+      {
+        "gate_key": "MSGR-6.2-ANDROID",
+        "exit": 0,
+        "breaking": false,
+        "error": false,
+        "consumers": [
+          {
+            "key": "MSGR-6.4-ANDROID",
+            "file": "build/contract-gate/publish/MSGR/contracts/msgr-6-4-android.yaml",
+            "sha256": "e3123f6a2a8ba2cfa1e4e7bd6729c425e363ea290e80d581393c0d0ccff6a041",
+            "coverage": "registered-store",
+            "names": [
+              "content-document-group-key"
+            ],
+            "referenced_files": []
+          }
+        ],
+        "pass": true
+      }
+    ],
+    "note": "publication of a consumer-only record; exit 0 here is the publish mechanism, not compatibility evidence (that is the producer runs above). Planned interfaces publish nothing as exposes. 'registered-store' in producer_gates_after_publish means registered in THIS isolated publish store; the live instance store is published by the lane's Contracts phase.",
+    "pass": true
+  },
+  "all_pass": true
+}

@@ -148,4 +148,18 @@ class MessagePreviewTest {
     fun `a safety-number change notice has no preview`() {
         assertNull(MessagePreview.of(row(MessageKind.SafetyNumberChange), "Mara"), "safety-number notice")
     }
+
+    /** MSGR-6.4-ANDROID: "You added Mara and Jonas" never replaces the group's last-message line. */
+    @Test
+    fun `a members-added row has no preview`() {
+        val added = row(MessageKind.MembersAdded, body = """["Mara","Jonas"]""")
+        assertNull(MessagePreview.of(added, null), "members-added row")
+    }
+
+    /** MSGR-6.4-ANDROID: the stored text reads back as the kind; an older build's unknown kind stays Unsupported. */
+    @Test
+    fun `members_added is stored as its own kind and an unknown kind reads as Unsupported`() {
+        assertEquals(MessageKind.MembersAdded, MessageKind.fromSql("members_added"), "members_added")
+        assertEquals(MessageKind.Unsupported, MessageKind.fromSql("members_removed"), "an unknown kind")
+    }
 }

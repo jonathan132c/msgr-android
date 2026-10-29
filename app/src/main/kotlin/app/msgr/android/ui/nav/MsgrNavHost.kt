@@ -80,6 +80,7 @@ internal val FULL_SCREEN_ROUTES =
         MsgrRoutes.CREATE_GROUP,
         MsgrRoutes.GROUP_INFO,
         MsgrRoutes.GROUP_TIMER,
+        MsgrRoutes.ADD_MEMBERS,
         MsgrRoutes.SETTINGS_LINK_DEVICE,
         MsgrRoutes.CALL,
     )
@@ -109,6 +110,9 @@ object MsgrRoutes {
 
     /** A group's disappearing-message timer (MSGR-6.2-ANDROID), from Group info; the value lives in the group state. */
     const val GROUP_TIMER = "chats/{conversationId}/group/timer"
+
+    /** Add members (MSGR-6.4-ANDROID), from Group info's Members header; the id is the group id. */
+    const val ADD_MEMBERS = "chats/{conversationId}/group/add"
 
     /** The call screen (MSGR-8.2-ANDROID): the conversation header's call buttons and call notifications open it. */
     const val CALL = "call"

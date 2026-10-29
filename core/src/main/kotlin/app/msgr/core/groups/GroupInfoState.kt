@@ -65,6 +65,11 @@ data class GroupInfoState(
     val pendingRequests: List<MemberRowState>,
     val canLeave: Boolean,
     val composer: GroupComposerMode,
+    /**
+     * The Members header's "Add members" button shows only when the group is active and its addMembers permission
+     * admits the caller's role (MSGR-6.4-ANDROID) — the same rule GroupManager.addMembers checks before any request.
+     */
+    val canAddMembers: Boolean = false,
 )
 
 /** The Group info screen's rules (MSGR-6.2-ANDROID), pure so the permission matrix is unit-tested. */
@@ -126,6 +131,7 @@ object GroupInfoRules {
             pendingRequests = if (admin) record.pendingMembers.map(row) else emptyList(),
             canLeave = active,
             composer = composerMode(record, selfAci),
+            canAddMembers = active && record.permissions.allows(GroupPermission.AddMembers, role),
         )
     }
 

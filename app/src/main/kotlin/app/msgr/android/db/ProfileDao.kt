@@ -235,6 +235,21 @@ class ProfileDao internal constructor(
     /** What is known about [aci], from any thread. */
     suspend fun contactAsync(aci: String): ContactProfile? = withContext(MsgrDb.dispatcher) { contact(aci) }
 
+    /**
+     * Every contacts row, from any thread (MSGR-6.4-ANDROID): the Add members picker's discovered contacts (a recorded
+     * e164) and the names and usernames its search matches. The numbers stay in memory for the filter only.
+     */
+    suspend fun contactsAsync(): List<ContactProfile> = withContext(MsgrDb.dispatcher) { contactsNow() }
+
+    /** [contactsAsync]'s query; call on [MsgrDb.dispatcher]. */
+    internal fun contactsNow(): List<ContactProfile> = sql
+        .query(
+            "SELECT aci, profile_key, name, about, avatar_file, username, e164, key_shared, fetched_at, avatar_id, " +
+                "avatar_at FROM contacts",
+        ).use { cursor ->
+            buildList { while (cursor.moveToNext()) add(cursor.toContact()) }
+        }
+
     private fun ensureRow(aci: String) {
         sql.execSQL("INSERT OR IGNORE INTO contacts (aci) VALUES (?)", arrayOf<Any?>(aci))
     }

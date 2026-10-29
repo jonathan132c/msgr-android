@@ -40,6 +40,9 @@ interface GroupInfoActions {
     /** "Disappearing messages": open the timer picker (the value lives in the group state). */
     fun onTimer()
 
+    /** The Members header's "Add members" (MSGR-6.4-ANDROID; shown only when addMembers admits the caller). */
+    fun onAddMembers()
+
     /** An admin's long-press menu: "Make admin" for [aci]. */
     fun onMakeAdmin(aci: String)
 

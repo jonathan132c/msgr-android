@@ -1,0 +1,65 @@
+# MSGR-6.4-ANDROID — add people to a group. Exposes no new handoff. It consumes three published ones, and each
+# requirement below is re-derived from this client's production encoder or decoder:
+#
+# msgr-server-patch-group-request-v1 (producer MSGR-1.14-SERVER): "Add to group" sends ONE PATCH /v1/groups/{id}
+#   (core/.../groups/GroupClient.kt patch; body = GroupWireModels.kt PatchGroupRequest, GroupsJson encodeDefaults=false).
+#   revision is always encoded. members is the FULL roster (GroupManager.addMembers: the current roster plus each new aci
+#   as role member). It is omitted when null and never sent as null, and so are permissions, stateCiphertext and
+#   inviteLinkApproval. role spells GroupRole.wire (admin|member|pending): a full roster re-sends pending rows. Each
+#   permission level spells PermissionLevel.wire (admins|members). A 409 {revision} is adopted and the change is
+#   rebuilt from GET /groups/{id} and retried exactly once (GroupPatchRetryTest, GroupRosterRebaseTest); a 403 is
+#   NotAllowed ("Only admins can add members now", GroupAddMembersFlowTest).
+# msgr-server-group-record-response-v1 (producer MSGR-1.14-SERVER): GET /v1/groups/{id}, decoded into GroupResponse
+#   (no Kotlin defaults, so every field is required and non-null). The 409 rebuild and the key share's
+#   "groupKey checked against GET /groups/{id}" read it. A member row whose role this build does not know is dropped
+#   (toMembers), so role coerces unknowns. A permissions record outside admins|members fails the whole reply
+#   (toPermissions → InvalidResponse), so those enums do not coerce.
+# content-document-group-key (producer MSGR-6.2-ANDROID): after the PATCH the group key goes 1:1 to every new member
+#   device (GroupSender.distribute via MessageSender, one envelope per device). A receiving device decodes it with
+#   ContentCodec.readGroupKey: groupId, key (32 bytes, base64) and revision (>= 0) are required, plus the document's
+#   v and kind. Byte-level checks (key length, base64, the AES-GCM state the key opens) are ContentCodecTest and
+#   ContentSchemaVectorsTest, not this mock checker.
+#
+# The mock checker compares field names and wire facts only. Authorization, the one 409 retry, key distribution to
+# every device and the "You added …" row are runtime behavior proven by GroupAddMembersFlowTest over FakeGroupServer.
+key: MSGR-6.4-ANDROID
+
+exposes: []
+
+dependsOn:
+  - name: msgr-server-patch-group-request-v1
+    requires:
+      fields: [revision, members]
+      wire:
+        revision: {name: revision, nullable: false, optional: false}
+        members: {name: members, nullable: false, optional: true}
+        members.aci: {name: aci, nullable: false, optional: false}
+        members.role: {name: role, nullable: false, optional: false, enum: [admin, member, pending]}
+        permissions: {name: permissions, nullable: false, optional: true}
+        stateCiphertext: {name: stateCiphertext, nullable: false, optional: true}
+        inviteLinkApproval: {name: inviteLinkApproval, nullable: false, optional: true}
+  - name: msgr-server-group-record-response-v1
+    requires:
+      fields: [id, revision, members, permissions, stateCiphertext, inviteLinkApproval]
+      wire:
+        id: {name: id, nullable: false, optional: false}
+        revision: {name: revision, nullable: false, optional: false}
+        members: {name: members, nullable: false, optional: false}
+        members.aci: {name: aci, nullable: false, optional: false}
+        members.role: {name: role, nullable: false, optional: false, enum: [admin, member, pending], coercesUnknown: true}
+        permissions: {name: permissions, nullable: false, optional: false}
+        permissions.addMembers: {name: addMembers, nullable: false, optional: false, enum: [admins, members]}
+        permissions.sendMessages: {name: sendMessages, nullable: false, optional: false, enum: [admins, members]}
+        permissions.editInfo: {name: editInfo, nullable: false, optional: false, enum: [admins, members]}
+        permissions.pinMessages: {name: pinMessages, nullable: false, optional: false, enum: [admins, members]}
+        stateCiphertext: {name: stateCiphertext, nullable: false, optional: false}
+        inviteLinkApproval: {name: inviteLinkApproval, nullable: false, optional: false}
+  - name: content-document-group-key
+    requires:
+      fields: [v, kind, groupId, key, revision]
+      wire:
+        v: {name: v, nullable: false, optional: false}
+        kind: {name: kind, nullable: false, optional: false}
+        groupId: {name: groupId, nullable: false, optional: false}
+        key: {name: key, nullable: false, optional: false}
+        revision: {name: revision, nullable: false, optional: false}

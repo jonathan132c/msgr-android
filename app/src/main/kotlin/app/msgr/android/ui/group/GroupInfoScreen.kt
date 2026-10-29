@@ -69,7 +69,7 @@ fun GroupInfoScreen(
         item(key = "chips") { ActionChips(actions) }
         item(key = "permissions") { PermissionsSection(state, actions) }
         item(key = "card") { LinkAndTimerCard(state, inviteUrl, actions) }
-        item(key = "members") { SectionTitle(stringResource(R.string.group_members)) }
+        item(key = "members") { MembersHeader(state.canAddMembers, actions::onAddMembers) }
         if (state.pendingRequests.isNotEmpty()) item(key = "requests") { RequestsRow(state.pendingRequests, actions) }
         items(state.members, key = { it.aci }) { member -> MemberRow(member, actions) }
         if (state.canLeave) item(key = "leave") { LeaveButton(state.title, actions::onLeave) }
@@ -159,6 +159,49 @@ private fun Identity(state: GroupInfoState) {
                 color = MsgrColors.muted,
                 modifier = Modifier.testTag(GroupInfoTags.SUBTITLE),
             )
+        }
+    }
+}
+
+/**
+ * "MEMBERS" and, when addMembers admits the caller ([canAdd], MSGR-6.4-ANDROID), the artboard's "Add members" pill at
+ * its end: 44dp tall, accent text and person-plus glyph on the dark accent tint. Absent — not disabled — otherwise.
+ */
+@Composable
+private fun MembersHeader(
+    canAdd: Boolean,
+    onAdd: () -> Unit,
+) {
+    Row(
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = if (canAdd) MinTouchTarget else MsgrDimens.groupSectionHeaderHeight)
+            .padding(end = MsgrDimens.screenHorizontalPadding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SectionTitle(stringResource(R.string.group_members), Modifier.weight(1f))
+        if (!canAdd) return@Row
+        Row(
+            modifier =
+            Modifier
+                .heightIn(min = MinTouchTarget)
+                .clip(RoundedCornerShape(MsgrDimens.addMembersPillCorner))
+                .background(MsgrColors.addMembersPill)
+                .clickable(role = Role.Button, onClick = onAdd)
+                .padding(start = MsgrDimens.addMembersPillStart, end = MsgrDimens.addMembersPillEnd)
+                .testTag(GroupInfoTags.ADD_MEMBERS),
+            horizontalArrangement = Arrangement.spacedBy(MsgrDimens.addMembersPillGap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                GroupIcons.addPerson,
+                contentDescription = null,
+                tint = MsgrColors.accent,
+                modifier = Modifier.size(MsgrDimens.addMembersGlyph),
+            )
+            val label = stringResource(R.string.group_add_members)
+            Text(label, style = MsgrTypography.bodyStrong, color = MsgrColors.accent)
         }
     }
 }

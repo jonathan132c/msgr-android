@@ -459,6 +459,38 @@ Expected observation:
 
 Record: date, the three device models + Android versions, app commit, and the msgr-server commit.
 
+## MSGR-6.4-ANDROID — add people to a group, one of them with two devices
+
+Why manual: the JVM `GroupAddMembersFlowTest` proves one PATCH, the group key on every new device and the "You added"
+row over FakeGroupServer, and the instrumented `AddMembersScreenTest` / `AddMembersFlowTest` drive the screen over
+fakes. Neither uses a live msgr-server with MSGR-1.14-SERVER deployed, a real READ_CONTACTS dialog or a member whose
+second phone is linked.
+
+Preconditions:
+
+- Devices A, B and C (C with a second, linked device C2 — MSGR-7.2) on debug builds, registered against one
+  msgr-server; A is admin of "Tenants Union" with B as a member; A has direct chats with B and C; C is in A's address
+  book and discoverable. READ_CONTACTS has never been granted on A.
+
+Actions:
+
+1. On A, Group info → **Add members**. Check Recent chats lists C with a "Messaged …" line and B as **Already in this
+   group** (checked, dimmed, a tap changes nothing).
+2. Type C's username in **Search name or username** with the network off (airplane mode); the list filters. Turn the
+   network on again.
+3. Open **Contacts**: **Find contacts** shows, and no number is on screen. Tap it, allow the permission; once discovery
+   finishes, C shows "In your contacts" and is already checked if picked under Recent chats.
+4. Pick C, tap **Add 1 person** → **Add to group**.
+5. On A, set the Permissions row **Add members** → **Admins only**; then on B (a member) open Group info.
+
+Expected observation:
+
+- At step 4 A shows "1 person added" and the group transcript gains "You added <C's first name>"; C and C2 both open
+  the group and decrypt A's next message.
+- At step 5 B sees no **Add members** button.
+
+Record: date, device models + Android versions, app commit, and the msgr-server commit.
+
 ## MSGR-8.2-ANDROID — relayed video call
 
 Protects: that "Always relay calls" really routes a call's media through the TURN relay — so the peer never learns

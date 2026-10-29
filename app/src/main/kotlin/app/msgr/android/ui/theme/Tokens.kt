@@ -118,6 +118,10 @@ object MsgrColors {
 
     /** An unchecked row's checkbox border: [radioRingOff], not the artboard's #4A565B, for WCAG 1.4.11's 3:1. */
     val checkboxOff = radioRingOff
+
+    /** The typing row's shimmer (MSGR-3.16-ANDROID, `.typing-text`): muted, with a band of text sweeping across it. */
+    val typingShimmerBase = muted
+    val typingShimmerHighlight = text
 }
 
 /** Layout measurements from the design canvas (390-wide artboard); dp values, named for where they apply. */
@@ -744,6 +748,33 @@ object MsgrDimens {
     val addMembersDoneTick = 30.dp
     val addMembersDoneTextWidth = 280.dp
     val addMembersMoreHeight = 48.dp
+
+    // Typing indicator (MSGR-3.16-ANDROID, the Conversation artboard's typing row and its CSS keyframes).
+
+    /** The row: at least 18dp tall, 3dp text-to-dots; 4dp dots 3dp apart, 1dp start inset, rising 4dp at the peak. */
+    val typingRowHeight = 18.dp
+    val typingGap = 3.dp
+    val typingDotSize = 4.dp
+    val typingDotGap = 3.dp
+    val typingDotsStartPadding = 1.dp
+    val typingBounce = 4.dp
+
+    /** typing-shimmer: 1.8s linear; a 250%-wide gradient whose position runs 100% -> -50%, stops 35/50/65 %. */
+    const val TYPING_SHIMMER_MS = 1800
+    const val TYPING_SHIMMER_SIZE = 2.5f
+    const val TYPING_SHIMMER_FROM = 1f
+    const val TYPING_SHIMMER_TO = -0.5f
+    const val TYPING_SHIMMER_BAND_START = 0.35f
+    const val TYPING_SHIMMER_BAND_MID = 0.5f
+    const val TYPING_SHIMMER_BAND_END = 0.65f
+
+    /** typing-bounce: 1.2s ease-in-out, up at 30 %, rested from 60 %; dots .15s apart; opacity .5 -> 1, static .8. */
+    const val TYPING_BOUNCE_MS = 1200
+    const val TYPING_BOUNCE_PEAK = 0.3f
+    const val TYPING_BOUNCE_REST = 0.6f
+    const val TYPING_DOT_STAGGER_MS = 150
+    const val TYPING_DOT_MIN_ALPHA = 0.5f
+    const val TYPING_STATIC_DOT_ALPHA = 0.8f
 }
 
 /**

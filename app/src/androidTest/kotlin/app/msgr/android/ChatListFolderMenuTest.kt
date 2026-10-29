@@ -22,6 +22,8 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -143,7 +145,18 @@ class ChatListFolderMenuTest {
             val menu = compose.onNode(hasTestTag(ChatListTags.FOLDER_MENU)).getBoundsInRoot()
             val screen = compose.onNode(hasTestTag(ChatListTags.FOLDER_MENU_SCRIM)).getBoundsInRoot()
             assertTrue("menu $menu is not below the Work chip $work", menu.top >= work.bottom)
-            assertTrue("menu $menu does not start at the Work chip $work", (menu.left - work.left).value in -1f..1f)
+            // MSGR-17.3: the card starts at the chip's left edge only where a 232dp card fits there; on a narrower
+            // screen (CI's default 320dp emulator puts Work at 78dp, so 78 + 232 > 320 - 20) it is clamped to the
+            // right inset. The expected left is the screen-independent rule, never a single device's geometry.
+            val expectedLeft = expectedMenuLeft(chipLeft = work.left, screen = screen)
+            assertTrue(
+                "menu $menu does not start at ${expectedLeft.value}dp for the Work chip $work on the screen $screen",
+                (menu.left - expectedLeft).value in -1f..1f,
+            )
+            assertTrue(
+                "menu $menu does not span the Work chip $work",
+                menu.left <= work.left + 1.dp && menu.right >= work.right,
+            )
             val width = menu.right - menu.left
             assertTrue("menu $menu is $width wide", (width - MsgrDimens.folderMenuWidth).value in -1f..1f)
             assertTrue("menu $menu leaves the screen $screen", menu.left >= screen.left && menu.right <= screen.right)
@@ -252,9 +265,23 @@ class ChatListFolderMenuTest {
             val stored = settings().selectedFolderChip()
             openWorkMenu()
             compose.onNode(hasTestTag(ChatListTags.FOLDER_MENU_SCRIM)).assert(hasContentDescription("Close folder options"))
-            // A point on the scrim well below the card (the card sits under the chip row, near the top).
+            // A point on the scrim beside the card, from the measured bounds: the middle of the wider side band, at the
+            // card's vertical middle. The card is always kept 20dp inside both screen sides, so that band exists on any
+            // screen. MSGR-17.3: a fixed fraction of the scrim's height (0.9) landed on "Delete folder" on a 320x533dp
+            // screen (scrim 24..428dp, card 186..391dp), so the dismiss tap is placed by the card it must miss, never by
+            // one device's height.
+            val menu = compose.onNode(hasTestTag(ChatListTags.FOLDER_MENU)).getBoundsInRoot()
+            val scrim = compose.onNode(hasTestTag(ChatListTags.FOLDER_MENU_SCRIM)).getBoundsInRoot()
+            val leftBand = menu.left - scrim.left
+            val rightBand = scrim.right - menu.right
+            assertTrue(
+                "no scrim band beside the menu $menu on the scrim $scrim to tap",
+                maxOf(leftBand, rightBand) >= MsgrDimens.folderMenuEdgeInset - 1.dp,
+            )
+            val tapX = if (leftBand >= rightBand) leftBand / 2 else menu.right + rightBand / 2 - scrim.left
+            val tapY = (menu.top + menu.bottom) / 2 - scrim.top
             compose.onNode(hasTestTag(ChatListTags.FOLDER_MENU_SCRIM)).performTouchInput {
-                click(Offset(centerX, height * SCRIM_TAP_FRACTION))
+                click(Offset(tapX.toPx(), tapY.toPx()))
             }
             compose.awaitNoNode(hasTestTag(ChatListTags.FOLDER_MENU))
             assertNothingElseChanged(before, stored)
@@ -425,6 +452,20 @@ class ChatListFolderMenuTest {
         }
     }
 
+    /**
+     * Where the card's left edge belongs for a chip at [chipLeft] (MSGR-3.15's rule, MSGR-17.3): at the chip, kept inside
+     * the [screen]'s 20dp sides. Equal to [chipLeft] whenever the 232dp card fits there, so a wide screen still pins
+     * "starts at the chip" exactly, while a narrow one pins the clamped place instead of failing on its geometry.
+     */
+    private fun expectedMenuLeft(
+        chipLeft: Dp,
+        screen: DpRect,
+    ): Dp {
+        val leftmost = screen.left + MsgrDimens.folderMenuEdgeInset
+        val rightmost = maxOf(leftmost, screen.right - MsgrDimens.folderMenuEdgeInset - MsgrDimens.folderMenuWidth)
+        return chipLeft.coerceIn(leftmost, rightmost)
+    }
+
     private fun undoButton() = compose.onNode(hasText("Undo") and hasClickAction() and hasAnyAncestor(hasTestTag(ChatListTags.FOLDER_UNDO_BAR)))
 
     private fun folderOptionLabels(filter: ChatFilter): List<String> = compose
@@ -456,8 +497,5 @@ class ChatListFolderMenuTest {
 
         /** Folders after Family, so the row scrolls and its last folder chip sits at the screen's right edge. */
         const val EXTRA_FOLDERS = 6
-
-        /** How far down the scrim the dismiss tap lands: clear of the card under the chip row. */
-        const val SCRIM_TAP_FRACTION = 0.9f
     }
 }

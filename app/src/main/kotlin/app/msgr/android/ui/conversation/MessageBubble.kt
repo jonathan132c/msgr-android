@@ -373,15 +373,3 @@ private fun QuoteBlock(
         }
     }
 }
-
-/** "<Name> is typing", start-aligned and muted. */
-@Composable
-internal fun TypingRow(peerTitle: String) {
-    Text(
-        text = stringResource(R.string.conversation_typing, ConversationFormat.firstName(peerTitle)),
-        style = MsgrTypography.caption,
-        color = MsgrColors.muted,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
-}

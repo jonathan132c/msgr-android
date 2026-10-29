@@ -204,6 +204,11 @@ internal class BackupScan(
     )
 
     private companion object {
+        /**
+         * The scan row's title is the one safe to archive: the store derives a direct conversation's title without
+         * the device address-book name (MSGR-2.11-ANDROID: profile name, username, number, then aci), so a restore
+         * shows a human name rather than the raw aci. A group title is the group's own state and is archived as is.
+         */
         fun conversationRecord(row: ConversationRow): BackupRecord.Conversation = BackupRecord.Conversation(
             id = row.id,
             kind = row.kind.sql,

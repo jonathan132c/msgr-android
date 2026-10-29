@@ -10,38 +10,49 @@ import androidx.core.content.ContextCompat
 import java.util.Locale
 
 /**
- * The address book's phone numbers (MSGR-2.8-ANDROID), and nothing else: the query projects NUMBER and
- * NORMALIZED_NUMBER only — never a display name, photo or any other column — and runs only while READ_CONTACTS is
- * held (checked right here, so a revoked permission reads as an empty book rather than a crash). The numbers go
- * straight into :core's ContactDiscovery, which hashes them; none is stored, logged or uploaded as-is.
+ * The address book's phone numbers and the names of the contacts they belong to (MSGR-2.8-ANDROID; names added by
+ * MSGR-2.11-ANDROID), and nothing else: the query projects NUMBER, NORMALIZED_NUMBER and DISPLAY_NAME only — never a
+ * photo, email or any other column — and runs only while READ_CONTACTS is held (checked right here, so a revoked
+ * permission reads as an empty book rather than a crash). The numbers go into :core's ContactDiscovery, which hashes
+ * them; none is logged or uploaded as-is. The names never enter discovery: they are used only to title a match that
+ * has no profile name or username, stored only in SQLCipher's contacts.contact_name, never logged and never uploaded.
  *
  * Blocking content-provider I/O: call it off the main thread.
  */
 object ContactsReader {
+    private const val NUMBER = 0
+    private const val NORMALIZED = 1
+    private const val NAME = 2
+
     /** True while the user has granted READ_CONTACTS. */
     fun granted(context: Context): Boolean {
         val state = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS)
         return state == PackageManager.PERMISSION_GRANTED
     }
 
-    /** Every phone number in the address book (the provider's E.164 form when it has one); empty without permission. */
+    /**
+     * Every phone row in the address book — its number (the provider's E.164 form when it has one) and its contact's
+     * display name — in provider order; empty without permission.
+     */
     // detekt ReturnCount: two guard clauses (no permission, no provider), then the read.
     @Suppress("ReturnCount")
-    fun numbers(context: Context): List<String> {
+    fun entries(context: Context): List<PhoneEntry> {
         if (!granted(context)) return emptyList()
         val phone = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
         val projection =
             arrayOf(
                 ContactsContract.CommonDataKinds.Phone.NUMBER,
                 ContactsContract.CommonDataKinds.Phone.NORMALIZED_NUMBER,
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
             )
         val cursor = context.contentResolver.query(phone, projection, null, null, null) ?: return emptyList()
         return cursor.use {
             buildList {
                 while (it.moveToNext()) {
-                    val normalized = if (it.isNull(1)) null else it.getString(1)
-                    val raw = if (it.isNull(0)) null else it.getString(0)
-                    (normalized ?: raw)?.let(::add)
+                    val normalized = if (it.isNull(NORMALIZED)) null else it.getString(NORMALIZED)
+                    val raw = if (it.isNull(NUMBER)) null else it.getString(NUMBER)
+                    val name = if (it.isNull(NAME)) null else it.getString(NAME)
+                    (normalized ?: raw)?.let { number -> add(PhoneEntry(number, name)) }
                 }
             }
         }

@@ -209,6 +209,10 @@ archiveKey or any plaintext.
    `null`). Excluded: a message whose timer is under one day, every view-once message, system rows (timer changes,
    safety-number notices, unreadable documents); settings, sessions and pre-keys are never archived.
    - `{"t":"conversation","id","kind":"direct|group|self","peerAci"?,"groupId"?,"title","pinned","muted","timerSeconds"}`
+     — a writer archives a **direct** conversation's `title` derived WITHOUT the device address-book name
+     (MSGR-2.11-ANDROID: profile name, then username, then number, then `peerAci` — the address-book name never
+     leaves the device); the restoring device prefers its own title for a contact it knows and otherwise keeps the
+     archived one. A group or Note to Self `title` is archived as is. A reader accepts any string here.
    - `{"t":"message","conversationId","senderAci","timestamp","body"?,"quote"?,"status","expireTimerSeconds"?,
      "attachments"?}` — `quote` is the content document's `{timestamp, authorAci, text}`, `attachments` its pointer
      array; a quote whose original (same conversation, `timestamp` + `authorAci`) is not itself an archived message

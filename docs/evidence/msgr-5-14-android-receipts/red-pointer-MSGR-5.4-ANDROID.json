@@ -1,0 +1,45 @@
+{
+  "key": "MSGR-5.4-ANDROID",
+  "contracts": [
+    {
+      "name": "upload-url-request",
+      "type": "mock"
+    },
+    {
+      "name": "upload-url-response",
+      "type": "mock"
+    },
+    {
+      "name": "blob-put",
+      "type": "mock"
+    },
+    {
+      "name": "download-url-response",
+      "type": "mock"
+    },
+    {
+      "name": "attachment-pointer",
+      "type": "mock"
+    },
+    {
+      "name": "content-document-attachment",
+      "type": "mock"
+    }
+  ],
+  "breaking": true,
+  "breaking_consumers": [
+    "MSGR-5.14-ANDROID",
+    "MSGR-5.5-IOS"
+  ],
+  "details": [
+    "upload-url-request: no consumers in the store \u2014 nothing can break",
+    "blob-put: no consumers in the store \u2014 nothing can break",
+    "MSGR-5.14-ANDROID: field 'contentType': producer may emit null but the consumer cannot decode null",
+    "MSGR-5.14-ANDROID: field 'timestamp': producer may omit it but the consumer requires it present",
+    "MSGR-5.5-IOS: field 'timestamp': producer may omit it but the consumer requires it present"
+  ],
+  "severity": "breaking",
+  "error": false,
+  "published": false,
+  "reasons": []
+}

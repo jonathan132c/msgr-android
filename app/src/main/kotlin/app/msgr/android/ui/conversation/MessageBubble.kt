@@ -137,7 +137,7 @@ private fun MessageContent(
     when (message.kind) {
         MessageKind.Voice -> VoiceBubble(message, outgoing, state.voice, actions)
         MessageKind.ViewOnce -> ViewOnceRow(message, outgoing, actions)
-        MessageKind.Attachment -> AttachmentBubble(message, outgoing, state.images, format, actions)
+        MessageKind.Attachment -> AttachmentBubble(message, outgoing, state, format, actions)
         else -> TextBubble(message, outgoing, state, format, actions)
     }
 }

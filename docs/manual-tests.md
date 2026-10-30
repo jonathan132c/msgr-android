@@ -684,3 +684,35 @@ Expected observation:
   All or Unread the action is not offered.
 
 Record: date, device model + Android version, app commit, and the outcome of each expected observation in the PR.
+
+## MSGR-5.14-ANDROID — animated GIF playback on real phones
+
+Protects: a GIF picked in the attachment flow arrives animated and looping, decoded by the real platform decoder; a
+malformed one never crashes the conversation. The automated proofs are JVM only (AttachmentSendTest, ExpiryWorkerTest,
+AttachmentPointerGifTest in :core; PrepareRouteTest, ImageSignatureTest, AttachmentBubbleKindTest in :app) and run the
+decode step over the JDK's GIF decoder; this step covers ImageDecoder/AnimatedImageDrawable and a real screen.
+
+Preconditions: two phones (A sends, B receives) with debug builds registered against the same server and a chat
+between them; ideally B on Android 9+ and a second receiver on Android 8.0/8.1 (API 26/27). An animated GIF (several
+frames, under 16 MiB) in A's gallery or Downloads, and a file named `broken.gif` whose first bytes are `GIF89a`
+followed by garbage (e.g. `printf 'GIF89a' > broken.gif; head -c 4096 /dev/urandom >> broken.gif`).
+
+Actions:
+
+1. On A tap **Add attachment** → **Photos & videos**, pick the animated GIF, then **Send**.
+2. On B open the chat and watch the new bubble; scroll it off screen and back.
+3. On A tap **Add attachment** → **File** and send `broken.gif`.
+4. Set the chat's timer to 30 seconds, send the animated GIF again, open it on B and wait 30 seconds.
+
+Expected observation:
+
+- Step 2 (API 28+): the GIF plays animated and loops; it stops while off screen and plays again when back. On API
+  26/27 the bubble shows the GIF's first frame, still (no animated decoder on those versions). Tapping it opens the
+  image viewer with a still frame.
+- Step 3: B shows the file row (page glyph and "broken.gif") in place of the GIF; the conversation keeps scrolling and
+  the app does not crash.
+- Step 4: the timed GIF disappears from both phones; `adb shell run-as app.msgr.android ls files/attachments` on B no
+  longer lists its message id.
+- Throughout, `adb logcat --pid=…` carries no file name or GIF bytes.
+
+Record: date, both device models + Android versions, app commit, and the GIF used.

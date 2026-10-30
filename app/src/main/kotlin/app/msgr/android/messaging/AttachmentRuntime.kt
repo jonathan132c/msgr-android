@@ -6,6 +6,7 @@ import app.msgr.android.attachments.EncryptedAttachmentStore
 import app.msgr.android.attachments.FileAttachmentSource
 import app.msgr.android.attachments.ImageSanitizer
 import app.msgr.android.attachments.ImageSignature
+import app.msgr.android.attachments.PrepareRoute
 import app.msgr.android.attachments.UriAttachmentSource
 import app.msgr.android.log.MsgrLogger
 import app.msgr.core.attachments.AttachmentDownloader
@@ -44,7 +45,8 @@ class PreparedAttachment(
 /**
  * The attachment half of the messaging runtime (MSGR-5.4-ANDROID), kept out of Messaging.kt:
  *
- * - send: images are re-encoded first ([ImageSanitizer], no GPS EXIF survives), then each file is encrypted and
+ * - send: images are re-encoded first ([ImageSanitizer], no GPS EXIF survives; a GIF is sent unchanged so it stays
+ *   animated, MSGR-5.14-ANDROID), then each file is encrypted and
  *   uploaded on IO OUTSIDE the protocol lock — a 100 MiB PUT must not hold PreKeySync.mutex — and only then is the
  *   pointer message queued under the lock ([Outbox.enqueueAttachment]) and the OutboxRunner woken. A non-view-once
  *   attachment keeps a local copy in the [store] (an EncryptedFile) so the sender can open it; a view-once original
@@ -331,22 +333,36 @@ class AttachmentRuntime internal constructor(
 
     /**
      * A photo is re-encoded (metadata stripped) whether the provider calls it image/\* or the bytes say JPEG, PNG or
-     * WebP, so a mislabelled JPEG keeps no GPS EXIF. Known limit: videos and other files are sent as they are.
+     * WebP, so a mislabelled JPEG keeps no GPS EXIF. A GIF (by its bytes, MSGR-5.14-ANDROID) is sent unchanged as
+     * image/gif, so it stays animated; it is still encrypted like any attachment, and the type travels only inside the
+     * encrypted content document. Known limit: videos and other files are sent as they are. See [PrepareRoute].
      */
     private fun prepare(
         uri: Uri,
         viewOnce: Boolean,
     ): PreparedAttachment {
         val source = UriAttachmentSource(app, uri)
-        val image = source.contentType.startsWith(IMAGE) || source.open().use(ImageSignature::matches)
-        if (!image) return PreparedAttachment(source, AttachmentOptions())
-        val sanitized = ImageSanitizer.sanitize(source::open)
-        return PreparedAttachment(sanitized, AttachmentOptions(viewOnce, sanitized.width, sanitized.height))
+        return when (PrepareRoute.of(source.contentType, source.open().use(ImageSignature::of))) {
+            PrepareRoute.AsIs -> PreparedAttachment(source, AttachmentOptions())
+            PrepareRoute.Gif -> PreparedAttachment(GifSource(source), AttachmentOptions(viewOnce))
+            PrepareRoute.Sanitize -> {
+                val sanitized = ImageSanitizer.sanitize(source::open)
+                PreparedAttachment(sanitized, AttachmentOptions(viewOnce, sanitized.width, sanitized.height))
+            }
+        }
+    }
+
+    /** A picked GIF, sent byte for byte as image/gif whatever its provider labels it. */
+    private class GifSource(
+        private val picked: AttachmentSource,
+    ) : AttachmentSource by picked {
+        override val contentType: String = AttachmentPointer.GIF_CONTENT_TYPE
+
+        override fun toString(): String = "GifSource"
     }
 
     private companion object {
         const val TAG = "msgr.attachments"
-        const val IMAGE = "image/"
 
         /** Enough to keep a chat's photos coming in while staying a small, fixed share of IO threads and sockets. */
         const val MAX_PARALLEL_DOWNLOADS = 3

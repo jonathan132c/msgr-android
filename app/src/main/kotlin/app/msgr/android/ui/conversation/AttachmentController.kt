@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import app.msgr.android.R
 import app.msgr.android.attachments.AttachmentBitmaps
+import app.msgr.android.attachments.GifPlayback
 import app.msgr.android.attachments.VoicePlayer
 import app.msgr.android.attachments.VoiceRecorder
 import app.msgr.android.log.MsgrLogger
@@ -116,6 +117,36 @@ internal class AttachmentController(
                     MsgrLogger.error(TAG, "attachment_display_failed", e)
                     null
                 }
+            }
+        }
+
+    /**
+     * Stored GIFs for the screen (MSGR-5.14-ANDROID): decrypted from the EncryptedFile into memory (at most
+     * [AttachmentPointer.MAX_GIF_BYTES]) and decoded on IO; never put in the decoded-photo cache, and dropped with
+     * their bubble. Bytes that are missing, unreadable or not a decodable GIF load as [GifLoad.Fallback].
+     */
+    val gifs =
+        AttachmentGifs { messageId, index ->
+            val store = snapshotFlow { runtime() }.filterNotNull().first().attachments.store
+            withContext(Dispatchers.IO) {
+                val bytes =
+                    try {
+                        if (store.exists(messageId, index)) {
+                            store.readPlaintext(messageId, index, AttachmentPointer.MAX_GIF_BYTES)
+                        } else {
+                            null
+                        }
+                    } catch (e: IOException) {
+                        MsgrLogger.error(TAG, "gif_read_failed", e)
+                        null
+                    } catch (e: GeneralSecurityException) {
+                        MsgrLogger.error(TAG, "gif_read_failed", e)
+                        null
+                    } catch (e: OutOfMemoryError) {
+                        MsgrLogger.error(TAG, "gif_read_failed", e)
+                        null
+                    }
+                GifDecoding.load(bytes) { GifPlayback.decode(context.resources, it, DISPLAY_EDGE) }
             }
         }
 

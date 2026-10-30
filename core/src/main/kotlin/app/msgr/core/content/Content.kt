@@ -270,6 +270,14 @@ data class AttachmentPointer(
     val isImage: Boolean get() = contentType.startsWith(IMAGE_PREFIX)
 
     /**
+     * True for a GIF the conversation plays animated (MSGR-5.14-ANDROID): image/gif, no larger than [MAX_GIF_BYTES].
+     * The type travels only inside the encrypted content document, so this is the sender's claim — the receiver still
+     * checks the decrypted bytes before decoding them. Playback decodes from memory, so an oversized one is shown as
+     * a still photo instead. A GIF is also [isImage], so every photo rule (previews, view-once, the viewer) applies.
+     */
+    val isGif: Boolean get() = contentType.equals(GIF_CONTENT_TYPE, ignoreCase = true) && size <= MAX_GIF_BYTES
+
+    /**
      * True for a voice note: audio/mp4 with a duration, no larger than [MAX_VOICE_BYTES]. The sender's pointer alone
      * claims a row is a voice note and playback holds it in memory, so an oversized one is shown as a file instead.
      */
@@ -320,6 +328,12 @@ data class AttachmentPointer(
 
         /** The content type every re-encoded photo is sent as. */
         const val JPEG_CONTENT_TYPE = "image/jpeg"
+
+        /** The content type a GIF is sent as, unchanged (MSGR-5.14-ANDROID: a GIF is not re-encoded). */
+        const val GIF_CONTENT_TYPE = "image/gif"
+
+        /** The largest GIF played animated (16 MiB, like a voice note): playback holds the whole file in memory. */
+        const val MAX_GIF_BYTES = 16L * 1024 * 1024
         private const val IMAGE_PREFIX = "image/"
         private const val HASH = 31
     }

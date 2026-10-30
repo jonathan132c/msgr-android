@@ -102,6 +102,10 @@ An attachment pointer (MSGR-5.4-ANDROID; iOS MSGR-5.5-IOS reads and writes the s
   there is no separate `voice` flag.
 - `viewOnce` is always written (`true` or `false`); a view-once photo is ONE image pointer with `viewOnce: true`.
 - `width` / `height` are pixels of an image, both positive integers.
+- A GIF (MSGR-5.14-ANDROID) is an ordinary image pointer with `contentType` `image/gif`: its bytes are sent unchanged
+  (not re-encoded), encrypted like every attachment, so the type exists only here, inside the encrypted document — no
+  field or relay schema is GIF-specific. A receiver plays one of at most 16 MiB animated and shows a larger one, or
+  one whose decrypted bytes do not decode as a GIF, the way it shows any other image or file.
 - The key only ever travels inside this Signal-encrypted document.
 
 ### Attachment encryption (chunked AEAD)

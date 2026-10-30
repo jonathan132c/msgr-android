@@ -1,0 +1,9 @@
+{
+  "readback": "gh api repos/jonathan132c/msgr-android/actions/workflows --jq '[.workflows[] | {id,name,path,state}]' (default branch), 2026-10-30, phase evidence-readback-2",
+  "note": "Current state only. This readback is not the AC2 canary and not a scheduled-run pass; crons are from the committed files at c917ef3, pinned by test/test_ui_schedule.py.",
+  "workflows": [
+    {"id": 378129927, "name": "Android Release", "path": ".github/workflows/android-release.yml", "state": "active", "cron": "0 9 * * *"},
+    {"id": 394864425, "name": "Full UI regression (nightly)", "path": ".github/workflows/ui-regression-nightly.yml", "state": "active", "cron": "17 7 * * *"},
+    {"id": 377245846, "name": "Quality Gate (gantry)", "path": ".github/workflows/claude-quality-gate.yml", "state": "disabled_manually", "note": "reached through workflow_call by both scheduled workflows; runs 41031314070 and 41019905554 executed its jobs on 2026-10-30"}
+  ]
+}

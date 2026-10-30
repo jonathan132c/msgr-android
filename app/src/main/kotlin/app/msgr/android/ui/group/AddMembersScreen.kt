@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -145,12 +146,17 @@ fun AddMembersScreen(
     }
 }
 
-/** The open tab's rows, the empty state, and (Contacts) the footnote, scrolling together. */
+/**
+ * The open tab's rows, the empty state, and (Contacts) the footnote, scrolling together. Each tab opens at its top
+ * (MSGR-17.7-ANDROID): the list is keyed by [AddMembersUi.tab], so a switch gets a fresh scroll state. One shared
+ * state kept the old tab's first visible row in place by its key — "Recent chats" scrolled at Mara opened "Contacts"
+ * re-anchored at Mara too, hiding the first contacts above the fold on a short (320x640dp) screen.
+ */
 @Composable
 private fun PeopleList(
     ui: AddMembersUi,
     actions: AddMembersActions,
-) {
+) = key(ui.tab) {
     LazyColumn(modifier = Modifier.fillMaxSize().testTag(AddMembersTags.LIST)) {
         items(ui.rows, key = { it.aci }) { row -> PersonRow(row, actions::onToggle) }
         // An empty Contacts tab without a query says nothing more than its footnote.

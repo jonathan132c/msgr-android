@@ -2,6 +2,7 @@ package app.msgr.android
 
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -58,6 +60,38 @@ class AddMembersScreenTest {
 
     private fun top(aci: String) = row(aci).getUnclippedBoundsInRoot().top
 
+    /**
+     * [aci]'s row, scrolled into view first: on a short screen (CI's 320x640dp emulator) the lazy list composes only
+     * the rows in view, so a row below the fold has no node until the list scrolls to it (MSGR-17.7-ANDROID).
+     */
+    private fun shown(aci: String): SemanticsNodeInteraction {
+        compose.onNodeWithTag(AddMembersTags.LIST).performScrollToNode(hasTestTag(AddMembersTags.row(aci)))
+        return row(aci)
+    }
+
+    /**
+     * The open tab lists [acis] in this order, top to bottom, on any screen height: by the LazyColumn's own keys (its
+     * IndexForKey, so rows outside the viewport count too), and by measured tops among the rows composed right now.
+     */
+    private fun assertTopToBottom(
+        label: String,
+        acis: List<String>,
+    ) {
+        val indexForKey =
+            compose.onNodeWithTag(AddMembersTags.LIST).fetchSemanticsNode().config[SemanticsProperties.IndexForKey]
+        val indices = acis.map(indexForKey)
+        assertTrue("$label: a row is missing from the list: ${acis.zip(indices)}", indices.none { it < 0 })
+        assertEquals("$label by list position: ${acis.zip(indices)}", indices.sorted(), indices)
+        assertEquals("$label: two rows share a position: $indices", indices.size, indices.distinct().size)
+        val composed =
+            acis.filter { aci ->
+                compose.onAllNodes(hasTestTag(AddMembersTags.row(aci))).fetchSemanticsNodes().isNotEmpty()
+            }
+        val tops = composed.map(::top)
+        assertTrue("$label: fewer than two rows composed: $composed", composed.size >= 2)
+        assertEquals("$label by measured top: ${composed.zip(tops)}", tops.sorted(), tops)
+    }
+
     /** Every text and content description on screen, merged and unmerged. */
     private fun allText(): List<String> = listOf(false, true).flatMap { unmerged ->
         compose.onAllNodes(hasTestTag(AddMembersTags.ROOT), useUnmergedTree = unmerged)
@@ -88,14 +122,15 @@ class AddMembersScreenTest {
         compose.onNode(hasText("Add members")).assertExists()
         compose.onNodeWithTag(AddMembersTags.SUBTITLE).assertExists()
         compose.onNode(hasText("Tenants Union · 2 members")).assertExists()
-        val order = listOf(MARA, DAD, JONAS, PRIYA, SOFIA).map(::top)
-        assertEquals("rows top to bottom: $order", order.sorted(), order)
+        assertTopToBottom("rows top to bottom", listOf(MARA, DAD, JONAS, PRIYA, SOFIA))
         compose.onNode(hasTestTag(AddMembersTags.row(MARA)) and hasText("Messaged today")).assertExists()
+        shown(JONAS)
         compose.onNode(hasTestTag(AddMembersTags.row(JONAS)) and hasText("Messaged yesterday")).assertExists()
+        shown(SOFIA)
         compose.onNode(hasTestTag(AddMembersTags.row(SOFIA)) and hasText("Messaged last week")).assertExists()
         listOf(BLOCKED, REQUEST, SELF).forEach { row(it).assertDoesNotExist() }
 
-        val priya = row(PRIYA)
+        val priya = shown(PRIYA)
         priya.assertIsOn().assertIsNotEnabled()
         compose.onNode(hasTestTag(AddMembersTags.row(PRIYA)) and hasText("Already in this group")).assertExists()
         priya.performClick()
@@ -112,7 +147,7 @@ class AddMembersScreenTest {
         show()
 
         listOf(MARA, DAD, JONAS, PRIYA).forEach { aci ->
-            row(aci).assertHeightIsAtLeast(64.dp)
+            shown(aci).assertHeightIsAtLeast(64.dp)
             val height = row(aci).getUnclippedBoundsInRoot().let { it.bottom - it.top }
             // The same half-dp tolerance assertHeightIsAtLeast allows for pixel rounding (64dp measured 63.99998dp).
             assertTrue("row $aci is $height tall", height >= 64.dp - 0.5.dp)
@@ -152,13 +187,23 @@ class AddMembersScreenTest {
         compose.onNodeWithTag(AddMembersTags.TAB_CONTACTS).performClick()
         compose.waitForIdle()
 
-        row(JONAS).assertIsOn()
+        // MSGR-17.7-ANDROID: Contacts opens at its top, not scrolled to where Recent chats was (Mara). Measured against
+        // the list's own top edge; before the repair Amir's row was not even composed on a 320x640dp screen.
+        val list = compose.onNodeWithTag(AddMembersTags.LIST).getUnclippedBoundsInRoot()
+        val amir = top(AMIR)
+        assertTrue(
+            "Contacts opened scrolled: Amir at ${amir.value}dp, the list at ${list.top.value}dp",
+            (amir - list.top).value in -1f..1f,
+        )
+        assertNoNumbers()
+
+        shown(JONAS).assertIsOn()
         compose.onNode(hasTestTag(AddMembersTags.row(JONAS)) and hasText("In your contacts")).assertExists()
-        row(MARA).assertIsOff()
-        row(PRIYA).assertIsOn().assertIsNotEnabled()
-        val order = listOf(AMIR, BEA, CHEN, JONAS, MARA, PRIYA).map(::top)
-        assertEquals("contacts top to bottom: $order", order.sorted(), order)
+        shown(MARA).assertIsOff()
+        shown(PRIYA).assertIsOn().assertIsNotEnabled()
+        assertTopToBottom("contacts top to bottom", listOf(AMIR, BEA, CHEN, JONAS, MARA, PRIYA))
         row(BLOCKED).assertDoesNotExist()
+        compose.onNodeWithTag(AddMembersTags.LIST).performScrollToNode(hasTestTag(AddMembersTags.CONTACTS_NOTE))
         compose.onNodeWithTag(AddMembersTags.CONTACTS_NOTE).assertExists()
         assertNoNumbers()
     }

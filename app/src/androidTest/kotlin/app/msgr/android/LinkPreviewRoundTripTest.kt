@@ -16,6 +16,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -187,12 +188,15 @@ class LinkPreviewRoundTripTest {
             compose
                 .onNodeWithTag(ConversationTags.previewDescription(row.id), useUnmergedTree = true)
                 .assertTextEquals(DESCRIPTION)
-            // The original text is still the message's text, shown beside its card.
+            // The original text is still the message's text, shown beside its card. It sits ABOVE the card, so once the
+            // thumbnail has loaded and the row has grown, a short viewport (CI's 320x640dp emulator) can hold the card
+            // but not the text: bring the text itself into view before asserting it is shown (MSGR-17.7-ANDROID, run
+            // 41031314070's intermittent red at this assertion).
             compose
                 .onNode(
                     hasText(body) and hasAnyAncestor(hasTestTag(ConversationTags.message(row.id))),
                     useUnmergedTree = true,
-                )
+                ).performScrollTo()
                 .assertIsDisplayed()
             assertEquals("$label row body", body, row.body)
         }

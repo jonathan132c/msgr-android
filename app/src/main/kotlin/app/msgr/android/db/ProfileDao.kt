@@ -194,16 +194,39 @@ class ProfileDao internal constructor(
         username: String,
     ) = withContext(MsgrDb.dispatcher) { recordUsername(aci, username) }
 
+    override fun clearContactNamesExcept(found: Set<String>) {
+        sql.beginTransaction()
+        val cleared =
+            try {
+                clearContactNamesNow(found).also {
+                    conversations.retitleDirectsNow(it)
+                    sql.setTransactionSuccessful()
+                }
+            } finally {
+                sql.endTransaction()
+            }
+        if (cleared.isNotEmpty()) changed()
+    }
+
     /**
      * [recordDiscovered] for a whole discovery run, from any thread (MSGR-11.24-ANDROID): every row and the titles they
      * give the direct conversations commit in ONE transaction — a crash or a failure mid-run leaves none of it, and a
      * hundred matches are one commit, not a hundred on the single-writer dispatcher — then [version] and the chat list
      * are bumped once each. Returns each recorded account's title ([ContactTitle]: name, then username, then the
      * address-book name, then number), which Find contacts shows for the match.
+     *
+     * [complete] (MSGR-11.62-ANDROID) says the run read the whole address book and sent every lookup: then, in the same
+     * transaction, [clearContactNamesExcept] drops the address-book name of every contact the run did not match — an
+     * entry deleted from the book stops titling its contact, and an emptied book clears every name — and retitles their
+     * conversations. A run that was cut short, or that could not read the book, passes false and clears nothing. An
+     * incomplete empty run, or a complete one with no name to clear, writes and announces nothing.
      */
-    suspend fun recordDiscoveredAsync(found: List<DiscoveredRecord>): Map<String, String> {
+    suspend fun recordDiscoveredAsync(
+        found: List<DiscoveredRecord>,
+        complete: Boolean = false,
+    ): Map<String, String> {
         // A block body: ktlint would fold an expression body past detekt's 120-column limit.
-        val titles = withContext(MsgrDb.dispatcher) { recordDiscoveredNow(found, clock()) }
+        val titles = withContext(MsgrDb.dispatcher) { recordDiscoveredNow(found, clock(), complete) }
         return titles
     }
 
@@ -211,22 +234,42 @@ class ProfileDao internal constructor(
     internal fun recordDiscoveredNow(
         found: List<DiscoveredRecord>,
         at: Long,
+        complete: Boolean = false,
     ): Map<String, String> {
-        if (found.isEmpty()) return emptyMap()
+        if (found.isEmpty() && !complete) return emptyMap()
         val titles = LinkedHashMap<String, String>()
+        var wrote = false
         sql.beginTransaction()
         try {
             found.forEach { record ->
                 writeDiscovered(record, at)
                 contact(record.aci)?.let { titles[record.aci] = it.title }
             }
-            conversations.retitleDirectsNow(titles)
+            val cleared = if (complete) clearContactNamesNow(found.mapTo(HashSet()) { it.aci }) else emptyMap()
+            wrote = found.isNotEmpty() || cleared.isNotEmpty()
+            conversations.retitleDirectsNow(cleared + titles)
             sql.setTransactionSuccessful()
         } finally {
             sql.endTransaction()
         }
-        changed()
+        if (wrote) changed()
         return titles
+    }
+
+    /**
+     * Clears contacts.contact_name on every row whose aci is not in [keep] (MSGR-11.62-ANDROID) and returns the title
+     * each cleared contact now has, for the caller to retitle inside its transaction. Only contact_name is written.
+     */
+    private fun clearContactNamesNow(keep: Set<String>): Map<String, String> {
+        val named =
+            sql.query("SELECT aci FROM contacts WHERE contact_name IS NOT NULL").use { cursor ->
+                buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
+            }
+        val stale = named.filterNot { it in keep }
+        stale.forEach { aci ->
+            sql.execSQL("UPDATE contacts SET contact_name = NULL WHERE aci = ?", arrayOf<Any?>(aci))
+        }
+        return stale.mapNotNull { aci -> contact(aci)?.let { aci to it.title } }.toMap()
     }
 
     /** This account's published profile, from any thread. */

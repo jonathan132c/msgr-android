@@ -573,6 +573,57 @@
     <string name="group_join_title">Join this group?</string>
     <string name="group_join_body">Its members will see that you joined and will be able to message you in the group.</string>
     <string name="group_join_confirm">Join</string>
+    <!-- Add members (MSGR-6.4-ANDROID, AddMembers artboard). People are named, never shown by phone number. -->
+    <string name="group_add_members">Add members</string>
+    <string name="add_members_back">Back to group info</string>
+    <string name="add_members_title">Add members</string>
+    <plurals name="add_members_subtitle">
+        <item quantity="one">%1$s · %2$d member</item>
+        <item quantity="other">%1$s · %2$d members</item>
+    </plurals>
+    <string name="add_members_search">Search name or username</string>
+    <string name="add_members_selected">Selected people</string>
+    <string name="add_members_remove">Remove %1$s</string>
+    <string name="add_members_tabs">Where to pick people from</string>
+    <string name="add_members_tab_recent">Recent chats</string>
+    <string name="add_members_tab_contacts">Contacts</string>
+    <string name="add_members_messaged_today">Messaged today</string>
+    <string name="add_members_messaged_yesterday">Messaged yesterday</string>
+    <string name="add_members_messaged_this_week">Messaged this week</string>
+    <string name="add_members_messaged_last_week">Messaged last week</string>
+    <string name="add_members_messaged_earlier">Messaged earlier</string>
+    <string name="add_members_in_contacts">In your contacts</string>
+    <string name="add_members_already">Already in this group</string>
+    <string name="add_members_unnamed">Unnamed contact</string>
+    <string name="add_members_no_match">No one matches \"%1$s\"</string>
+    <string name="add_members_no_recent">No recent chats to add from yet.</string>
+    <string name="add_members_contacts_note">Only contacts who use the app are shown. Your address book is matched on this phone and never uploaded.</string>
+    <string name="add_members_find_contacts">Find contacts</string>
+    <string name="add_members_find_contacts_body">See which of your contacts use the app. Your address book is matched on this phone and never uploaded.</string>
+    <string name="add_members_history_note">New members see messages from when they join, not earlier history.</string>
+    <string name="add_members_select">Select people to add</string>
+    <plurals name="add_members_add">
+        <item quantity="one">Add %1$d person</item>
+        <item quantity="other">Add %1$d people</item>
+    </plurals>
+    <string name="add_members_and">and</string>
+    <string name="add_members_confirm_label">Confirm adding members</string>
+    <string name="add_members_confirm_title">Add %1$s to %2$s?</string>
+    <string name="add_members_confirm_body">Everyone in the group will see that you added them.</string>
+    <string name="add_members_confirm">Add to group</string>
+    <string name="add_members_cancel">Cancel</string>
+    <string name="add_members_not_allowed">Only admins can add members now</string>
+    <string name="add_members_failed">They were not added. Check your connection and try again.</string>
+    <string name="add_members_retry">Retry</string>
+    <plurals name="add_members_done_title">
+        <item quantity="one">%1$d person added</item>
+        <item quantity="other">%1$d people added</item>
+    </plurals>
+    <string name="add_members_done_body">The group now shows \"You added %1$s\".</string>
+    <string name="add_members_back_to_group">Back to group</string>
+    <string name="add_members_add_more">Add more people</string>
+    <string name="add_members_row">You added %1$s</string>
+    <string name="add_members_row_unnamed">You added new members</string>
     <!-- 1:1 calls (MSGR-8.2-ANDROID, Call artboard's in-call layout). The status line names how the call is routed;
          nothing here names the peer's network address. -->
     <string name="call_minimize">Minimize call</string>

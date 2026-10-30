@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import app.msgr.android.R
@@ -44,6 +45,7 @@ import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.core.conversation.ConversationFormat
+import app.msgr.core.groups.AddMembersRules
 import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.MessageStatus
@@ -89,9 +91,14 @@ internal fun MessageItem(
         TimerRow(message, outgoing, state.title)
         return
     }
-    if (message.kind == MessageKind.SafetyNumberChange || message.kind == MessageKind.Call) {
-        // System rows without a bubble: the safety-number notice (MSGR-2.6) and a call row (MSGR-8.2-ANDROID).
-        if (message.kind == MessageKind.Call) CallRow(message) else SafetyNumberNotice(message, state.title)
+    if (message.kind in BUBBLELESS_KINDS) {
+        // System rows without a bubble: the safety-number notice (MSGR-2.6), a call row (MSGR-8.2-ANDROID) and
+        // "You added …" (MSGR-6.4-ANDROID).
+        when (message.kind) {
+            MessageKind.Call -> CallRow(message)
+            MessageKind.MembersAdded -> MembersAddedRow(message)
+            else -> SafetyNumberNotice(message, state.title)
+        }
         return
     }
     val options = stringResource(R.string.conversation_message_options)
@@ -124,6 +131,9 @@ internal fun MessageItem(
         ReactionChips(message.id, state.reactions[message.id].orEmpty(), outgoing)
     }
 }
+
+/** The system rows drawn without a bubble, a long-press menu or reactions. */
+private val BUBBLELESS_KINDS = setOf(MessageKind.SafetyNumberChange, MessageKind.Call, MessageKind.MembersAdded)
 
 /** The bubble a non-timer row renders as, with or without the swipe-to-reply wrapper. */
 @Composable
@@ -195,6 +205,29 @@ private fun SafetyNumberNotice(
             modifier = Modifier.testTag(ConversationTags.safetyNumberNotice(message.id)),
         )
     }
+}
+
+/**
+ * "You added Mara and Jonas" (MSGR-6.4-ANDROID): a centred, muted system row without a bubble, its names joined by
+ * :core's AddMembersRules with this locale's "and".
+ */
+@Composable
+private fun MembersAddedRow(message: MessageRow) {
+    val names = AddMembersRules.namesOf(message.body)
+    val and = stringResource(R.string.add_members_and)
+    val text =
+        if (names.isEmpty()) {
+            stringResource(R.string.add_members_row_unnamed)
+        } else {
+            stringResource(R.string.add_members_row, AddMembersRules.joinNames(names, and))
+        }
+    Text(
+        text = text,
+        style = MsgrTypography.caption,
+        color = MsgrColors.muted,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().testTag(ConversationTags.message(message.id)),
+    )
 }
 
 /**
@@ -339,16 +372,4 @@ private fun QuoteBlock(
             Text(text = text, style = MsgrTypography.quote, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
-}
-
-/** "<Name> is typing", start-aligned and muted. */
-@Composable
-internal fun TypingRow(peerTitle: String) {
-    Text(
-        text = stringResource(R.string.conversation_typing, ConversationFormat.firstName(peerTitle)),
-        style = MsgrTypography.caption,
-        color = MsgrColors.muted,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
 }

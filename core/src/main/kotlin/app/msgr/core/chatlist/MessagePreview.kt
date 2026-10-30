@@ -34,8 +34,8 @@ data class MessagePreviewLine(
  * - a call row (MSGR-8.2-ANDROID) → [PreviewKind.MissedCall] or [PreviewKind.EndedCall] ("Voice call · 1:05"), or
  *   (MSGR-8.7-ANDROID) the text "Declined voice call" / "Unanswered voice call".
  *
- * A timer change and a safety-number change notice (MSGR-2.6-ANDROID) have no preview (null): neither ever
- * replaces the last message's line.
+ * A timer change, a safety-number change notice (MSGR-2.6-ANDROID) and a "You added …" row (MSGR-6.4-ANDROID) have
+ * no preview (null): none of them ever replaces the last message's line.
  */
 object MessagePreview {
     /** The preview of a view-once photo: never more than this. */
@@ -56,6 +56,7 @@ object MessagePreview {
     ): MessagePreviewLine? = when (row.kind) {
         MessageKind.TimerUpdate -> null
         MessageKind.SafetyNumberChange -> null
+        MessageKind.MembersAdded -> null
         MessageKind.Text ->
             if (row.mentionsSelf) {
                 MessagePreviewLine(PreviewKind.Text, MENTION_PREFIX + row.body.orEmpty(), MENTION_META)

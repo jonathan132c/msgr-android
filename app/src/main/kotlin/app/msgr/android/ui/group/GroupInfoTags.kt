@@ -18,6 +18,9 @@ object GroupInfoTags {
     const val INVITE_COPY = "group_invite_copy"
     const val DISAPPEARING = "group_disappearing"
     const val REQUESTS = "group_requests"
+
+    /** The Members header's "Add members" button (MSGR-6.4-ANDROID). */
+    const val ADD_MEMBERS = "group_add_members"
     const val LEAVE = "group_leave"
     const val LEAVE_CONFIRM = "group_leave_confirm"
     const val CHOOSER = "group_permission_chooser"

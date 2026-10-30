@@ -16,14 +16,28 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 /**
+ * One discovery match as msgr.db records it (MSGR-2.11-ANDROID): the account, the address-book number it matched and
+ * the name the address book gives that number ([contactName], null when it gives none).
+ */
+data class DiscoveredRecord(
+    val aci: String,
+    val e164: String,
+    val contactName: String? = null,
+) {
+    /** Flags only: a number or a name never reaches a log line. */
+    override fun toString(): String = "DiscoveredRecord(name=${contactName != null})"
+}
+
+/**
  * msgr.db's profile tables (migration 0008, MSGR-2.8-ANDROID) as :core's [ProfileStore]: this account's profile key and
- * published profile (profile_self) and what is known about each contact (contacts). Decrypted names, about text and
- * address-book numbers live only here, inside SQLCipher.
+ * published profile (profile_self) and what is known about each contact (contacts). Decrypted names, about text,
+ * address-book numbers and address-book names (contacts.contact_name, migration 0015, MSGR-2.11-ANDROID) live only
+ * here, inside SQLCipher.
  *
  * Blocking, like MessageDao: every [ProfileStore] call must run on [MsgrDb.dispatcher] (Messaging wraps this class with
  * dbHopping); the suspend functions hop there themselves. It is the only writer of both tables and bumps [version] on
- * each write. A change to a contact's name, username or number retitles their direct conversation through
- * [conversations] (still the only writer of conversations), so the chat list's title and initials follow
+ * each write. A change to a contact's name, username, address-book name or number retitles their direct conversation
+ * through [conversations] (still the only writer of conversations), so the chat list's title and initials follow
  * [ContactTitle] without the chat row knowing about profiles.
  */
 // detekt TooManyFunctions: the ProfileStore seam plus its suspend wrappers; one class keeps one writer.
@@ -58,6 +72,11 @@ class ProfileDao internal constructor(
     /** The title [aci]'s direct conversation should carry, or null when nothing is known about them. */
     internal fun titleNow(aci: String): String? = contact(aci)?.title
 
+    /** [titleNow] without the address-book name (MSGR-2.11-ANDROID): what a secure backup may archive, or null. */
+    internal fun archiveTitleNow(aci: String): String? = contact(aci)?.let {
+        ContactTitle.of(it.aci, it.name, it.username, null, it.e164)
+    }
+
     override fun selfProfileKey(): ProfileKey {
         val bytes =
             sql.query("SELECT profile_key FROM profile_self WHERE id = 1").use {
@@ -88,7 +107,7 @@ class ProfileDao internal constructor(
     override fun contact(aci: String): ContactProfile? = sql
         .query(
             "SELECT aci, profile_key, name, about, avatar_file, username, e164, key_shared, fetched_at, avatar_id, " +
-                "avatar_at FROM contacts WHERE aci = ?",
+                "avatar_at, contact_name FROM contacts WHERE aci = ?",
             arrayOf<Any?>(aci),
         ).use { if (it.moveToFirst()) it.toContact() else null }
 
@@ -153,10 +172,10 @@ class ProfileDao internal constructor(
     override fun recordDiscovered(
         aci: String,
         e164: String,
+        contactName: String?,
         at: Long,
     ) {
-        ensureRow(aci)
-        sql.execSQL("UPDATE contacts SET e164 = ?, discovered_at = ? WHERE aci = ?", arrayOf<Any?>(e164, at, aci))
+        writeDiscovered(DiscoveredRecord(aci, e164, contactName), at)
         retitle(aci)
     }
 
@@ -175,43 +194,82 @@ class ProfileDao internal constructor(
         username: String,
     ) = withContext(MsgrDb.dispatcher) { recordUsername(aci, username) }
 
+    override fun clearContactNamesExcept(found: Set<String>) {
+        sql.beginTransaction()
+        val cleared =
+            try {
+                clearContactNamesNow(found).also {
+                    conversations.retitleDirectsNow(it)
+                    sql.setTransactionSuccessful()
+                }
+            } finally {
+                sql.endTransaction()
+            }
+        if (cleared.isNotEmpty()) changed()
+    }
+
     /**
      * [recordDiscovered] for a whole discovery run, from any thread (MSGR-11.24-ANDROID): every row and the titles they
      * give the direct conversations commit in ONE transaction — a crash or a failure mid-run leaves none of it, and a
      * hundred matches are one commit, not a hundred on the single-writer dispatcher — then [version] and the chat list
-     * are bumped once each. Returns each recorded account's title ([ContactTitle]: name, then username, then number),
-     * which Find contacts shows for the match.
+     * are bumped once each. Returns each recorded account's title ([ContactTitle]: name, then username, then the
+     * address-book name, then number), which Find contacts shows for the match.
+     *
+     * [complete] (MSGR-11.62-ANDROID) says the run read the whole address book and sent every lookup: then, in the same
+     * transaction, [clearContactNamesExcept] drops the address-book name of every contact the run did not match — an
+     * entry deleted from the book stops titling its contact, and an emptied book clears every name — and retitles their
+     * conversations. A run that was cut short, or that could not read the book, passes false and clears nothing. An
+     * incomplete empty run, or a complete one with no name to clear, writes and announces nothing.
      */
-    suspend fun recordDiscoveredAsync(found: List<Pair<String, String>>): Map<String, String> {
+    suspend fun recordDiscoveredAsync(
+        found: List<DiscoveredRecord>,
+        complete: Boolean = false,
+    ): Map<String, String> {
         // A block body: ktlint would fold an expression body past detekt's 120-column limit.
-        val titles = withContext(MsgrDb.dispatcher) { recordDiscoveredNow(found, clock()) }
+        val titles = withContext(MsgrDb.dispatcher) { recordDiscoveredNow(found, clock(), complete) }
         return titles
     }
 
     /** [recordDiscoveredAsync]'s body; call on [MsgrDb.dispatcher]. */
     internal fun recordDiscoveredNow(
-        found: List<Pair<String, String>>,
+        found: List<DiscoveredRecord>,
         at: Long,
+        complete: Boolean = false,
     ): Map<String, String> {
-        if (found.isEmpty()) return emptyMap()
+        if (found.isEmpty() && !complete) return emptyMap()
         val titles = LinkedHashMap<String, String>()
+        var wrote = false
         sql.beginTransaction()
         try {
-            found.forEach { (aci, e164) ->
-                ensureRow(aci)
-                sql.execSQL(
-                    "UPDATE contacts SET e164 = ?, discovered_at = ? WHERE aci = ?",
-                    arrayOf<Any?>(e164, at, aci),
-                )
-                contact(aci)?.let { titles[aci] = it.title }
+            found.forEach { record ->
+                writeDiscovered(record, at)
+                contact(record.aci)?.let { titles[record.aci] = it.title }
             }
-            conversations.retitleDirectsNow(titles)
+            val cleared = if (complete) clearContactNamesNow(found.mapTo(HashSet()) { it.aci }) else emptyMap()
+            wrote = found.isNotEmpty() || cleared.isNotEmpty()
+            conversations.retitleDirectsNow(cleared + titles)
             sql.setTransactionSuccessful()
         } finally {
             sql.endTransaction()
         }
-        changed()
+        if (wrote) changed()
         return titles
+    }
+
+    /**
+     * Clears contacts.contact_name on every row whose aci is not in [keep] (MSGR-11.62-ANDROID) and returns the title
+     * each cleared contact now has, for the caller to retitle inside its transaction. Only contact_name is written.
+     */
+    private fun clearContactNamesNow(keep: Set<String>): Map<String, String> {
+        val named =
+            sql.query("SELECT aci FROM contacts WHERE contact_name IS NOT NULL").use { cursor ->
+                buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
+            }
+        val stale = named.filterNot { it in keep }
+        stale.forEach { aci ->
+            sql.execSQL("UPDATE contacts SET contact_name = NULL WHERE aci = ?", arrayOf<Any?>(aci))
+        }
+        return stale.mapNotNull { aci -> contact(aci)?.let { aci to it.title } }.toMap()
     }
 
     /** This account's published profile, from any thread. */
@@ -220,8 +278,35 @@ class ProfileDao internal constructor(
     /** What is known about [aci], from any thread. */
     suspend fun contactAsync(aci: String): ContactProfile? = withContext(MsgrDb.dispatcher) { contact(aci) }
 
+    /**
+     * Every contacts row, from any thread (MSGR-6.4-ANDROID): the Add members picker's discovered contacts (a recorded
+     * e164) and the names and usernames its search matches. The numbers stay in memory for the filter only.
+     */
+    suspend fun contactsAsync(): List<ContactProfile> = withContext(MsgrDb.dispatcher) { contactsNow() }
+
+    /** [contactsAsync]'s query; call on [MsgrDb.dispatcher]. */
+    internal fun contactsNow(): List<ContactProfile> = sql
+        .query(
+            "SELECT aci, profile_key, name, about, avatar_file, username, e164, key_shared, fetched_at, avatar_id, " +
+                "avatar_at FROM contacts",
+        ).use { cursor ->
+            buildList { while (cursor.moveToNext()) add(cursor.toContact()) }
+        }
+
     private fun ensureRow(aci: String) {
         sql.execSQL("INSERT OR IGNORE INTO contacts (aci) VALUES (?)", arrayOf<Any?>(aci))
+    }
+
+    /** The contacts row of one discovery match; the caller retitles and announces. */
+    private fun writeDiscovered(
+        record: DiscoveredRecord,
+        at: Long,
+    ) {
+        ensureRow(record.aci)
+        sql.execSQL(
+            "UPDATE contacts SET e164 = ?, contact_name = ?, discovered_at = ? WHERE aci = ?",
+            arrayOf<Any?>(record.e164, record.contactName?.trim()?.takeIf { it.isNotEmpty() }, at, record.aci),
+        )
     }
 
     private fun retitle(aci: String) {
@@ -253,6 +338,7 @@ class ProfileDao internal constructor(
             fetchedAt = if (isNull(Col.FETCHED_AT)) null else getLong(Col.FETCHED_AT),
             avatarId = text(Col.AVATAR_ID),
             avatarAt = if (isNull(Col.AVATAR_AT)) null else getLong(Col.AVATAR_AT),
+            contactName = text(Col.CONTACT_NAME),
         )
     }
 
@@ -277,5 +363,6 @@ class ProfileDao internal constructor(
         const val FETCHED_AT = 8
         const val AVATAR_ID = 9
         const val AVATAR_AT = 10
+        const val CONTACT_NAME = 11
     }
 }

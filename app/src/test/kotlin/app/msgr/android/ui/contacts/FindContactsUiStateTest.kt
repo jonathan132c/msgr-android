@@ -1,7 +1,9 @@
 package app.msgr.android.ui.contacts
 
+import app.msgr.android.contacts.ContactNames
 import app.msgr.android.contacts.DiscoveryState
 import app.msgr.core.discovery.DiscoveredContact
+import app.msgr.core.profile.ContactTitle
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
@@ -63,6 +65,20 @@ class FindContactsUiStateTest {
                 complete = true,
             )
         assertEquals(expected, done, "titled matches")
+    }
+
+    /** MSGR-2.11-ANDROID: a match with no profile or username shows the address-book name msgr.db titled it with. */
+    @Test
+    fun `a match known only by its address-book name shows that name over its number`() {
+        val found = DiscoveredContact(PEER, "+15555550100")
+        val records = ContactNames.join(listOf(found), mapOf("+15555550100" to "Ada (book)"))
+        val titles = records.associate { it.aci to ContactTitle.of(it.aci, null, null, it.contactName, it.e164) }
+        val run = DiscoveryState.Done(listOf(found), complete = true, titles = titles)
+
+        val done = uiState(true, false, run)
+
+        val expected = FindContactsUi.Done(listOf(FindContactsMatch(PEER, "Ada (book)", "+15555550100")), true)
+        assertEquals(expected, done, "titled match")
     }
 
     @Test

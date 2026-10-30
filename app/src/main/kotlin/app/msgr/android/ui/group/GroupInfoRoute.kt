@@ -38,12 +38,15 @@ import kotlinx.coroutines.launch
  * join requests. Member names come from this device's direct conversations (their contact titles). A refused or failed
  * action shows "That did not go through"; leaving returns to the chat list.
  */
+// detekt LongParameterList: one navigation callback per screen Group info opens, plus the link base URL tests replace.
+@Suppress("LongParameterList")
 @Composable
 fun GroupInfoRoute(
     groupId: String,
     onBack: () -> Unit,
     onLeft: () -> Unit,
     onOpenTimer: () -> Unit,
+    onOpenAddMembers: () -> Unit = {},
     publicBaseUrl: String = BuildConfig.MSGR_PUBLIC_BASE_URL,
 ) {
     SecureWindow()
@@ -77,6 +80,7 @@ fun GroupInfoRoute(
     val back = onBack
     val left = onLeft
     val openTimer = onOpenTimer
+    val openAddMembers = onOpenAddMembers
     val linkLabel = stringResource(R.string.group_invite_link)
     GroupInfoScreen(
         state = state,
@@ -115,6 +119,8 @@ fun GroupInfoRoute(
             }
 
             override fun onTimer() = openTimer()
+
+            override fun onAddMembers() = openAddMembers()
 
             override fun onMakeAdmin(aci: String) = act { groups.makeAdmin(groupId, aci) }
 

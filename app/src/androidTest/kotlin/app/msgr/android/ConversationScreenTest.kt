@@ -659,12 +659,23 @@ class ConversationRouteTest {
 
     private fun Activity.secure(): Boolean = (window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
 
+    /**
+     * The seeded row on a cold launch, in two named steps so a timeout says which one stalled (MSGR-11.62-ANDROID):
+     * first the activity is up (the "Chats" heading), then the chat list's first msgr.db emission puts the row in the
+     * tree. Each step waits the shared [ASYNC_TIMEOUT_MS] bound every launch test uses; no wider bound, because the one
+     * recorded 10 s miss here has no proven cause (docs/evidence/msgr-2-11-android.md section 6,
+     * docs/evidence/msgr-11-62-android.md). A repeat of that miss fails on the row step, naming the msgr.db emission.
+     */
+    private fun awaitSeededRow() {
+        compose.awaitNode(heading("Chats"))
+        compose.awaitNode(chatRow("mara"))
+    }
+
     @Test
     fun openingTheSeededConversationShowsItUnderFlagSecure() {
         seedConversationFixture()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            compose.awaitNode(heading("Chats"))
-            compose.awaitNode(chatRow("mara"))
+            awaitSeededRow()
             compose.onNode(chatRow("mara")).performClick()
 
             compose.awaitNode(hasTestTag(ConversationTags.ROOT))
@@ -704,7 +715,7 @@ class ConversationRouteTest {
         seedConversations(other)
 
         ActivityScenario.launch(MainActivity::class.java).use {
-            compose.awaitNode(chatRow("mara"))
+            awaitSeededRow()
             compose.onNode(chatRow("mara")).performClick()
             compose.awaitNode(hasText("Newer row 39"))
             compose.scrollListToNode(ConversationTags.LIST, hasText("Sentinel row"))

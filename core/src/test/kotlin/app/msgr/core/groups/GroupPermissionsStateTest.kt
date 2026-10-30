@@ -91,6 +91,26 @@ class GroupPermissionsStateTest {
         assertEquals(2_419_200, admin.timerSeconds, "the timer comes from the group state")
     }
 
+    /**
+     * MSGR-6.4-ANDROID AC1: Group info's "Add members" button follows addMembers exactly as GroupManager.addMembers
+     * does — members: a member and an admin see it; admins: only an admin; a group this device left or is waiting to
+     * join: nobody.
+     */
+    @Test
+    fun `canAddMembers follows addMembers and the caller's role, and is false outside an active group`() {
+        val members = record(GroupPermissions(addMembers = PermissionLevel.Members))
+        val admins = record(GroupPermissions(addMembers = PermissionLevel.Admins))
+
+        assertTrue(GroupInfoRules.state(members, MEMBER).canAddMembers, "addMembers members, a member")
+        assertTrue(GroupInfoRules.state(members, ADMIN).canAddMembers, "addMembers members, an admin")
+        assertFalse(GroupInfoRules.state(admins, MEMBER).canAddMembers, "addMembers admins, a member")
+        assertTrue(GroupInfoRules.state(admins, ADMIN).canAddMembers, "addMembers admins, an admin")
+        val left = members.copy(status = GroupStatus.Left)
+        val pending = members.copy(status = GroupStatus.PendingApproval)
+        assertFalse(GroupInfoRules.state(left, ADMIN).canAddMembers, "a group this device left")
+        assertFalse(GroupInfoRules.state(pending, MEMBER).canAddMembers, "a join waiting for approval")
+    }
+
     @Test
     fun `a member's admin-only actions are refused with no request, and the timer write goes into the group state`() {
         val transport = RecordingTransport(FakeGroupServer.ok("""{"revision":4}"""))

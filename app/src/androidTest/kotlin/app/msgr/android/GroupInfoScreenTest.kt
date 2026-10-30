@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.ui.conversation.ComposerState
 import app.msgr.android.ui.conversation.ConversationActions
@@ -30,6 +31,7 @@ import app.msgr.core.conversation.ConversationFormat
 import app.msgr.core.groups.GroupComposerMode
 import app.msgr.core.groups.GroupInfoState
 import app.msgr.core.groups.GroupPermission
+import app.msgr.core.groups.GroupPermissions
 import app.msgr.core.groups.GroupRole
 import app.msgr.core.groups.MemberRowState
 import app.msgr.core.groups.PermissionLevel
@@ -98,6 +100,10 @@ class GroupInfoScreenTest {
                 events += "timer"
             }
 
+            override fun onAddMembers() {
+                events += "add-members"
+            }
+
             override fun onMakeAdmin(aci: String) {
                 events += "admin:$aci"
             }
@@ -142,7 +148,6 @@ class GroupInfoScreenTest {
         val rows =
             listOf(
                 "Edit group info",
-                "Add members",
                 "Send messages",
                 "Pin messages",
                 "Invite link",
@@ -152,6 +157,10 @@ class GroupInfoScreenTest {
             compose.onNodeWithTag(GroupInfoTags.ROOT).performScrollToNode(hasText(it))
             compose.onNode(hasText(it)).assertExists()
         }
+        // "Add members" is also the Members header's button since MSGR-6.4-ANDROID: the permission row by its tag.
+        val addMembersRow = GroupInfoTags.permission(GroupPermission.AddMembers.name)
+        scrollTo(addMembersRow)
+        compose.onNode(hasTestTag(addMembersRow) and hasText("Add members")).assertExists()
         scrollTo(GroupInfoTags.INVITE_LINK)
         compose.onNode(hasText("Admin approval on")).assertExists()
         scrollTo(GroupInfoTags.DISAPPEARING)
@@ -168,6 +177,46 @@ class GroupInfoScreenTest {
             scrollTo(tag)
             compose.onNodeWithTag(tag).assertHeightIsAtLeast(44.dp)
         }
+    }
+
+    /** MSGR-6.4-ANDROID AC1: addMembers = members shows "Add members" (a real 44dp target) and a tap reports it. */
+    @Test
+    fun addMembersMembersShowsTheAddMembersButtonAtLeast44dpToAMember() {
+        val permissions = GroupPermissions(addMembers = PermissionLevel.Members)
+        show(GroupFixture.state(GroupFixture.record(GroupRole.Member, permissions)))
+
+        scrollTo(GroupInfoTags.ADD_MEMBERS)
+        val button = compose.onNodeWithTag(GroupInfoTags.ADD_MEMBERS)
+        button.assertIsDisplayed().assertIsEnabled()
+        compose.onNode(hasTestTag(GroupInfoTags.ADD_MEMBERS) and hasText("Add members")).assertExists()
+        val bounds = button.getUnclippedBoundsInRoot()
+        assertTrue("the button is ${bounds.height} tall", bounds.height >= 44.dp)
+        assertTrue("the button is ${bounds.width} wide", bounds.width >= 44.dp)
+        button.performClick()
+        compose.waitForIdle()
+
+        assertEquals("events", listOf("add-members"), events.toList())
+    }
+
+    /** MSGR-6.4-ANDROID AC1: addMembers = admins and the caller is a member: no "Add members" button at all. */
+    @Test
+    fun addMembersAdminsHidesTheButtonFromAMemberButShowsItToAnAdmin() {
+        val permissions = GroupPermissions(addMembers = PermissionLevel.Admins)
+        show(GroupFixture.state(GroupFixture.record(GroupRole.Member, permissions)))
+
+        // The Members header item sits right above the first member rows: scrolled there, it is composed.
+        scrollTo(GroupInfoTags.member(GroupFixture.SELF))
+        compose.onNodeWithTag(GroupInfoTags.member(GroupFixture.SELF)).assertIsDisplayed()
+        compose.onNodeWithTag(GroupInfoTags.ADD_MEMBERS).assertDoesNotExist()
+    }
+
+    @Test
+    fun anAdminUnderAddMembersAdminsSeesTheButton() {
+        val permissions = GroupPermissions(addMembers = PermissionLevel.Admins)
+        show(GroupFixture.state(GroupFixture.record(GroupRole.Admin, permissions)))
+
+        scrollTo(GroupInfoTags.ADD_MEMBERS)
+        compose.onNodeWithTag(GroupInfoTags.ADD_MEMBERS).assertExists().assertHeightIsAtLeast(44.dp)
     }
 
     @Test

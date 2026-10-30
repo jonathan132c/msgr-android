@@ -1,6 +1,7 @@
 package app.msgr.android
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.msgr.android.db.DiscoveredRecord
 import app.msgr.android.db.MsgrDb
 import app.msgr.core.profile.ProfileKey
 import app.msgr.core.profile.SelfProfile
@@ -52,12 +53,98 @@ class ProfileDaoTest {
         val id = conversations.createOrOpenDirect(PEER)
         assertEquals("title before anything is known", PEER, conversations.conversation(id).first()?.title)
 
-        onDb { it.profiles.recordDiscovered(PEER, "+15555550100", 1L) }
+        onDb { it.profiles.recordDiscovered(PEER, "+15555550100", null, 1L) }
         assertEquals("title with a number", "+15555550100", conversations.conversation(id).first()?.title)
         onDb { it.profiles.recordUsername(PEER, "ada.07") }
         assertEquals("title with a username", "ada.07", conversations.conversation(id).first()?.title)
         onDb { it.profiles.setContactProfile(PEER, "Ada Lovelace", null, null, 2L) }
         assertEquals("title with a name", "Ada Lovelace", conversations.conversation(id).first()?.title)
+    }
+
+    /** MSGR-2.11-ANDROID AC1: profile name, then username, then the address-book name — each step retitles the chat. */
+    @Test
+    fun aContactsTitleFollowsNameThenUsernameThenContactNameAndRetitlesTheConversation() = runBlocking {
+        val conversations = db().conversations
+        val id = conversations.createOrOpenDirect(PEER)
+
+        onDb { it.profiles.recordDiscovered(PEER, "+15555550100", "Ada (book)", 1L) }
+        assertEquals("title with a contact name", "Ada (book)", conversations.conversation(id).first()?.title)
+        onDb { it.profiles.recordUsername(PEER, "ada.07") }
+        assertEquals("title with a username", "ada.07", conversations.conversation(id).first()?.title)
+        onDb { it.profiles.setContactProfile(PEER, "Ada Lovelace", null, null, 2L) }
+        assertEquals("title with a name", "Ada Lovelace", conversations.conversation(id).first()?.title)
+    }
+
+    /**
+     * MSGR-2.11-ANDROID AC2, the reported repro: a user added from device contacts with no profile and no username. The
+     * discovery batch carries their address-book name, so the conversation opened with them afterwards — and the
+     * conversation that existed before — reads that name, never the number or the account id. Pre-fix the batch could
+     * carry only (aci, e164) and the title rule had no contact-name slot (docs/evidence/msgr-2-11-android.md).
+     */
+    @Test
+    fun aContactAddedFromDeviceContactsIsTitledByTheirContactName() = runBlocking {
+        val conversations = db().conversations
+        val existing = conversations.createOrOpenDirect(OTHER)
+
+        val titles =
+            db().profiles.recordDiscoveredAsync(
+                listOf(
+                    DiscoveredRecord(PEER, "+15555550100", "Ada Lovelace"),
+                    DiscoveredRecord(OTHER, "+15555550101", "Charles Babbage"),
+                ),
+            )
+        val id = conversations.createOrOpenDirect(PEER)
+
+        assertEquals("titles", mapOf(PEER to "Ada Lovelace", OTHER to "Charles Babbage"), titles)
+        assertEquals("new conversation title", "Ada Lovelace", conversations.conversation(id).first()?.title)
+        assertEquals("retitled conversation", "Charles Babbage", conversations.conversation(existing).first()?.title)
+        val stored = onDb { it.profiles.contact(PEER) }
+        assertEquals("stored contact name", "Ada Lovelace", stored?.contactName)
+        assertEquals("stored number", "+15555550100", stored?.e164)
+    }
+
+    /**
+     * MSGR-2.11-ANDROID: the backup scan (MessageDao.conversationsPage) titles a direct conversation by ContactTitle
+     * WITHOUT the address-book name, so that name never enters an archive, while the chat list keeps showing it — and
+     * a profile name or username, which are safe to archive, still go into the backup rather than the raw aci.
+     */
+    @Test
+    fun theBackupScanTitlesADirectConversationWithoutTheContactName() = runBlocking {
+        val conversations = db().conversations
+        val id = conversations.createOrOpenDirect(PEER)
+        fun scanned() = onDb { msgr -> msgr.messages.conversationsPage(0, PAGE).single { it.row.id == id }.row.title }
+
+        db().profiles.recordDiscoveredAsync(listOf(DiscoveredRecord(PEER, "+15555550100", "Ada (book)")))
+        assertEquals("chat-list title", "Ada (book)", conversations.conversation(id).first()?.title)
+        assertEquals("archived title with only a contact name", "+15555550100", scanned())
+        onDb { it.profiles.recordUsername(PEER, "ada.07") }
+        assertEquals("archived title with a username", "ada.07", scanned())
+        onDb { it.profiles.setContactProfile(PEER, "Ada Lovelace", null, null, 2L) }
+        assertEquals("archived title with a name", "Ada Lovelace", scanned())
+    }
+
+    /** A later run without a name for the number (renamed or removed card) stops titling the contact by the old one. */
+    @Test
+    fun aLaterRunWithoutAContactNameClearsTheOldOne() = runBlocking {
+        val conversations = db().conversations
+        val id = conversations.createOrOpenDirect(PEER)
+        db().profiles.recordDiscoveredAsync(listOf(DiscoveredRecord(PEER, "+15555550100", "Ada Lovelace")))
+
+        db().profiles.recordDiscoveredAsync(listOf(DiscoveredRecord(PEER, "+15555550100", null)))
+        closeMsgrDb()
+
+        assertEquals("stored contact name", null, onDb { it.profiles.contact(PEER)?.contactName })
+        assertEquals("title", "+15555550100", db().conversations.conversation(id).first()?.title)
+    }
+
+    @Test
+    fun aContactNameSurvivesAReopen() = runBlocking {
+        db().profiles.recordDiscoveredAsync(listOf(DiscoveredRecord(PEER, "+15555550100", "  Ada Lovelace ")))
+
+        closeMsgrDb()
+
+        assertEquals("stored contact name", "Ada Lovelace", onDb { it.profiles.contact(PEER)?.contactName })
+        assertEquals("title", "Ada Lovelace", onDb { it.profiles.contact(PEER)?.title })
     }
 
     @Test
@@ -68,7 +155,10 @@ class ProfileDaoTest {
         val profilesBefore = db().profiles.writes.value
         val conversationsBefore = conversations.writes.value
 
-        val titles = db().profiles.recordDiscoveredAsync(listOf(PEER to "+15555550100", OTHER to "+15555550101"))
+        val titles =
+            db().profiles.recordDiscoveredAsync(
+                listOf(DiscoveredRecord(PEER, "+15555550100"), DiscoveredRecord(OTHER, "+15555550101", "Ada (book)")),
+            )
 
         assertEquals("profile writes announced", profilesBefore + 1, db().profiles.writes.value)
         assertEquals("chat-list writes announced", conversationsBefore + 1, conversations.writes.value)
@@ -85,6 +175,71 @@ class ProfileDaoTest {
 
         assertEquals("titles", emptyMap<String, String>(), titles)
         assertEquals("writes announced", before, db().profiles.writes.value)
+    }
+
+    /**
+     * MSGR-11.62-ANDROID (review nit on MSGR-2.11-ANDROID): a contact whose entry was deleted from the address book is
+     * not matched by the next run at all, so no record could clear its name. A COMPLETE run clears it — in SQLCipher,
+     * across a reopen — and retitles the chat by the next fallback, while a name the run still saw, a username-only
+     * contact and the deleted contact's number are untouched. Pre-fix the name stayed and kept titling the chat.
+     */
+    @Test
+    fun aCompleteRunClearsTheContactNameOfAnEntryDeletedFromTheAddressBook() = runBlocking {
+        val conversations = db().conversations
+        val id = conversations.createOrOpenDirect(PEER)
+        onDb { it.profiles.recordUsername(SELF, "grace.01") }
+        val bob = DiscoveredRecord(OTHER, "+15555550101", "Bob")
+        db().profiles.recordDiscoveredAsync(listOf(DiscoveredRecord(PEER, "+15555550100", "Ada (book)"), bob), true)
+        assertEquals("title before the deletion", "Ada (book)", conversations.conversation(id).first()?.title)
+
+        val titles = db().profiles.recordDiscoveredAsync(listOf(bob), complete = true)
+        closeMsgrDb()
+
+        val peer = onDb { it.profiles.contact(PEER) }
+        assertEquals("titles of the run's matches", mapOf(OTHER to "Bob"), titles)
+        assertEquals("deleted entry's stored contact name", null, peer?.contactName)
+        assertEquals("deleted entry's stored number", "+15555550100", peer?.e164)
+        assertEquals("retitled conversation", "+15555550100", db().conversations.conversation(id).first()?.title)
+        assertEquals("a name still in the book", "Bob", onDb { it.profiles.contact(OTHER)?.contactName })
+        assertEquals("a username-only contact", "grace.01", onDb { it.profiles.contact(SELF)?.title })
+    }
+
+    /** MSGR-11.62-ANDROID: a run cut short (or without the address book) did not see every entry and clears nothing. */
+    @Test
+    fun anIncompleteRunKeepsTheContactNameOfAnEntryItDidNotMatch() = runBlocking {
+        val conversations = db().conversations
+        val id = conversations.createOrOpenDirect(PEER)
+        db().profiles.recordDiscoveredAsync(listOf(DiscoveredRecord(PEER, "+15555550100", "Ada (book)")), true)
+
+        db().profiles.recordDiscoveredAsync(listOf(DiscoveredRecord(OTHER, "+15555550101", "Bob")), complete = false)
+        db().profiles.recordDiscoveredAsync(emptyList(), complete = false)
+
+        assertEquals("stored contact name", "Ada (book)", onDb { it.profiles.contact(PEER)?.contactName })
+        assertEquals("title", "Ada (book)", conversations.conversation(id).first()?.title)
+    }
+
+    /**
+     * MSGR-11.62-ANDROID: a complete run over an emptied address book matches nothing yet must still clear every name
+     * (pre-fix an empty run returned before writing anything), announcing once; with no name left, it writes nothing.
+     */
+    @Test
+    fun aCompleteRunOverAnEmptiedAddressBookClearsEveryNameOnce() = runBlocking {
+        val conversations = db().conversations
+        val id = conversations.createOrOpenDirect(PEER)
+        db().profiles.recordDiscoveredAsync(listOf(DiscoveredRecord(PEER, "+15555550100", "Ada (book)")), true)
+        val profilesBefore = db().profiles.writes.value
+        val conversationsBefore = conversations.writes.value
+
+        val titles = db().profiles.recordDiscoveredAsync(emptyList(), complete = true)
+
+        assertEquals("titles", emptyMap<String, String>(), titles)
+        assertEquals("stored contact name", null, onDb { it.profiles.contact(PEER)?.contactName })
+        assertEquals("retitled conversation", "+15555550100", conversations.conversation(id).first()?.title)
+        assertEquals("profile writes announced", profilesBefore + 1, db().profiles.writes.value)
+        assertEquals("chat-list writes announced", conversationsBefore + 1, conversations.writes.value)
+
+        db().profiles.recordDiscoveredAsync(emptyList(), complete = true)
+        assertEquals("writes announced with no name left", profilesBefore + 1, db().profiles.writes.value)
     }
 
     @Test
@@ -150,5 +305,6 @@ class ProfileDaoTest {
         const val PEER = "7c9e2b4d-1a3f-4e5b-8c6d-0f1e2a3b4c5d"
         const val OTHER = "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a"
         const val SELF = "2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f"
+        const val PAGE = 10
     }
 }

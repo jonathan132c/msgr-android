@@ -266,8 +266,11 @@ data class AttachmentPointer(
     val width: Int? = null,
     val height: Int? = null,
 ) {
-    /** True for an image/\* attachment (a photo). */
-    val isImage: Boolean get() = contentType.startsWith(IMAGE_PREFIX)
+    /**
+     * True for an image/\* attachment (a photo). MIME types are case-insensitive, and [isGif] ignores case, so this
+     * does too (MSGR-11.68-ANDROID): every GIF is also an image and gets the photo rules.
+     */
+    val isImage: Boolean get() = contentType.startsWith(IMAGE_PREFIX, ignoreCase = true)
 
     /**
      * True for a GIF the conversation plays animated (MSGR-5.14-ANDROID): image/gif, no larger than [MAX_GIF_BYTES].

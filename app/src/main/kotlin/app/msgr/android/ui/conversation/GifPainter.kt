@@ -20,10 +20,12 @@ import kotlin.math.roundToInt
  * Draws a GIF's [drawable] (MSGR-5.14-ANDROID) as a Compose [Painter], so the bubble keeps Compose's click and
  * semantics: each frame the drawable asks for re-reads a state counter, which redraws it. Remembered with the
  * composition — the animation starts when the bubble enters it and stops (callbacks dropped) when it leaves, so an
- * off-screen GIF costs no frames. Main thread only.
+ * off-screen GIF costs no frames. It starts only when [motionEnabled] (MSGR-11.68-ANDROID, see [GifAutoplay]). Main
+ * thread only.
  */
 internal class GifPainter(
     private val drawable: Drawable,
+    private val motionEnabled: Boolean,
 ) : Painter(),
     RememberObserver {
     private var frames by mutableIntStateOf(0)
@@ -71,7 +73,7 @@ internal class GifPainter(
     override fun onRemembered() {
         drawable.callback = callback
         drawable.setVisible(true, true)
-        (drawable as? Animatable)?.start()
+        GifAutoplay.begin(drawable as? Animatable, motionEnabled)
     }
 
     override fun onForgotten() = stop()
@@ -83,5 +85,20 @@ internal class GifPainter(
         drawable.setVisible(false, false)
         drawable.callback = null
         main.removeCallbacksAndMessages(null)
+    }
+}
+
+/**
+ * Whether a remembered GIF starts playing (MSGR-11.68-ANDROID), apart from the painter so the rule tests on the JVM:
+ * only when the system allows motion — with "Remove animations" on (animator duration scale 0) it is never started and
+ * its first frame stays still, like the typing row ([rememberMotionEnabled]).
+ */
+internal object GifAutoplay {
+    /** Starts [animation] (null: a still frame, API 26-27) when [motionEnabled]. */
+    fun begin(
+        animation: Animatable?,
+        motionEnabled: Boolean,
+    ) {
+        if (motionEnabled) animation?.start()
     }
 }

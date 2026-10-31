@@ -121,6 +121,11 @@ re-run by a script and their raw engine outputs are committed, byte for byte, in
 - `green-msgr-1-15-server.result.json` + `.stdout.log` — a separate lifecycle-wrapped single run of the green
   MSGR-1.15-SERVER gate.
 
+MSGR-11.68-ANDROID: the two `*.result.json` receipts had the developer's absolute home and worktree paths in
+`logs.stderr`, `logs.stdout` and `workspace`; those three fields now read `<lifecycle-logs>/<runId>/…` and
+`<worktree>`, every other field unchanged. `run-receipts.sh` now exits 2 before running anything when
+`contract_gate.py` is not at `ENGINE` (overridable; default the kit-relative path).
+
 Result of the retained run (2026-10-29, lifecycle phase `contract-receipts`, runId `9e930e9fb2a54ea29912356ed59b5318`,
 `outcome: completed`, `exitCode: 0`), per `run-receipts.stdout.log`:
 

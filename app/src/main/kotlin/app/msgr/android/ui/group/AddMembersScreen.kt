@@ -7,9 +7,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -151,7 +153,11 @@ private fun PeopleList(
     ui: AddMembersUi,
     actions: AddMembersActions,
 ) {
-    LazyColumn(modifier = Modifier.fillMaxSize().testTag(AddMembersTags.LIST)) {
+    // Each tab scrolls from its own top. A LazyColumn keeps its scroll position by item KEY, so one shared state
+    // opened Contacts scrolled to Mara (first under Recent, fourth under Contacts) and, on a short screen, hid
+    // Amir, Bea and Chen above the viewport.
+    val listState = remember(ui.tab) { LazyListState() }
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize().testTag(AddMembersTags.LIST)) {
         items(ui.rows, key = { it.aci }) { row -> PersonRow(row, actions::onToggle) }
         // An empty Contacts tab without a query says nothing more than its footnote.
         if (ui.rows.isEmpty() && (ui.query.isNotBlank() || ui.tab == AddMembersTab.Recent)) {

@@ -3,6 +3,7 @@ package app.msgr.android
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
@@ -56,7 +57,8 @@ class AddMembersScreenTest {
 
     private fun row(aci: String) = compose.onNodeWithTag(AddMembersTags.row(aci))
 
-    private fun top(aci: String) = row(aci).getUnclippedBoundsInRoot().top
+    /** The row's position in the list, from the LazyColumn's own key index: valid whether or not the row is composed. */
+    private fun index(aci: String) = compose.onNodeWithTag(AddMembersTags.LIST).fetchSemanticsNode().config[SemanticsProperties.IndexForKey](aci)
 
     /** Every text and content description on screen, merged and unmerged. */
     private fun allText(): List<String> = listOf(false, true).flatMap { unmerged ->
@@ -88,7 +90,7 @@ class AddMembersScreenTest {
         compose.onNode(hasText("Add members")).assertExists()
         compose.onNodeWithTag(AddMembersTags.SUBTITLE).assertExists()
         compose.onNode(hasText("Tenants Union · 2 members")).assertExists()
-        val order = listOf(MARA, DAD, JONAS, PRIYA, SOFIA).map(::top)
+        val order = listOf(MARA, DAD, JONAS, PRIYA, SOFIA).map(::index)
         assertEquals("rows top to bottom: $order", order.sorted(), order)
         compose.onNode(hasTestTag(AddMembersTags.row(MARA)) and hasText("Messaged today")).assertExists()
         compose.onNode(hasTestTag(AddMembersTags.row(JONAS)) and hasText("Messaged yesterday")).assertExists()
@@ -152,11 +154,12 @@ class AddMembersScreenTest {
         compose.onNodeWithTag(AddMembersTags.TAB_CONTACTS).performClick()
         compose.waitForIdle()
 
+        row(AMIR).assertIsDisplayed() // Contacts opens at its top, not scrolled to where Recent left off
         row(JONAS).assertIsOn()
         compose.onNode(hasTestTag(AddMembersTags.row(JONAS)) and hasText("In your contacts")).assertExists()
         row(MARA).assertIsOff()
         row(PRIYA).assertIsOn().assertIsNotEnabled()
-        val order = listOf(AMIR, BEA, CHEN, JONAS, MARA, PRIYA).map(::top)
+        val order = listOf(AMIR, BEA, CHEN, JONAS, MARA, PRIYA).map(::index)
         assertEquals("contacts top to bottom: $order", order.sorted(), order)
         row(BLOCKED).assertDoesNotExist()
         compose.onNodeWithTag(AddMembersTags.CONTACTS_NOTE).assertExists()

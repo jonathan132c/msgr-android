@@ -1,0 +1,35 @@
+{
+  "key": "MSGR-1.15-SERVER",
+  "contracts": [
+    {
+      "name": "msgr-server-attachment-upload-url-request-v1",
+      "type": "mock"
+    },
+    {
+      "name": "msgr-server-attachment-upload-url-response-v1",
+      "type": "mock"
+    },
+    {
+      "name": "msgr-server-attachment-blob-put-v1",
+      "type": "mock"
+    },
+    {
+      "name": "msgr-server-attachment-download-url-response-v1",
+      "type": "mock"
+    }
+  ],
+  "breaking": true,
+  "breaking_consumers": [
+    "MSGR-5.14-ANDROID"
+  ],
+  "details": [
+    "MSGR-5.14-ANDROID: field 'contentLength': producer serializes it as 'content_length' but the consumer decodes 'contentLength'",
+    "MSGR-5.14-ANDROID: field 'uploadUrl': producer serializes it as 'upload_url' but the consumer decodes 'uploadUrl'",
+    "MSGR-5.14-ANDROID requires field(s) ['content-length'] absent from the proposed contract",
+    "MSGR-5.14-ANDROID requires field(s) ['downloadUrl'] absent from the proposed contract"
+  ],
+  "severity": "breaking",
+  "error": false,
+  "published": false,
+  "reasons": []
+}

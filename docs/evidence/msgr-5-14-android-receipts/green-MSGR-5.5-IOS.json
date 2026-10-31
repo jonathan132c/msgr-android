@@ -1,0 +1,22 @@
+{
+  "key": "MSGR-5.5-IOS",
+  "contracts": [
+    {
+      "name": "chunked-aead-v1",
+      "type": "mock"
+    },
+    {
+      "name": "upload-url-request",
+      "type": "mock"
+    }
+  ],
+  "breaking": false,
+  "breaking_consumers": [],
+  "details": [
+    "upload-url-request: no consumers in the store \u2014 nothing can break"
+  ],
+  "severity": "safe",
+  "error": false,
+  "published": false,
+  "reasons": []
+}

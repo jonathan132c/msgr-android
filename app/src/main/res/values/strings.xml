@@ -160,6 +160,8 @@
     <!-- Attachments (MSGR-5.4-ANDROID). -->
     <string name="conversation_photo_viewed">Photo viewed</string>
     <string name="conversation_photo">Photo</string>
+    <!-- MSGR-5.14-ANDROID: an animated GIF's description for accessibility services. -->
+    <string name="conversation_gif">GIF</string>
     <string name="conversation_attachment_failed">Couldn\'t open attachment</string>
     <string name="conversation_attachment_loading">Downloading attachment</string>
     <string name="conversation_file">File</string>

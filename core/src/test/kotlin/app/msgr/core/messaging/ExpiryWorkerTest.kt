@@ -115,6 +115,65 @@ class ExpiryWorkerTest {
     }
 
     /**
+     * MSGR-5.14-ANDROID AC4: a received GIF's countdown starts when it is read; when the timer runs out the expiry job
+     * hands the row to the file deleter exactly like a photo's, and the stand-in for the encrypted attachment store
+     * (keyed like filesDir/attachments/<messageId>/<index>, cleared the way :app's deleteExpired clears it) no longer
+     * holds its ciphertext. One millisecond before, nothing is deleted; a GIF whose timer has longer to run survives.
+     */
+    @Test
+    fun `an expiring timer removes a GIF's stored ciphertext the same way as a photo's, and not a tick early`() {
+        val storedFiles = mutableMapOf<String, ByteArray>()
+        val gifWorker =
+            ExpiryWorker(store, SELF, { now }, { row ->
+                deletedFiles += row
+                storedFiles.keys.removeAll { it.startsWith("${row.id}/") }
+            })
+        fun incoming(
+            id: String,
+            contentType: String,
+            timerSeconds: Int,
+        ) {
+            val attachment = StoredAttachment(0, pointer(contentType), AttachmentState.Ready)
+            val row =
+                MessageRow(
+                    id = id,
+                    conversationId = conversation.id,
+                    senderAci = MARA,
+                    sentAt = T0 + storedFiles.size,
+                    body = null,
+                    status = MessageStatus.Delivered,
+                    expireTimerSeconds = timerSeconds,
+                    kind = MessageKind.Attachment,
+                    attachments = listOf(attachment),
+                )
+            store.insertMessage(row, incoming = true)
+            storedFiles["$id/0"] = ByteArray(16) { it.toByte() }
+        }
+        incoming("gif", "image/gif", timerSeconds = 30)
+        incoming("photo", "image/jpeg", timerSeconds = 30)
+        incoming("later-gif", "image/gif", timerSeconds = 60)
+        store.markIncomingRead(conversation.id, MARA, now)
+        val expireAt = now + 30_000
+        assertEquals(expireAt, store.message("gif")?.expireAt, "the GIF's expire_at once read")
+
+        now = expireAt - 1
+        gifWorker.runOnce()
+        assertEquals(setOf("gif/0", "photo/0", "later-gif/0"), storedFiles.keys, "stored files one tick early")
+        assertEquals(emptyList<MessageRow>(), deletedFiles, "rows handed to the file deleter one tick early")
+
+        now = expireAt
+        gifWorker.runOnce()
+
+        assertNull(store.message("gif"), "the expired GIF row is still stored")
+        assertNull(store.message("photo"), "the expired photo row is still stored")
+        assertEquals(setOf("later-gif/0"), storedFiles.keys, "stored files after the timer ran out")
+        assertEquals(setOf("gif", "photo"), deletedFiles.map { it.id }.toSet(), "rows handed to the file deleter")
+        val gifRow = deletedFiles.single { it.id == "gif" }
+        assertEquals("image/gif", gifRow.attachments.single().pointer.contentType, "the GIF's attachment handed over")
+        assertEquals(listOf("later-gif"), store.messages(conversation.id).map { it.id }, "rows left")
+    }
+
+    /**
      * MSGR-11.26-ANDROID: a backlog bigger than one batch is read and deleted in bounded batches, yet one run still
      * deletes all of it; the previews of every touched conversation are written in ONE call, and each conversation is
      * reported once to the notification hook.
@@ -222,13 +281,13 @@ class ExpiryWorkerTest {
         }
     }
 
-    private fun pointer() = AttachmentPointer(
+    private fun pointer(contentType: String = "image/jpeg") = AttachmentPointer(
         attachmentId = "att-1",
         key = ByteArray(32) { 1 },
         nonce = ByteArray(12) { 2 },
         digest = ByteArray(32) { 3 },
         size = 2_048,
-        contentType = "image/jpeg",
+        contentType = contentType,
     )
 
     private companion object {

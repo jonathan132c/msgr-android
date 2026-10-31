@@ -1,0 +1,25 @@
+{
+  "key": "MSGR-5.5-IOS",
+  "contracts": [
+    {
+      "name": "chunked-aead-v1",
+      "type": "mock"
+    },
+    {
+      "name": "upload-url-request",
+      "type": "mock"
+    }
+  ],
+  "breaking": true,
+  "breaking_consumers": [
+    "MSGR-5.14-ANDROID"
+  ],
+  "details": [
+    "MSGR-5.14-ANDROID requires field(s) ['vector'] absent from the proposed contract",
+    "upload-url-request: no consumers in the store \u2014 nothing can break"
+  ],
+  "severity": "breaking",
+  "error": false,
+  "published": false,
+  "reasons": []
+}

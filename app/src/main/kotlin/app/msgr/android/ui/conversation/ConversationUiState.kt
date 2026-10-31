@@ -1,5 +1,6 @@
 package app.msgr.android.ui.conversation
 
+import android.graphics.drawable.Drawable
 import androidx.compose.ui.graphics.ImageBitmap
 import app.msgr.core.conversation.VoiceSpeed
 import app.msgr.core.groups.MemberRowState
@@ -86,6 +87,8 @@ data class ConversationUiState(
     val imageOpen: ImageOpen? = null,
     /** Decrypts stored photos for display; the route backs it with the encrypted attachment store. */
     val images: AttachmentImages = AttachmentImages.None,
+    /** Decrypts and decodes stored GIFs for animated playback (MSGR-5.14-ANDROID); the route backs it like [images]. */
+    val gifs: AttachmentGifs = AttachmentGifs.None,
     /** A group conversation's composer mode and "@" candidates (MSGR-6.2-ANDROID); null for a direct one. */
     val group: GroupConversation? = null,
     /** Whether this is a message request or a blocked chat, which replace the composer (MSGR-5.6-ANDROID). */
@@ -132,6 +135,24 @@ fun interface AttachmentImages {
     companion object {
         /** Loads nothing. */
         val None = AttachmentImages { _, _ -> null }
+    }
+}
+
+/**
+ * Loads a stored GIF for animated playback (MSGR-5.14-ANDROID), decrypted and decoded in memory only — never cached
+ * beyond its bubble and never written out as plaintext.
+ */
+fun interface AttachmentGifs {
+    /** Attachment [index] of [messageId], decoded ([GifLoad.Playing]) or not ([GifLoad.Fallback]: shown as a file). */
+    suspend fun load(
+        messageId: String,
+        index: Int,
+    ): GifLoad<Drawable>
+
+    /** No GIFs (tests, and before the runtime is up): every GIF shows the generic file presentation. */
+    companion object {
+        /** Decodes nothing. */
+        val None = AttachmentGifs { _, _ -> GifLoad.Fallback }
     }
 }
 

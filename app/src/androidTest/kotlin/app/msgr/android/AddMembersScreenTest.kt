@@ -15,6 +15,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -58,6 +59,9 @@ class AddMembersScreenTest {
     private fun row(aci: String) = compose.onNodeWithTag(AddMembersTags.row(aci))
 
     /** The row's position in the list, from the LazyColumn's own key index: valid whether or not the row is composed. */
+    /** Scrolls the open tab's list until [tag] is composed: a lazy row below the fold does not exist until then. */
+    private fun scrollTo(tag: String) = compose.onNodeWithTag(AddMembersTags.LIST).performScrollToNode(hasTestTag(tag))
+
     private fun index(aci: String) = compose.onNodeWithTag(AddMembersTags.LIST).fetchSemanticsNode().config[SemanticsProperties.IndexForKey](aci)
 
     /** Every text and content description on screen, merged and unmerged. */
@@ -150,18 +154,24 @@ class AddMembersScreenTest {
     fun jonasSelectedUnderRecentChatsIsAlreadyCheckedUnderContacts() {
         show()
 
+        // The nightly's hosted AVD is a bare 320x640 default, so every row below the first is scrolled to first.
+        scrollTo(AddMembersTags.row(JONAS))
         row(JONAS).performClick()
         compose.onNodeWithTag(AddMembersTags.TAB_CONTACTS).performClick()
         compose.waitForIdle()
 
         row(AMIR).assertIsDisplayed() // Contacts opens at its top, not scrolled to where Recent left off
+        scrollTo(AddMembersTags.row(JONAS))
         row(JONAS).assertIsOn()
         compose.onNode(hasTestTag(AddMembersTags.row(JONAS)) and hasText("In your contacts")).assertExists()
+        scrollTo(AddMembersTags.row(MARA))
         row(MARA).assertIsOff()
+        scrollTo(AddMembersTags.row(PRIYA))
         row(PRIYA).assertIsOn().assertIsNotEnabled()
         val order = listOf(AMIR, BEA, CHEN, JONAS, MARA, PRIYA).map(::index)
         assertEquals("contacts top to bottom: $order", order.sorted(), order)
         row(BLOCKED).assertDoesNotExist()
+        scrollTo(AddMembersTags.CONTACTS_NOTE)
         compose.onNodeWithTag(AddMembersTags.CONTACTS_NOTE).assertExists()
         assertNoNumbers()
     }

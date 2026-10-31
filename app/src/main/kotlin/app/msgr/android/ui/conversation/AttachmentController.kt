@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import app.msgr.android.R
 import app.msgr.android.attachments.AttachmentBitmaps
+import app.msgr.android.attachments.EncryptedAttachmentStore
 import app.msgr.android.attachments.GifPlayback
 import app.msgr.android.attachments.VoicePlayer
 import app.msgr.android.attachments.VoiceRecorder
@@ -120,34 +121,22 @@ internal class AttachmentController(
             }
         }
 
+    /** The screen's GIF loads (MSGR-11.68-ANDROID: at most [GifLoads.MAX_CONCURRENT] read and decode at once). */
+    private val gifLoads = GifLoads()
+
     /**
      * Stored GIFs for the screen (MSGR-5.14-ANDROID): decrypted from the EncryptedFile into memory (at most
-     * [AttachmentPointer.MAX_GIF_BYTES]) and decoded on IO; never put in the decoded-photo cache, and dropped with
-     * their bubble. Bytes that are missing, unreadable or not a decodable GIF load as [GifLoad.Fallback].
+     * [AttachmentPointer.MAX_GIF_BYTES]) and decoded on IO, a bounded number at a time ([gifLoads]); never put in the
+     * decoded-photo cache, and dropped with their bubble. Bytes that are missing, unreadable or not a decodable GIF
+     * load as [GifLoad.Fallback].
      */
     val gifs =
         AttachmentGifs { messageId, index ->
             val store = snapshotFlow { runtime() }.filterNotNull().first().attachments.store
-            withContext(Dispatchers.IO) {
-                val bytes =
-                    try {
-                        if (store.exists(messageId, index)) {
-                            store.readPlaintext(messageId, index, AttachmentPointer.MAX_GIF_BYTES)
-                        } else {
-                            null
-                        }
-                    } catch (e: IOException) {
-                        MsgrLogger.error(TAG, "gif_read_failed", e)
-                        null
-                    } catch (e: GeneralSecurityException) {
-                        MsgrLogger.error(TAG, "gif_read_failed", e)
-                        null
-                    } catch (e: OutOfMemoryError) {
-                        MsgrLogger.error(TAG, "gif_read_failed", e)
-                        null
-                    }
-                GifDecoding.load(bytes) { GifPlayback.decode(context.resources, it, DISPLAY_EDGE) }
-            }
+            gifLoads.load(
+                read = { readGif(store, messageId, index) },
+                decode = { GifPlayback.decode(context.resources, it, DISPLAY_EDGE) },
+            )
         }
 
     fun toggleMenu() {
@@ -318,6 +307,28 @@ internal class AttachmentController(
                 AttachmentSendOutcome.Failed -> R.string.conversation_attachment_send_failed
             }
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
+
+    /** A stored GIF's decrypted bytes (blocking; run on IO by [GifLoads]), null when missing or unreadable. */
+    private fun readGif(
+        store: EncryptedAttachmentStore,
+        messageId: String,
+        index: Int,
+    ): ByteArray? = try {
+        if (store.exists(messageId, index)) {
+            store.readPlaintext(messageId, index, AttachmentPointer.MAX_GIF_BYTES)
+        } else {
+            null
+        }
+    } catch (e: IOException) {
+        MsgrLogger.error(TAG, "gif_read_failed", e)
+        null
+    } catch (e: GeneralSecurityException) {
+        MsgrLogger.error(TAG, "gif_read_failed", e)
+        null
+    } catch (e: OutOfMemoryError) {
+        MsgrLogger.error(TAG, "gif_read_failed", e)
+        null
     }
 
     private suspend fun decodePicked(uri: Uri): ImageBitmap? = withContext(Dispatchers.IO) {

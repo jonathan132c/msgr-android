@@ -6,11 +6,18 @@
 # MSGR-5.14-ANDROID in breaking_consumers, and the control store (candidate removed) reports "no consumers" for the
 # four server names the candidate consumes — the differential that shows the green runs checked this candidate.
 # Run from the worktree root inside the kit checkout (the engine path is kit-relative); writes only here and reads
-# build/contract-isolation. Usage: bash docs/evidence/msgr-5-14-android-receipts/run-receipts.sh
+# build/contract-isolation. Usage: [ENGINE=/path/to/contract_gate.py] bash docs/evidence/msgr-5-14-android-receipts/run-receipts.sh
+# Exits 2, before any run, when the engine is not there.
 set -u
 OUT=docs/evidence/msgr-5-14-android-receipts
 ISO=build/contract-isolation
-ENGINE=../../../../.claude/skills/run-ticket-lane/engine/contract_gate.py
+# The engine lives in the gantry kit, outside this repository (MSGR-11.68-ANDROID): ENGINE may name it explicitly;
+# otherwise the kit-relative default is used. Either way it must exist, or the script stops before running anything.
+ENGINE="${ENGINE:-../../../../.claude/skills/run-ticket-lane/engine/contract_gate.py}"
+if [ ! -f "$ENGINE" ]; then
+  echo "contract_gate.py not found at $ENGINE — run from the worktree root inside a gantry checkout, or set ENGINE" >&2
+  exit 2
+fi
 CONSUMER=MSGR-5.14-ANDROID
 fail=0
 

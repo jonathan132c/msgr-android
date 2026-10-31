@@ -37,6 +37,24 @@ class AttachmentPointerGifTest {
         assertEquals(true, pointer("image/gif").isImage, "a GIF is an image")
     }
 
+    /**
+     * MSGR-11.68-ANDROID (review nit on MSGR-5.14): isGif ignores case, so isImage must too — otherwise a received
+     * `Image/GIF` pointer would play as a GIF while skipping every photo rule the isGif KDoc promises.
+     */
+    @Test
+    fun `isImage ignores case like isGif, so every GIF is an image`() {
+        listOf("Image/GIF", "IMAGE/GIF", "image/GIF", "IMAGE/JPEG", "Image/png").forEach { type ->
+            assertEquals(true, pointer(type).isImage, "isImage of $type")
+        }
+        listOf("image/gif", "Image/GIF", "IMAGE/GIF", "imaGE/Gif").forEach { type ->
+            val gif = pointer(type)
+            assertEquals(true, !gif.isGif || gif.isImage, "isGif implies isImage for $type: isGif=${gif.isGif}")
+        }
+        listOf("application/pdf", "audio/mp4", "imagex/gif").forEach { type ->
+            assertEquals(false, pointer(type).isImage, "isImage of $type")
+        }
+    }
+
     @Test
     fun `a GIF over 16 MiB is not played animated`() {
         assertEquals(true, pointer("image/gif", AttachmentPointer.MAX_GIF_BYTES).isGif, "at the cap")

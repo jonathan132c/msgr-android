@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import app.msgr.android.attachments.EncryptedAttachmentStore
 import app.msgr.android.attachments.FileAttachmentSource
+import app.msgr.android.attachments.GifSource
 import app.msgr.android.attachments.ImageSanitizer
 import app.msgr.android.attachments.ImageSignature
 import app.msgr.android.attachments.PrepareRoute
@@ -45,8 +46,8 @@ class PreparedAttachment(
 /**
  * The attachment half of the messaging runtime (MSGR-5.4-ANDROID), kept out of Messaging.kt:
  *
- * - send: images are re-encoded first ([ImageSanitizer], no GPS EXIF survives; a GIF is sent unchanged so it stays
- *   animated, MSGR-5.14-ANDROID), then each file is encrypted and
+ * - send: images are re-encoded first ([ImageSanitizer], no GPS EXIF survives; a GIF is not re-encoded so it stays
+ *   animated, MSGR-5.14-ANDROID, only its metadata blocks dropped, MSGR-11.68-ANDROID), then each file is encrypted and
  *   uploaded on IO OUTSIDE the protocol lock — a 100 MiB PUT must not hold PreKeySync.mutex — and only then is the
  *   pointer message queued under the lock ([Outbox.enqueueAttachment]) and the OutboxRunner woken. A non-view-once
  *   attachment keeps a local copy in the [store] (an EncryptedFile) so the sender can open it; a view-once original
@@ -333,9 +334,10 @@ class AttachmentRuntime internal constructor(
 
     /**
      * A photo is re-encoded (metadata stripped) whether the provider calls it image/\* or the bytes say JPEG, PNG or
-     * WebP, so a mislabelled JPEG keeps no GPS EXIF. A GIF (by its bytes, MSGR-5.14-ANDROID) is sent unchanged as
-     * image/gif, so it stays animated; it is still encrypted like any attachment, and the type travels only inside the
-     * encrypted content document. Known limit: videos and other files are sent as they are. See [PrepareRoute].
+     * WebP, so a mislabelled JPEG keeps no GPS EXIF. A GIF (by its bytes, MSGR-5.14-ANDROID) is sent as image/gif
+     * without re-encoding, so it stays animated, minus its comment and XMP blocks ([GifSource], MSGR-11.68-ANDROID);
+     * it is still encrypted like any attachment, and the type travels only inside the encrypted content document.
+     * Known limit: videos and other files are sent as they are. See [PrepareRoute].
      */
     private fun prepare(
         uri: Uri,
@@ -344,21 +346,12 @@ class AttachmentRuntime internal constructor(
         val source = UriAttachmentSource(app, uri)
         return when (PrepareRoute.of(source.contentType, source.open().use(ImageSignature::of))) {
             PrepareRoute.AsIs -> PreparedAttachment(source, AttachmentOptions())
-            PrepareRoute.Gif -> PreparedAttachment(GifSource(source), AttachmentOptions(viewOnce))
+            PrepareRoute.Gif -> PreparedAttachment(GifSource.of(source), AttachmentOptions(viewOnce))
             PrepareRoute.Sanitize -> {
                 val sanitized = ImageSanitizer.sanitize(source::open)
                 PreparedAttachment(sanitized, AttachmentOptions(viewOnce, sanitized.width, sanitized.height))
             }
         }
-    }
-
-    /** A picked GIF, sent byte for byte as image/gif whatever its provider labels it. */
-    private class GifSource(
-        private val picked: AttachmentSource,
-    ) : AttachmentSource by picked {
-        override val contentType: String = AttachmentPointer.GIF_CONTENT_TYPE
-
-        override fun toString(): String = "GifSource"
     }
 
     private companion object {

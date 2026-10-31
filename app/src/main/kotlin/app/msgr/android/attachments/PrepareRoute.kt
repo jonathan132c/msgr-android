@@ -4,13 +4,12 @@ package app.msgr.android.attachments
  * How a picked file is prepared before it is encrypted and uploaded (MSGR-5.4-ANDROID, MSGR-5.14-ANDROID). Pure, so the
  * rule unit-tests on the JVM without a content provider:
  *
- * - [Gif]: the bytes are a GIF — sent byte for byte as image/gif, whatever the provider calls it, so it stays
- *   animated. The bytes decide, never the label: a file labelled image/gif that is really a JPEG is re-encoded.
+ * - [Gif]: the bytes are a GIF — sent as image/gif, whatever the provider calls it, never re-encoded so it stays
+ *   animated; its comment and application-extension blocks (where XMP sits) are dropped by
+ *   [app.msgr.core.attachments.GifSanitizer] ([GifSource], MSGR-11.68-ANDROID). The bytes decide, never the label: a
+ *   file labelled image/gif that is really a JPEG is re-encoded.
  * - [Sanitize]: any other image (by label or by bytes) is re-encoded so no GPS EXIF survives.
  * - [AsIs]: everything else (videos, documents) is sent as it is.
- *
- * Known limit: a GIF's comment or application-extension blocks (where XMP can sit) are sent as they are; a GIF has no
- * EXIF block, so there is no GPS tag to strip.
  */
 enum class PrepareRoute {
     Gif,

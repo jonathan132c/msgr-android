@@ -187,11 +187,13 @@ private fun GifBubble(
         value = gifs.load(messageId, attachment.index)
     }
     val shown = load
+    // MSGR-11.68-ANDROID: "Remove animations" (animator duration scale 0) shows the first frame, still.
+    val motionEnabled = rememberMotionEnabled()
     when (AttachmentBubbleKind.shownAs(shown)) {
         null -> Unit
         AttachmentBubbleKind.AnimatedGif ->
             if (shown is GifLoad.Playing) {
-                val painter = remember(shown) { GifPainter(shown.image) }
+                val painter = remember(shown, motionEnabled) { GifPainter(shown.image, motionEnabled) }
                 Image(
                     painter = painter,
                     contentDescription = stringResource(R.string.conversation_gif),

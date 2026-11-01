@@ -237,15 +237,21 @@ class ProfileDao internal constructor(
 
     /**
      * Every contacts row, from any thread (MSGR-6.4-ANDROID): the Add members picker's discovered contacts (a recorded
-     * e164) and the names and usernames its search matches. The numbers stay in memory for the filter only.
+     * e164) and the names and usernames its search matches. The numbers stay in memory for the filter only. Rows
+     * without an e164 are kept on purpose (MSGR-11.65-ANDROID): Recent chats names a peer through their row (profile
+     * name, username) whether or not discovery ever matched their number.
      */
     suspend fun contactsAsync(): List<ContactProfile> = withContext(MsgrDb.dispatcher) { contactsNow() }
 
-    /** [contactsAsync]'s query; call on [MsgrDb.dispatcher]. */
+    /**
+     * [contactsAsync]'s query; call on [MsgrDb.dispatcher]. The same columns as [contact]'s, in [Col]'s order: the
+     * shared cursor mapping reads contact_name at [Col.CONTACT_NAME], which this query once left out, so every row
+     * came back without its address-book name (MSGR-11.65-ANDROID).
+     */
     internal fun contactsNow(): List<ContactProfile> = sql
         .query(
             "SELECT aci, profile_key, name, about, avatar_file, username, e164, key_shared, fetched_at, avatar_id, " +
-                "avatar_at FROM contacts",
+                "avatar_at, contact_name FROM contacts",
         ).use { cursor ->
             buildList { while (cursor.moveToNext()) add(cursor.toContact()) }
         }

@@ -2,12 +2,15 @@ package app.msgr.android
 
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -53,6 +56,11 @@ class AddMembersScreenTest {
     private fun show(contactsGranted: Boolean = true) {
         compose.setContent { MsgrTheme { AddMembersFixture.Content(calls, contactsGranted) } }
     }
+
+    /** A node hidden from accessibility itself or through an ancestor (ChatListMenuModalityTest's matcher). */
+    private val hidden =
+        SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility) or
+            hasAnyAncestor(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))
 
     private fun row(aci: String) = compose.onNodeWithTag(AddMembersTags.row(aci))
 
@@ -183,6 +191,31 @@ class AddMembersScreenTest {
 
         assertEquals("add calls while searching", 0, calls.adds.size)
         assertEquals("roster reads while searching", 0, calls.rereads.size)
+    }
+
+    /**
+     * MSGR-11.65-ANDROID nit 5: with the confirm sheet open, the picker behind its dim is hidden from accessibility
+     * (the semantics property TalkBack skips, on the node or an ancestor — not mere presence), while the sheet's own
+     * title, "Add to group" and "Cancel" stay reachable; once the sheet closes the picker is reachable again.
+     */
+    @Test
+    fun whileTheConfirmSheetIsOpenThePickerIsHiddenFromAccessibilityAndTheSheetIsNot() {
+        show()
+        row(MARA).performClick()
+        compose.onNodeWithTag(AddMembersTags.ADD).performClick()
+        compose.onNodeWithTag(AddMembersTags.SHEET).assertExists()
+
+        listOf(AddMembersTags.LIST, AddMembersTags.SEARCH, AddMembersTags.ADD, AddMembersTags.row(MARA)).forEach {
+            compose.onNode(hasTestTag(it), useUnmergedTree = true).assert(hidden)
+        }
+        listOf(AddMembersTags.SHEET, AddMembersTags.CONFIRM, AddMembersTags.CANCEL).forEach {
+            compose.onNode(hasTestTag(it), useUnmergedTree = true).assert(!hidden)
+        }
+
+        compose.onNodeWithTag(AddMembersTags.CANCEL).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag(AddMembersTags.SHEET).assertDoesNotExist()
+        compose.onNode(hasTestTag(AddMembersTags.LIST), useUnmergedTree = true).assert(!hidden)
     }
 
     @Test

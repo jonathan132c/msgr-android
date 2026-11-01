@@ -10,8 +10,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.msgr.android.contacts.DiscoveryState
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.messaging.Messaging
+import app.msgr.android.messaging.MessagingRuntime
 import app.msgr.android.ui.group.AddMembersRoute
 import app.msgr.android.ui.group.AddMembersTags
 import app.msgr.android.ui.theme.MsgrTheme
@@ -25,6 +27,9 @@ import app.msgr.core.groups.GroupRole
 import app.msgr.core.groups.GroupState
 import app.msgr.core.groups.GroupStateCipher
 import app.msgr.core.messaging.MessageKind
+import app.msgr.core.profile.ContactProfile
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import okhttp3.mockwebserver.MockResponse
@@ -36,6 +41,7 @@ import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Add members through the production route (MSGR-6.4-ANDROID AC5/AC6/AC7) over a real msgr.db, the app's own
@@ -81,7 +87,10 @@ class AddMembersRouteTest {
      * discoverability reconcile a fresh msgr.db always sends), then opens the route. Returns the requests recorded so
      * far: anything recorded after this point is the screen's doing.
      */
-    private fun open(): List<String> {
+    private fun open(
+        discovery: StateFlow<DiscoveryState> = MutableStateFlow(DiscoveryState.Idle),
+        readContacts: suspend (MessagingRuntime) -> List<ContactProfile> = { it.db.profiles.contactsAsync() },
+    ): List<String> {
         routes["PUT ${DefaultDiscoveryClient.DISCOVERABILITY_PATH}"] = MockResponse().setResponseCode(204)
         val now = System.currentTimeMillis()
         seedConversations(
@@ -108,6 +117,8 @@ class AddMembersRouteTest {
                     onBackToGroup = {},
                     granted = { false },
                     startDiscovery = {},
+                    discovery = discovery,
+                    readContacts = readContacts,
                 )
             }
         }
@@ -166,6 +177,32 @@ class AddMembersRouteTest {
         assertEquals("requests recorded while searching", before, requests())
     }
 
+    /**
+     * MSGR-11.65-ANDROID nit 1: the contacts table is read when the route opens and again when a discovery run
+     * finishes — not on each progress tick. Each tick is published and the composition settles on it before the next,
+     * so a tick-keyed read would run once per tick; the Done read's own count is the barrier, then the total is exact.
+     */
+    @Test
+    fun theContactsAreReadOnceAtOpenAndOnceWhenADiscoveryRunFinishesNotOnEachTick() {
+        val discovery = MutableStateFlow<DiscoveryState>(DiscoveryState.Idle)
+        val reads = AtomicInteger()
+        open(discovery) { runtime ->
+            reads.incrementAndGet()
+            runtime.db.profiles.contactsAsync()
+        }
+        compose.waitUntil(ASYNC_TIMEOUT_MS) { reads.get() >= 1 }
+
+        (1..TICKS).forEach { done ->
+            compose.runOnIdle { discovery.value = DiscoveryState.Running(done, TICKS) }
+            compose.waitForIdle()
+        }
+        compose.runOnIdle { discovery.value = DiscoveryState.Done(emptyList(), complete = true, finishedAt = 1L) }
+        compose.waitUntil(ASYNC_TIMEOUT_MS) { reads.get() >= 2 }
+        compose.waitForIdle()
+
+        assertEquals("contacts reads after open, $TICKS ticks and Done", 2, reads.get())
+    }
+
     @Test
     fun confirmingSendsOnePatchWithBothAsMemberAndWritesOneYouAddedRow() {
         routes["PATCH /groups/${group.id}"] = MockResponse().setResponseCode(200).setBody("""{"revision":13}""")
@@ -199,6 +236,7 @@ class AddMembersRouteTest {
     private companion object {
         const val REVISION = 12
         const val HOUR_MS = 3_600_000L
+        const val TICKS = 3
         const val MARA = AddMembersFixture.MARA
         const val DAD = AddMembersFixture.DAD
         const val JONAS = AddMembersFixture.JONAS

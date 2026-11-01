@@ -19,6 +19,9 @@ object AddMembersTags {
     const val SHEET = "add_members_sheet"
     const val CONFIRM = "add_members_confirm"
     const val CANCEL = "add_members_cancel"
+
+    /** The confirm sheet's progress indicator while the add runs (MSGR-11.65-ANDROID). */
+    const val PROGRESS = "add_members_progress"
     const val DONE = "add_members_done"
     const val BACK_TO_GROUP = "add_members_back_to_group"
     const val ADD_MORE = "add_members_add_more"

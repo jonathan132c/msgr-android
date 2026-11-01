@@ -609,6 +609,8 @@
     <string name="add_members_confirm_title">Add %1$s to %2$s?</string>
     <string name="add_members_confirm_body">Everyone in the group will see that you added them.</string>
     <string name="add_members_confirm">Add to group</string>
+    <!-- MSGR-11.65-ANDROID: the confirm button's label, and the spinner's description, while the add runs. -->
+    <string name="add_members_adding">Adding…</string>
     <string name="add_members_cancel">Cancel</string>
     <string name="add_members_not_allowed">Only admins can add members now</string>
     <string name="add_members_failed">They were not added. Check your connection and try again.</string>

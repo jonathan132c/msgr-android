@@ -209,11 +209,12 @@ private fun SafetyNumberNotice(
 
 /**
  * "You added Mara and Jonas" (MSGR-6.4-ANDROID): a centred, muted system row without a bubble, its names joined by
- * :core's AddMembersRules with this locale's "and".
+ * :core's AddMembersRules with this locale's "and". The body is decoded once while the row stays composed
+ * (MSGR-11.65-ANDROID), not on every recomposition; a row that scrolled out and back is composed anew and decodes once.
  */
 @Composable
 private fun MembersAddedRow(message: MessageRow) {
-    val names = AddMembersRules.namesOf(message.body)
+    val names = remember(message.body) { AddMembersRules.namesOf(message.body) }
     val and = stringResource(R.string.add_members_and)
     val text =
         if (names.isEmpty()) {

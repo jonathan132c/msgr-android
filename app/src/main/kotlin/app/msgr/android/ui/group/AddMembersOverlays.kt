@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import app.msgr.android.R
+import app.msgr.android.ui.backups.LoadingSpinner
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
@@ -86,7 +87,9 @@ internal fun AddMembersButton(
 
 /**
  * "Add Mara and Jonas to Tenants Union?" with "Everyone in the group will see that you added them.", "Add to group"
- * and "Cancel", on the dimmed screen; a tap on the dim cancels.
+ * and "Cancel", on the dimmed screen; a tap on the dim cancels. While the add runs ([AddMembersUi.busy],
+ * MSGR-11.65-ANDROID) the sheet shows a spinner and "Adding…", and neither Cancel nor the dim can close it — the add
+ * cannot be called back, so the sheet stays until its outcome is known.
  */
 @Composable
 internal fun ConfirmSheet(
@@ -95,6 +98,7 @@ internal fun ConfirmSheet(
 ) {
     val names = AddMembersRules.joinNames(ui.selectedNames, stringResource(R.string.add_members_and))
     val pane = stringResource(R.string.add_members_confirm_label)
+    val adding = stringResource(R.string.add_members_adding)
     val corner = MsgrDimens.folderSheetCorner
     Box(
         modifier =
@@ -102,8 +106,8 @@ internal fun ConfirmSheet(
             .fillMaxSize()
             .background(MsgrColors.sheetScrim)
             // A gesture, not a clickable: a clickable dim would merge the sheet (and its pane title) into itself.
-            // Screen readers cancel with the sheet's own Cancel.
-            .pointerInput(Unit) { detectTapGestures { actions.onCancel() } },
+            // Screen readers cancel with the sheet's own Cancel. Keyed on busy, so a running add's dim is inert.
+            .pointerInput(ui.busy) { detectTapGestures { if (!ui.busy) actions.onCancel() } },
         contentAlignment = Alignment.BottomCenter,
     ) {
         Column(
@@ -134,8 +138,9 @@ internal fun ConfirmSheet(
                 style = MsgrTypography.backupsIntro,
                 color = MsgrColors.muted,
             )
+            if (ui.busy) LoadingSpinner(description = adding, tag = AddMembersTags.PROGRESS)
             AddMembersButton(
-                label = stringResource(R.string.add_members_confirm),
+                label = if (ui.busy) adding else stringResource(R.string.add_members_confirm),
                 primary = true,
                 tag = AddMembersTags.CONFIRM,
                 enabled = !ui.busy,
@@ -145,6 +150,7 @@ internal fun ConfirmSheet(
                 label = stringResource(R.string.add_members_cancel),
                 primary = false,
                 tag = AddMembersTags.CANCEL,
+                enabled = !ui.busy,
                 onClick = actions::onCancel,
             )
         }

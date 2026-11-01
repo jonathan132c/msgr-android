@@ -34,7 +34,8 @@ internal fun LoadingStep() {
 
 /**
  * The one full-width, announced accent spinner shown while a screen's first read runs (MSGR-11.34-ANDROID).
- * Backups' [LoadingStep] and Linked devices' `Loading` share it so the two cannot drift apart.
+ * Backups' [LoadingStep] and Linked devices' `Loading` share it so the two cannot drift apart; Add members' confirm
+ * sheet shows it while an add runs (MSGR-11.65-ANDROID).
  */
 @Composable
 internal fun LoadingSpinner(description: String, tag: String) {

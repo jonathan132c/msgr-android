@@ -35,6 +35,7 @@ import app.msgr.core.profile.ContactProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.ZoneId
@@ -46,7 +47,8 @@ import java.time.ZoneId
  * "Find contacts" ([DiscoveryPrompt]: the user asked), and a grant starts the same process-wide discovery run Find
  * contacts starts. [onBack] returns to Group info; so does the done state's "Back to group" ([onBackToGroup]).
  */
-// detekt LongParameterList: the defaults are production; tests replace the permission and the discovery run.
+// detekt LongParameterList: the defaults are production; tests replace the permission, the discovery run and the
+// contacts read (MSGR-11.65-ANDROID: counted, to pin that it runs once per finished run).
 @Suppress("LongParameterList")
 @Composable
 fun AddMembersRoute(
@@ -57,6 +59,7 @@ fun AddMembersRoute(
     startDiscovery: (Context) -> Unit = ContactDiscoveryRuntime::start,
     discovery: StateFlow<DiscoveryState> = ContactDiscoveryRuntime.state,
     requestPermission: ContactsPermissionRequester = SystemContactsPermission,
+    readContacts: suspend (MessagingRuntime) -> List<ContactProfile> = { it.db.profiles.contactsAsync() },
 ) {
     SecureWindow()
     val context = LocalContext.current
@@ -67,11 +70,15 @@ fun AddMembersRoute(
         .collectAsState(initial = null)
     val dao = rememberConversationDao()
     val conversations by remember(dao) { dao?.conversations ?: emptyFlow() }.collectAsState(initial = null)
-    val run by discovery.collectAsState()
-    // Re-read when a discovery run finishes, so its matches appear under Contacts.
-    val contacts by produceState(emptyList<ContactProfile>(), runtime, run) {
+    // The last FINISHED run only (MSGR-11.65-ANDROID): Running publishes a new state per lookup, and keying the read on
+    // the whole state re-read msgr.db's contacts on every tick. Done values only, so ticks never reach the key; a run
+    // that finished before this screen opened arrives as the first collected value.
+    val finished by remember(discovery) { discovery.filterIsInstance<DiscoveryState.Done>() }
+        .collectAsState(initial = null)
+    // Read at open and again when a discovery run finishes, so its matches appear under Contacts.
+    val contacts by produceState(emptyList<ContactProfile>(), runtime, finished) {
         val ready = runtime ?: return@produceState
-        value = Messaging.guarded("add_members_contacts_failed") { ready.db.profiles.contactsAsync() }.orEmpty()
+        value = Messaging.guarded("add_members_contacts_failed") { readContacts(ready) }.orEmpty()
     }
     var permission by remember { mutableStateOf(granted(context)) }
     val request =
@@ -139,20 +146,33 @@ fun AddMembersContent(
     var doneNames by remember { mutableStateOf<List<String>?>(null) }
     val scope = rememberCoroutineScope()
     val unnamed = stringResource(R.string.add_members_unnamed)
-    val roster = group.members.map { it.aci }.toSet()
-    val byAci = contacts.associateBy { it.aci }
-    val recent = AddMembersRules.recentCandidates(conversations, selfAci, byAci::get, unnamed)
-    val blocked = conversations.filter { it.blocked }.mapNotNull { it.peerAci }.toSet()
-    val discovered = AddMembersRules.contactCandidates(contacts, blocked, selfAci, unnamed)
-    val names = (discovered + recent).associate { it.aci to it.name }
+    // Each derived list is remembered on exactly what it is computed from (MSGR-11.65-ANDROID), so a keystroke rebuilds
+    // the open tab's rows only, not the candidates, and a toggle does not re-sort them.
+    val roster = remember(group) { group.members.map { it.aci }.toSet() }
+    val byAci = remember(contacts) { contacts.associateBy { it.aci } }
+    val recent =
+        remember(conversations, selfAci, byAci, unnamed) {
+            AddMembersRules.recentCandidates(conversations, selfAci, byAci::get, unnamed)
+        }
+    val blocked = remember(conversations) { conversations.filter { it.blocked }.mapNotNull { it.peerAci }.toSet() }
+    val discovered =
+        remember(contacts, blocked, selfAci, unnamed) {
+            AddMembersRules.contactCandidates(contacts, blocked, selfAci, unnamed)
+        }
+    val names = remember(discovered, recent) { (discovered + recent).associate { it.aci to it.name } }
+    // The clock is read when the rows are rebuilt, so the "Messaged today/yesterday" day buckets follow that rebuild.
     val rows =
-        when (tab) {
-            AddMembersTab.Recent -> AddMembersRules.recentRows(recent, roster, selected, query, now(), zone)
-            AddMembersTab.Contacts -> AddMembersRules.contactRows(discovered, roster, selected, query)
+        remember(tab, query, selected, recent, discovered, roster, zone) {
+            when (tab) {
+                AddMembersTab.Recent -> AddMembersRules.recentRows(recent, roster, selected, query, now(), zone)
+                AddMembersTab.Contacts -> AddMembersRules.contactRows(discovered, roster, selected, query)
+            }
         }
     val chips =
-        selected.mapNotNull { aci ->
-            names[aci]?.let { AddMembersChip(aci, AddMembersRules.shortName(it), ChatListFormat.initials(it)) }
+        remember(selected, names) {
+            selected.mapNotNull { aci ->
+                names[aci]?.let { AddMembersChip(aci, AddMembersRules.shortName(it), ChatListFormat.initials(it)) }
+            }
         }
     val submit: () -> Unit = {
         val acis = chips.map { it.aci }
@@ -178,7 +198,8 @@ fun AddMembersContent(
             }
         }
     }
-    BackHandler(enabled = confirming) { confirming = false }
+    // While the add runs Back is consumed and does nothing (MSGR-11.65-ANDROID): the sheet closes when the add ends.
+    BackHandler(enabled = confirming) { if (!busy) confirming = false }
     // Captured: inside the actions object these names are its own overrides.
     val back = onBack
     val findContacts = onFindContacts
@@ -222,7 +243,7 @@ fun AddMembersContent(
             override fun onConfirm() = submit()
 
             override fun onCancel() {
-                confirming = false
+                if (!busy) confirming = false
             }
 
             override fun onRetry() = submit()

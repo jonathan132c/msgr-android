@@ -11,6 +11,7 @@ import app.msgr.core.groups.GroupRole
 import app.msgr.core.groups.GroupState
 import app.msgr.core.groups.GroupStateCipher
 import app.msgr.core.profile.ContactProfile
+import kotlinx.coroutines.CompletableDeferred
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.concurrent.CopyOnWriteArrayList
@@ -104,13 +105,17 @@ object AddMembersFixture {
         val backToGroup = CopyOnWriteArrayList<Unit>()
     }
 
-    /** [AddMembersContent] over the fixture; [outcomes] answer the adds in order, [roster] is the stored group after. */
+    /**
+     * [AddMembersContent] over the fixture; [outcomes] answer the adds in order, [roster] is the stored group after.
+     * A [gate] holds every add suspended (after it is recorded) until the test completes it (MSGR-11.65-ANDROID).
+     */
     @Composable
     fun Content(
         calls: Calls,
         contactsGranted: Boolean = true,
         outcomes: List<GroupOutcome> = listOf(GroupOutcome.Patched(13)),
         roster: (attempt: Int) -> GroupRecord = { group },
+        gate: CompletableDeferred<Unit>? = null,
     ) {
         AddMembersContent(
             group = group,
@@ -121,6 +126,7 @@ object AddMembersFixture {
             onFindContacts = { calls.findContacts += Unit },
             add = { acis, names ->
                 calls.adds += acis to names
+                gate?.await()
                 outcomes[minOf(calls.adds.size, outcomes.size) - 1]
             },
             rosterNow = {

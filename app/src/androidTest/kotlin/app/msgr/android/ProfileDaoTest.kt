@@ -167,6 +167,26 @@ class ProfileDaoTest {
         assertEquals("stored number", "+15555550101", onDb { it.profiles.contact(OTHER)?.e164 })
     }
 
+    /**
+     * MSGR-11.65-ANDROID nit 2: contactsAsync (the Add members picker's read) selects the column its row reader reads —
+     * contact_name, which [ProfileDao]'s cursor mapping takes at index 11. Pre-fix the query selected eleven columns, so
+     * every contact came back with no contact name (docs/evidence/msgr-11-65-android.md). Rows without a number come
+     * back too: the Recent chats tab names people through them.
+     */
+    @Test
+    fun everyContactReadsBackWithItsContactNameAndNumber() = runBlocking {
+        db().profiles.recordDiscoveredAsync(listOf(DiscoveredRecord(PEER, "+15555550100", "Ada Lovelace")))
+        onDb { it.profiles.recordUsername(OTHER, "ada.07") }
+
+        val contacts = db().profiles.contactsAsync().associateBy { it.aci }
+
+        assertEquals("contacts read back", setOf(PEER, OTHER), contacts.keys)
+        assertEquals("contact name", "Ada Lovelace", contacts[PEER]?.contactName)
+        assertEquals("number", "+15555550100", contacts[PEER]?.e164)
+        assertEquals("username of a contact with no number", "ada.07", contacts[OTHER]?.username)
+        assertEquals("no number", null, contacts[OTHER]?.e164)
+    }
+
     @Test
     fun anEmptyDiscoveryRunWritesNothing() = runBlocking {
         val before = db().profiles.writes.value

@@ -1,12 +1,17 @@
 package app.msgr.android
 
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.AddMembersFixture.JONAS
 import app.msgr.android.AddMembersFixture.MARA
@@ -23,6 +28,7 @@ import app.msgr.core.groups.GroupOutcome
 import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.SendFailure
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -39,8 +45,9 @@ import java.time.ZoneOffset
  */
 @RunWith(AndroidJUnit4::class)
 class AddMembersFlowTest {
+    // An activity rule (MSGR-11.65-ANDROID): the busy-sheet test presses Back through its dispatcher.
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val calls = AddMembersFixture.Calls()
 
@@ -77,6 +84,57 @@ class AddMembersFlowTest {
         compose.onNodeWithTag(AddMembersTags.BACK_TO_GROUP).performClick()
         compose.waitForIdle()
         assertEquals("Back to group", 1, calls.backToGroup.size)
+    }
+
+    /**
+     * MSGR-11.65-ANDROID nit 6: while the add runs (held by the fixture's gate, so "running" is the add's own state, not
+     * a timer) the sheet shows a progress indicator and "Adding…", and neither Cancel, a tap on the dim nor Back closes
+     * it; the add's own completion — the gate released — is what ends it, in the done state, with the one call made.
+     */
+    @Test
+    fun whileTheAddRunsTheSheetShowsProgressAndCancelScrimAndBackLeaveItOpen() {
+        val gate = CompletableDeferred<Unit>()
+        compose.setContent {
+            MsgrTheme { AddMembersFixture.Content(calls, roster = { AddMembersFixture.groupWithBoth }, gate = gate) }
+        }
+        selectMaraAndJonasAndConfirm()
+        compose.waitUntil(WAIT_MS) { calls.adds.size == 1 }
+
+        compose.onNodeWithTag(AddMembersTags.CANCEL).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag(AddMembersTags.SHEET).assertExists()
+        compose.onNodeWithTag(AddMembersTags.ROOT).performTouchInput { click(Offset(centerX, height * SCRIM_Y)) }
+        compose.waitForIdle()
+        compose.onNodeWithTag(AddMembersTags.SHEET).assertExists()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        compose.onNodeWithTag(AddMembersTags.SHEET).assertExists()
+        compose.onNodeWithTag(AddMembersTags.PROGRESS).assertExists()
+        compose.onNode(hasTestTag(AddMembersTags.CONFIRM) and hasText("Adding…")).assertIsNotEnabled()
+        compose.onNodeWithTag(AddMembersTags.CANCEL).assertIsNotEnabled()
+
+        gate.complete(Unit)
+        awaitTag(AddMembersTags.DONE)
+
+        compose.onNodeWithTag(AddMembersTags.SHEET).assertDoesNotExist()
+        compose.onNodeWithTag(AddMembersTags.PROGRESS).assertDoesNotExist()
+        assertEquals("add calls", 1, calls.adds.size)
+    }
+
+    /** MSGR-11.65-ANDROID nit 6: once nothing runs, Back still closes the sheet as before, with no call. */
+    @Test
+    fun backClosesTheSheetWhenNoAddIsRunning() {
+        compose.setContent { MsgrTheme { AddMembersFixture.Content(calls) } }
+        compose.onNodeWithTag(AddMembersTags.row(MARA)).performClick()
+        compose.onNodeWithTag(AddMembersTags.ADD).performClick()
+        compose.onNodeWithTag(AddMembersTags.SHEET).assertExists()
+        compose.onNodeWithTag(AddMembersTags.PROGRESS).assertDoesNotExist()
+
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag(AddMembersTags.SHEET).assertDoesNotExist()
+        assertEquals("add calls", 0, calls.adds.size)
     }
 
     @Test
@@ -207,5 +265,8 @@ class AddMembersFlowTest {
 
     private companion object {
         const val WAIT_MS = 5_000L
+
+        /** A point on the dim above the sheet: a tenth of the way down the screen, over the picker's header. */
+        const val SCRIM_Y = 0.1f
     }
 }

@@ -13,6 +13,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import app.msgr.android.R
 import app.msgr.android.ui.theme.MsgrColors
@@ -126,7 +128,14 @@ fun AddMembersScreen(
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier.fillMaxSize().background(MsgrColors.background).testTag(AddMembersTags.ROOT)) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        // Under the confirm sheet's dim the picker is hidden from accessibility (MSGR-11.65-ANDROID), so a screen
+        // reader reaches only the sheet, as a touch does (the MSGR-11.53 ChatListMenuLayer precedent).
+        Column(
+            modifier =
+            Modifier
+                .fillMaxSize()
+                .then(if (ui.confirming) Modifier.semantics { hideFromAccessibility() } else Modifier),
+        ) {
             AddMembersHeader(ui.groupName, ui.memberCount, actions::onBack)
             AddMembersSearch(ui.query, actions::onQuery)
             if (ui.chips.isNotEmpty()) SelectedChips(ui.chips, actions::onToggle)

@@ -1,0 +1,39 @@
+{
+  "key": "MSGR-5.4-ANDROID",
+  "contracts": [
+    {
+      "name": "upload-url-request",
+      "type": "mock"
+    },
+    {
+      "name": "upload-url-response",
+      "type": "mock"
+    },
+    {
+      "name": "blob-put",
+      "type": "mock"
+    },
+    {
+      "name": "download-url-response",
+      "type": "mock"
+    },
+    {
+      "name": "attachment-pointer",
+      "type": "mock"
+    },
+    {
+      "name": "content-document-attachment",
+      "type": "mock"
+    }
+  ],
+  "breaking": false,
+  "breaking_consumers": [],
+  "details": [
+    "upload-url-request: no consumers in the store \u2014 nothing can break",
+    "blob-put: no consumers in the store \u2014 nothing can break"
+  ],
+  "severity": "safe",
+  "error": false,
+  "published": false,
+  "reasons": []
+}

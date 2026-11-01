@@ -1,5 +1,6 @@
 package app.msgr.android.ui.conversation
 
+import android.graphics.drawable.Drawable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -93,13 +95,15 @@ internal fun ViewOnceRow(
 /**
  * Photos and files (MSGR-5.4-ANDROID): each attachment by its state, then the time. MSGR-5.8-ANDROID: a photo — its
  * thumbnail, or the note standing in for it while it downloads, after a failed download or when it cannot be shown —
- * opens the zoomable image viewer on tap ([ConversationActions.onOpenImage]); a file does not.
+ * opens the zoomable image viewer on tap ([ConversationActions.onOpenImage]); a file does not. MSGR-5.14-ANDROID: a GIF
+ * plays animated and looping ([GifBubble]), and one whose bytes do not decode shows as a file; the dispatch is
+ * [AttachmentBubbleKind].
  */
 @Composable
 internal fun AttachmentBubble(
     message: MessageRow,
     outgoing: Boolean,
-    images: AttachmentImages,
+    state: ConversationUiState,
     format: ConversationFormat,
     actions: ConversationActions,
 ) {
@@ -118,11 +122,12 @@ internal fun AttachmentBubble(
                 { actions.onOpenImage(message, attachment.index) }.takeIf {
                     ImageViewerState.viewable(message, attachment.index)
                 }
-            when {
-                attachment.state == AttachmentState.Failed -> Note(R.string.conversation_attachment_failed, ink, open)
-                attachment.state == AttachmentState.Pending -> Note(R.string.conversation_attachment_loading, ink, open)
-                attachment.pointer.isImage -> Photo(message.id, attachment, images, ink, open)
-                else -> FileRow(attachment, ink)
+            when (AttachmentBubbleKind.of(attachment)) {
+                AttachmentBubbleKind.Failed -> Note(R.string.conversation_attachment_failed, ink, open)
+                AttachmentBubbleKind.Pending -> Note(R.string.conversation_attachment_loading, ink, open)
+                AttachmentBubbleKind.AnimatedGif -> GifBubble(message.id, attachment, state.gifs, ink, open)
+                AttachmentBubbleKind.Photo -> Photo(message.id, attachment, state.images, ink, open)
+                AttachmentBubbleKind.File -> FileRow(attachment, ink)
             }
         }
         Text(
@@ -162,6 +167,44 @@ private fun Photo(
                     .sizeIn(maxWidth = MsgrDimens.photoMaxSize, maxHeight = MsgrDimens.photoMaxSize)
                     .openOnClick(stringResource(R.string.conversation_open_image), onOpen),
             )
+    }
+}
+
+/**
+ * A stored GIF (MSGR-5.14-ANDROID), decrypted and decoded into memory, playing in a loop while the bubble is composed;
+ * nothing while it loads, and the generic file row ([FileRow]) when its bytes are missing or do not decode — so a
+ * malformed GIF never takes the screen down. [onOpen] opens it in the image viewer (its first frame, still).
+ */
+@Composable
+private fun GifBubble(
+    messageId: String,
+    attachment: StoredAttachment,
+    gifs: AttachmentGifs,
+    ink: Color,
+    onOpen: (() -> Unit)?,
+) {
+    val load by produceState<GifLoad<Drawable>>(GifLoad.Loading, messageId, attachment.index) {
+        value = gifs.load(messageId, attachment.index)
+    }
+    val shown = load
+    // MSGR-11.68-ANDROID: "Remove animations" (animator duration scale 0) shows the first frame, still.
+    val motionEnabled = rememberMotionEnabled()
+    when (AttachmentBubbleKind.shownAs(shown)) {
+        null -> Unit
+        AttachmentBubbleKind.AnimatedGif ->
+            if (shown is GifLoad.Playing) {
+                val painter = remember(shown, motionEnabled) { GifPainter(shown.image, motionEnabled) }
+                Image(
+                    painter = painter,
+                    contentDescription = stringResource(R.string.conversation_gif),
+                    contentScale = ContentScale.Fit,
+                    modifier =
+                    Modifier
+                        .sizeIn(maxWidth = MsgrDimens.photoMaxSize, maxHeight = MsgrDimens.photoMaxSize)
+                        .openOnClick(stringResource(R.string.conversation_open_image), onOpen),
+                )
+            }
+        else -> FileRow(attachment, ink)
     }
 }
 

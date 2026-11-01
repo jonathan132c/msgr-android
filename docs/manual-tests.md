@@ -214,6 +214,8 @@ Actions:
    Apps → msgr → Force stop), so the next push starts a new process. Lock the phone and send the body again from B.
    Look at the lock screen, then unlock, pull down the shade and expand the notification.
 3. Tap the notification from step 2.
+4. (MSGR-3.18-ANDROID) Back in msgr, turn the previews switch **on** again and do NOT force-stop or restart the
+   app. Background it (Home) and lock the phone, send a new body from B, then unlock and pull down the shade.
 
 Expected observation:
 
@@ -222,8 +224,12 @@ Expected observation:
   name, no body, expanded or not), keeps its time, and does not sound or pop up again. After the new push, both the
   lock screen and the unlocked, expanded shade show only "msgr" / "New message" — no name, no body.
 - Step 3: msgr opens on the conversation with B (after the app-lock prompt, if on).
+- Step 4: the lock screen still shows only "msgr" / "New message"; unlocked, the shade shows B's name and the new
+  body — the switch took effect for the next message without a restart. `NotificationPreviewTest`'s
+  `previewsToggleTakesEffectForTheNextIncomingMessageWithoutRestart` pins the same on → off → on sequence in one
+  process on an emulator; this step is its real-device, real-push counterpart.
 
-Record: date, device models + Android versions, app commit, and the three observations in the PR or release notes.
+Record: date, device models + Android versions, app commit, and the four observations in the PR or release notes.
 
 ## MSGR-5.4-ANDROID — voice message
 
@@ -364,7 +370,8 @@ Expected observation:
 - Logcat never carries "Ada Book", A's number or any other contact name; only constant event names.
 
 Accepted behaviour, not a defect: renaming A in B's address book changes the title at B's next Find contacts run, not
-before; the stored name stays in msgr.db (SQLCipher, never uploaded) after the contacts permission is revoked, as the
+before, and deleting A's entry clears the name at B's next complete run (MSGR-11.62-ANDROID; a run cut short by the
+rate limit clears nothing); the stored name stays in msgr.db (SQLCipher, never uploaded) after the contacts permission is revoked, as the
 discovered number already did; a contact found only by username has no number to join a name to and falls back to the
 username.
 
@@ -755,6 +762,38 @@ Expected observation:
   All or Unread the action is not offered.
 
 Record: date, device model + Android version, app commit, and the outcome of each expected observation in the PR.
+
+## MSGR-5.14-ANDROID — animated GIF playback on real phones
+
+Protects: a GIF picked in the attachment flow arrives animated and looping, decoded by the real platform decoder; a
+malformed one never crashes the conversation. The automated proofs are JVM only (AttachmentSendTest, ExpiryWorkerTest,
+AttachmentPointerGifTest in :core; PrepareRouteTest, ImageSignatureTest, AttachmentBubbleKindTest in :app) and run the
+decode step over the JDK's GIF decoder; this step covers ImageDecoder/AnimatedImageDrawable and a real screen.
+
+Preconditions: two phones (A sends, B receives) with debug builds registered against the same server and a chat
+between them; ideally B on Android 9+ and a second receiver on Android 8.0/8.1 (API 26/27). An animated GIF (several
+frames, under 16 MiB) in A's gallery or Downloads, and a file named `broken.gif` whose first bytes are `GIF89a`
+followed by garbage (e.g. `printf 'GIF89a' > broken.gif; head -c 4096 /dev/urandom >> broken.gif`).
+
+Actions:
+
+1. On A tap **Add attachment** → **Photos & videos**, pick the animated GIF, then **Send**.
+2. On B open the chat and watch the new bubble; scroll it off screen and back.
+3. On A tap **Add attachment** → **File** and send `broken.gif`.
+4. Set the chat's timer to 30 seconds, send the animated GIF again, open it on B and wait 30 seconds.
+
+Expected observation:
+
+- Step 2 (API 28+): the GIF plays animated and loops; it stops while off screen and plays again when back. On API
+  26/27 the bubble shows the GIF's first frame, still (no animated decoder on those versions). Tapping it opens the
+  image viewer with a still frame.
+- Step 3: B shows the file row (page glyph and "broken.gif") in place of the GIF; the conversation keeps scrolling and
+  the app does not crash.
+- Step 4: the timed GIF disappears from both phones; `adb shell run-as app.msgr.android ls files/attachments` on B no
+  longer lists its message id.
+- Throughout, `adb logcat --pid=…` carries no file name or GIF bytes.
+
+Record: date, both device models + Android versions, app commit, and the GIF used.
 
 ## MSGR-17.3-ANDROID — pending publication obligations
 

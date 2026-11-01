@@ -1,0 +1,42 @@
+diff -u build/contract-isolation/green/MSGR/contracts/msgr-1-15-server.yaml build/contract-isolation/red-server/MSGR/contracts/msgr-1-15-server.yaml
+--- build/contract-isolation/green/MSGR/contracts/msgr-1-15-server.yaml	2026-10-29 18:38:31
++++ build/contract-isolation/red-server/MSGR/contracts/msgr-1-15-server.yaml	2026-10-27 07:20:03
+@@ -7,7 +7,7 @@
+     - contentLength
+     wire:
+       contentLength:
+-        name: contentLength
++        name: content_length
+         nullable: false
+         optional: false
+ - name: msgr-server-attachment-upload-url-response-v1
+@@ -23,7 +23,7 @@
+         nullable: false
+         optional: false
+       uploadUrl:
+-        name: uploadUrl
++        name: upload_url
+         nullable: false
+         optional: false
+       uploadHeaders:
+@@ -37,8 +37,7 @@
+ - name: msgr-server-attachment-blob-put-v1
+   type: mock
+   spec:
+-    fields:
+-    - content-length
++    fields: []
+     wire:
+       content-length:
+         name: content-length
+@@ -47,8 +46,7 @@
+ - name: msgr-server-attachment-download-url-response-v1
+   type: mock
+   spec:
+-    fields:
+-    - downloadUrl
++    fields: []
+     wire:
+       downloadUrl:
+         name: downloadUrl
+Common subdirectories: build/contract-isolation/green/MSGR/contracts/schemas and build/contract-isolation/red-server/MSGR/contracts/schemas

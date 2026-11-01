@@ -58,7 +58,8 @@ sealed interface DiscoveryState {
  * contacts" must not cancel it. Only the user opening "Find contacts" (with READ_CONTACTS held) starts it — nothing
  * here runs at launch, foreground or on a message. Matches are recorded in msgr.db's contacts table (number and the
  * address-book name joined to it by [ContactNames] kept locally only — only numbers enter discovery), which retitles
- * any existing conversation with that account.
+ * any existing conversation with that account. A complete run with READ_CONTACTS held also clears the address-book
+ * name of every contact it did not match (MSGR-11.62-ANDROID), so an entry deleted from the book stops titling them.
  *
  * The pacing sleeps the run's thread (core's [ContactDiscovery] is pure JVM, so its sleeper is [Thread.sleep]) for up
  * to minutes, so the run has its own thread ([discoveryDispatcher], MSGR-11.24-ANDROID) instead of holding one of the
@@ -94,6 +95,8 @@ object ContactDiscoveryRuntime {
         if (runtime == null) {
             DiscoveryState.Failed
         } else {
+            // Checked before reading: without READ_CONTACTS the book reads as empty, which must not clear any name.
+            val bookRead = ContactsReader.granted(app)
             val entries = ContactsReader.entries(app)
             val national = ContactsReader.nationalNormalizer(app)
             // Numbers only into discovery (MSGR-2.11-ANDROID): the names stay here, for the local title join below.
@@ -104,7 +107,9 @@ object ContactDiscoveryRuntime {
             when (result) {
                 is DiscoveryRunResult.Done -> {
                     val records = ContactNames.join(result.contacts, ContactNames.byE164(entries, national))
-                    val titles = runtime.db.profiles.recordDiscoveredAsync(records)
+                    // MSGR-11.62-ANDROID: only a run that saw the whole book clears the names of unmatched contacts.
+                    val complete = result.complete && bookRead
+                    val titles = runtime.db.profiles.recordDiscoveredAsync(records, complete)
                     DiscoveryState.Done(result.contacts, result.complete, System.currentTimeMillis(), titles)
                 }
                 is DiscoveryRunResult.Failed -> DiscoveryState.Failed

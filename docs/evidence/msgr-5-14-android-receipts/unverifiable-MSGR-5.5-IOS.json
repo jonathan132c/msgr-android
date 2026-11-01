@@ -1,0 +1,23 @@
+{
+  "key": "MSGR-5.5-IOS",
+  "contracts": [
+    {
+      "name": "chunked-aead-v1",
+      "type": "mock"
+    },
+    {
+      "name": "upload-url-request",
+      "type": "mock"
+    }
+  ],
+  "breaking": false,
+  "breaking_consumers": [],
+  "details": [
+    "chunked-aead-v1: could not run \u2014 unverifiable wire assertion(s) \u2014 publish the producer's `wire:` block for the named field(s), or repair the malformed entry: MSGR-5.14-ANDROID: field 'keyBytes': the consumer asserts wire facts the producer publishes none for",
+    "upload-url-request: no consumers in the store \u2014 nothing can break"
+  ],
+  "severity": "unknown",
+  "error": true,
+  "published": false,
+  "reasons": []
+}

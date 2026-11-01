@@ -1,0 +1,13 @@
+green-MSGR-1.15-SERVER exit=0 expected=0 consumer-named-required=no -> ok
+green-MSGR-5.4-ANDROID exit=0 expected=0 consumer-named-required=no -> ok
+green-MSGR-5.5-IOS exit=0 expected=0 consumer-named-required=no -> ok
+control-no-candidate-MSGR-1.15-SERVER exit=0 expected=0 consumer-named-required=no -> ok
+differential msgr-server-attachment-upload-url-request-v1: consumed only by the candidate -> ok
+differential msgr-server-attachment-upload-url-response-v1: consumed only by the candidate -> ok
+differential msgr-server-attachment-blob-put-v1: consumed only by the candidate -> ok
+differential msgr-server-attachment-download-url-response-v1: consumed only by the candidate -> ok
+red-server-MSGR-1.15-SERVER exit=1 expected=1 consumer-named-required=yes -> ok
+red-pointer-MSGR-5.4-ANDROID exit=1 expected=1 consumer-named-required=yes -> ok
+red-aead-MSGR-5.5-IOS exit=1 expected=1 consumer-named-required=yes -> ok
+unverifiable-MSGR-5.5-IOS exit=2 expected=2 consumer-named-required=detail -> ok
+overall: PASS

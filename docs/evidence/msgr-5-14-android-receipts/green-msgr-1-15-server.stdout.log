@@ -1,0 +1,28 @@
+{
+  "key": "MSGR-1.15-SERVER",
+  "contracts": [
+    {
+      "name": "msgr-server-attachment-upload-url-request-v1",
+      "type": "mock"
+    },
+    {
+      "name": "msgr-server-attachment-upload-url-response-v1",
+      "type": "mock"
+    },
+    {
+      "name": "msgr-server-attachment-blob-put-v1",
+      "type": "mock"
+    },
+    {
+      "name": "msgr-server-attachment-download-url-response-v1",
+      "type": "mock"
+    }
+  ],
+  "breaking": false,
+  "breaking_consumers": [],
+  "details": [],
+  "severity": "safe",
+  "error": false,
+  "published": false,
+  "reasons": []
+}

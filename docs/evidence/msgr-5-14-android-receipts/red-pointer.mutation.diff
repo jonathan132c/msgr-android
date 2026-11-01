@@ -1,0 +1,22 @@
+diff -u build/contract-isolation/green/MSGR/contracts/msgr-5-4-android.yaml build/contract-isolation/red-pointer/MSGR/contracts/msgr-5-4-android.yaml
+--- build/contract-isolation/green/MSGR/contracts/msgr-5-4-android.yaml	2026-10-29 18:38:31
++++ build/contract-isolation/red-pointer/MSGR/contracts/msgr-5-4-android.yaml	2026-10-27 07:19:40
+@@ -92,7 +92,7 @@
+         optional: false
+       contentType:
+         name: contentType
+-        nullable: false
++        nullable: true
+         optional: false
+       fileName:
+         name: fileName
+@@ -135,7 +135,7 @@
+       timestamp:
+         name: timestamp
+         nullable: false
+-        optional: false
++        optional: true
+       attachments:
+         name: attachments
+         nullable: false
+Common subdirectories: build/contract-isolation/green/MSGR/contracts/schemas and build/contract-isolation/red-pointer/MSGR/contracts/schemas

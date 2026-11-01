@@ -1,5 +1,6 @@
 package app.msgr.core.attachments
 
+import app.msgr.core.content.AttachmentPointer
 import app.msgr.core.content.Content
 import app.msgr.core.content.ContentCodec
 import app.msgr.core.messaging.AttachmentState
@@ -142,6 +143,69 @@ class AttachmentSendTest {
         assertTrue(opened.toByteArray().contentEquals(plaintext), "the stored object is the photo")
     }
 
+    /**
+     * MSGR-5.14-ANDROID AC1: a GIF goes through the same pipeline as any attachment. Neither its bytes (no GIF87a /
+     * GIF89a signature) nor its content type reach the relay or the object store: the object PUT is chunked-AEAD
+     * ciphertext with no Content-Type, and image/gif exists only inside the Signal-encrypted content document.
+     */
+    @Test
+    fun `a GIF is uploaded as ciphertext only, with image gif carried inside the encrypted envelope alone`() {
+        val plaintext = gif(64 * 1024)
+        val source = Source(plaintext.size.toLong(), AttachmentPointer.GIF_CONTENT_TYPE) { plaintext }
+        val outbox = Outbox(alice.messages, alice.sender, ALICE, clock) {}
+        val conversation = alice.messages.directConversation(BOB, now)
+        val uploader = AttachmentUploader(alice.http, alice.blobs, outboxDir)
+
+        val uploaded = uploader.upload(source, AttachmentOptions())
+        check(uploaded is AttachmentUploadResult.Uploaded) { "upload result $uploaded" }
+        val stored = StoredAttachment(0, uploaded.pointer, AttachmentState.Ready, uploaded.outboxFileName)
+        outbox.enqueueAttachment(conversation.id, MessageKind.Attachment, listOf(stored))
+        now += Outbox.ATTEMPT_AT_MS.first()
+        outbox.runDue(now)
+
+        val sends = relay.calls.filter { it.callerAci == ALICE }
+        val routes = sends.map { "${it.method} ${it.path}" }
+        val blobPut = sends.single { it.path.startsWith(FakeRelay.BLOB_BASE) }
+        assertTrue("PUT /messages/$BOB" in routes, "the message was not sent: $routes")
+        val blob = checkNotNull(relay.storedBlobs[uploaded.pointer.attachmentId]) { "no stored object" }
+        assertEquals(AttachmentCipher.ciphertextLength(plaintext.size.toLong()), blob.size.toLong(), "object length")
+        assertFalse(blob.containsBytes(GIF89A) || blob.containsBytes(GIF87A), "the object holds a GIF signature")
+        assertFalse(blob.containsBytes(plaintext.copyOfRange(0, 64)), "the object holds the GIF's leading bytes")
+        assertFalse(blob.containsBytes(IMAGE_GIF), "the object names image/gif")
+        assertTrue(blobPut.headers.keys.none { it.equals("content-type", ignoreCase = true) }, "PUT headers")
+        assertEquals(listOf("content-length"), blobPut.headers.keys.toList(), "the PUT carries only minted headers")
+        // The plaintext's leading bytes as they would appear base64-encoded in a JSON body.
+        val plainBase64 = Base64.getEncoder().encodeToString(plaintext.copyOfRange(0, 48))
+        sends.forEach { call ->
+            val wire = call.path + call.headers + call.request.jsonBody.orEmpty()
+            assertFalse(wire.contains("image/gif", ignoreCase = true), "${call.method} ${call.path} names image/gif")
+            assertFalse(wire.contains(plainBase64), "${call.method} ${call.path} carries the GIF's bytes")
+        }
+
+        val envelope = relay.pending(BOB, 1).single()
+        val decrypted =
+            SessionCipher(bob.protocol, SignalProtocolAddress(ALICE, 1))
+                .decrypt(PreKeySignalMessage(Base64.getDecoder().decode(envelope.content)))
+        val content = ContentCodec.decode(decrypted)
+        check(content is Content.Attachment) { "bob decrypted $content" }
+        val pointer = content.attachments.single()
+        assertEquals(AttachmentPointer.GIF_CONTENT_TYPE, pointer.contentType, "the type inside the envelope")
+        assertTrue(pointer.isGif, "bob's pointer is a GIF: $pointer")
+        assertStoredObjectOpensTo(plaintext, pointer)
+    }
+
+    /** A GIF89a file of [size] bytes: the real signature and logical screen, then deterministic image data. */
+    private fun gif(size: Int): ByteArray {
+        val head = "GIF89a".toByteArray(Charsets.US_ASCII) + byteArrayOf(4, 0, 3, 0, 0, 0, 0)
+        val body = ByteArray(size - head.size).also { Random(14).nextBytes(it) }
+        return head + body
+    }
+
+    private fun ByteArray.containsBytes(needle: ByteArray): Boolean {
+        val starts = 0..size - needle.size
+        return starts.any { start -> needle.indices.all { this[start + it] == needle[it] } }
+    }
+
     @Test
     fun `a file of 100 MiB plus one byte makes no request and is TooLarge`() {
         val source = Source(104_857_601L, "application/octet-stream") { error("the stream was read") }
@@ -219,5 +283,8 @@ class AttachmentSendTest {
         const val ONE_MIB = 1_048_576
         const val ALICE = "00000000-0000-4000-8000-0000000000a1"
         const val BOB = "00000000-0000-4000-8000-0000000000b1"
+        val GIF87A = "GIF87a".toByteArray(Charsets.US_ASCII)
+        val GIF89A = "GIF89a".toByteArray(Charsets.US_ASCII)
+        val IMAGE_GIF = AttachmentPointer.GIF_CONTENT_TYPE.toByteArray(Charsets.US_ASCII)
     }
 }

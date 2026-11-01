@@ -656,4 +656,12 @@ object MsgrDimens {
     const val TYPING_DOT_STAGGER_MS = 150
     const val TYPING_DOT_MIN_ALPHA = 0.5f
     const val TYPING_STATIC_DOT_ALPHA = 0.8f
+
+    // Onboarding (MSGR-3.17-ANDROID). Field, buttons and type reuse the username field and primaryButton* tokens.
+
+    /** A step: 32dp above the step counter, 16dp between blocks, 8dp from the content to the Next / Skip footer. */
+    val onboardingTopPadding = 32.dp
+    val onboardingGap = formSpacing
+    val onboardingFooterGap = 8.dp
+    val onboardingBottomPadding = 24.dp
 }

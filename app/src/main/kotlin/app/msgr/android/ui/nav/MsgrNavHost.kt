@@ -52,6 +52,7 @@ import app.msgr.android.registration.defaultRegistrationDependencies
 import app.msgr.android.ui.chatlist.ChatListRoute
 import app.msgr.android.ui.chatlist.MessageRequestsRoute
 import app.msgr.android.ui.chatlist.NewMessageFab
+import app.msgr.android.ui.onboarding.OnboardingGate
 import app.msgr.android.ui.privacy.AppLockGate
 import app.msgr.android.ui.registration.CodeScreen
 import app.msgr.android.ui.registration.PhoneScreen
@@ -184,7 +185,8 @@ internal enum class TopLevelTab(
  * Root navigation. The registration screens sit OUTSIDE the tab shell (no bottom bar while registering), and the
  * start destination is decided once per composition: the chat shell when a device credential exists, the phone
  * screen otherwise. Completing registration replaces the whole back stack with the restore offer (MSGR-9.2-ANDROID)
- * and that with the shell, so Back cannot return to a registration screen.
+ * and that with the shell, so Back cannot return to a registration screen. The shell destination starts with the
+ * onboarding gate (MSGR-3.17-ANDROID): with no username and onboarding not yet finished it shows onboarding first.
  */
 @Composable
 fun MsgrNavHost(
@@ -238,7 +240,9 @@ fun MsgrNavHost(
             // composes the lock view INSTEAD of the shell, and the shell comes back exactly where it was.
             val shellNav = rememberNavController()
             OpenProtocolDatabase()
-            AppLockGate { MsgrShell(shellNav) }
+            // MSGR-3.17-ANDROID: an account with no username that has not finished onboarding gets the onboarding flow
+            // INSTEAD of the shell (inside the app lock, after msgr.db's settings opened); everyone else the shell.
+            AppLockGate { OnboardingGate { MsgrShell(shellNav) } }
         }
     }
 }

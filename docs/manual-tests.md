@@ -694,6 +694,43 @@ Expected observation:
 
 Record: date, both device models + Android versions, app commit, and the server commit.
 
+## MSGR-3.17-ANDROID — onboarding after registration, and a real force-stop relaunch
+
+Protects: a new account with no username gets the onboarding flow (username → profile → find contacts) before the
+chat list; the username step's Next waits for the server to report the username available and has no Skip; Skip on
+the other two steps completes onboarding with only the username; and completion survives a real process kill.
+OnboardingFlowTest relaunches MainActivity over a freshly reopened msgr.db in one process — instrumentation shares the
+app's process, so it cannot `am force-stop` the app it runs in. The automated force-stop is `make force-stop-relaunch`
+(scripts/device/force_stop_relaunch.py: OnboardingForceStopTest's `stage` half holds Chats open, the host force-stops
+that live pid and waits for an empty `pidof`, then its `verify` half runs in a new process; receipt
+build/force-stop-relaunch.json). This procedure is the same check against
+a real relay and the launcher.
+
+Preconditions: one phone or emulator with a debug build, a fresh install (or `adb shell pm clear app.msgr.android`), a
+reachable dev relay, a number that can register, and one username already taken on that relay (e.g. register a second
+account and confirm `taken.NN` for every NN, or use a nickname the relay refuses).
+
+Actions:
+
+1. Register. On the restore offer tap **Not now**.
+2. On "Choose a username" leave the field empty, then type the taken nickname, then type a free one (e.g. `rowan`).
+3. Tap **Next**. On "Set up your profile" tap **Skip**. On "Find your contacts" tap **Skip**.
+4. `adb shell am force-stop app.msgr.android`, then open msgr from the launcher.
+5. Repeat on a fresh install, but at step 3 type a name and tap **Next** on the profile step, then on the contacts step
+   tap **Find contacts** and allow; then force-stop and reopen as in step 4.
+
+Expected observation:
+
+- Step 1: the first screen after Not now is "Choose a username" (Step 1 of 3); the chat list never shows first; a
+  screenshot attempt is blocked (FLAG_SECURE).
+- Step 2: Next stays disabled while the field is empty and after "That username is not available"; it enables once
+  "<name>.NN is available" shows. There is no Skip on this step.
+- Step 3: each of the two later steps shows Skip; after the second Skip the chat list shows; no contacts-permission
+  dialog appeared; Settings → Privacy → Username reads the chosen `name.NN`; Settings → Profile has no name.
+- Steps 4 and 5: msgr opens straight on the chat list, with no onboarding screen.
+
+Record: date, device model + Android version, app commit, and the relay commit.
+
 ## MSGR-3.14-ANDROID — Chat folders: delete, undo on the real clock, and no network
 
 Protects: deleting a folder from the Chat folders screen keeps its chats, the 5 s undo works on the wall clock (the

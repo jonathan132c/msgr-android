@@ -198,6 +198,16 @@
     },
     {
       "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/onboarding/**"
+      ],
+      "tests": [
+        "app.msgr.android.*Onboarding*",
+        "app.msgr.android.*Registration*",
+        "app.msgr.android.FlagSecure*"
+      ]
+    },
+    {
+      "paths": [
         "app/src/main/kotlin/app/msgr/android/ui/restore/**"
       ],
       "tests": [

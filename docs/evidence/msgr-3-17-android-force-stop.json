@@ -1,0 +1,896 @@
+{
+  "ticket": "MSGR-3.17-ANDROID",
+  "criterion": "AC5",
+  "steps": [
+    {
+      "step": "install app-debug.apk",
+      "argv": [
+        "install",
+        "-r",
+        "-t",
+        "/Users/jonathan/Github/ocm_mobileapps_ecom_forge/subprojects/repos/.worktrees/android-msgr-3-17-android/app/build/outputs/apk/debug/app-debug.apk"
+      ],
+      "exit": 0,
+      "seconds": 14.7,
+      "stdout": "Performing Streamed Install\nSuccess\n",
+      "stderr": ""
+    },
+    {
+      "step": "install app-debug-androidTest.apk",
+      "argv": [
+        "install",
+        "-r",
+        "-t",
+        "/Users/jonathan/Github/ocm_mobileapps_ecom_forge/subprojects/repos/.worktrees/android-msgr-3-17-android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+      ],
+      "exit": 0,
+      "seconds": 6.6,
+      "stdout": "Performing Streamed Install\nSuccess\n",
+      "stderr": ""
+    },
+    {
+      "step": "pm clear (before)",
+      "argv": [
+        "shell",
+        "pm",
+        "clear",
+        "app.msgr.android"
+      ],
+      "exit": 0,
+      "seconds": 0.2,
+      "stdout": "Success\n",
+      "stderr": ""
+    },
+    {
+      "step": "model",
+      "argv": [
+        "shell",
+        "getprop",
+        "ro.product.model"
+      ],
+      "exit": 0,
+      "seconds": 0.0,
+      "stdout": "sdk_gphone64_arm64\n",
+      "stderr": ""
+    },
+    {
+      "step": "sdk",
+      "argv": [
+        "shell",
+        "getprop",
+        "ro.build.version.sdk"
+      ],
+      "exit": 0,
+      "seconds": 0.0,
+      "stdout": "35\n",
+      "stderr": ""
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.0,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.0,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.0,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.0,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.0,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.0,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.0,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.0,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.0,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.0,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.0,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.0,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.0,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.0,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.0,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.0,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.0,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.0,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 1,
+      "seconds": 0.1,
+      "stdout": "",
+      "stderr": "cat: no_backup/msgr-3-17-force-stop.pid: No such file or directory\n"
+    },
+    {
+      "step": "staged pid",
+      "argv": [
+        "shell",
+        "run-as",
+        "app.msgr.android",
+        "cat",
+        "no_backup/msgr-3-17-force-stop.pid"
+      ],
+      "exit": 0,
+      "seconds": 0.0,
+      "stdout": "2721",
+      "stderr": ""
+    },
+    {
+      "step": "pidof before force-stop",
+      "argv": [
+        "shell",
+        "pidof",
+        "app.msgr.android"
+      ],
+      "exit": 0,
+      "seconds": 0.0,
+      "stdout": "2721\n",
+      "stderr": ""
+    },
+    {
+      "step": "force-stop",
+      "argv": [
+        "shell",
+        "am",
+        "force-stop",
+        "app.msgr.android"
+      ],
+      "exit": 0,
+      "seconds": 0.5,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "step": "pidof after force-stop",
+      "argv": [
+        "shell",
+        "pidof",
+        "app.msgr.android"
+      ],
+      "exit": 1,
+      "seconds": 0.0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "step": "instrument stage",
+      "argv": [
+        "shell",
+        "am",
+        "instrument",
+        "-w",
+        "-r",
+        "-e",
+        "msgr.forceStop",
+        "stage",
+        "-e",
+        "class",
+        "app.msgr.android.OnboardingForceStopTest#stage",
+        "app.msgr.android.test/app.msgr.android.MsgrTestRunner"
+      ],
+      "exit": 0,
+      "seconds": 32.7,
+      "stdout": "INSTRUMENTATION_STATUS: class=app.msgr.android.OnboardingForceStopTest\nINSTRUMENTATION_STATUS: current=1\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=1\nINSTRUMENTATION_STATUS: stream=\napp.msgr.android.OnboardingForceStopTest:\nINSTRUMENTATION_STATUS: test=stage\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_RESULT: shortMsg=Process crashed.\nINSTRUMENTATION_CODE: 0\n"
+    },
+    {
+      "step": "instrument verify",
+      "argv": [
+        "shell",
+        "am",
+        "instrument",
+        "-w",
+        "-r",
+        "-e",
+        "msgr.forceStop",
+        "verify",
+        "-e",
+        "class",
+        "app.msgr.android.OnboardingForceStopTest#verify",
+        "app.msgr.android.test/app.msgr.android.MsgrTestRunner"
+      ],
+      "exit": 0,
+      "seconds": 21.1,
+      "stdout": "INSTRUMENTATION_STATUS: class=app.msgr.android.OnboardingForceStopTest\nINSTRUMENTATION_STATUS: current=1\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=1\nINSTRUMENTATION_STATUS: stream=\napp.msgr.android.OnboardingForceStopTest:\nINSTRUMENTATION_STATUS: test=verify\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class=app.msgr.android.OnboardingForceStopTest\nINSTRUMENTATION_STATUS: current=1\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=1\nINSTRUMENTATION_STATUS: stream=.\nINSTRUMENTATION_STATUS: test=verify\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_RESULT: stream=\n\nTime: 6.629\n\nOK (1 test)\n\n\nINSTRUMENTATION_CODE: -1\n",
+      "stderr": ""
+    },
+    {
+      "step": "pm clear (after)",
+      "argv": [
+        "shell",
+        "pm",
+        "clear",
+        "app.msgr.android"
+      ],
+      "exit": 0,
+      "seconds": 23.1,
+      "stdout": "Success\n",
+      "stderr": ""
+    }
+  ],
+  "result": "green",
+  "emulator": {
+    "argv": [
+      "-avd",
+      "Medium_Phone_API_35",
+      "-port",
+      "5580",
+      "-no-window",
+      "-no-audio",
+      "-no-boot-anim",
+      "-no-snapshot",
+      "-read-only"
+    ],
+    "serial": "emulator-5580"
+  },
+  "device": {
+    "model": "sdk_gphone64_arm64",
+    "sdk": "35"
+  },
+  "stagedPid": "2721",
+  "pidBeforeForceStop": "2721",
+  "pidAfterForceStop": null
+}

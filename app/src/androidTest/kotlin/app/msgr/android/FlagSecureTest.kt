@@ -3,6 +3,7 @@ package app.msgr.android
 import android.app.Activity
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.ui.nav.MsgrNavHost
+import app.msgr.android.ui.onboarding.OnboardingTags
 import app.msgr.android.ui.registration.RegistrationTags
 import app.msgr.android.ui.theme.MsgrTheme
 import app.msgr.core.registration.HttpResponse
@@ -24,7 +26,7 @@ import org.junit.runner.RunWith
 
 private fun Activity.secureFlagSet(): Boolean = (window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
 
-/** FLAG_SECURE is on while the phone, code and PIN screens show, and off once the chat shell is reached. */
+/** FLAG_SECURE is on while the phone, code, PIN and restore screens show, and on the onboarding that follows them. */
 @RunWith(AndroidJUnit4::class)
 class FlagSecureTest {
     @get:Rule
@@ -37,7 +39,7 @@ class FlagSecureTest {
     }
 
     @Test
-    fun phoneCodeAndPinScreensAreSecureAndTheShellAfterRegistrationIsNot() {
+    fun phoneCodeAndPinScreensAreSecureAndSoIsTheOnboardingAfterRegistration() {
         val activity = compose.activity
         val transport =
             ScriptedTransport(
@@ -69,10 +71,11 @@ class FlagSecureTest {
         compose.awaitNode(heading("Restore from backup"))
         assertTrue("restore offer: FLAG_SECURE not set", compose.secure(activity))
         compose.skipRestoreOffer()
-        compose.awaitNode(heading("Chats"))
-        // The registration screens leave the composition after the transition; wait for that, bounded.
-        compose.waitUntil(ASYNC_TIMEOUT_MS) { !compose.secure(activity) }
-        assertEquals("shell after registration: FLAG_SECURE still set", false, compose.secure(activity))
+        // MSGR-3.17-ANDROID: the new account has no username, so registration continues into onboarding, which is
+        // always secure (it shows the username being chosen). The shell's own clear flag is pinned by
+        // FlagSecureRegisteredTest below and, after onboarding completes, by OnboardingFlowTest.
+        compose.awaitNode(hasTestTag(OnboardingTags.USERNAME_STEP))
+        assertTrue("onboarding after registration: FLAG_SECURE not set", compose.secure(activity))
     }
 }
 

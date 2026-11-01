@@ -2,6 +2,7 @@ package app.msgr.android
 
 import android.os.Build
 import android.util.Base64
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
@@ -10,6 +11,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.msgr.android.device.DeviceCredentialStore
+import app.msgr.android.ui.onboarding.OnboardingTags
 import app.msgr.android.ui.registration.RegistrationTags
 import okhttp3.mockwebserver.MockResponse
 import org.json.JSONObject
@@ -56,10 +58,12 @@ class RegistrationE2eTest {
             compose.onNode(field(RegistrationTags.CODE_FIELD)).performTextInput("123456")
             compose.onNode(hasText("Verify")).performClick()
 
-            // Registration ends on the restore offer (MSGR-9.2-ANDROID), then the chat shell; the shell's arrival is
-            // the signal that the credential was persisted.
+            // Registration ends on the restore offer (MSGR-9.2-ANDROID), then — the new account has no username — the
+            // onboarding flow's username step (MSGR-3.17-ANDROID); its arrival is the signal that the credential was
+            // persisted.
             compose.skipRestoreOffer()
-            compose.awaitNode(heading("Chats"))
+            compose.awaitNode(hasTestTag(OnboardingTags.USERNAME_STEP))
+            compose.onNode(heading("Chats")).assertDoesNotExist()
         }
 
         val bodies = server.recorded.associate { "${it.method} ${it.path}" to it.body.readUtf8() }

@@ -115,8 +115,14 @@ class NoCredentialsRule : ExternalResource() {
  */
 val seededIdentity: IdentityKeyPair by lazy { IdentityKeyPair.generate() }
 
-/** Stores a credential BEFORE the activity launches, so the app opens on the chat shell. */
-class SeededCredentialsRule : ExternalResource() {
+/**
+ * Stores a credential BEFORE the activity launches, so the app opens on the chat shell. By default the seeded account
+ * has also finished onboarding (MSGR-3.17-ANDROID), so suites about the shell land on it; [onboarded] = false seeds a
+ * registered account that has not, which launches into onboarding unless msgr.db holds a username.
+ */
+class SeededCredentialsRule(
+    private val onboarded: Boolean = true,
+) : ExternalResource() {
     private val localRelay = TlsRegistrationServer(emptyMap())
 
     // Fixture accounts are not registered at the production URL. An inner test-specific TLS server can
@@ -130,6 +136,7 @@ class SeededCredentialsRule : ExternalResource() {
             seededIdentity.serialize(),
             4242,
         )
+        if (onboarded) check(credentialStore().markOnboardingComplete()) { "onboarding flag not committed" }
     }
 
     override fun after() {

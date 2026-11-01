@@ -13,6 +13,15 @@
       "cwd": "."
     },
     {
+      "name": "r8-store-proxies",
+      "kind": "check",
+      "argv": [
+        "python3",
+        "scripts/gate/r8-store-proxies.py"
+      ],
+      "cwd": "."
+    },
+    {
       "name": "detekt-fixture",
       "kind": "check",
       "argv": [

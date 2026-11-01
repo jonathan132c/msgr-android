@@ -75,12 +75,7 @@ class NotificationPreviewTest {
 
         val (posted, conversation) = deliver(body)
 
-        val notification = posted.notification
-        val title = conversation.second ?: genericTitle
-        assertEquals("title", title, notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
-        assertEquals("text", body, notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
-        assertEquals("big text", body, notification.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString())
-        assertGenericPublicVersion(notification, body)
+        assertDetailed(posted.notification, conversation, body, "previews on")
         assertNoPlaintextOnTheRelay(body)
     }
 
@@ -93,6 +88,31 @@ class NotificationPreviewTest {
 
         assertGenericEverywhere(posted.notification, body)
         assertNoPlaintextOnTheRelay(body)
+    }
+
+    /**
+     * MSGR-3.18-ANDROID: the switch takes effect for the very next message, in this one process — on, off, on again,
+     * with no restart and no reopened msgr.db between deliveries. MessageNotifier reads msgr.db's setting once per post,
+     * so a setting cached at startup (or read once by the runtime) would show the previous state's text here. Each
+     * delivery comes from a new peer, so each reads its own conversation's notification, never an earlier one.
+     */
+    @Test
+    fun previewsToggleTakesEffectForTheNextIncomingMessageWithoutRestart() {
+        runBlocking { msgrDb().privacy.setNotificationPreviews(true) }
+        val first = uniqueBody()
+        val (shown, firstConversation) = deliver(first)
+        assertDetailed(shown.notification, firstConversation, first, "previews on, first delivery")
+
+        runBlocking { msgrDb().privacy.setNotificationPreviews(false) }
+        val second = uniqueBody()
+        val (hidden, _) = deliver(second)
+        assertGenericEverywhere(hidden.notification, second)
+
+        runBlocking { msgrDb().privacy.setNotificationPreviews(true) }
+        val third = uniqueBody()
+        val (shownAgain, thirdConversation) = deliver(third)
+        assertDetailed(shownAgain.notification, thirdConversation, third, "previews on again, third delivery")
+        assertNoPlaintextOnTheRelay(third)
     }
 
     @Test
@@ -191,6 +211,24 @@ class NotificationPreviewTest {
     }
 
     private fun deliver(body: String): Pair<StatusBarNotification, Pair<String, String?>> = mailbox.deliver(context, body)
+
+    /**
+     * The shade shows [conversation]'s title and exactly [body] (text and big text, string equality), while the
+     * lock-screen version stays generic; [state] names which delivery a failure is about.
+     */
+    private fun assertDetailed(
+        notification: Notification,
+        conversation: Pair<String, String?>,
+        body: String,
+        state: String,
+    ) {
+        val title = conversation.second ?: genericTitle
+        val extras = notification.extras
+        assertEquals("$state: title", title, extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+        assertEquals("$state: text", body, extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+        assertEquals("$state: big text", body, extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString())
+        assertGenericPublicVersion(notification, body)
+    }
 
     /**
      * No plaintext crossed the relay in either direction. [MailboxServer.served] holds only bodies the stand-in built

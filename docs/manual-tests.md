@@ -214,6 +214,8 @@ Actions:
    Apps → msgr → Force stop), so the next push starts a new process. Lock the phone and send the body again from B.
    Look at the lock screen, then unlock, pull down the shade and expand the notification.
 3. Tap the notification from step 2.
+4. (MSGR-3.18-ANDROID) Back in msgr, turn the previews switch **on** again and do NOT force-stop or restart the
+   app. Background it (Home) and lock the phone, send a new body from B, then unlock and pull down the shade.
 
 Expected observation:
 
@@ -222,8 +224,12 @@ Expected observation:
   name, no body, expanded or not), keeps its time, and does not sound or pop up again. After the new push, both the
   lock screen and the unlocked, expanded shade show only "msgr" / "New message" — no name, no body.
 - Step 3: msgr opens on the conversation with B (after the app-lock prompt, if on).
+- Step 4: the lock screen still shows only "msgr" / "New message"; unlocked, the shade shows B's name and the new
+  body — the switch took effect for the next message without a restart. `NotificationPreviewTest`'s
+  `previewsToggleTakesEffectForTheNextIncomingMessageWithoutRestart` pins the same on → off → on sequence in one
+  process on an emulator; this step is its real-device, real-push counterpart.
 
-Record: date, device models + Android versions, app commit, and the three observations in the PR or release notes.
+Record: date, device models + Android versions, app commit, and the four observations in the PR or release notes.
 
 ## MSGR-5.4-ANDROID — voice message
 

@@ -832,6 +832,40 @@ Expected observation:
 
 Record: date, both device models + Android versions, app commit, and the GIF used.
 
+## MSGR-8.9-ANDROID — outgoing-call ringback heard by the caller (pending)
+
+Status: **pending** — no run is recorded yet; only an executed run on real phones records a pass. The instrumented
+`CallRingbackTest` proves the player's state (playing while the outgoing call rings, stopped on answer before the
+answer's media is applied, stopped on decline, busy, timeout and hangup); whether the tone is audible, where it is
+routed and which volume governs it is checked here.
+
+Preconditions: two real phones (A calls, B is called) with debug builds registered against the same relay, a chat
+between them, both safety numbers accepted; A with no headset connected; A's call volume and media volume set to
+clearly different levels.
+
+Actions:
+
+1. On A open the chat with B and place a **voice** call. Do not answer on B for about ten seconds. Change A's volume
+   with the side keys while it rings.
+2. Answer on B. Talk for a few seconds, then hang up on A.
+3. Place a voice call from A again and **Decline** on B.
+4. Place a voice call from A and let it ring unanswered for 60 seconds.
+5. Place a voice call from A and hang up on A while it rings, then close the call screen.
+6. Place a **video** call from A; let it ring ten seconds, then answer on B; hang up.
+7. Repeat step 1 with a wired or Bluetooth headset connected to A.
+
+Expected observation:
+
+- Step 1: A hears a repeating ring tone from the earpiece (not the loudspeaker) while "Calling…" shows; the side keys
+  change the call volume and the tone's loudness with it.
+- Step 2: the tone stops the moment B answers, before B's voice is heard; it never comes back during the call.
+- Steps 3-5: the tone stops on the decline, on the 60 s timeout and on A's own hangup; nothing keeps playing after
+  the call screen closes.
+- Step 6: the same tone plays from the loudspeaker while the video call rings and stops when B answers.
+- Step 7: the tone plays in the headset.
+
+Record: date, both device models + Android versions, app commit, and the outcome of each expected observation.
+
 ## MSGR-17.3-ANDROID — pending publication obligations
 
 Both steps below are **pending**: they need the pushed repair commit and GitHub Actions, so only an executed run

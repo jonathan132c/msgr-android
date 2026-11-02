@@ -160,6 +160,13 @@ def await_boot(adb, proc, serial, avd):
 
 
 def shutdown(adb, proc, serial):
+    """Stops the emulator this run launched; returns how its process group ended (recorded in the receipt).
+
+    Never raises: it runs in main()'s finally, after the proof, and an exception here would lose the receipt and turn
+    a green proof red. macOS answers killpg with EPERM (not ESRCH) once the group holds only members this process may
+    not signal (a sandboxed run, or helpers re-parented to launchd); there is nothing left we can end, so that is
+    reported as `unsignalable`, never as an empty group.
+    """
     subprocess.run([str(adb), '-s', serial, 'emu', 'kill'], capture_output=True, timeout=30, check=False)
     try:
         proc.wait(timeout=60)
@@ -171,14 +178,19 @@ def shutdown(adb, proc, serial):
         try:
             os.killpg(proc.pid, sig)
         except ProcessLookupError:
-            return
+            return 'group empty'
+        except PermissionError:
+            return f'group {proc.pid} unsignalable (EPERM on {sig.name})'
         deadline = time.time() + 10
         while time.time() < deadline:
             try:
                 os.killpg(proc.pid, 0)
             except ProcessLookupError:
-                return
+                return 'group empty'
+            except PermissionError:
+                return f'group {proc.pid} unsignalable (EPERM probing after {sig.name})'
             time.sleep(0.2)
+    return f'group {proc.pid} still alive after SIGKILL'
 
 
 def drive(device, receipt):
@@ -228,7 +240,9 @@ def main():
         receipt['error'] = str(error)
     finally:
         if proc is not None:
-            shutdown(adb, proc, serial)
+            receipt['emulatorShutdown'] = shutdown(adb, proc, serial)
+            if receipt['emulatorShutdown'] != 'group empty':
+                print(f"force_stop_relaunch: warning: emulator {receipt['emulatorShutdown']}", file=sys.stderr)
         path = Path(args.receipt)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(receipt, indent=2) + '\n')

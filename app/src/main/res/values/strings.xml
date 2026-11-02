@@ -669,4 +669,23 @@
     <string name="calls_return_incoming">%1$s is calling · Tap to return</string>
     <string name="calls_return_connected">Call with %1$s · Tap to return</string>
     <string name="calls_return_label">Return to call</string>
+    <!-- MSGR-3.17-ANDROID: the post-registration onboarding flow (username, profile, find contacts). -->
+    <string name="onboarding_progress">Step %1$d of %2$d</string>
+    <string name="onboarding_next">Next</string>
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_username_title">Choose a username</string>
+    <string name="onboarding_username_intro">People can find you by your username instead of your phone number. You need one to continue.</string>
+    <string name="onboarding_username_checking">Checking…</string>
+    <string name="onboarding_username_available">%1$s is available</string>
+    <string name="onboarding_username_unavailable">That username is not available. Try a different name.</string>
+    <string name="onboarding_username_check_failed">Could not check that username. Check your connection and try again.</string>
+    <string name="onboarding_username_confirm_failed">Could not save your username. Check your connection and try again.</string>
+    <string name="onboarding_profile_title">Set up your profile</string>
+    <string name="onboarding_profile_intro">Add a name so people you message know it\'s you. It is encrypted, and you can change it later in Settings.</string>
+    <string name="onboarding_profile_name_label">Your name</string>
+    <string name="onboarding_profile_failed">Could not save your profile. Try again, or skip for now.</string>
+    <string name="onboarding_contacts_title">Find your contacts</string>
+    <string name="onboarding_contacts_intro">See which of your contacts use msgr. Phone numbers are hashed on this phone before any lookup and are never uploaded.</string>
+    <string name="onboarding_contacts_find">Find contacts</string>
+    <string name="onboarding_contacts_denied">Contacts access was not allowed. You can find contacts later from New message.</string>
 </resources>

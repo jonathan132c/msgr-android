@@ -3,6 +3,7 @@ package app.msgr.android
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.ui.nav.MsgrNavHost
+import app.msgr.android.ui.onboarding.OnboardingTags
 import app.msgr.android.ui.registration.RegistrationTags
 import app.msgr.android.ui.theme.MsgrTheme
 import app.msgr.core.registration.DeviceCredentials
@@ -172,7 +174,8 @@ class RegistrationUiTest {
         compose.onNode(hasText("Verify")).performClick()
 
         compose.skipRestoreOffer()
-        compose.awaitNode(heading("Chats"))
+        // MSGR-3.17-ANDROID: a new registration with no username lands on onboarding's username step.
+        compose.awaitNode(hasTestTag(OnboardingTags.USERNAME_STEP))
         assertEquals("credentials persisted", 1, persisted.size)
         assertEquals("verify requests sent", 1, transport.requests.count { it.path.endsWith("/verify") })
     }

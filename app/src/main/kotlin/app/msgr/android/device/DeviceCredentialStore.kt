@@ -25,7 +25,8 @@ import java.util.Base64
  * MasterKey (AES256_GCM). Nothing else in the app opens that file, so the credential never touches disk in
  * plaintext. Since MSGR-3.3-ANDROID it also holds msgr.db's Keystore-WRAPPED database key, and the identity key
  * pair + registration id only until MsgrDb moves them into the protocol store's key_meta on first open. Since
- * MSGR-9.2-ANDROID it holds the secure-backup recovery key while backups are on.
+ * MSGR-9.2-ANDROID it holds the secure-backup recovery key while backups are on, and since MSGR-3.17-ANDROID the
+ * flag that this registration finished onboarding.
  */
 // detekt TooManyFunctions: the ONLY reader/writer of msgr.device by design (every key in one file, one MasterKey);
 // MSGR-3.7-ANDROID's invalid flag belongs with the credential it qualifies.
@@ -72,7 +73,9 @@ class DeviceCredentialStore private constructor(
 
     /**
      * Persists a completed registration atomically (commit, not apply: the caller navigates on success). Clears any
-     * [markInvalid] flag: a fresh registration is a credential the server just accepted.
+     * [markInvalid] flag: a fresh registration is a credential the server just accepted. Also clears
+     * [onboardingComplete] (MSGR-3.17-ANDROID): a new registration onboards again unless msgr.db already holds a
+     * username.
      */
     // lint UseKtx: core-ktx's SharedPreferences.edit discards commit()'s Boolean, and that Boolean is this
     // function's contract (the flow navigates only on a confirmed write).
@@ -89,6 +92,7 @@ class DeviceCredentialStore private constructor(
         .putString(KEY_IDENTITY_KEY_PAIR, Base64.getEncoder().encodeToString(identityKeyPair))
         .putInt(KEY_REGISTRATION_ID, registrationId)
         .remove(KEY_INVALID)
+        .remove(KEY_ONBOARDING_COMPLETE)
         .commit()
         .also { saved -> if (saved) CredentialState.clear() }
 
@@ -146,7 +150,19 @@ class DeviceCredentialStore private constructor(
         .remove(KEY_IDENTITY_KEY_PAIR)
         .remove(KEY_REGISTRATION_ID)
         .remove(KEY_INVALID)
+        .remove(KEY_ONBOARDING_COMPLETE)
         .commit()
+
+    /**
+     * True once this registration finished the post-registration onboarding flow (MSGR-3.17-ANDROID), by Skip or by
+     * filling in its steps; launch then goes straight to the main screen. Kept with the credential it belongs to, so
+     * [save] of a new registration and [clear] both forget it.
+     */
+    fun onboardingComplete(): Boolean = prefs.getBoolean(KEY_ONBOARDING_COMPLETE, false)
+
+    /** Records that onboarding finished; commit() so a process killed right after still launches into main. */
+    @SuppressLint("UseKtx") // same reason as save(): the commit() result is returned
+    fun markOnboardingComplete(): Boolean = prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETE, true).commit()
 
     /**
      * The secure-backup recovery key's 40 bytes (MSGR-9.2-ANDROID), or null while backups are off. Kept here — and
@@ -187,6 +203,7 @@ class DeviceCredentialStore private constructor(
         private const val KEY_DB_KEY_IV = "db.key.iv"
         private const val KEY_INVALID = "device.invalid"
         private const val KEY_RECOVERY_KEY = "backup.recoveryKey"
+        private const val KEY_ONBOARDING_COMPLETE = "onboarding.complete"
         private const val NO_DEVICE_ID = 0
         private const val NO_REGISTRATION_ID = 0
 

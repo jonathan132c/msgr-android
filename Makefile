@@ -1,4 +1,4 @@
-.PHONY: gate ui-test ui-full ui-narrow
+.PHONY: gate ui-test ui-full ui-narrow force-stop-relaunch
 UI_TEST_MODE ?= focused
 # MSGR-17.3-ANDROID: the class whose card-left pin only discriminates below 330dp (CI's default emulator is 320dp).
 NARROW_UI_CLASS ?= app.msgr.android.ChatListFolderMenuTest
@@ -19,3 +19,12 @@ ui-full:
 # The gate's own narrow proof is ChatListFolderMenuNarrowTest, which lays the screen out 320dp wide on any device.
 ui-narrow:
 	./gradlew narrowPhoneApi35DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=$(NARROW_UI_CLASS) --console=plain
+
+# MSGR-3.17-ANDROID AC5: onboarding completed, then a real `am force-stop`, then a relaunch in a new process — driven
+# from the host because instrumentation cannot kill its own process. The gate runs it inside its `instrumented` phase:
+# :app:forceStopRelaunch finalizes mediumPhoneApi35DebugAndroidTest (app/build.gradle.kts). This target runs it alone.
+# FORCE_STOP_TARGET is `--avd <name>` (booted headless, read-only, then shut down) or `--serial <id>` for an
+# already-running device. Receipt: build/force-stop-relaunch.json.
+FORCE_STOP_TARGET ?= --avd Medium_Phone_API_35
+force-stop-relaunch:
+	./gradlew :app:forceStopRelaunch "-PmsgrForceStopTarget=$(FORCE_STOP_TARGET)" --console=plain

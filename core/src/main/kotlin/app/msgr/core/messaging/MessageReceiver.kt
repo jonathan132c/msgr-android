@@ -26,7 +26,8 @@ import java.util.UUID
 
 /**
  * Decrypts and applies one incoming envelope (MSGR-3.6-ANDROID). A [EnvelopeType.PREKEY] envelope is a
- * PreKeySignalMessage; every other type is a SignalMessage (iOS tags everything it sends as ciphertext). Then, by
+ * PreKeySignalMessage; a `call` (MSGR-8.2-ANDROID) or `typing` (MSGR-3.19-ANDROID) envelope is either, by its bytes;
+ * every other type is a SignalMessage (iOS tags everything it sends as ciphertext). Then, by
  * content kind:
  *
  * - text → stored, and a delivery receipt sent at once; when the conversation is on screen ([isOnScreen]) and
@@ -575,22 +576,22 @@ class MessageReceiver(
 
     /**
      * The PreKeySignalMessage an envelope of [type] carries, or null for a SignalMessage. A `call` envelope
-     * (MSGR-8.2-ANDROID) may carry either: the first one to a peer opens the session, so it is a PreKeySignalMessage
-     * exactly when its bytes parse as one.
+     * (MSGR-8.2-ANDROID) or a `typing` envelope (MSGR-3.19-ANDROID) may carry either: the first one to a peer opens
+     * the session, so it is a PreKeySignalMessage exactly when its bytes parse as one.
      */
     private fun preKeyMessage(
         type: String,
         bytes: ByteArray,
     ): PreKeySignalMessage? = when (type) {
         EnvelopeType.PREKEY -> PreKeySignalMessage(bytes)
-        EnvelopeType.CALL -> preKeyMessageOrNull(bytes)
+        EnvelopeType.CALL, EnvelopeType.TYPING -> preKeyMessageOrNull(bytes)
         else -> null
     }
 
     /**
      * MSGR-7.2-ANDROID: every linked device shares this account's identity key, so an own-aci PreKeySignalMessage
-     * (prekey or call envelope) under any other key is a forged sibling — refused before libsignal stores a session
-     * or identity.
+     * (prekey, call or typing envelope) under any other key is a forged sibling — refused before libsignal stores a
+     * session or identity.
      */
     private fun forgedSibling(
         address: SignalProtocolAddress,

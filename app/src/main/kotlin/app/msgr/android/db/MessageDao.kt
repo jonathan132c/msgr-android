@@ -356,9 +356,10 @@ class MessageDao internal constructor(
                     "$SELECT_MESSAGES WHERE kind = ? ORDER BY sent_at DESC, rowid DESC LIMIT ?",
                     arrayOf<Any?>(MessageKind.Call.sql, limit),
                 ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toMessage()) } }
-        return rows.mapNotNull { row ->
-            conversations.conversationNow(row.conversationId)?.let { CallHistoryEntry(row, it) }
-        }
+        // One batched conversations read for the whole page (MSGR-11.45-ANDROID), not one query per row; a row whose
+        // conversation is gone is still dropped, and the order is the rows' own.
+        val byId = conversations.conversationsNow(rows.map { it.conversationId })
+        return rows.mapNotNull { row -> byId[row.conversationId]?.let { CallHistoryEntry(row, it) } }
     }
 
     /**

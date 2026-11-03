@@ -60,14 +60,35 @@ class CallRecordTest {
         assertNull(second, "the second store of $CALL_ID was accepted")
         val rows = store.messages(checkNotNull(first).conversationId).filter { it.kind == MessageKind.Call }
         assertEquals(listOf(first.id), rows.map { it.id }, "call rows")
-        assertEquals("call-$CALL_ID", first.id, "row id")
+        assertEquals("call-$PEER:$CALL_ID", first.id, "row id")
+    }
+
+    /**
+     * MSGR-11.45-ANDROID: the callId of an incoming call is the remote caller's choice. Before the row id was scoped to
+     * the peer, a second peer reusing (or guessing) another conversation's callId had its call refused as that
+     * conversation's duplicate — one peer could suppress another's history record.
+     */
+    @Test
+    fun `the same callId from two different peers stores two rows`() {
+        val store = InMemoryMessageStore()
+        val record = CallRecord(CallOutcome.Missed, video = false, callId = CALL_ID)
+
+        val fromPeer = CallRecord.store(store, PEER, SELF, outgoing = false, record, T0, T0 + 1)
+        val fromOther = CallRecord.store(store, OTHER, SELF, outgoing = false, record, T0, T0 + 1)
+
+        assertNotNull(fromPeer, "the first peer's call was refused")
+        assertNotNull(fromOther, "the second peer's call with the same callId was refused as a duplicate")
+        val history = store.callHistory(10)
+        assertEquals(2, history.size, "history rows ${history.map { it.message.id }}")
+        val peers = history.map { it.conversation.peerAci }.toSet()
+        assertEquals(setOf(PEER, OTHER), peers, "history peers $peers")
     }
 
     @Test
     fun `records without a callId still get distinct random ids`() {
         val legacy = CallRecord(CallOutcome.Missed, video = false)
 
-        val ids = setOf(CallRecord.rowId(legacy), CallRecord.rowId(legacy))
+        val ids = setOf(CallRecord.rowId(legacy, PEER), CallRecord.rowId(legacy, PEER))
 
         assertEquals(2, ids.size, "ids $ids")
     }
@@ -77,5 +98,6 @@ class CallRecordTest {
         const val CALL_ID = "8b0f3c2a-1d4e-4f5a-9b6c-7d8e9f0a1b2c"
         const val SELF = "00000000-0000-4000-8000-00000000000a"
         const val PEER = "00000000-0000-4000-8000-00000000000b"
+        const val OTHER = "00000000-0000-4000-8000-00000000000c"
     }
 }

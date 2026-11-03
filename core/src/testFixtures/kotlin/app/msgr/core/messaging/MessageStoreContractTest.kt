@@ -646,6 +646,26 @@ abstract class MessageStoreContractTest {
     }
 
     /**
+     * MSGR-11.45-ANDROID: an incoming call's callId is the remote caller's choice, so the dedup is per peer. The same
+     * callId from another peer — reused or guessed — is that peer's own record, never a refused duplicate of this one.
+     */
+    @Test
+    open fun aCallIdIsDedupedPerPeerNotAcrossPeers() {
+        val store = newStore()
+        val record = CallRecord(CallOutcome.Missed, video = false, callId = CALL_ID)
+        val fromPeer = CallRecord.store(store, PEER, SELF, outgoing = false, record, T0, T0 + 1)
+        val fromOther = CallRecord.store(store, OTHER, SELF, outgoing = false, record, T0, T0 + 1)
+
+        check(fromPeer != null && fromOther != null) { "a peer's call was refused: peer=$fromPeer other=$fromOther" }
+        check(fromPeer.id != fromOther.id) { "both peers' rows have id ${fromPeer.id}" }
+        val peers = store.callHistory(10).map { it.conversation.peerAci }.toSet()
+        check(peers == setOf(PEER, OTHER)) { "history peers $peers" }
+        check(CallRecord.store(store, OTHER, SELF, outgoing = false, record, T0 + 5, T0 + 6) == null) {
+            "the other peer's repeat of $CALL_ID was stored again"
+        }
+    }
+
+    /**
      * MSGR-8.7-ANDROID: the Calls tab's history is every call row of every conversation, newest first (the later insert
      * first at an equal sentAt), each with its conversation — and nothing but call rows. A limit keeps the newest.
      */

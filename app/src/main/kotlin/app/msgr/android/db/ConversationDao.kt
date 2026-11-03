@@ -132,6 +132,25 @@ class ConversationDao internal constructor(
         .query("$SELECT_CONVERSATIONS WHERE id = ?", arrayOf<Any?>(id))
         .use { if (it.moveToFirst()) it.toRow() else null }
 
+    /**
+     * Each of [ids] that exists, by id, in as few queries as SQLite's bound-variable cap allows (MSGR-11.45-ANDROID:
+     * the Calls tab's history resolves its rows' conversations here at once, not one [conversationNow] per row). Call
+     * on [MsgrDb.dispatcher].
+     */
+    internal fun conversationsNow(ids: Collection<String>): Map<String, ConversationRow> = buildMap {
+        ids.distinct().chunked(MAX_IDS_PER_QUERY).forEach { chunk ->
+            val placeholders = chunk.joinToString(", ") { "?" }
+            sql
+                .query("$SELECT_CONVERSATIONS WHERE id IN ($placeholders)", chunk.toTypedArray<Any?>())
+                .use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val row = cursor.toRow()
+                        put(row.id, row)
+                    }
+                }
+        }
+    }
+
     /** The direct conversation with [peerAci], or null; never creates one. Call on [MsgrDb.dispatcher]. */
     internal fun findDirectNow(peerAci: String): ConversationRow? = sql
         .query(
@@ -523,6 +542,9 @@ class ConversationDao internal constructor(
                 while (cursor.moveToNext()) add(cursor.toRow())
             }
         }
+
+        /** Ids bound per [conversationsNow] query: well under SQLite's 999 bound-variable floor on older platforms. */
+        const val MAX_IDS_PER_QUERY = 500
 
         const val FOLDERS_SQL = "SELECT name FROM folders ORDER BY position, name"
 

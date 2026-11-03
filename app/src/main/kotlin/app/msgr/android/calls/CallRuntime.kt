@@ -55,6 +55,8 @@ data class CallView(
     val remoteSpeaking: Boolean = false,
     val remoteVideo: VideoTrack? = null,
     val localVideo: VideoTrack? = null,
+    /** True while the caller hears the ringback tone (MSGR-8.9-ANDROID): an outgoing call not yet answered. */
+    val ringbackPlaying: Boolean = false,
 )
 
 /**
@@ -68,7 +70,8 @@ data class CallView(
  * libwebrtc's own threads, outside it; building and closing an engine, opening the camera for a call and making the
  * offer or answer run on IO, never on the screen's Main scope (MSGR-11.33-ANDROID). Time is [clock], advanced by one
  * ticker every [TICK_MS] while a call is in progress (ring timeout, ICE batches, speaking levels). Logs event names
- * only.
+ * only. The caller's ringback tone (MSGR-8.9-ANDROID) follows the machine's state after every transition, stopping
+ * on answer before the answer's media is applied, and on every end.
  */
 // detekt TooManyFunctions / LongParameterList: the runtime is the call feature's one wiring point for the UI, the
 // receiver and the notification actions; each parameter is one collaborator Messaging already built. ReturnCount: start
@@ -82,6 +85,8 @@ class CallRuntime internal constructor(
     private val selfAci: String,
     private val clock: () -> Long,
     private val scope: CoroutineScope,
+    /** The caller's ringback tone (MSGR-8.9-ANDROID); instrumented tests pass a recording one. */
+    private val ringback: RingbackPlayer = ToneRingbackPlayer(app),
     private val selfName: suspend () -> String?,
 ) {
     private val signaling = CallSignaling(sender, clock, MsgrLogger)
@@ -92,6 +97,7 @@ class CallRuntime internal constructor(
     private val localSpeech = SpeakingDetector(clock)
     private val remoteSpeech = SpeakingDetector(clock)
     private val view = MutableStateFlow(CallView())
+    private val ringbackLock = Any()
 
     @Volatile
     private var engine: WebRtcCallEngine? = null
@@ -263,8 +269,11 @@ class CallRuntime internal constructor(
     fun onSignal(signal: ReceiveResult.CallSignal) {
         when (val event = machine.onSignal(signal.peerAci, signal.call)) {
             is CallEvent.Ringing -> ring(signal.peerAci, event.offerSdp)
-            is CallEvent.Answered ->
+            is CallEvent.Answered -> {
+                // MSGR-8.9-ANDROID: the ringback stops here, synchronously, before the answer's media is applied.
+                syncRingback()
                 scope.launch { Messaging.guarded("call_answer_failed") { engine?.applyAnswer(event.answerSdp) } }
+            }
             is CallEvent.RemoteCandidates ->
                 engine?.addRemoteCandidates(event.candidates)
                     ?: synchronized(heldRemote) { heldRemote += event.candidates }
@@ -297,8 +306,8 @@ class CallRuntime internal constructor(
 
     /** Publishes the machine's state; an ended call is finished exactly once (media, service, notification, row). */
     private fun afterMachine() {
-        val snapshot = machine.snapshot.value
-        view.update { it.copy(call = snapshot) }
+        val (snapshot, ringing) = syncRingback()
+        view.update { it.copy(call = snapshot, ringbackPlaying = ringing) }
         val finishing =
             synchronized(this) {
                 (snapshot.state == CallState.Ended && snapshot.callId != finishedCallId).also { ending ->
@@ -308,7 +317,19 @@ class CallRuntime internal constructor(
         if (finishing) finish(snapshot)
     }
 
+    /**
+     * Starts or stops the ringback for the machine's current state (MSGR-8.9-ANDROID: [RingbackRule]), read under
+     * [ringbackLock] so the ticker, the receiver and the UI can never leave it playing after a later state stopped it.
+     */
+    private fun syncRingback(): Pair<CallSnapshot, Boolean> = synchronized(ringbackLock) {
+        val snapshot = machine.snapshot.value
+        val ringing = RingbackRule.plays(snapshot)
+        if (ringing) ringback.start(snapshot.video) else ringback.stop()
+        snapshot to ringing
+    }
+
     private fun finish(call: CallSnapshot) {
+        ringback.stop()
         closeEngine()
         batcher.clear()
         pendingOffer = null

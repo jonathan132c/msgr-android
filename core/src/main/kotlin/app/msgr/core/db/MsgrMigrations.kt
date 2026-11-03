@@ -261,6 +261,17 @@ object MsgrMigrations {
             db.execSQL("ALTER TABLE contacts ADD COLUMN contact_name TEXT")
         }
 
+    /**
+     * 0016 (MSGR-11.45-ANDROID): messages_by_kind serves MessageDao.callHistory's `WHERE kind = ? ORDER BY sent_at
+     * DESC`, re-read on every write while the Calls tab is open; the 0004/0009 indexes (conversation, sender, expiry)
+     * do not cover kind, so without it each re-read scans the whole messages table. Numbered after 0015 (contact
+     * name, MSGR-2.11), which shipped first; no table changes.
+     */
+    val MESSAGE_KIND_INDEX =
+        Migration(16) { db ->
+            db.execSQL("CREATE INDEX messages_by_kind ON messages (kind, sent_at)")
+        }
+
     /** Every migration, in order; what the app's database opens with. */
     val ALL: List<Migration> =
         listOf(
@@ -279,5 +290,6 @@ object MsgrMigrations {
             LINK_PREVIEWS,
             CONTACT_AVATAR_IDENTITY,
             CONTACT_NAME,
+            MESSAGE_KIND_INDEX,
         )
 }

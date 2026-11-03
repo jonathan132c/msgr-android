@@ -12,4 +12,7 @@ interface CallsActions {
         item: CallHistoryItem,
         video: Boolean,
     )
+
+    /** The failed-load state's "Try again" (MSGR-11.45-ANDROID): open msgr.db again. */
+    fun onRetry() = Unit
 }

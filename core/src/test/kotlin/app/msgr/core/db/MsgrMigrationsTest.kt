@@ -40,10 +40,10 @@ class MsgrMigrationsTest {
     }
 
     @Test
-    fun `0003 settings through 0015 contact name, contiguous`() {
+    fun `0003 settings through 0016 the messages kind index, contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals((1..15).toList(), versions, "shipped versions $versions")
+        assertEquals((1..16).toList(), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
         val fifth = MsgrMigrations.ALL[4]
@@ -68,8 +68,28 @@ class MsgrMigrationsTest {
         assertEquals(MsgrMigrations.LINK_PREVIEWS, thirteenth, "thirteenth migration $thirteenth")
         val fourteenth = MsgrMigrations.ALL[13]
         assertEquals(MsgrMigrations.CONTACT_AVATAR_IDENTITY, fourteenth, "fourteenth migration $fourteenth")
-        assertEquals(MsgrMigrations.CONTACT_NAME, last, "last migration $last")
-        assertEquals(15, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        val fifteenth = MsgrMigrations.ALL[14]
+        assertEquals(MsgrMigrations.CONTACT_NAME, fifteenth, "fifteenth migration $fifteenth")
+        assertEquals(MsgrMigrations.MESSAGE_KIND_INDEX, last, "last migration $last")
+        assertEquals(16, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+    }
+
+    /**
+     * MSGR-11.45-ANDROID: the Calls tab's history query (WHERE kind = ? ORDER BY sent_at DESC) re-runs on every write;
+     * 0016 gives it an index, as one CREATE INDEX that seeds nothing and edits no shipped migration.
+     */
+    @Test
+    fun `0016 creates messages_by_kind without touching an older migration`() {
+        val statements = RecordingSql().also { MsgrMigrations.MESSAGE_KIND_INDEX.apply(it) }.statements
+
+        assertEquals(
+            listOf("CREATE INDEX messages_by_kind ON messages (kind, sent_at)"),
+            statements,
+            "0016 ran $statements",
+        )
+        assertEquals(16, MsgrMigrations.MESSAGE_KIND_INDEX.version, "0016's version")
+        val older = statementsBefore(16)
+        assertTrue(older.none { "messages_by_kind" in it }, "an older migration was edited")
     }
 
     /** MSGR-2.11-ANDROID: the address-book name as a NEW nullable contacts column; 0008 and 0014 stay as shipped. */

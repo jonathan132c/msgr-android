@@ -126,6 +126,9 @@ class SqlMessageStoreContractTest : MessageStoreContractTest() {
     override fun aCallIdIsStoredOnceWhateverItsTerminalCallbacks() = super.aCallIdIsStoredOnceWhateverItsTerminalCallbacks()
 
     @Test
+    override fun aCallIdIsDedupedPerPeerNotAcrossPeers() = super.aCallIdIsDedupedPerPeerNotAcrossPeers()
+
+    @Test
     override fun callHistoryIsEveryCallRowNewestFirstWithItsConversation() = super.callHistoryIsEveryCallRowNewestFirstWithItsConversation()
 
     @Test

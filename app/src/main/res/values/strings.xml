@@ -659,6 +659,9 @@
          return-to-call banner while a call rings or lasts. The row's own wording ("Missed voice call") is :core's. -->
     <string name="calls_empty">No calls yet</string>
     <string name="calls_empty_hint">Calls you make or get from a chat show up here.</string>
+    <!-- MSGR-11.45-ANDROID: msgr.db could not be opened; "Try again" opens it again. -->
+    <string name="calls_load_failed">Could not load your calls</string>
+    <string name="calls_retry">Try again</string>
     <string name="calls_call_back_voice">Voice call %1$s</string>
     <string name="calls_call_back_video">Video call %1$s</string>
     <string name="calls_outgoing">Outgoing</string>

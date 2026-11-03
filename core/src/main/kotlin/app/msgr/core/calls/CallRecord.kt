@@ -101,13 +101,23 @@ data class CallRecord(
         }
 
         /**
-         * The messages-row id of [record]: derived from its call id when known (MSGR-8.7-ANDROID), so storing the same
-         * call twice — a repeated hangup, a second terminal callback, or a retry after the process restarted — is a
-         * refused duplicate in every [MessageStore], whatever its startedAt; a random id otherwise.
+         * The messages-row id of [record] in the conversation with [peerAci]: derived from the peer and its call id
+         * when known (MSGR-8.7-ANDROID), so storing the same call twice — a repeated hangup, a second terminal
+         * callback, or a retry after the process restarted — is a refused duplicate in every [MessageStore], whatever
+         * its startedAt; a random id otherwise.
+         *
+         * Scoped to the peer (MSGR-11.45-ANDROID): an incoming call's callId is chosen by the remote caller, so an
+         * unscoped `call-<callId>` let one peer reuse another conversation's callId and have its own record refused —
+         * or pre-empt the other's — through the store's id dedup. Rows stored before the scoping keep `call-<callId>`;
+         * the same call re-stored after the upgrade computes the scoped id once, and the store's (conversation, sender,
+         * sentAt, kind) duplicate check still refuses an identical re-store.
          */
-        fun rowId(record: CallRecord): String {
+        fun rowId(
+            record: CallRecord,
+            peerAci: String,
+        ): String {
             val callId = record.callId ?: return UUID.randomUUID().toString()
-            return ROW_ID_PREFIX + callId
+            return "$ROW_ID_PREFIX$peerAci:$callId"
         }
 
         /**
@@ -130,7 +140,7 @@ data class CallRecord(
             val conversation = messages.directConversation(peerAci, now)
             val row =
                 MessageRow(
-                    id = rowId(record),
+                    id = rowId(record, peerAci),
                     conversationId = conversation.id,
                     senderAci = if (outgoing) selfAci else peerAci,
                     sentAt = startedAt,

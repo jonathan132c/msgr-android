@@ -1,0 +1,40 @@
+# MSGR-3.19-ANDROID — the envelope `type` tag this client puts on every item of a PUT /v1/messages/{aci} batch, which
+# is the ONLY input msgr-server reads for its push (wake) decision.
+#
+# Producer truth (core/.../messaging/MessageSender.kt `fixedTag` → `encrypt`; vocabulary EnvelopeType in WireModels.kt):
+#   Content.Typing (started | stopped)  → `typing` on EVERY device's item, whatever libsignal's message type
+#                                         (a PreKeySignalMessage on a fresh session, a SignalMessage on an established one)
+#   Content.Call                        → `call` on every item (MSGR-8.2-ANDROID, unchanged)
+#   anything else (text, receipt, reaction, edit, pin, timerUpdate, profileKey, attachment, sentSync)
+#                                       → `prekey` for a PreKeySignalMessage, `ciphertext` for a SignalMessage
+#   This client never emits `receipt` or `sync` as an envelope type. Typing is never sent as a sentSync.
+#
+# Consumer side (msgr-server, read-only reference, checked against origin/main — NOT edited by this ticket):
+#   src/messages/envelope-type.ts ENVELOPE_TYPING = 'typing' (exact, lowercase); src/messages/routes.ts
+#   `wakeKindOf(request.body.messages[i])` returns 'none' for type === 'typing' (per device item, so every item must
+#   carry it), else 'ordinary' (or 'call-offer'); src/messages/message-store.ts WAKEABLE_TYPE_CODES excludes typing.
+#   So a typing batch from this client yields wake decision `none` for every recipient device: no alert push.
+#
+# Receive side (MessageReceiver.preKeyMessage): a `typing` envelope is decrypted in either libsignal form, like `call`;
+# an older peer's typing document under `prekey`/`ciphertext` still applies.
+#
+# Pinned by core/src/test/kotlin/app/msgr/core/messaging/TypingEnvelopeTest.kt:
+#   (a) typing started + stopped → batch item types [typing, typing] for the fresh AND the established session
+#   (e) a text after typing stays prekey / ciphertext, never typing
+# The live end-user observation (backgrounded recipient receives no alert push against the deployed relay) is a
+# pending manual step, recorded in docs/evidence/msgr-3-19-android.md; it is not claimed by this record.
+key: MSGR-3.19-ANDROID
+
+exposes:
+  - name: put-messages-envelope-type
+    type: mock
+    spec:
+      fields: [messages, "messages[].type"]
+      wire:
+        messages: {name: messages, nullable: false, optional: false}
+        messages[].type: {name: type, nullable: false, optional: false, enum: [prekey, ciphertext, typing, call]}
+
+# msgr-server's PUT /v1/messages schema and wake decision (MSGR-1.6-SERVER / MSGR-5.16-SERVER) publish no contract
+# record yet (no msgr-server messages record in the instance store), and preflight refuses a dependsOn naming an
+# unpublished contract, so nothing is declared as a dependency. The consumer half is cited above by file and symbol.
+dependsOn: []

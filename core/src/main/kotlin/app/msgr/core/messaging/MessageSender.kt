@@ -86,7 +86,8 @@ class SelfSync(
  *   SessionBuilder.process each served bundle (PQXDH: signed pre-key, one-time pre-key when served, Kyber pre-key).
  * - Each device gets SessionCipher.encrypt of the padded document ([ContentCodec]); the envelope type is
  *   [EnvelopeType.PREKEY] for a PreKeySignalMessage and [EnvelopeType.CIPHERTEXT] for a SignalMessage — except a
- *   [Content.Call], which is always [EnvelopeType.CALL] (MSGR-8.2-ANDROID).
+ *   [Content.Call], which is always [EnvelopeType.CALL] (MSGR-8.2-ANDROID), and a [Content.Typing], which is always
+ *   [EnvelopeType.TYPING] (MSGR-3.19-ANDROID: the relay's push wake reads the tag, and wakes no one for typing).
  * - PUT /messages/{aci} {timestamp, messages}. A 409 fetches bundles for missingDevices and archives the sessions of
  *   extraDevices; a 410 archives the sessions of staleDevices and fetches theirs again. Either is retried ONCE; a
  *   second failure of any kind is a [SendFailure].
@@ -138,7 +139,7 @@ class MessageSender(
         }
         val plaintext = ContentCodec.encode(content)
         if (devices(peerAci).isEmpty()) fetchBundles(peerAci, ALL_DEVICES)?.let { return fail(it) }
-        val result = deliver(peerAci, plaintext, timestamp, call = content is Content.Call)
+        val result = deliver(peerAci, plaintext, timestamp, tag = fixedTag(content))
         if (result != SendResult.Sent) return fail(result)
         logger?.info(TAG, "send_ok")
         syncToOwnDevices(peerAci, content, timestamp)
@@ -146,18 +147,19 @@ class MessageSender(
     }
 
     /**
-     * Encrypts [plaintext] for every sessioned device of [aci] and posts it, with the one 409/410 retry. [call] tags
-     * every envelope [EnvelopeType.CALL] (MSGR-8.2-ANDROID); a sentSync batch never is one.
+     * Encrypts [plaintext] for every sessioned device of [aci] and posts it, with the one 409/410 retry. A non-null
+     * [tag] is every envelope's type ([fixedTag]: call MSGR-8.2-ANDROID, typing MSGR-3.19-ANDROID); null tags each by
+     * libsignal's message type. A sentSync batch is never tagged.
      */
     private fun deliver(
         aci: String,
         plaintext: ByteArray,
         timestamp: Long,
-        call: Boolean = false,
+        tag: String? = null,
     ): SendResult {
         var result: SendResult = SendFailure.InvalidResponse
         for (attempt in 0..MAX_RETRIES) {
-            val outcome = attempt(aci, plaintext, timestamp, call)
+            val outcome = attempt(aci, plaintext, timestamp, tag)
             result = outcome.result
             if (outcome.retry == null || attempt == MAX_RETRIES) break
             outcome.retry.invoke()?.let { return it }
@@ -230,18 +232,29 @@ class MessageSender(
     }
 
     /**
-     * One encrypt + PUT; [Attempt.retry] repairs the device list before the next one, when one is allowed. [call] tags
-     * every envelope [EnvelopeType.CALL] (MSGR-8.2-ANDROID).
+     * The envelope type every device's envelope of [content] carries whatever libsignal's message type, or null for
+     * PREKEY/CIPHERTEXT by message type: call signaling is [EnvelopeType.CALL] (MSGR-8.2-ANDROID) and a typing
+     * indicator [EnvelopeType.TYPING] (MSGR-3.19-ANDROID) — the relay's push decisions read only this tag.
+     */
+    private fun fixedTag(content: Content): String? = when (content) {
+        is Content.Call -> EnvelopeType.CALL
+        is Content.Typing -> EnvelopeType.TYPING
+        else -> null
+    }
+
+    /**
+     * One encrypt + PUT; [Attempt.retry] repairs the device list before the next one, when one is allowed. A non-null
+     * [tag] is every envelope's type ([fixedTag]).
      */
     private fun attempt(
         peerAci: String,
         plaintext: ByteArray,
         timestamp: Long,
-        call: Boolean,
+        tag: String?,
     ): Attempt {
         val envelopes =
             try {
-                devices(peerAci).map { encrypt(SignalProtocolAddress(peerAci, it), plaintext, call) }
+                devices(peerAci).map { encrypt(SignalProtocolAddress(peerAci, it), plaintext, tag) }
             } catch (_: UntrustedIdentityException) {
                 return Attempt(SendFailure.UntrustedIdentity)
             } catch (_: NoSessionException) {
@@ -288,15 +301,16 @@ class MessageSender(
     private fun encrypt(
         address: SignalProtocolAddress,
         plaintext: ByteArray,
-        call: Boolean,
+        tag: String?,
     ): OutgoingEnvelope {
         val cipher = SessionCipher(store, address)
         val message = cipher.encrypt(plaintext)
         val type =
             when {
-                // MSGR-8.2-ANDROID: call signaling is tagged `call` whatever libsignal's message type (the server's
-                // push decisions read the tag); the receiver tells a PreKeySignalMessage from a SignalMessage itself.
-                call -> EnvelopeType.CALL
+                // MSGR-8.2 / MSGR-3.19-ANDROID: call signaling and typing are tagged `call` / `typing` whatever
+                // libsignal's message type (the server's push decisions read the tag); the receiver tells a
+                // PreKeySignalMessage from a SignalMessage itself.
+                tag != null -> tag
                 message.type == CiphertextMessage.PREKEY_TYPE -> EnvelopeType.PREKEY
                 else -> EnvelopeType.CIPHERTEXT
             }

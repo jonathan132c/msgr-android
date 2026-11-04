@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""MSGR-3.17-ANDROID AC5 across a real force-stop, driven from the host (pure stdlib, adb only).
+"""Host-driven proofs across a real force-stop (pure stdlib, adb only).
 
-Instrumentation runs inside the app's process, so a test cannot `am force-stop` the app it runs in. This driver runs
-OnboardingForceStopTest's two halves as separate `am instrument` invocations and kills the app between them:
+Instrumentation runs inside the app's process, so a test cannot `am force-stop` the app it runs in. For each proof in
+PROOFS this driver runs the test class's two halves as separate `am instrument` invocations and kills the app between:
 
-  stage   -> onboarding completed through the UI; the test publishes its pid and holds Chats open
-  force   -> that pid confirmed live by `pidof`, `am force-stop app.msgr.android` WHILE Chats is showing, then waits
-             (bounded) until `pidof` finds no process; the stage run must end killed mid-test, never passed or failed
-  verify  -> a new process: MainActivity lands on Chats with no onboarding step; msgr.device still holds the flag
+  stage   -> the test drives the UI to its state, publishes its pid and holds the screen open
+  force   -> that pid confirmed live by `pidof`, `am force-stop app.msgr.android` WHILE the screen is showing, then
+             waits (bounded) until `pidof` finds no process; the stage run must end killed mid-test, never passed/failed
+  verify  -> a new process asserts the state survived
 
-The app's data is cleared afterwards (`pm clear`) whatever the outcome. A JSON receipt records every step.
+Proofs: MSGR-3.17-ANDROID AC5 (OnboardingForceStopTest: onboarding completed -> Chats with no onboarding step and the
+msgr.device flag), MSGR-3.20-ANDROID AC1 (NoteToSelfForceStopTest: a text sent to Note to Self -> still Sent, still the
+chat-list preview, not re-sent). The app's data is cleared before and after each proof (`pm clear`) whatever the
+outcome. A JSON receipt records every step and, per proof, the staged pid.
 Build first: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
-Usage: force_stop_relaunch.py [--serial S | --avd NAME] [--receipt PATH]
+Usage: force_stop_relaunch.py [--serial S | --avd NAME] [--receipt PATH] [--only TICKET]
 """
 import argparse
 import json
@@ -26,13 +29,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = 'app.msgr.android'
 RUNNER = f'{PACKAGE}.test/{PACKAGE}.MsgrTestRunner'
-TEST_CLASS = f'{PACKAGE}.OnboardingForceStopTest'
 APK = ROOT / 'app/build/outputs/apk/debug/app-debug.apk'
 TEST_APK = ROOT / 'app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk'
 BOOT_TIMEOUT_S = 300
 DEATH_TIMEOUT_S = 15
 PHASE_TIMEOUT_S = 240
-PID_FILE = 'msgr-3-17-force-stop.pid'  # OnboardingForceStopTest's marker under noBackupFilesDir
+
+# Each proof: its ticket and criterion, the test class holding `stage`/`verify`, and the pid marker that class's
+# stage publishes under noBackupFilesDir (ForceStopSupport.kt's forceStopPidFile).
+PROOFS = (
+    {'ticket': 'MSGR-3.17-ANDROID', 'criterion': 'AC5', 'testClass': f'{PACKAGE}.OnboardingForceStopTest',
+     'pidFile': 'msgr-3-17-force-stop.pid'},
+    {'ticket': 'MSGR-3.20-ANDROID', 'criterion': 'AC1', 'testClass': f'{PACKAGE}.NoteToSelfForceStopTest',
+     'pidFile': 'msgr-3-20-force-stop.pid'},
+)
 # `am instrument -r` per-test status codes: 0 ok; -1 error, -2 failure, -3 ignored, -4 assumption skipped.
 STATUS = re.compile(r'^INSTRUMENTATION_STATUS_CODE: (-?\d+)$', re.M)
 
@@ -70,29 +80,30 @@ class Device:
         return out or None
 
 
-def instrument_args(phase):
+def instrument_args(proof, phase):
     return ['shell', 'am', 'instrument', '-w', '-r', '-e', 'msgr.forceStop', phase,
-            '-e', 'class', f'{TEST_CLASS}#{phase}', RUNNER]
+            '-e', 'class', f"{proof['testClass']}#{phase}", RUNNER]
 
 
-def stage_and_kill(device, receipt):
+def stage_and_kill(device, proof, record):
     """Runs `stage` in the background, force-stops its live process on its own pid signal, and checks how it ended."""
-    argv = [str(device.adb), '-s', device.serial, *instrument_args('stage')]
+    argv = [str(device.adb), '-s', device.serial, *instrument_args(proof, 'stage')]
     started = time.time()
     run = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    pid_path = f"no_backup/{proof['pidFile']}"
     try:
         staged, deadline = None, time.time() + PHASE_TIMEOUT_S
         while staged is None and time.time() < deadline:
             if run.poll() is not None:
                 raise RuntimeError(f'stage ended before publishing its pid:\n{run.stdout.read()[-3000:]}')
-            out = device.run('staged pid', 'shell', 'run-as', PACKAGE, 'cat', f'no_backup/{PID_FILE}', check=False)
+            out = device.run('staged pid', 'shell', 'run-as', PACKAGE, 'cat', pid_path, check=False)
             staged = out.strip() if out.strip().isdigit() else None
             if staged is None:
                 time.sleep(0.5)
         if staged is None:
             raise RuntimeError(f'stage published no pid within {PHASE_TIMEOUT_S}s')
         live = device.pid('pidof before force-stop')
-        receipt['stagedPid'], receipt['pidBeforeForceStop'] = staged, live
+        record['stagedPid'], record['pidBeforeForceStop'] = staged, live
         if not live or staged not in live.split():
             raise RuntimeError(f'staged process {staged} is not running before the force-stop (pidof: {live})')
         device.run('force-stop', 'shell', 'am', 'force-stop', PACKAGE)
@@ -102,24 +113,25 @@ def stage_and_kill(device, receipt):
         if run.poll() is None:
             run.kill()
             run.wait(timeout=30)
-    receipt['steps'].append({'step': 'instrument stage', 'argv': argv[3:], 'exit': run.returncode,
-                             'seconds': round(time.time() - started, 1), 'stdout': out[-4000:]})
-    report('stage', run.returncode, out)
+    device.receipt['steps'].append({'step': 'instrument stage', 'argv': argv[3:], 'exit': run.returncode,
+                                    'seconds': round(time.time() - started, 1), 'stdout': out[-4000:]})
+    report(proof, 'stage', run.returncode, out)
     codes = [int(c) for c in STATUS.findall(out)]
     # Started (1) and never finished: the force-stop ended the test. A 0/-2/-4 would mean it was not the kill.
     if codes != [1] or 'Process crashed' not in out:
         raise RuntimeError(f'stage was not ended by the force-stop (status codes {codes}):\n{out[-3000:]}')
 
 
-def report(phase, code, out):
+def report(proof, phase, code, out):
     """Prints a half's raw `am instrument -r` output, so the caller's own log (the gate phase) carries the evidence."""
-    print(f'force_stop_relaunch: --- instrument {phase} (exit {code}) ---\n{out.rstrip()}\n'
-          f'force_stop_relaunch: --- end {phase} ---', flush=True)
+    name = f"{proof['ticket']} {phase}"
+    print(f'force_stop_relaunch: --- instrument {name} (exit {code}) ---\n{out.rstrip()}\n'
+          f'force_stop_relaunch: --- end {name} ---', flush=True)
 
 
-def instrument(device, phase):
-    out = device.run(f'instrument {phase}', *instrument_args(phase), timeout=PHASE_TIMEOUT_S)
-    report(phase, device.receipt['steps'][-1]['exit'], out)
+def instrument(device, proof, phase):
+    out = device.run(f'instrument {phase}', *instrument_args(proof, phase), timeout=PHASE_TIMEOUT_S)
+    report(proof, phase, device.receipt['steps'][-1]['exit'], out)
     codes = [int(c) for c in STATUS.findall(out)]
     finals = [c for c in codes if c != 1]
     if finals != [0] or 'INSTRUMENTATION_CODE: -1' not in out or 'OK (1 test)' not in out:
@@ -193,24 +205,29 @@ def shutdown(adb, proc, serial):
     return f'group {proc.pid} still alive after SIGKILL'
 
 
-def drive(device, receipt):
+def drive(device, receipt, proofs):
     for apk in (APK, TEST_APK):
         if not apk.is_file():
             raise RuntimeError(f'missing {apk}: run ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest')
         device.run(f'install {apk.name}', 'install', '-r', '-t', str(apk), timeout=180)
-    device.run('pm clear (before)', 'shell', 'pm', 'clear', PACKAGE)
     receipt['device'] = {
         'model': device.run('model', 'shell', 'getprop', 'ro.product.model').strip(),
         'sdk': device.run('sdk', 'shell', 'getprop', 'ro.build.version.sdk').strip(),
     }
-    try:
-        # A finished instrumentation is torn down by AMS itself, so a force-stop after it would hit no process: the
-        # kill must land while `stage` is still running, on the process that just completed onboarding.
-        stage_and_kill(device, receipt)
-        receipt['pidAfterForceStop'] = None
-        instrument(device, 'verify')
-    finally:
-        device.run('pm clear (after)', 'shell', 'pm', 'clear', PACKAGE, check=False)
+    for proof in proofs:
+        record = {'ticket': proof['ticket'], 'criterion': proof['criterion'], 'testClass': proof['testClass'],
+                  'result': 'red'}
+        receipt['proofs'].append(record)
+        device.run(f"pm clear (before {proof['ticket']})", 'shell', 'pm', 'clear', PACKAGE)
+        try:
+            # A finished instrumentation is torn down by AMS itself, so a force-stop after it would hit no process:
+            # the kill must land while `stage` is still running, on the process that just reached its state.
+            stage_and_kill(device, proof, record)
+            record['pidAfterForceStop'] = None
+            instrument(device, proof, 'verify')
+            record['result'] = 'green'
+        finally:
+            device.run(f"pm clear (after {proof['ticket']})", 'shell', 'pm', 'clear', PACKAGE, check=False)
 
 
 def main():
@@ -220,10 +237,12 @@ def main():
     target.add_argument('--avd', help='boot this AVD headless and read-only for the run, then shut it down')
     parser.add_argument('--port', type=int, default=5580, help='console port for --avd (serial emulator-PORT)')
     parser.add_argument('--receipt', default=str(ROOT / 'build/force-stop-relaunch.json'))
+    parser.add_argument('--only', choices=[p['ticket'] for p in PROOFS], help='run just this ticket\'s proof')
     args = parser.parse_args()
+    proofs = [p for p in PROOFS if args.only in (None, p['ticket'])]
     sdk = sdk_dir()
     adb = sdk / 'platform-tools/adb'
-    receipt = {'ticket': 'MSGR-3.17-ANDROID', 'criterion': 'AC5', 'steps': [], 'result': 'red'}
+    receipt = {'proofs': [], 'steps': [], 'result': 'red'}
     proc, serial = None, None
     try:
         if args.avd:
@@ -234,7 +253,7 @@ def main():
             serial = args.serial or os.environ.get('ANDROID_SERIAL')
             if not serial:
                 raise RuntimeError('name a device with --serial / ANDROID_SERIAL, or boot one with --avd')
-        drive(Device(adb, serial, receipt), receipt)
+        drive(Device(adb, serial, receipt), receipt, proofs)
         receipt['result'] = 'green'
     except (RuntimeError, subprocess.SubprocessError, OSError) as error:
         receipt['error'] = str(error)

@@ -104,6 +104,9 @@ class SelfSync(
  * typing and sentSyncs themselves are never synced; neither is anything when the account has no other device. A failed
  * sync is logged and does not change the peer's [SendResult]: the message did reach the peer.
  *
+ * Note to Self (MSGR-3.20-ANDROID, with [selfSync]): a document to the own aci is [SendResult.Sent] with no request
+ * when there is no sibling, else it is only the sentSync batch to the siblings ([sendToSelf]).
+ *
  * All cryptography is libsignal's. Blocking and NOT thread-safe — callers serialize every use of [store] (:app holds
  * one protocol mutex). Logs event names only, never content.
  */
@@ -137,6 +140,8 @@ class MessageSender(
             logger?.warn(TAG, "send_refused_blocked")
             return SendResult.Blocked
         }
+        val sync = selfSync
+        if (sync != null && peerAci == sync.ownAci) return sendToSelf(sync, content, timestamp)
         val plaintext = ContentCodec.encode(content)
         if (devices(peerAci).isEmpty()) fetchBundles(peerAci, ALL_DEVICES)?.let { return fail(it) }
         val result = deliver(peerAci, plaintext, timestamp, tag = fixedTag(content))
@@ -168,8 +173,28 @@ class MessageSender(
     }
 
     /**
+     * Note to Self (MSGR-3.20-ANDROID): a document addressed to this account's own aci. The stored outgoing row on
+     * this device IS the message, so it is [SendResult.Sent] without any request when the account has no other
+     * device — before this, the blind GET /keys/{ownAci}/(every device) built at most a session with this very device,
+     * which [devices] excludes, so every attempt ended as [SendFailure.InvalidResponse] from the empty batch and the
+     * row failed. With linked siblings, a synced kind reaches them as the ordinary sentSync batch naming the own aci
+     * (their MessageReceiver files it under Note to Self); a failed sync is logged and does not fail the message, as
+     * for any other sentSync. Receipts and typing to oneself send nothing.
+     */
+    private fun sendToSelf(
+        sync: SelfSync,
+        content: Content,
+        timestamp: Long,
+    ): SendResult {
+        logger?.info(TAG, "send_self_local")
+        if (isSynced(content)) syncToSiblings(sync, sync.ownAci, content, timestamp)
+        return SendResult.Sent
+    }
+
+    /**
      * The sentSync batch (MSGR-7.2-ANDROID): [content], just delivered to [peerAci], wrapped for every own device
      * except this one. Does nothing without [selfSync], for a kind that is not synced, or with no other own device.
+     * A Note to Self send never gets here ([sendToSelf] syncs it itself), so nothing is synced twice.
      */
     private fun syncToOwnDevices(
         peerAci: String,
@@ -178,6 +203,16 @@ class MessageSender(
     ) {
         val sync = selfSync ?: return
         if (!isSynced(content) || peerAci == sync.ownAci) return
+        syncToSiblings(sync, peerAci, content, timestamp)
+    }
+
+    /** [content] for [peerAci], wrapped as a sentSync, to every own device except this one (none listed: nothing). */
+    private fun syncToSiblings(
+        sync: SelfSync,
+        peerAci: String,
+        content: Content,
+        timestamp: Long,
+    ) {
         val listed = sync.ownDevices()
         val siblings = listed?.filter { it != sync.ownDeviceId }?.distinct().orEmpty()
         if (siblings.isEmpty()) return

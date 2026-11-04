@@ -142,6 +142,11 @@ object Messaging {
         // MSGR-2.6-ANDROID: the per-account verified/flagged view of the same store, hopped the same way.
         val identities = dbHopping(IdentityVerificationStore::class.java, protocolStore, MsgrDb.dispatcher)
         val messages = dbHopping(MessageStore::class.java, db.messages, MsgrDb.dispatcher)
+        // MSGR-3.20-ANDROID: the account's pinned Note to Self row exists whenever a runtime does (idempotent).
+        // A failed seed is logged, and the next runtime build tries again; it never keeps messaging from starting.
+        guarded("note_to_self_seed_failed") {
+            withContext(MsgrDb.dispatcher) { db.conversations.selfConversationNow(selfAci) }
+        }
         // read_receipts / typing_indicators live in msgr.db's settings table (MSGR-3.8-ANDROID), written by the
         // Privacy screen; followed in a scope this runtime owns, so a replaced runtime stops following its database.
         // A failed re-query (msgr.db closed under the follower) is logged, never thrown at the process: the follower

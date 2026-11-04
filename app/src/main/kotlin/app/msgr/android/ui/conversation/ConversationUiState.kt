@@ -307,8 +307,17 @@ interface ConversationActions {
      */
     fun onReachedOldest() = Unit
 
-    /** The header's name was tapped: open the "Verify safety number" screen (MSGR-2.6-ANDROID). A no-op by default. */
+    /**
+     * The changed-identity banner's link: open the "Verify safety number" screen (MSGR-2.6-ANDROID). Since
+     * MSGR-18.1-ANDROID the header no longer calls it ([onOpenContactProfile]). A no-op by default.
+     */
     fun onOpenSafetyNumber() = Unit
+
+    /**
+     * A direct conversation's header avatar and name were tapped: open the peer's contact profile (MSGR-18.1-ANDROID),
+     * where Verify safety number now lives. A no-op by default.
+     */
+    fun onOpenContactProfile() = Unit
 
     /** The header's timer subtitle was tapped: open the Timer screen (MSGR-5.2-ANDROID). A no-op by default. */
     fun onOpenTimer() = Unit

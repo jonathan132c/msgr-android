@@ -125,19 +125,23 @@ private fun ConversationHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         HeaderButton(ConversationIcons.back, stringResource(R.string.conversation_back), true, actions::onBack)
-        AvatarTile(state.title, state.peerAvatar)
-        // Tapping the name opens "Verify safety number" (MSGR-2.6-ANDROID); in a group, Group info (MSGR-6.2-ANDROID).
+        // Tapping the avatar and name block opens the contact profile (MSGR-18.1-ANDROID; Verify safety number moved
+        // into it); in a group, Group info (MSGR-6.2-ANDROID).
         val isGroup = state.group != null
-        val openLabel = stringResource(if (isGroup) R.string.group_open_info else R.string.safety_number_open)
-        val open = if (isGroup) actions::onOpenGroupInfo else actions::onOpenSafetyNumber
-        TitleColumn(
-            state,
-            actions::onOpenTimer,
+        val openLabel = stringResource(if (isGroup) R.string.group_open_info else R.string.conversation_open_contact)
+        val open = if (isGroup) actions::onOpenGroupInfo else actions::onOpenContactProfile
+        Row(
+            modifier =
             Modifier
                 .weight(1f)
                 .clickable(onClickLabel = openLabel, role = Role.Button, onClick = open)
-                .testTag(ConversationTags.OPEN_SAFETY_NUMBER),
-        )
+                .testTag(ConversationTags.OPEN_PROFILE),
+            horizontalArrangement = Arrangement.spacedBy(MsgrDimens.conversationHeaderGap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AvatarTile(state.title, state.peerAvatar)
+            TitleColumn(state, actions::onOpenTimer, Modifier.weight(1f))
+        }
         // MSGR-8.2-ANDROID: each starts a 1:1 call (video or voice) through the call screen.
         val calls = state.callsEnabled
         HeaderButton(ConversationIcons.video, stringResource(R.string.conversation_video_call), calls) {

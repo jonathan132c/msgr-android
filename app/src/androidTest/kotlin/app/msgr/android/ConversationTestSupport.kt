@@ -1,6 +1,11 @@
 package app.msgr.android
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performTouchInput
 import app.msgr.android.db.MsgrDb
+import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.content.AttachmentPointer
 import app.msgr.core.content.Quote
@@ -96,6 +101,14 @@ object ConversationFixture {
             status = MessageStatus.Read,
         ),
     )
+}
+
+/**
+ * Taps the header's avatar (MSGR-18.1-ANDROID): the left end of the avatar-and-name block, clear of the timer
+ * subtitle's 44dp target, which overhangs the block's vertical centre and would take a centred click.
+ */
+fun SemanticsNodeInteraction.tapHeaderAvatar(): SemanticsNodeInteraction = performTouchInput {
+    click(Offset(MsgrDimens.conversationAvatarSize.toPx() / 2, centerY))
 }
 
 /** A view-once JPEG pointer for screen tests: [attachmentPointer] with viewOnce set, the same filler key material. */

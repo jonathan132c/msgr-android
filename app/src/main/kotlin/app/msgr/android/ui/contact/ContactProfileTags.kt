@@ -1,0 +1,26 @@
+package app.msgr.android.ui.contact
+
+/**
+ * Stable test identifiers of the contact profile (MSGR-18.1-ANDROID). The screen and its four chat-setting rows carry
+ * the ids the ticket names (contact-profile, contact-profile-verify, -mute, -timer, -block); the rest follow them.
+ */
+object ContactProfileTags {
+    const val ROOT = "contact-profile"
+    const val VERIFY = "contact-profile-verify"
+    const val MUTE = "contact-profile-mute"
+    const val TIMER = "contact-profile-timer"
+    const val BLOCK = "contact-profile-block"
+
+    const val BACK = "contact-profile-back"
+    const val AVATAR = "contact-profile-avatar"
+    const val TITLE = "contact-profile-title"
+    const val VERIFIED_CHECK = "contact-profile-verified-check"
+    const val MESSAGE = "contact-profile-message"
+    const val VOICE = "contact-profile-voice"
+    const val VIDEO = "contact-profile-video"
+    const val PROFILE_NAME = "contact-profile-profile-name"
+    const val USERNAME = "contact-profile-username"
+    const val BLOCK_CONFIRM = "contact-profile-block-confirm"
+    const val BLOCK_CANCEL = "contact-profile-block-cancel"
+    const val NOTICE = "contact-profile-notice"
+}

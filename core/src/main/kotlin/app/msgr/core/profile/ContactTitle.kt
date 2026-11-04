@@ -16,4 +16,13 @@ object ContactTitle {
         contactName: String?,
         e164: String?,
     ): String = listOf(name, username, contactName, e164).firstOrNull { !it.isNullOrBlank() }?.trim() ?: aci
+
+    /**
+     * The first name a label like "Block Mara" uses (MSGR-18.1-ANDROID): the first whitespace-delimited word of a
+     * [title] made by [of], or the whole trimmed title when it is a single word (a username, a number, an aci) — so the
+     * label is never blank while the title is not, and never a fallback the title itself did not show.
+     */
+    fun firstName(title: String): String = title.trim().split(WHITESPACE, limit = 2).first()
+
+    private val WHITESPACE = Regex("\\s+")
 }

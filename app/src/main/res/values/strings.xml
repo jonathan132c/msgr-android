@@ -689,4 +689,29 @@
     <string name="onboarding_contacts_intro">See which of your contacts use msgr. Phone numbers are hashed on this phone before any lookup and are never uploaded.</string>
     <string name="onboarding_contacts_find">Find contacts</string>
     <string name="onboarding_contacts_denied">Contacts access was not allowed. You can find contacts later from New message.</string>
+
+    <!-- MSGR-18.1-ANDROID: the contact profile (Contact info artboard), opened from a direct conversation's header. -->
+    <string name="conversation_open_contact">Contact info</string>
+    <string name="contact_back">Back to conversation</string>
+    <string name="contact_message">Message</string>
+    <string name="contact_voice">Voice</string>
+    <string name="contact_video">Video</string>
+    <string name="contact_message_description">Message %1$s</string>
+    <string name="contact_voice_description">Voice call %1$s</string>
+    <string name="contact_video_description">Video call %1$s</string>
+    <string name="contact_profile_name">Profile name</string>
+    <string name="contact_username">Username</string>
+    <string name="contact_disappearing">Disappearing messages</string>
+    <string name="contact_off">Off</string>
+    <string name="contact_on">On</string>
+    <string name="contact_verified">Verified</string>
+    <string name="contact_not_verified">Not verified</string>
+    <string name="contact_mute">Mute notifications</string>
+    <string name="contact_block">Block %1$s</string>
+    <string name="contact_unblock">Unblock %1$s</string>
+    <string name="contact_block_title">Block %1$s?</string>
+    <string name="contact_block_body">Blocked people cannot message or call you, and you will not get their messages. They are not told.</string>
+    <string name="contact_block_confirm">Block</string>
+    <string name="contact_cancel">Cancel</string>
+    <string name="contact_action_failed">Could not reach the server. Try again.</string>
 </resources>

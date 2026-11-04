@@ -664,4 +664,39 @@ object MsgrDimens {
     val onboardingGap = formSpacing
     val onboardingFooterGap = 8.dp
     val onboardingBottomPadding = 24.dp
+
+    // Contact profile (MSGR-18.1-ANDROID, the Contact info artboard). Its own row floor: the ticket asks 48dp for every
+    // row and button, above the house MinTouchTarget (44dp), which stays as it is for every other screen.
+
+    /** Every row and button on the contact profile is at least this tall. */
+    val contactProfileRowMinHeight = 48.dp
+
+    /** The header: the 48dp back control's height, 8dp side inset like Group info's. */
+    val contactHeaderHeight = contactProfileRowMinHeight
+    val contactHeaderPadding = 8.dp
+
+    /** The large rounded-square avatar: 96dp, 30dp corners; 12dp to the title, 20dp above the action buttons. */
+    val contactAvatarSize = 96.dp
+    val contactAvatarCorner = 30.dp
+    val contactIdentityGap = 12.dp
+    val contactTitleGap = 6.dp
+    val contactActionsTop = 20.dp
+
+    /** Message / Voice / Video: three equal 64dp buttons, 8dp apart, 16dp corners, 4dp glyph-to-label. */
+    val contactActionHeight = 64.dp
+    val contactActionGap = 8.dp
+    val contactActionCorner = 16.dp
+    val contactActionInnerGap = 4.dp
+
+    /** The two cards: 16dp corners, 14dp row inset, 12dp label-to-value, 1dp rules; 12dp between blocks. */
+    val contactCardCorner = 16.dp
+    val contactRowPadding = 14.dp
+    val contactRowGap = 12.dp
+    val contactRowDivider = 1.dp
+    val contactSectionGap = 12.dp
+
+    /** The full-width destructive Block button: 52dp, 16dp corners; 24dp under the screen's end. */
+    val contactBlockHeight = 52.dp
+    val contactBlockCorner = 16.dp
+    val contactBottomPadding = 24.dp
 }

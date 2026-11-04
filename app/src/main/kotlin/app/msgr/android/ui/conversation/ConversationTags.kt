@@ -13,8 +13,11 @@ object ConversationTags {
     /** The composer's text field. */
     const val COMPOSER_FIELD = "conversation.composer"
 
-    /** The header's name, which opens the safety-number screen (MSGR-2.6-ANDROID). */
-    const val OPEN_SAFETY_NUMBER = "conversation.openSafetyNumber"
+    /**
+     * The header's avatar and name block: a direct conversation's opens the contact profile (MSGR-18.1-ANDROID; it
+     * opened Verify safety number before), a group's opens Group info (MSGR-6.2-ANDROID).
+     */
+    const val OPEN_PROFILE = "conversation.openProfile"
 
     /** The header tile's profile picture (MSGR-2.14-ANDROID), present only while the peer's avatar is shown. */
     const val HEADER_AVATAR_PHOTO = "conversation.headerAvatarPhoto"

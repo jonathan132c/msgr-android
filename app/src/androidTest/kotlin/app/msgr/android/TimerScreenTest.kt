@@ -187,6 +187,11 @@ class TimerScreenTest {
                     opened += "timer"
                 }
 
+                // MSGR-18.1-ANDROID: the header's name block opens the contact profile now, not Verify.
+                override fun onOpenContactProfile() {
+                    opened += "profile"
+                }
+
                 override fun onOpenSafetyNumber() {
                     opened += "safety"
                 }

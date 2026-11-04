@@ -26,6 +26,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.rules.ExternalResource
 import org.signal.libsignal.protocol.IdentityKeyPair
+import org.signal.libsignal.protocol.InvalidKeyException
+import org.signal.libsignal.protocol.InvalidMessageException
+import org.signal.libsignal.protocol.InvalidVersionException
+import org.signal.libsignal.protocol.LegacyMessageException
 import org.signal.libsignal.protocol.SessionBuilder
 import org.signal.libsignal.protocol.SessionCipher
 import org.signal.libsignal.protocol.SignalProtocolAddress
@@ -184,14 +188,30 @@ class Peer {
             val envelope = messages.getJSONObject(index)
             val bytes = Base64.getDecoder().decode(envelope.getString("content"))
             val cipher = SessionCipher(store, device)
+            // Mirrors MessageReceiver: a `call` or `typing` envelope carries whichever libsignal message opened or
+            // continued the session (MSGR-3.19-ANDROID: a typing indicator may be the first envelope to a peer).
             val plaintext =
-                if (envelope.getString("type") == EnvelopeType.PREKEY) {
-                    cipher.decrypt(PreKeySignalMessage(bytes))
-                } else {
-                    cipher.decrypt(SignalMessage(bytes))
+                when (envelope.getString("type")) {
+                    EnvelopeType.PREKEY -> cipher.decrypt(PreKeySignalMessage(bytes))
+                    EnvelopeType.CALL, EnvelopeType.TYPING ->
+                        preKeyMessageOrNull(bytes)?.let(cipher::decrypt) ?: cipher.decrypt(SignalMessage(bytes))
+                    else -> cipher.decrypt(SignalMessage(bytes))
                 }
             ContentCodec.decode(plaintext)
         }
+    }
+
+    /** The PreKeySignalMessage [bytes] parse as, or null when they are a SignalMessage (as MessageReceiver decides). */
+    private fun preKeyMessageOrNull(bytes: ByteArray): PreKeySignalMessage? = try {
+        PreKeySignalMessage(bytes)
+    } catch (_: InvalidMessageException) {
+        null
+    } catch (_: InvalidVersionException) {
+        null
+    } catch (_: LegacyMessageException) {
+        null
+    } catch (_: InvalidKeyException) {
+        null
     }
 
     /**

@@ -57,7 +57,7 @@ class MsgrDb private constructor(
      * The settings table (MSGR-3.8-ANDROID), the only writer of it; same single-writer [dispatcher] as the rest.
      * Most callers want [privacy], the typed view over it.
      */
-    val settings: SettingsDao = SettingsDao(sql)
+    val settings: SettingsDao = SettingsDao(sql).also { conversations.putSetting = it::putNow }
 
     /**
      * The groups and roster tables (MSGR-6.2-ANDROID) as :core's GroupStore: blocking, on [dispatcher] like

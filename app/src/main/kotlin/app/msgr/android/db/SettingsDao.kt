@@ -37,9 +37,19 @@ class SettingsDao internal constructor(
         key: String,
         value: String,
     ) {
-        withContext(MsgrDb.dispatcher) {
-            sql.execSQL("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", arrayOf<Any?>(key, value))
-        }
+        withContext(MsgrDb.dispatcher) { putNow(key, value) }
+    }
+
+    /**
+     * [put] for a caller already on [MsgrDb.dispatcher] inside its own write (MSGR-11.88-ANDROID: ConversationDao
+     * records the Note to Self deletion in the same transaction as the delete), so this class stays the table's only
+     * writer and [values] still re-reads. Blocking; call on [MsgrDb.dispatcher].
+     */
+    internal fun putNow(
+        key: String,
+        value: String,
+    ) {
+        sql.execSQL("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", arrayOf<Any?>(key, value))
         version.update { it + 1 }
     }
 }

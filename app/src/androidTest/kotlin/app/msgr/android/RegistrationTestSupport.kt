@@ -36,7 +36,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Generous bound for anything that crosses a thread (network on Dispatchers.IO, Keystore work): 10 s, or the
- * `asyncTimeoutMs` instrumentation argument. The hosted nightly's 2-core emulator passes 30000 there: five
+ * `asyncTimeoutMs` instrumentation argument (app/build.gradle.kts sets 30000 under GITHUB_ACTIONS): five
  * different tests timed out at 10 s on it in one week (never on the lane's emulator), one per night.
  */
 val ASYNC_TIMEOUT_MS: Long =

@@ -53,6 +53,9 @@ android {
         // MsgrTestRunner (androidTest) grants POST_NOTIFICATIONS before any test starts (MSGR-3.7-ANDROID), so the API 33+
         // permission dialog can never cover a Compose screen under test.
         testInstrumentationRunner = "app.msgr.android.MsgrTestRunner"
+        // The hosted 2-core emulator gets a 30 s shared async bound (ASYNC_TIMEOUT_MS in RegistrationTestSupport);
+        // the lane's emulator keeps the 10 s default. The UI runner forbids passing runner arguments on its argv.
+        if (System.getenv("GITHUB_ACTIONS") == "true") testInstrumentationRunnerArguments["asyncTimeoutMs"] = "30000"
 
         buildConfigField("String", "MSGR_BASE_URL", "\"${msgrBaseUrl.get()}\"")
         buildConfigField("String", "MSGR_PUBLIC_BASE_URL", "\"${msgrPublicBaseUrl.get()}\"")

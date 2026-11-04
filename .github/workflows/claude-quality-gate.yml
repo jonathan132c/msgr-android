@@ -84,7 +84,7 @@ jobs:
           # (2 s grace). On this fresh hosted runner the Gradle daemon and the Kotlin compile daemon are both
           # spawned here and persist, so the suite passed and the step still exited 125. Neither daemon is
           # worth anything on a single-build runner: run in-process.
-          script: python3 scripts/ci/ui-tests.py --mode "$UI_TEST_MODE" --receipt build/ui-selection.json -- ./gradlew connectedDebugAndroidTest --console=plain --no-daemon -Pkotlin.compiler.execution.strategy=in-process -Pandroid.testInstrumentationRunnerArguments.asyncTimeoutMs=30000
+          script: python3 scripts/ci/ui-tests.py --mode "$UI_TEST_MODE" --receipt build/ui-selection.json -- ./gradlew connectedDebugAndroidTest --console=plain --no-daemon -Pkotlin.compiler.execution.strategy=in-process
       - uses: actions/upload-artifact@v4
         if: always()
         with:

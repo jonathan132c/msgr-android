@@ -38,6 +38,8 @@ import java.util.Base64
  * messaging runtime, with Mara's identity key on record. The camera is replaced through the route's scanner slot,
  * which hands payloads to the same callback ML Kit would. Mara's own code shows the match state; the same code one
  * byte off shows the mismatch state and leaves the verified flag exactly as it was, from either starting value.
+ * The route is mounted directly here; how the user reaches it — the contact profile's Verify safety number row since
+ * MSGR-18.1-ANDROID, no longer the conversation header — is driven end to end in ContactProfileRouteTest.
  */
 @RunWith(AndroidJUnit4::class)
 class SafetyNumberScreenTest {

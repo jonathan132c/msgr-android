@@ -279,6 +279,12 @@ class ProfileDao internal constructor(
     suspend fun contactAsync(aci: String): ContactProfile? = withContext(MsgrDb.dispatcher) { contact(aci) }
 
     /**
+     * What is known about [aci], re-read after every write (MSGR-18.1-ANDROID): the contact profile's Profile name and
+     * Username rows follow a profile fetch that lands while the screen is open.
+     */
+    fun contactChanges(aci: String): Flow<ContactProfile?> = version.map { contactAsync(aci) }
+
+    /**
      * Every contacts row, from any thread (MSGR-6.4-ANDROID): the Add members picker's discovered contacts (a recorded
      * e164) and the names and usernames its search matches. The numbers stay in memory for the filter only.
      */

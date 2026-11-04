@@ -54,7 +54,9 @@ import kotlinx.coroutines.withContext
  * [SecureWindow] — no screenshots of a conversation. While [lifecycle] is RESUMED the conversation counts as on
  * screen: what arrives is read at once, and what was unread is marked read (with a read receipt when allowed).
  *
- * Safety numbers (MSGR-2.6-ANDROID): the header's name opens [onOpenSafetyNumber]; while the peer's key changed
+ * Safety numbers (MSGR-2.6-ANDROID): a direct conversation's header avatar and name open the contact profile
+ * ([onOpenContactProfile], MSGR-18.1-ANDROID), where Verify safety number lives; the accept gate's link still opens
+ * [onOpenSafetyNumber]; while the peer's key changed
  * unaccepted the composer is replaced by the accept gate and sending is refused here as well as in the runtime. The
  * header's timer subtitle opens [onOpenTimer] (MSGR-5.2-ANDROID); the subtitle re-reads the conversation row, so a
  * timer picked there shows on return.
@@ -77,6 +79,7 @@ fun ConversationRoute(
     lifecycle: Lifecycle,
     onBack: () -> Unit,
     onOpenSafetyNumber: () -> Unit = {},
+    onOpenContactProfile: () -> Unit = {},
     onOpenTimer: () -> Unit = {},
     onOpenGroupInfo: () -> Unit = {},
     onOpenGroupTimer: () -> Unit = {},
@@ -108,6 +111,7 @@ fun ConversationRoute(
     val scope = rememberCoroutineScope()
     val back = onBack
     val openSafetyNumber = onOpenSafetyNumber
+    val openContactProfile = onOpenContactProfile
     val openTimer = onOpenTimer
     val startCall = onStartCall
     // Bumped after an accept, so the gate re-reads at once rather than on the next message.
@@ -258,6 +262,8 @@ fun ConversationRoute(
             }
 
             override fun onOpenSafetyNumber() = openSafetyNumber()
+
+            override fun onOpenContactProfile() = openContactProfile()
 
             // MSGR-5.6-ANDROID: reactions, edits, pins and message requests, all in the MessageActionsController.
             override fun onMessageMenu(message: MessageRow) = messageActions.open(message, extras)

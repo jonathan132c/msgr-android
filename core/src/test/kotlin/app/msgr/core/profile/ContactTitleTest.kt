@@ -92,6 +92,36 @@ class ContactTitleTest {
         assertEquals("ContactProfile(key=false, name=false)", profile.toString(), "toString must carry flags only")
     }
 
+    /** MSGR-18.1-ANDROID: the contact profile's "Block <first name>" label reads the title's first word. */
+    @Test
+    fun `the first name is the title's first word`() {
+        val cases =
+            listOf(
+                "Mara Lindqvist" to "Mara",
+                "  Ada   Lovelace King " to "Ada",
+                "Jonas\tBerg" to "Jonas",
+                "Mara" to "Mara",
+            )
+
+        cases.forEach { (title, expected) ->
+            val first = ContactTitle.firstName(title)
+            assertEquals(expected, first, "first name of '$title' was '$first'")
+        }
+    }
+
+    @Test
+    fun `a single-word fallback title is its own first name, never blank`() {
+        val username = ContactTitle.firstName(ContactTitle.of(ACI, null, "mara.42", null, NUMBER))
+        val number = ContactTitle.firstName(ContactTitle.of(ACI, null, null, null, NUMBER))
+        val aci = ContactTitle.firstName(ContactTitle.of(ACI, null, null, null, null))
+        val book = ContactTitle.firstName(ContactTitle.of(ACI, null, null, BOOK, NUMBER))
+
+        assertEquals("mara.42", username, "username title: '$username'")
+        assertEquals(NUMBER, number, "number title: '$number'")
+        assertEquals(ACI, aci, "aci title: '$aci'")
+        assertEquals("Ada", book, "address-book title: '$book'")
+    }
+
     private companion object {
         const val ACI = "2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f"
         const val NUMBER = "+15555550100"

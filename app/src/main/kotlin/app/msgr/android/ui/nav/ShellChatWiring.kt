@@ -181,7 +181,10 @@ internal fun NavHostController.openSafetyNumber(id: String) {
     navigate(MsgrRoutes.SAFETY_NUMBER.replace("{${MsgrRoutes.CONVERSATION_ARG}}", Uri.encode(id)))
 }
 
-/** A conversation and its safety-number and Timer screens, registered inside [MsgrShell]'s NavHost. */
+/**
+ * A conversation and its contact profile (MSGR-18.1-ANDROID), safety-number and Timer screens, registered inside
+ * [MsgrShell]'s NavHost.
+ */
 internal fun NavGraphBuilder.conversationDestinations(navController: NavHostController) {
     composable(MsgrRoutes.CONVERSATION) { entry ->
         val id = entry.arguments?.getString(MsgrRoutes.CONVERSATION_ARG).orEmpty()
@@ -189,7 +192,9 @@ internal fun NavGraphBuilder.conversationDestinations(navController: NavHostCont
             conversationId = id,
             lifecycle = entry.lifecycle,
             onBack = { navController.popBackStack() },
+            // The changed-identity banner's link still opens Verify directly; the header opens the contact profile.
             onOpenSafetyNumber = { navController.openSafetyNumber(id) },
+            onOpenContactProfile = { navController.openContactProfile(id) },
             onOpenTimer = {
                 navController.navigate(MsgrRoutes.TIMER.replace("{${MsgrRoutes.CONVERSATION_ARG}}", Uri.encode(id)))
             },
@@ -199,6 +204,7 @@ internal fun NavGraphBuilder.conversationDestinations(navController: NavHostCont
             onStartCall = { peer, video -> CallLaunch.request(CallRequest.Outgoing(peer, video)) },
         )
     }
+    contactProfileDestination(navController)
     // "Back to conversation" pops back to it, like the system Back; its header re-reads the timer.
     composable(MsgrRoutes.TIMER) { entry ->
         TimerRoute(

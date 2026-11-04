@@ -67,7 +67,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * Destinations drawn without the tab bar: a conversation, its safety-number screen and its Timer screen, the group
+ * Destinations drawn without the tab bar: a conversation, its contact profile (MSGR-18.1-ANDROID), its safety-number
+ * screen and its Timer screen, the group
  * screens (MSGR-6.2-ANDROID: New group, Group info and the group's timer), the link-a-device scanner / confirm flow
  * (MSGR-7.2-ANDROID), a call (MSGR-8.2-ANDROID), and Chat folders (MSGR-3.14-ANDROID: the Folders artboard has no tab
  * bar).
@@ -76,6 +77,7 @@ internal val FULL_SCREEN_ROUTES =
     setOf(
         MsgrRoutes.CHAT_FOLDERS,
         MsgrRoutes.CONVERSATION,
+        MsgrRoutes.CONTACT_PROFILE,
         MsgrRoutes.SAFETY_NUMBER,
         MsgrRoutes.TIMER,
         MsgrRoutes.CREATE_GROUP,
@@ -97,7 +99,16 @@ object MsgrRoutes {
     const val CONVERSATION = "chats/{conversationId}"
     const val CONVERSATION_ARG = "conversationId"
 
-    /** "Verify safety number" for a conversation's peer (MSGR-2.6-ANDROID), opened from the conversation header. */
+    /**
+     * The contact profile of a direct conversation's peer (MSGR-18.1-ANDROID), opened from the conversation header's
+     * avatar and name block.
+     */
+    const val CONTACT_PROFILE = "chats/{conversationId}/contact"
+
+    /**
+     * "Verify safety number" for a conversation's peer (MSGR-2.6-ANDROID), opened from the contact profile's row
+     * (MSGR-18.1-ANDROID) and from the changed-identity banner's link.
+     */
     const val SAFETY_NUMBER = "chats/{conversationId}/safety-number"
 
     /** "Disappearing messages" for a conversation (MSGR-5.2-ANDROID), opened from the header's timer subtitle. */

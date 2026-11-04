@@ -1,7 +1,9 @@
 package app.msgr.android
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -19,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -29,6 +32,7 @@ import org.junit.runner.RunWith
 import org.signal.libsignal.protocol.IdentityKeyPair
 import org.signal.libsignal.protocol.SignalProtocolAddress
 import org.signal.libsignal.protocol.state.IdentityKeyStore.Direction
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -82,6 +86,9 @@ class ConversationAcceptGateTest {
 
     private fun keyOnRecord(): ByteArray = withStore { checkNotNull(it.getIdentity(maraAddress)).serialize() }
 
+    /** Where the route navigated (MSGR-18.1-ANDROID): "safety" for Verify safety number, "profile" for the profile. */
+    private val opened = CopyOnWriteArrayList<String>()
+
     private fun show() {
         compose.setContent {
             MsgrTheme {
@@ -89,10 +96,31 @@ class ConversationAcceptGateTest {
                     conversationId = "mara",
                     lifecycle = ProcessLifecycleOwner.get().lifecycle,
                     onBack = {},
+                    onOpenSafetyNumber = { opened += "safety" },
+                    onOpenContactProfile = { opened += "profile" },
                 )
             }
         }
         compose.awaitNode(hasTestTag(ConversationTags.ACCEPT_SAFETY_NUMBER))
+    }
+
+    /**
+     * MSGR-18.1-ANDROID: the changed-identity banner stays in the conversation, unchanged — its View still opens Verify
+     * safety number directly — while the header, which used to open Verify, now opens the contact profile.
+     */
+    @Test
+    fun theBannersViewStillOpensVerifyWhileTheHeaderOpensTheContactProfile() {
+        show()
+
+        compose.onNode(hasText("View") and hasClickAction()).performClick()
+        compose.waitForIdle()
+        assertEquals("after the banner's View", listOf("safety"), opened.toList())
+
+        compose.onNodeWithTag(ConversationTags.OPEN_PROFILE).tapHeaderAvatar()
+        compose.waitForIdle()
+        assertEquals("after the header", listOf("safety", "profile"), opened.toList())
+        assertTrue("opening Verify or the profile accepted Mara's changed key", isFlagged())
+        compose.onNodeWithTag(ConversationTags.SAFETY_NUMBER_GATE).assertExists()
     }
 
     /** Taps Accept and waits for the runtime's own signal that the accept call returned: the conversation re-read. */

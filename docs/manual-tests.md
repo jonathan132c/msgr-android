@@ -983,3 +983,26 @@ Actions (A, one device):
 
 Actions (B, linked sibling): send `sibling check` to Note to Self on device 1. Expected: device 2's own Note to Self
 shows `sibling check`. No new chat titled with the account's own name or aci appears.
+
+## MSGR-18.1-ANDROID — contact profile with TalkBack, and against the design of record (PENDING)
+
+Protects: the contact profile's rows and buttons read as one labelled control each under TalkBack, and the screen
+matches the Contact info artboard (https://claude.ai/artifact/JFYEPyG36XYffcSr2oavRU). ContactProfileScreenTest and
+ContactProfileRouteTest prove the content, order, 48dp floor, labels and every row's flow on the emulator, but not
+how TalkBack speaks them or how close the drawn values are to the artboard: the artboard was not opened while this
+was built (it needs a signed-in browser), so the layout follows the ticket text and its values live in
+MsgrDimens' "Contact profile" block for adjustment. Not yet run.
+
+Preconditions: a debug build on a real phone, registered, with a direct conversation whose peer shared a profile
+name and has a username.
+
+Actions:
+
+1. Open the conversation and tap the avatar or the name in the header. Expected: the contact profile, not Verify
+   safety number.
+2. Turn on TalkBack and swipe through the screen. Expected, in order: "Back to conversation", the name (a heading)
+   and "Verified" when verified, "Message <first name>", "Voice call <first name>", "Video call <first name>",
+   "Profile name …", "Username …", "Disappearing messages …", "Verify safety number …", "Mute notifications …"
+   (a switch, on or off), "Block <first name>". No row is read in pieces.
+3. Compare the screen with the Contact info artboard. Expected: same structure, copy and states; note any spacing or
+   size that differs for a follow-up to the MsgrDimens tokens.

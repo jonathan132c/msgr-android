@@ -34,8 +34,13 @@ import org.junit.runners.model.Statement
 import org.signal.libsignal.protocol.IdentityKeyPair
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** Generous bound for anything that crosses a thread (network on Dispatchers.IO, Keystore work). */
-const val ASYNC_TIMEOUT_MS = 10_000L
+/**
+ * Generous bound for anything that crosses a thread (network on Dispatchers.IO, Keystore work): 10 s, or the
+ * `asyncTimeoutMs` instrumentation argument. The hosted nightly's 2-core emulator passes 30000 there: five
+ * different tests timed out at 10 s on it in one week (never on the lane's emulator), one per night.
+ */
+val ASYNC_TIMEOUT_MS: Long =
+    InstrumentationRegistry.getArguments().getString("asyncTimeoutMs")?.toLongOrNull() ?: 10_000L
 
 /** A number PhoneNumberUtils accepts as valid in any default region (leading "+"). */
 const val TEST_NUMBER = "+16502530000"

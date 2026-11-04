@@ -12,7 +12,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.ui.onboarding.OnboardingTags
 import app.msgr.core.registration.DeviceCredentials
@@ -21,17 +20,10 @@ import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
-import org.junit.AssumptionViolatedException
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
-import org.junit.rules.TestRule
-import org.junit.runner.Description
 import org.junit.runner.RunWith
-import org.junit.runners.model.Statement
-import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 /**
  * MSGR-3.17-ANDROID AC5 across a REAL `am force-stop`: instrumentation shares the app's process, so it cannot kill the
@@ -47,7 +39,8 @@ import java.util.concurrent.TimeUnit
  *    read from disk by this process, not from the killed one's in-memory SharedPreferences — still holds the flag.
  *
  * Each half runs only when the instrumentation argument `msgr.forceStop` names it, so the gate's ordinary instrumented
- * phase (which cannot force-stop between tests) reports both as skipped instead of running half a proof.
+ * phase (which cannot force-stop between tests) reports both as skipped instead of running half a proof. The phase,
+ * cleanup and relay rules are shared with NoteToSelfForceStopTest (ForceStopSupport.kt).
  */
 @RunWith(AndroidJUnit4::class)
 class OnboardingForceStopTest {
@@ -59,7 +52,7 @@ class OnboardingForceStopTest {
     val rules: RuleChain =
         RuleChain
             .outerRule(ForceStopPhaseRule())
-            .around(CleanupAfterVerifyRule())
+            .around(CleanupAfterVerifyRule(pidFile()))
             .around(PhaseRelayRule(stage = relay, verify = quietRelay))
             .around(AppLockRule())
             .around(compose)
@@ -107,14 +100,8 @@ class OnboardingForceStopTest {
             compose.onNodeWithTag(OnboardingTags.SKIP).performScrollTo().performClick()
             await("main screen after onboarding", chats)
             assertTrue("onboarding not recorded complete before the force-stop", credentialStore().onboardingComplete())
-            // The ready signal: the host reads this pid, checks `pidof` lists it, and force-stops the app while
-            // MainActivity is still showing Chats. Written whole, then renamed, so a half-written pid is never read.
-            val partial = File(pidFile().parentFile, "${pidFile().name}.partial")
-            partial.writeText(Process.myPid().toString())
-            check(partial.renameTo(pidFile())) { "could not publish ${pidFile()}" }
-            // Reaching the end of this wait means the kill never came: fail loudly rather than pass half a proof.
-            val killed = CountDownLatch(1).await(FORCE_STOP_WAIT_S, TimeUnit.SECONDS)
-            throw AssertionError("not force-stopped within $FORCE_STOP_WAIT_S s of publishing the pid (latch $killed)")
+            // The host reads this pid, checks `pidof` lists it, and force-stops the app while Chats is still showing.
+            publishPidAndAwaitForceStop(pidFile())
         }
     }
 
@@ -137,60 +124,7 @@ class OnboardingForceStopTest {
         assertTrue("onboarding flag lost across the force-stop", credentialStore().onboardingComplete())
     }
 
-    /** Runs a test only when `-e msgr.forceStop <its name>` was passed; otherwise it is an assumption skip. */
-    private class ForceStopPhaseRule : TestRule {
-        override fun apply(
-            base: Statement,
-            description: Description,
-        ): Statement = object : Statement() {
-            override fun evaluate() {
-                val phase = InstrumentationRegistry.getArguments().getString(PHASE_ARGUMENT)
-                if (phase != description.methodName) {
-                    val name = description.methodName
-                    throw AssumptionViolatedException("$PHASE_ARGUMENT=$phase; $name runs only from force_stop_relaunch.py")
-                }
-                base.evaluate()
-            }
-        }
-    }
-
-    /** Stage keeps its state for the next process; verify leaves nothing behind, pass or fail. */
-    private class CleanupAfterVerifyRule : TestRule {
-        override fun apply(
-            base: Statement,
-            description: Description,
-        ): Statement = object : Statement() {
-            override fun evaluate() {
-                try {
-                    base.evaluate()
-                } finally {
-                    if (description.methodName == "verify") {
-                        credentialStore().clear()
-                        runBlocking { withContext(MsgrDb.dispatcher) { MsgrDb.deleteForTest(targetContext()) } }
-                        pidFile().delete()
-                    }
-                }
-            }
-        }
-    }
-
-    /** The stubbed username API while staging; during verify a TLS server answering 404 (no real host reached). */
-    private class PhaseRelayRule(
-        private val stage: TestRule,
-        private val verify: TestRule,
-    ) : TestRule {
-        override fun apply(
-            base: Statement,
-            description: Description,
-        ): Statement = (if (description.methodName == "stage") stage else verify).apply(base, description)
-    }
-
     private companion object {
-        const val PHASE_ARGUMENT = "msgr.forceStop"
-
-        /** How long `stage` holds Chats open for the host's force-stop; the driver kills it within seconds. */
-        const val FORCE_STOP_WAIT_S = 90L
-
-        fun pidFile(): File = File(targetContext().noBackupFilesDir, "msgr-3-17-force-stop.pid")
+        fun pidFile() = forceStopPidFile("msgr-3-17-force-stop.pid")
     }
 }

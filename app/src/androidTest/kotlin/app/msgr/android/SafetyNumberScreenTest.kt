@@ -19,6 +19,7 @@ import app.msgr.android.ui.safety.SafetyNumberScreen
 import app.msgr.android.ui.safety.SafetyNumberTags
 import app.msgr.android.ui.safety.SafetyNumberUiState
 import app.msgr.android.ui.theme.MsgrTheme
+import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.safety.SafetyNumbers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
@@ -185,12 +186,14 @@ class SafetyNumberScreenTest {
     @Test
     fun theSwitchMarksTheKeyVerifiedAndTheChatListDerivesTheBadge() {
         show()
-        assertFalse("Mara starts verified", storedConversations().single().verified)
+        // MSGR-3.20-ANDROID: the runtime also seeds the account's Note to Self row, which is never verified.
+        val mara = { storedConversations().single { it.kind != ConversationKind.Self } }
+        assertFalse("Mara starts verified", mara().verified)
 
         compose.onNodeWithTag(SafetyNumberTags.VERIFIED_SWITCH).performClick()
 
         compose.waitUntil(ASYNC_TIMEOUT_MS) { isVerified() }
-        compose.waitUntil(ASYNC_TIMEOUT_MS) { storedConversations().single().verified }
+        compose.waitUntil(ASYNC_TIMEOUT_MS) { mara().verified }
     }
 
     @Test

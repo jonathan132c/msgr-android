@@ -268,7 +268,14 @@ class ChatListScreenTest {
         // empty: otherwise its first open races the launch's background store work inside the UI wait, and on a
         // loaded CI emulator the empty state missed its 10 s window although the database was empty all along.
         assertTrue("the fresh msgr.db is not empty", storedConversations().isEmpty())
-        launch { compose.awaitNode(hasText("No chats yet")) }
+        launch {
+            // MSGR-3.20-ANDROID: a registered account's chat list seeds its pinned Note to Self; once the user deletes
+            // it, nothing is left and the empty state shows.
+            compose.awaitNode(hasText("Note to Self"))
+            val note = storedConversations().single { it.kind == ConversationKind.Self }
+            runBlocking { conversationDao().delete(note.id) }
+            compose.awaitNode(hasText("No chats yet"))
+        }
     }
 
     @Test
@@ -297,18 +304,20 @@ class ChatListScreenTest {
 
     @Test
     fun aDebugBuildOpensADirectConversationFromAnAci() {
+        // Another account's aci: the own one (SERVED_ACI) opens Note to Self since MSGR-3.20-ANDROID.
+        val peer = "00000000-0000-4000-8000-0000000000e1"
         launch {
             compose.onNode(hasContentDescription("New message")).performClick()
             compose.awaitNode(hasTestTag(ChatListTags.NEW_MESSAGE_FIELD))
-            compose.onNode(hasTestTag(ChatListTags.NEW_MESSAGE_FIELD)).performTextInput(SERVED_ACI)
+            compose.onNode(hasTestTag(ChatListTags.NEW_MESSAGE_FIELD)).performTextInput(peer)
             compose.onNode(hasText("Start chat") and hasClickAction()).performClick()
-            compose.waitUntil(ASYNC_TIMEOUT_MS) { storedConversations().any { it.peerAci == SERVED_ACI } }
+            compose.waitUntil(ASYNC_TIMEOUT_MS) { storedConversations().any { it.peerAci == peer } }
             // The conversation screen is a stub, so the proof is the stored direct row, the sheet closing and the
             // conversation destination composing (a navigate() made off the main thread never gets there).
             compose.awaitNoNode(hasTestTag(ChatListTags.NEW_MESSAGE_FIELD))
             compose.awaitNode(hasTestTag(ChatListTags.CONVERSATION))
             compose.waitForIdle()
-            val row = storedConversations().single { it.peerAci == SERVED_ACI }
+            val row = storedConversations().single { it.peerAci == peer }
             assertTrue("created row is not direct: ${row.kind}", row.kind == ConversationKind.Direct)
         }
     }

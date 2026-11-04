@@ -309,13 +309,14 @@ androidComponents {
     }
 }
 
-// MSGR-3.17-ANDROID AC5: onboarding completed, then a real `am force-stop`, then a relaunch in a new process. An
-// instrumented test cannot kill its own process, so scripts/device/force_stop_relaunch.py drives OnboardingForceStopTest's
-// `stage` and `verify` halves from the host over adb and force-stops the app between them. It finalizes the gate's
+// MSGR-3.17-ANDROID AC5 (onboarding completed) and MSGR-3.20-ANDROID AC1 (a text sent to Note to Self), each across a
+// real `am force-stop` and a relaunch in a new process. An instrumented test cannot kill its own process, so
+// scripts/device/force_stop_relaunch.py drives OnboardingForceStopTest's and then NoteToSelfForceStopTest's `stage`
+// and `verify` halves from the host over adb and force-stops the app between them. It finalizes the gate's
 // `instrumented` phase (mediumPhoneApi35DebugAndroidTest), so every gate run records it: the managed device is torn
 // down by then and the script boots its own read-only AVD (-PmsgrForceStopTarget, default `--avd
-// Medium_Phone_API_35`; `--serial <id>` for a running device), prints both instrumentation outputs ("Process
-// crashed." for stage, "OK (1 test)" for verify) and exits non-zero unless both hold. CI's connectedDebugAndroidTest
+// Medium_Phone_API_35`; `--serial <id>` for a running device), prints every half's instrumentation output ("Process
+// crashed." for stage, "OK (1 test)" for verify) and exits non-zero unless all hold. CI's connectedDebugAndroidTest
 // is not wired. No declared outputs, so it is never skipped as up to date. Receipt: build/force-stop-relaunch.json.
 val forceStopTarget: List<String> =
     providers.gradleProperty("msgrForceStopTarget").getOrElse("--avd Medium_Phone_API_35").trim().split(Regex("\\s+"))
@@ -323,7 +324,7 @@ val androidSdkDir = androidComponents.sdkComponents.sdkDirectory
 val forceStopRelaunch =
     tasks.register<Exec>("forceStopRelaunch") {
         group = "verification"
-        description = "MSGR-3.17-ANDROID AC5: onboard, am force-stop, relaunch in a new process (host-driven)."
+        description = "MSGR-3.17 AC5 + MSGR-3.20 AC1: stage, am force-stop, verify in a new process (host-driven)."
         dependsOn("assembleDebug", "assembleDebugAndroidTest")
         workingDir = rootDir
         commandLine(

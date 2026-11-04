@@ -151,12 +151,47 @@ class ConversationDao internal constructor(
         }
     }
 
-    /** The direct conversation with [peerAci], or null; never creates one. Call on [MsgrDb.dispatcher]. */
+    /**
+     * The direct conversation with [peerAci], or null; never creates one. For this account's own aci that is the Note
+     * to Self row ([selfConversationNow], MSGR-3.20-ANDROID), so a sentSync naming the own aci, or opening the own
+     * account from New message, lands in it rather than in a second, direct row. Call on [MsgrDb.dispatcher].
+     */
     internal fun findDirectNow(peerAci: String): ConversationRow? = sql
         .query(
-            "$SELECT_CONVERSATIONS WHERE kind = ? AND peer_aci = ? LIMIT 1",
-            arrayOf<Any?>(ConversationKind.Direct.sql, peerAci),
+            "$SELECT_CONVERSATIONS WHERE kind IN (?, ?) AND peer_aci = ? ORDER BY kind = ? DESC LIMIT 1",
+            arrayOf<Any?>(ConversationKind.Direct.sql, ConversationKind.Self.sql, peerAci, ConversationKind.Self.sql),
         ).use { if (it.moveToFirst()) it.toRow() else null }
+
+    /**
+     * The Note to Self conversation of [selfAci] (MSGR-3.20-ANDROID). msgr.db belongs to one account, so any kind-self
+     * row is it (a restored one with no peer gets [selfAci] as its peer, so sends reach the own aci); with none, one is
+     * created: kind 'self', peer = the own aci, pinned, never a request, no stored title (:core's ChatListFormat titles
+     * every kind-self row "Note to Self"), no last_message_at until its first message (so it sorts below pinned chats
+     * with messages), default_timer_s as its timer. A second call returns the first. Messaging seeds it whenever its
+     * runtime is built — before, nothing ever created the row, so a registered account had no Note to Self in its chat
+     * list. Call on [MsgrDb.dispatcher].
+     */
+    internal fun selfConversationNow(selfAci: String): ConversationRow {
+        val existing =
+            sql
+                .query(
+                    "$SELECT_CONVERSATIONS WHERE kind = ? ORDER BY peer_aci = ? DESC, rowid LIMIT 1",
+                    arrayOf<Any?>(ConversationKind.Self.sql, selfAci),
+                ).use { if (it.moveToFirst()) it.toRow() else null }
+        if (existing != null && existing.peerAci == selfAci) return existing
+        val id = existing?.id ?: UUID.randomUUID().toString()
+        if (existing != null) {
+            sql.execSQL("UPDATE conversations SET peer_aci = ? WHERE id = ?", arrayOf<Any?>(selfAci, id))
+        } else {
+            sql.execSQL(
+                """INSERT INTO conversations (id, kind, peer_aci, title, pinned, request, expire_timer_seconds)
+                    VALUES (?, ?, ?, NULL, 1, 0, ?)""",
+                arrayOf<Any?>(id, ConversationKind.Self.sql, selfAci, defaultTimerNow()),
+            )
+        }
+        changed()
+        return checkNotNull(conversationNow(id)) { "self conversation vanished after write" }
+    }
 
     /**
      * The direct conversation with [peerAci], created at [now] when there is none — as a message request when
@@ -401,8 +436,14 @@ class ConversationDao internal constructor(
         return if (safe != null) row.copy(title = safe) else row
     }
 
-    /** True when there is no conversation at all: the only store a restore writes into. */
-    internal fun isEmptyNow(): Boolean = sql.query("SELECT 1 FROM conversations LIMIT 1").use { !it.moveToFirst() }
+    /**
+     * True when there is no conversation at all: the only store a restore writes into. The Note to Self row
+     * [selfConversationNow] seeds, still without a message, does not count (MSGR-3.20-ANDROID), so a runtime built
+     * before the restore offer never refuses the restore.
+     */
+    internal fun isEmptyNow(): Boolean = sql
+        .query("SELECT 1 FROM conversations WHERE NOT ($UNTOUCHED_SELF) LIMIT 1")
+        .use { !it.moveToFirst() }
 
     /**
      * Inserts every restored conversation of [rows] exactly as given (MSGR-9.2-ANDROID: archived id, kind, peer,
@@ -413,6 +454,10 @@ class ConversationDao internal constructor(
      */
     internal fun importNow(rows: List<ConversationRow>) {
         rows.map(::withLocalTitle).forEach { row ->
+            if (row.kind == ConversationKind.Self) {
+                // MSGR-3.20-ANDROID: the archive's Note to Self replaces the empty one seeded here, so there is one.
+                sql.execSQL("DELETE FROM conversations WHERE $UNTOUCHED_SELF AND id <> ?", arrayOf<Any?>(row.id))
+            }
             if (conversationNow(row.id) != null) {
                 val values = android.content.ContentValues().apply {
                     put("kind", row.kind.sql)
@@ -542,6 +587,9 @@ class ConversationDao internal constructor(
                 while (cursor.moveToNext()) add(cursor.toRow())
             }
         }
+
+        /** A Note to Self row that has never held a message: what [selfConversationNow] seeds (MSGR-3.20-ANDROID). */
+        const val UNTOUCHED_SELF = "kind = 'self' AND last_message_at IS NULL AND preview_kind IS NULL"
 
         /** Ids bound per [conversationsNow] query: well under SQLite's 999 bound-variable floor on older platforms. */
         const val MAX_IDS_PER_QUERY = 500

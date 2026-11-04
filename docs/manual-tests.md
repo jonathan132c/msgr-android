@@ -956,3 +956,30 @@ Readback before merge, from the default branch at 2026-10-28:
   scheduled workflows still reach it through `workflow_call`; runs 40662032990 and 40649904284 executed its jobs
   on 2026-10-28.
 - See `docs/evidence/msgr-17-3-android-nightly-config.json`.
+
+## MSGR-3.20-ANDROID — Note to Self across a real process restart, and a linked sibling (PENDING)
+
+Protects: a registered account's pinned Note to Self opens from the chat list, a text sent there shows "Sent", and
+both survive a real process kill. A linked sibling files the synced copy under its own Note to Self, not in a second
+chat. NoteToSelfFlowTest relaunches the activity over a reopened msgr.db inside one instrumentation process. Part A's
+real kill is now automated against a local relay: NoteToSelfForceStopTest's `stage`/`verify` halves, driven by
+scripts/device/force_stop_relaunch.py (`:app:forceStopRelaunch`, or `make force-stop-relaunch`; `--only
+MSGR-3.20-ANDROID` for this proof alone) with `am force-stop` between two `am instrument` processes — see
+docs/evidence/msgr-3-20-android.md. Part A below remains the same observation against a real relay; part B is still
+pending.
+
+Preconditions: a debug build registered against a reachable relay. For part B, a second device linked to the same
+account (MSGR-7.2).
+
+Actions (A, one device):
+
+1. Open Chats. Expected: a pinned row titled exactly "Note to Self".
+2. Open it, type `note to self check`, tap Send. Expected: the bubble's meta line reads `HH:mm · Sent` within a few
+   seconds. It must never read "Not sent · tap to retry".
+3. `adb shell am force-stop app.msgr.android`, check that `adb shell pidof app.msgr.android` prints nothing, then
+   relaunch.
+4. Expected: Chats shows one "Note to Self" row whose preview is `note to self check`. Opening it shows the same
+   bubble, still `· Sent`.
+
+Actions (B, linked sibling): send `sibling check` to Note to Self on device 1. Expected: device 2's own Note to Self
+shows `sibling check`. No new chat titled with the account's own name or aci appears.

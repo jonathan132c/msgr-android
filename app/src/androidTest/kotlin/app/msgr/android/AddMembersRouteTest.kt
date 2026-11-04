@@ -120,8 +120,7 @@ class AddMembersRouteTest {
      * the background on its own schedule (it landed mid-search on the hosted emulator) and no Add-members claim is
      * about.
      */
-    private fun requests(): List<String> =
-        server.recorded.filterNot { it.path == "/v1/websocket" }.map { "${it.method} ${it.path}" }
+    private fun requests(): List<String> = server.recorded.filterNot { it.path == "/v1/websocket" }.map { "${it.method} ${it.path}" }
 
     private fun patches(): List<RecordedRequest> = server.recorded.filter {
         it.method == "PATCH" && it.path == "/v1/groups/${group.id}"

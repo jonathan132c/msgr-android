@@ -7,22 +7,27 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.db.MsgrDb
+import app.msgr.android.messaging.Messaging
 import app.msgr.android.ui.conversation.ConversationTags
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.MessageStatus
+import app.msgr.core.settings.SettingKeys
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -131,6 +136,39 @@ class NoteToSelfFlowTest {
     }
 
     /**
+     * MSGR-11.88-ANDROID: deleting Note to Self from the chat list's long-press menu sticks across a relaunch. Before
+     * the fix every runtime build re-seeded the row, so it came back on the next launch (the pre-fix red). Absence is
+     * asserted only after the relaunch's runtime — and so its seed — has finished building ([Messaging.get] returns
+     * once the build is done), never as a node merely missing at some arbitrary moment.
+     */
+    @Test
+    fun aNoteToSelfDeletedFromTheChatListStaysDeletedAfterARelaunch() {
+        val deleteLabel = targetContext().getString(R.string.chat_list_delete)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.awaitNode(heading("Chats"))
+            compose.awaitNode(noteToSelf)
+            val row = checkNotNull(selfRow()) { "no kind-self row in msgr.db: ${storedConversations()}" }
+            compose.onNode(chatRow(row.id)).performTouchInput { longClick() }
+            compose.awaitNode(hasText(deleteLabel) and hasClickAction())
+            compose.onNode(hasText(deleteLabel) and hasClickAction()).performClick()
+            compose.waitUntil(ASYNC_TIMEOUT_MS) { selfRow() == null }
+            compose.awaitNoNode(noteToSelf)
+        }
+
+        closeMsgrDb()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.awaitNode(heading("Chats"))
+            // The completion signal: the runtime for the reopened msgr.db is built (seed included) when this returns.
+            val runtime = runBlocking { Messaging.get(targetContext()) }
+            assertNotNull("no messaging runtime, so the seed never ran", runtime)
+            val selfRows = storedConversations().filter { it.kind == ConversationKind.Self }
+            assertEquals("kind-self rows after the relaunch: $selfRows", 0, selfRows.size)
+            compose.waitForIdle()
+            compose.onNode(noteToSelf).assertDoesNotExist()
+        }
+    }
+
+    /**
      * The DAO rules behind the row: one per account however often it is seeded; a peerless kind-self row (as a restore
      * may leave) is adopted rather than duplicated; the own aci's direct lookup is Note to Self; and an empty seeded row
      * never makes msgr.db look non-empty to a restore.
@@ -158,6 +196,74 @@ class NoteToSelfFlowTest {
         assertEquals("adopted row", "restored-note", adopted.id)
         assertEquals("adopted row's peer", SERVED_ACI, adopted.peerAci)
         assertEquals("kind-self rows", 1, storedConversations().count { it.kind == ConversationKind.Self })
+    }
+
+    /**
+     * MSGR-11.88-ANDROID, the marker behind a deletion that sticks: deleting Note to Self records its aci (another
+     * chat's deletion records nothing); the runtime's seed then creates nothing; an explicit selfConversationNow
+     * recreates the row and clears the marker, after which the seed returns that row again.
+     */
+    @Test
+    fun deletingNoteToSelfStopsTheSeedUntilItIsExplicitlyRecreated() = runBlocking {
+        seedConversations(ConversationRow(id = "mara", peerAci = ConversationFixture.MARA_ACI, title = "Mara"))
+        val dao = conversationDao()
+        val first = withContext(MsgrDb.dispatcher) { checkNotNull(dao.seedSelfConversationNow(SERVED_ACI)) }
+        dao.delete("mara")
+        assertEquals("marker after deleting another chat", null, storedSetting(SettingKeys.NOTE_TO_SELF_DELETED))
+        dao.delete(first.id)
+        val marker = storedSetting(SettingKeys.NOTE_TO_SELF_DELETED)
+        assertEquals("marker after deleting Note to Self", SERVED_ACI, marker)
+
+        val seeded = withContext(MsgrDb.dispatcher) { dao.seedSelfConversationNow(SERVED_ACI) }
+        assertEquals("the seed after a deletion", null, seeded)
+        assertEquals("kind-self rows after the seed", null, selfRow())
+
+        val recreated = withContext(MsgrDb.dispatcher) { dao.selfConversationNow(SERVED_ACI) }
+        assertEquals("recreated row's kind", ConversationKind.Self, recreated.kind)
+        assertEquals("marker after an explicit recreate", "", storedSetting(SettingKeys.NOTE_TO_SELF_DELETED))
+        val reseeded = withContext(MsgrDb.dispatcher) { dao.seedSelfConversationNow(SERVED_ACI) }
+        assertEquals("the seed after the recreate", recreated.id, reseeded?.id)
+    }
+
+    /** MSGR-11.88-ANDROID: a peerless kind-self row (as a restore may leave) is still adopted while the marker is set. */
+    @Test
+    fun theSeedStillAdoptsAPeerlessRowAfterADeletion() = runBlocking {
+        val dao = conversationDao()
+        val first = withContext(MsgrDb.dispatcher) { checkNotNull(dao.seedSelfConversationNow(SERVED_ACI)) }
+        dao.delete(first.id)
+        seedConversations(ConversationRow(id = "restored-note", kind = ConversationKind.Self, pinned = true))
+        val adopted = withContext(MsgrDb.dispatcher) { dao.seedSelfConversationNow(SERVED_ACI) }
+        assertEquals("adopted row", "restored-note", adopted?.id)
+        assertEquals("adopted row's peer", SERVED_ACI, adopted?.peerAci)
+    }
+
+    /**
+     * MSGR-11.88-ANDROID: after a deletion, a message filed under the own aci — a sibling's sentSync, or opening the own
+     * account from New message, both through MessageDao.directConversation — recreates Note to Self, never a direct row
+     * whose peer is the own aci.
+     */
+    @Test
+    fun theOwnAcisConversationAfterADeletionIsARecreatedNoteToSelf() = runBlocking {
+        val dao = conversationDao()
+        val messages = MsgrDb.get(targetContext()).messages
+        val first = withContext(MsgrDb.dispatcher) { checkNotNull(dao.seedSelfConversationNow(SERVED_ACI)) }
+        dao.delete(first.id)
+        val landed = withContext(MsgrDb.dispatcher) {
+            messages.directConversation(SERVED_ACI, System.currentTimeMillis(), request = false)
+        }
+        assertEquals("the own aci's conversation kind", ConversationKind.Self, landed.kind)
+        assertFalse("Note to Self is never a request: $landed", landed.request)
+        assertEquals("marker once recreated", "", storedSetting(SettingKeys.NOTE_TO_SELF_DELETED))
+        val ownRows = storedConversations().filter { it.peerAci == SERVED_ACI }
+        val ownKinds = ownRows.map { it.kind }
+        assertEquals("rows with the own aci as peer: $ownRows", listOf(ConversationKind.Self), ownKinds)
+        val opened = dao.createOrOpenDirect(SERVED_ACI)
+        assertEquals("New message on the own aci opens the same row", landed.id, opened)
+    }
+
+    /** msgr.db's settings row [key] through SettingsDao's own Flow, or null while there is none. */
+    private fun storedSetting(key: String): String? = runBlocking {
+        MsgrDb.get(targetContext()).settings.values.first()[key]
     }
 
     private companion object {

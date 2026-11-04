@@ -80,6 +80,13 @@ object SettingKeys {
      * preview is ever offered or fetched; on still fetches nothing until the user taps Generate for that draft.
      */
     const val LINK_PREVIEWS = "link_previews"
+
+    /**
+     * The aci whose Note to Self the user deleted from the chat list (MSGR-11.88-ANDROID); "" or absent while none is.
+     * Not a privacy setting and never shown: while set, the runtime's seed recreates nothing, so a deletion sticks
+     * across launches; an explicit open of the own account, or a sentSync naming it, recreates the row and clears it.
+     */
+    const val NOTE_TO_SELF_DELETED = "note_to_self_deleted"
 }
 
 /** Who sees this account's phone number in what the app shares; stored as the lowercase name. */

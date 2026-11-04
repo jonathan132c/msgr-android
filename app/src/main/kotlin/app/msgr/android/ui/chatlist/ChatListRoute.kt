@@ -59,7 +59,8 @@ fun ChatListRoute(
     val formatter = remember(clock) { ChatTimeFormatter(clock = clock) }
     val scope = rememberCoroutineScope()
     // MSGR-3.20-ANDROID: building the messaging runtime seeds the pinned Note to Self row, so the Chats tab asks for it
-    // rather than wait for a foreground trigger; no credential or a failure (logged) seeds nothing.
+    // rather than wait for a foreground trigger; no credential or a failure (logged) seeds nothing, and neither does
+    // a Note to Self the user deleted (MSGR-11.88-ANDROID).
     LaunchedEffect(context) { Messaging.guarded("note_to_self_seed_failed") { Messaging.get(context) } }
 
     val folderNames = folders.orEmpty()

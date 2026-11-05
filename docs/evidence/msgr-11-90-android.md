@@ -30,7 +30,7 @@ Files: `app/.../ui/contact/ContactProfileRoute.kt`, `ContactProfileScreen.kt`, `
 | --- | --- | --- |
 | `ContactProfileScreenTest.aDisabledVoiceButtonsFillIsDimmedAndTheEnabledOneHasTheFullSurfaceFill` | instrumented | nit 4: the Voice button's pixels cut from a root capture — enabled mostly `MsgrColors.surface`; disabled mostly surface at `DISABLED_CONTENT_ALPHA` over the background, almost none full surface |
 | `ContactProfileScreenTest.withNoPhotoTheInitialsAreDrawnButAreNotAnAccessibilityNode` | instrumented | nit 2: no node with the initials text in the unmerged tree (under the avatar or anywhere); accent pixels still drawn on the tile (root capture); the title is still the heading |
-| `ContactProfileRouteStatesTest.aHeldOpenIsASpinnerAFailedOneOffersTryAgainAndTryAgainLoadsTheProfile` | instrumented | nit 3: latch-held open → LOADING, no ROOT/TITLE/BLOCK/"Block"; open → null → error text, no profile, `Try again` measured ≥44dp; tap → real msgr.db open → title "Mara Okafor"; two opens |
+| `ContactProfileRouteStatesTest.aHeldOpenIsASpinnerAFailedOneOffersTryAgainAndTryAgainLoadsTheProfile` | instrumented | nit 3: latch-held open → LOADING, no ROOT/TITLE/BLOCK/"Block"; open → null → error text, no profile, `Try again` measured ≥ `MsgrDimens.contactProfileRowMinHeight` (48dp; 44dp before review round 1); tap → real msgr.db open → title "Mara Okafor"; two opens |
 | `ContactProfileRouteStatesTest.aConversationMsgrDbDoesNotHaveStillRendersTheProfileNotTheLoadingState` | instrumented | nit 3's boundary: a settled not-found row renders the screen (ROOT), no loading/error |
 | `ContactProfileRouteStatesTest.voiceAndVideoStayDisabledWhileTheSafetyNumberCheckRunsAndEnableOnceItSettlesUnchanged` | instrumented | nit 1: with the check entered and held by a latch, Voice/Video disabled, Message enabled; settled `false` → both enabled (AC2: the settled case is unchanged) |
 | `ContactProfileRouteStatesTest.voiceAndVideoStayDisabledWhenTheSafetyNumberCheckFails` | instrumented | nit 1: a throwing check (guarded → null) leaves Voice/Video disabled |
@@ -91,3 +91,45 @@ ContactProfileNicknameTest (1), NicknameSheetTest (4), ConversationAcceptGateTes
 
 :core is untouched (no `core/` path in the diff), so `:core:test` and CallHistoryTest are unaffected. The full gate,
 `./gradlew build check`, is the lane's Gate step and was not run here.
+
+## Review round 1
+
+The four review nits, all addressed:
+
+| Review nit | Change |
+| --- | --- |
+| Calls stay enabled on the old "no change" answer while a row write re-asks the check (`produceState` keeps its value across key changes) | `rememberSafetyNumberChanged` sets `value = null` at the start of every producer run. New test `voiceAndVideoDisableAgainWhileARowWriteReAsksTheSafetyNumberCheck`: first answer `false` → enabled; `ConversationDao.setMuted` re-asks, held on a latch → Voice/Video disabled; settled `false` → enabled |
+| `openConversations` duplicates ChatListRoute's `openDao` | ChatListRoute's opener is now `internal openConversationDao(context, failureEvent)`, the one copy; `rememberConversationDao` passes its old event, `ContactState.openConversations` delegates with `contact_conversations_open_failed`. The androidTest's private third copy is gone; the test uses the production `openConversations` |
+| `StatusHeader` copies the screen's private `Header` | `Header(onBack: () -> Unit)` is internal in ContactProfileScreen.kt and called from both the screen (`actions::onBack`) and `ContactProfileStatus`; `StatusHeader` is deleted |
+| The Try again size test checks 44dp, the code promises 48dp | Asserts against `MsgrDimens.contactProfileRowMinHeight` |
+
+Round-1 runs (all `--resource device`, Gradle managed device, `--rerun` so the tests re-execute, `-x
+:app:forceStopRelaunch`):
+
+- `./gradlew :app:ktlintCheck :app:detekt :app:compile{Debug,DebugUnitTest,DebugAndroidTest}Kotlin --continue` → exit 0
+  (after two line-wrap fixes in ContactState.kt).
+- `ContactProfileScreenTest,ContactProfileRouteStatesTest` → 13 tests, 0 failed, `BUILD SUCCESSFUL`; again after the
+  red below → exit 0. Both runs include `voiceAndVideoStayDisabledWhenTheSafetyNumberCheckFails`.
+- Pre-fix red of the new re-ask test: with `value = null` removed from `rememberSafetyNumberChanged`,
+  `…ContactProfileRouteStatesTest#voiceAndVideoDisableAgainWhileARowWriteReAsksTheSafetyNumberCheck` → exit 1,
+  `AssertionError: Failed to assert the following: (is not enabled)` at `assertIsNotEnabled`; restored → green.
+
+The review's AC1 red: `voiceAndVideoStayDisabledWhenTheSafetyNumberCheckFails` failed once on bf41f6a with
+`CalledFromWrongThreadException … Expected: main Calling: DefaultDispatcher-worker-9`, and the 3x rerun did not
+re-execute (`UP-TO-DATE`). The cause is unproven: the receipt has only the first frame (`ViewRootImpl.checkThread`),
+the test's throwing check runs on the composition's main-thread coroutine and is caught by `Messaging.guarded`, and
+nothing in this diff moves view work to a `DefaultDispatcher`/IO worker. It is the same signature as the unexplained
+`ImageViewerLifecycleTest` red in docs/evidence/msgr-11-43-android.md. A pre-change 3x `--rerun` of the class was queued
+in repair round 1 but did not get a device slot and was stopped. Repair round 2 ran it three times on the round-1 fix
+set (phase `targeted`, `--resource device`):
+`./gradlew :app:mediumPhoneApi35DebugAndroidTest --rerun --console=plain -x :app:forceStopRelaunch -Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.ContactProfileScreenTest,app.msgr.android.ContactProfileRouteStatesTest`.
+Each run re-executed the tests (`Starting 13 tests on mediumPhoneApi35`, not `UP-TO-DATE`) and ended `Finished 13
+tests`, 0 failed, `BUILD SUCCESSFUL`: 3 of 3 green, 39 test executions, each including
+`voiceAndVideoStayDisabledWhenTheSafetyNumberCheckFails`. The wrong-thread red did not reproduce, so its cause stays
+unproven and no code was changed on a guess for it.
+
+The review's AC2 red is the `:app:forceStopRelaunch` finalizer (OnboardingForceStopTest / NoteToSelfForceStopTest,
+"stage ended before publishing its pid"), which this diff does not touch. Base `main` (29f872ac) CI is also red on
+`full / instrumented` and `full / build`, and the round-1 repair gate's red was the same finalizer failing on the host
+(`emulator group … unsignalable (EPERM probing after SIGTERM)`), not a test. The force-stop tests are left unchanged;
+the full gate is the lane's Gate step.

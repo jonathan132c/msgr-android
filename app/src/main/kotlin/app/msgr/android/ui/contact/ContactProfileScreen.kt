@@ -85,7 +85,7 @@ fun ContactProfileScreen(
             .testTag(ContactProfileTags.ROOT),
         verticalArrangement = Arrangement.spacedBy(MsgrDimens.contactSectionGap),
     ) {
-        Header(actions)
+        Header(actions::onBack)
         Identity(state)
         ActionButtons(state, firstName, actions)
         DetailsCard(state) { editingNickname = true }
@@ -110,8 +110,9 @@ fun ContactProfileScreen(
     }
 }
 
+/** Back, where the profile and its not-ready states ([ContactProfileStatus]) both have it. */
 @Composable
-private fun Header(actions: ContactProfileActions) {
+internal fun Header(onBack: () -> Unit) {
     Row(
         modifier =
         Modifier
@@ -124,7 +125,7 @@ private fun Header(actions: ContactProfileActions) {
             modifier =
             Modifier
                 .size(MsgrDimens.contactProfileRowMinHeight)
-                .clickable(role = Role.Button, onClick = actions::onBack)
+                .clickable(role = Role.Button, onClick = onBack)
                 .testTag(ContactProfileTags.BACK),
             contentAlignment = Alignment.Center,
         ) {

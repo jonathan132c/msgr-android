@@ -181,8 +181,9 @@ fun ContactProfileRoute(
 
 /**
  * Whether [peer]'s safety number changed and is unaccepted, asked through [check] — re-asked with the conversation
- * [row], as a key-change notice or an accept both write it. Null — no runtime yet, the check still running for the
- * first time, or its last run failed (MSGR-11.90-ANDROID) — is unknown, and unknown disables calls.
+ * [row], as a key-change notice or an accept both write it. Null — no runtime yet, a check still running (the first or
+ * any re-ask: each run drops the previous answer first, as produceState keeps its value across key changes), or its
+ * last run failed (MSGR-11.90-ANDROID) — is unknown, and unknown disables calls.
  */
 @Composable
 private fun rememberSafetyNumberChanged(
@@ -192,6 +193,7 @@ private fun rememberSafetyNumberChanged(
     check: suspend (MessagingRuntime, String) -> Boolean,
 ): Boolean? {
     val changed by produceState<Boolean?>(null, runtime, peer, row) {
+        value = null
         val ready = runtime ?: return@produceState
         val aci = peer ?: return@produceState
         value = Messaging.guarded("contact_safety_state_failed") { check(ready, aci) }

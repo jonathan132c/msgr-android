@@ -12,7 +12,6 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.db.ConversationDao
@@ -20,9 +19,11 @@ import app.msgr.android.db.MsgrDb
 import app.msgr.android.messaging.MessagingRuntime
 import app.msgr.android.ui.contact.ContactProfileRoute
 import app.msgr.android.ui.contact.ContactProfileTags
+import app.msgr.android.ui.contact.openConversations
+import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTheme
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -58,7 +59,7 @@ class ContactProfileRouteStatesTest {
     }
 
     private fun show(
-        conversationId: String = "mara",
+        conversationId: String = CONVERSATION_ID,
         load: suspend (Context) -> ConversationDao? = ::openConversations,
         safetyNumberChanged: suspend (MessagingRuntime, String) -> Boolean = { _, _ -> false },
     ) {
@@ -102,8 +103,9 @@ class ContactProfileRouteStatesTest {
         compose.onNodeWithTag(ContactProfileTags.LOADING).assertDoesNotExist()
         assertNoProfileShown()
         val retry = compose.onNode(hasTestTag(ContactProfileTags.RETRY) and hasText("Try again"))
-        val height = retry.assertHeightIsAtLeast(44.dp).getUnclippedBoundsInRoot().height
-        assertTrue("Try again is $height tall, under 44dp", height >= 44.dp)
+        val minHeight = MsgrDimens.contactProfileRowMinHeight
+        val height = retry.assertHeightIsAtLeast(minHeight).getUnclippedBoundsInRoot().height
+        assertTrue("Try again is $height tall, under $minHeight", height >= minHeight)
 
         retry.performClick()
         compose.awaitNode(title)
@@ -146,6 +148,32 @@ class ContactProfileRouteStatesTest {
         compose.onNodeWithTag(ContactProfileTags.VIDEO).assertIsEnabled()
     }
 
+    /**
+     * Nit 1's re-ask: a write to the conversation row (as a key-change notice or an accept makes) re-runs the check,
+     * and while that run is held Voice / Video are disabled again — the earlier "no change" is not kept.
+     */
+    @Test
+    fun voiceAndVideoDisableAgainWhileARowWriteReAsksTheSafetyNumberCheck() {
+        val reAnswer = CompletableDeferred<Boolean>()
+        val asked = AtomicInteger(0)
+        show(
+            safetyNumberChanged = { _, _ ->
+                if (asked.incrementAndGet() == 1) false else reAnswer.await()
+            },
+        )
+        compose.awaitNode(hasTestTag(ContactProfileTags.VOICE) and isEnabled())
+        val askedBefore = asked.get()
+
+        runBlocking { MsgrDb.get(targetContext()).conversations.setMuted(CONVERSATION_ID, true) }
+        compose.waitUntil(ASYNC_TIMEOUT_MS) { asked.get() > askedBefore }
+        compose.onNodeWithTag(ContactProfileTags.VOICE).assertIsNotEnabled()
+        compose.onNodeWithTag(ContactProfileTags.VIDEO).assertIsNotEnabled()
+
+        reAnswer.complete(false)
+        compose.awaitNode(hasTestTag(ContactProfileTags.VOICE) and isEnabled())
+        compose.onNodeWithTag(ContactProfileTags.VIDEO).assertIsEnabled()
+    }
+
     /** Nit 1: a safety-number check that fails leaves the state unknown, and unknown never allows a call. */
     @Test
     fun voiceAndVideoStayDisabledWhenTheSafetyNumberCheckFails() {
@@ -167,10 +195,6 @@ class ContactProfileRouteStatesTest {
 
     private companion object {
         const val TITLE = "Mara Okafor"
+        const val CONVERSATION_ID = "mara"
     }
-}
-
-/** msgr.db's ConversationDao, opened the way the route's production load opens it. */
-private suspend fun openConversations(context: Context): ConversationDao = withContext(MsgrDb.dispatcher) {
-    MsgrDb.get(context).conversations
 }

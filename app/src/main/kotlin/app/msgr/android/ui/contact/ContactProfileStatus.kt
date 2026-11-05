@@ -5,15 +5,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -52,34 +48,12 @@ internal fun ContactProfileStatus(
             .background(MsgrColors.background),
         verticalArrangement = Arrangement.spacedBy(MsgrDimens.contactSectionGap),
     ) {
-        StatusHeader(onBack)
+        // The profile's own Header, so both Back buttons stay one component in one place.
+        Header(onBack)
         if (failed) {
             LoadFailed(onRetry)
         } else {
             LoadingSpinner(description = stringResource(R.string.contact_loading), tag = ContactProfileTags.LOADING)
-        }
-    }
-}
-
-@Composable
-private fun StatusHeader(onBack: () -> Unit) {
-    Row(
-        modifier =
-        Modifier
-            .fillMaxWidth()
-            .height(MsgrDimens.contactHeaderHeight)
-            .padding(horizontal = MsgrDimens.contactHeaderPadding),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier =
-            Modifier
-                .size(MsgrDimens.contactProfileRowMinHeight)
-                .clickable(role = Role.Button, onClick = onBack)
-                .testTag(ContactProfileTags.BACK),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(ContactIcons.back, contentDescription = stringResource(R.string.contact_back), tint = MsgrColors.text)
         }
     }
 }

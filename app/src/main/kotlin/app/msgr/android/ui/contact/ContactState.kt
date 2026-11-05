@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import app.msgr.android.db.ConversationDao
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.db.ProfileDao
 import app.msgr.android.log.MsgrLogger
@@ -41,6 +42,22 @@ private suspend fun openProfiles(context: Context): ProfileDao? = try {
     @Suppress("TooGenericExceptionCaught") e: Exception,
 ) {
     MsgrLogger.error(LOG_TAG, "contact_db_open_failed", e)
+    null
+}
+
+/**
+ * msgr.db's [ConversationDao] for the contact profile (MSGR-11.90-ANDROID: ContactProfileRoute's load seam), opened
+ * off the main thread; null when it cannot be opened (logged), which the route shows as an error with "Try again".
+ */
+internal suspend fun openConversations(context: Context): ConversationDao? = try {
+    withContext(MsgrDb.dispatcher) { MsgrDb.get(context).conversations }
+} catch (e: CancellationException) {
+    throw e
+} catch (
+    // detekt TooGenericExceptionCaught: any open failure (SQLCipher, Keystore, I/O) is reported the same way.
+    @Suppress("TooGenericExceptionCaught") e: Exception,
+) {
+    MsgrLogger.error(LOG_TAG, "contact_conversations_open_failed", e)
     null
 }
 

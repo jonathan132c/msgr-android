@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -159,10 +160,12 @@ private fun Identity(state: ContactProfileUiState) {
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
+                // Decorative like the picture (MSGR-11.90-ANDROID): TalkBack goes from Back straight to the name.
                 Text(
                     text = ChatListFormat.initials(state.title),
                     style = MsgrTypography.callInitials,
                     color = MsgrColors.accent,
+                    modifier = Modifier.clearAndSetSemantics {},
                 )
             }
         }
@@ -270,15 +273,18 @@ private fun ActionButton(
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
+    // Alpha BEFORE the fill (MSGR-11.90-ANDROID, as BackupsButtons since MSGR-11.30): a graphics layer only affects
+    // what is drawn after it in the chain, so the other order dimmed the glyph and label but left the surface fill at
+    // full strength — disabled, yet looking tappable.
     Column(
         modifier =
         modifier
             .heightIn(min = MsgrDimens.contactActionHeight)
+            .alpha(if (enabled) 1f else DISABLED_CONTENT_ALPHA)
             .clip(RoundedCornerShape(MsgrDimens.contactActionCorner))
             .background(MsgrColors.surface)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = spec.description }
-            .alpha(if (enabled) 1f else DISABLED_CONTENT_ALPHA)
             .testTag(spec.tag),
         verticalArrangement = Arrangement.spacedBy(MsgrDimens.contactActionInnerGap, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,

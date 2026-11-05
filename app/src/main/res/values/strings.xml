@@ -713,6 +713,10 @@
     <string name="contact_block_confirm">Block</string>
     <string name="contact_cancel">Cancel</string>
     <string name="contact_action_failed">Could not reach the server. Try again.</string>
+    <!-- MSGR-11.90-ANDROID: msgr.db's row is still being read, or could not be opened; "Try again" opens it again. -->
+    <string name="contact_loading">Loading contact</string>
+    <string name="contact_load_failed">Could not load this contact</string>
+    <string name="contact_retry">Try again</string>
 
     <!-- MSGR-18.4-ANDROID: private nicknames — the profile's Nickname row, the line under the title and the sheet. -->
     <string name="nickname_row">Nickname: %1$s</string>

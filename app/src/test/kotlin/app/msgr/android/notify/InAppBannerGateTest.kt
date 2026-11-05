@@ -1,0 +1,130 @@
+package app.msgr.android.notify
+
+import app.msgr.core.chatlist.ConversationKind
+import app.msgr.core.chatlist.ConversationRow
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+/**
+ * MSGR-19.1-ANDROID: when a received message may show the in-app banner (any screen but its own open conversation, a
+ * call or the app lock; muted chats never, a muted group's mention of this user still does) and what the banner says
+ * under the notification_previews setting.
+ */
+class InAppBannerGateTest {
+    private fun arrival(
+        conversationId: String = MARA,
+        isGroup: Boolean = false,
+        muted: Boolean = false,
+        mentionsSelf: Boolean = false,
+    ) = BannerArrival(
+        conversationId = conversationId,
+        title = "Mara Okafor",
+        peerAci = null,
+        isGroup = isGroup,
+        muted = muted,
+        mentionsSelf = mentionsSelf,
+        text = "hi",
+    )
+
+    private fun shows(
+        arrival: BannerArrival,
+        screen: BannerScreen = BannerScreen(),
+        locked: Boolean = false,
+    ) = InAppBannerGate.shows(arrival, screen, locked)
+
+    @Test
+    fun `the chat list, another screen and a different conversation all show it`() {
+        assertTrue(shows(arrival()), "chat list")
+        assertTrue(shows(arrival(), BannerScreen(topConversationId = DAD)), "Dad's conversation open")
+    }
+
+    @Test
+    fun `the conversation on top of the back stack shows nothing`() {
+        assertFalse(shows(arrival(), BannerScreen(topConversationId = MARA)), "Mara's conversation open")
+    }
+
+    @Test
+    fun `a call screen or a locked app shows nothing`() {
+        assertFalse(shows(arrival(), BannerScreen(callShowing = true)), "call screen")
+        assertFalse(shows(arrival(), locked = true), "app lock requires authentication")
+    }
+
+    @Test
+    fun `a muted direct chat never shows it, a muted group only for a mention of this user`() {
+        assertFalse(shows(arrival(muted = true)), "muted direct")
+        assertFalse(shows(arrival(muted = true, mentionsSelf = true)), "muted direct with a mention flag")
+        assertFalse(shows(arrival(isGroup = true, muted = true)), "muted group, no mention")
+        assertTrue(shows(arrival(isGroup = true, muted = true, mentionsSelf = true)), "muted group, mention")
+        assertTrue(shows(arrival(isGroup = true)), "unmuted group")
+    }
+
+    @Test
+    fun `a mention never reaches past the lock, a call or the open chat`() {
+        val mention = arrival(isGroup = true, muted = true, mentionsSelf = true)
+        assertFalse(shows(mention, locked = true), "locked")
+        assertFalse(shows(mention, BannerScreen(callShowing = true)), "call")
+        assertFalse(shows(mention, BannerScreen(topConversationId = MARA)), "open chat")
+    }
+
+    @Test
+    fun `previews on carry the text, previews off or no text carry none`() {
+        val row = ConversationRow(id = MARA, title = "Mara Okafor", peerAci = PEER)
+
+        val on = InAppBannerGate.arrival(row, body = "coffee at 4?", previews = true, fallbackTitle = "msgr")
+        val off = InAppBannerGate.arrival(row, body = "coffee at 4?", previews = false, fallbackTitle = "msgr")
+        val blank = InAppBannerGate.arrival(row, body = " ", previews = true, fallbackTitle = "msgr")
+
+        assertEquals("coffee at 4?", on.text, "previews on")
+        assertNull(off.text, "previews off")
+        assertNull(blank.text, "blank body")
+        assertEquals("Mara Okafor", off.title, "previews off keeps the name as the title")
+        assertEquals(PEER, on.peerAci, "a direct chat's peer, for its picture")
+    }
+
+    @Test
+    fun `the arrival reads the chat's kind, mute, mention and title`() {
+        val group =
+            ConversationRow(
+                id = GROUP,
+                kind = ConversationKind.Group,
+                title = "Tenants Union",
+                muted = true,
+                previewMeta = """{"mention":true}""",
+            )
+        val untitled = ConversationRow(id = DAD, title = null)
+
+        val fromGroup = InAppBannerGate.arrival(group, body = "@you", previews = true, fallbackTitle = "msgr")
+        val fromUntitled = InAppBannerGate.arrival(untitled, body = "hi", previews = true, fallbackTitle = "msgr")
+
+        assertTrue(fromGroup.isGroup && fromGroup.muted && fromGroup.mentionsSelf, "group, muted, mention")
+        assertNull(fromGroup.peerAci, "a group has no single peer picture")
+        assertEquals("Tenants Union", fromGroup.title, "group title")
+        assertEquals("msgr", fromUntitled.title, "a chat with no title yet")
+    }
+
+    @Test
+    fun `the body is the text, New message, or the grouped forms`() {
+        assertEquals(BannerBody.Single("hi"), InAppBannerGate.body(1, "hi"), "one, previews on")
+        assertEquals(BannerBody.NewMessage, InAppBannerGate.body(1, null), "one, previews off")
+        assertEquals(BannerBody.Grouped(2, "latest"), InAppBannerGate.body(2, "latest"), "two, previews on")
+        assertEquals(BannerBody.GroupedGeneric(3), InAppBannerGate.body(3, null), "three, previews off")
+    }
+
+    @Test
+    fun `nothing it carries prints a name or message text`() {
+        val printed =
+            listOf(arrival().toString(), BannerBody.Single("hi").toString(), BannerBody.Grouped(2, "hi").toString())
+
+        assertTrue(printed.none { "hi" in it || "Mara" in it }, "printed: $printed")
+    }
+
+    private companion object {
+        const val MARA = "c-mara"
+        const val DAD = "c-dad"
+        const val GROUP = "c-group"
+        const val PEER = "00000000-0000-4000-8000-00000000000b"
+    }
+}

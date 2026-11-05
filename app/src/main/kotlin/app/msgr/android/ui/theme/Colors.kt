@@ -118,6 +118,23 @@ object MsgrColors {
     /** The typing row's shimmer (MSGR-3.16-ANDROID, `.typing-text`): muted, with a band of text sweeping across it. */
     val typingShimmerBase = muted
     val typingShimmerHighlight = text
+
+    // In-app banner (MSGR-19.1-ANDROID): the card on [surface] with a [border] (--line) edge, name in [text], "now"
+    // and the body in [muted], Dismiss in [muted], the timer line in [accent].
+
+    /** The grab handle (--line-strong, #4A565B). */
+    val bannerHandle = waveformIdle
+
+    /** The drop shadow's colour: rgba(0,0,0,0.45). */
+    val bannerShadow = Color(0x73000000)
+
+    /** A direct chat's initials tile and ink — the conversation header's tile (--tint-green behind --accent). */
+    val bannerTileDirect = avatarTile
+    val bannerInkDirect = accent
+
+    /** A group's initials tile and ink — Group info's avatar (--tint-orange behind --warn). */
+    val bannerTileGroup = groupAvatarTile
+    val bannerInkGroup = warn
 }
 
 /**

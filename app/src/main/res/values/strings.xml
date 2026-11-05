@@ -735,4 +735,17 @@
     <string name="safety_number_compare">Compare this with %1$s\'s screen, or scan their code, to confirm nobody is between you.</string>
     <string name="safety_number_nickname_note">%1$s is your nickname for %2$s.</string>
     <string name="safety_number_verified_footnote">A check shows next to %1$s in your chats.</string>
+
+    <!-- MSGR-19.1-ANDROID: the in-app message banner. "New message" alone reuses notification_new_message. -->
+    <string name="in_app_banner_now">now</string>
+    <string name="in_app_banner_open">Open %1$s</string>
+    <string name="in_app_banner_dismiss">Dismiss</string>
+    <plurals name="in_app_banner_count">
+        <item quantity="one">%1$d new message</item>
+        <item quantity="other">%1$d new messages</item>
+    </plurals>
+    <plurals name="in_app_banner_count_latest">
+        <item quantity="one">%1$d new message · %2$s</item>
+        <item quantity="other">%1$d new messages · %2$s</item>
+    </plurals>
 </resources>

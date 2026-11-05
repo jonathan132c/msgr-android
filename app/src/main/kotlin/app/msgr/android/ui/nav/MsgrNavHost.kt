@@ -52,6 +52,7 @@ import app.msgr.android.registration.defaultRegistrationDependencies
 import app.msgr.android.ui.chatlist.ChatListRoute
 import app.msgr.android.ui.chatlist.MessageRequestsRoute
 import app.msgr.android.ui.chatlist.NewMessageFab
+import app.msgr.android.ui.notify.InAppBannerHost
 import app.msgr.android.ui.onboarding.OnboardingGate
 import app.msgr.android.ui.privacy.AppLockGate
 import app.msgr.android.ui.registration.CodeScreen
@@ -253,7 +254,14 @@ fun MsgrNavHost(
             OpenProtocolDatabase()
             // MSGR-3.17-ANDROID: an account with no username that has not finished onboarding gets the onboarding flow
             // INSTEAD of the shell (inside the app lock, after msgr.db's settings opened); everyone else the shell.
-            AppLockGate { OnboardingGate { MsgrShell(shellNav) } }
+            // MSGR-19.1-ANDROID: the in-app message banner, once, above the whole shell and inside the app lock — the
+            // gate composes the lock view INSTEAD of this content, so the banner never draws over the lock screen.
+            AppLockGate {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    OnboardingGate { MsgrShell(shellNav) }
+                    InAppBannerHost(shellNav)
+                }
+            }
         }
     }
 }

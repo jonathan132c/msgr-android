@@ -1,5 +1,6 @@
 package app.msgr.android.ui.theme
 
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.ui.unit.dp
 
 // Split from Tokens.kt for the 800-line cap (same package): the theme and touch-target floor stay in Tokens.kt,
@@ -732,4 +733,50 @@ object MsgrDimens {
     val nicknameButtonHeight = 52.dp
     val nicknameButtonCorner = 16.dp
     val nicknameButtonGap = 8.dp
+
+    // In-app banner (MSGR-19.1-ANDROID, InAppNotification artboard's phone pane): the only place its values live.
+
+    /** The card: 10dp from each side, 54dp from the top, 22dp corners, 1dp border, a 16dp drop shadow. */
+    val bannerSideMargin = 10.dp
+    val bannerTop = 54.dp
+    val bannerCorner = 22.dp
+    val bannerBorder = 1.dp
+    val bannerElevation = 16.dp
+
+    /** Inside: 12dp top/start, 14dp bottom, 44dp end (clear of Dismiss); 12dp tile-to-text, 8dp name-to-"now". */
+    val bannerPaddingTop = 12.dp
+    val bannerPaddingStart = 12.dp
+    val bannerPaddingBottom = 14.dp
+    val bannerPaddingEnd = 44.dp
+    val bannerGap = 12.dp
+    val bannerTitleGap = 8.dp
+    val bannerLineGap = 2.dp
+
+    /** The 40dp initials tile with 13dp corners; every target at least 48dp. */
+    val bannerTile = 40.dp
+    val bannerTileCorner = 13.dp
+    val bannerMinTarget = 48.dp
+
+    /** Dismiss: a 36dp button (12dp corners, 14dp glyph) 6dp from the top end, inside its 48dp touch target. */
+    val bannerDismissSize = 36.dp
+    val bannerDismissCorner = 12.dp
+    val bannerDismissGlyph = 14.dp
+
+    /** The 36 x 4dp grab handle 5dp above the bottom, and the 2dp accent timer line along it. */
+    val bannerHandleWidth = 36.dp
+    val bannerHandleHeight = 4.dp
+    val bannerHandleBottom = 5.dp
+    val bannerTimerHeight = 2.dp
+
+    /**
+     * Slides in from above (from -120 % of its height, fading in) over 320ms on the artboard's
+     * cubic-bezier(.2,.9,.3,1.2); the body clamps to two lines.
+     */
+    const val BANNER_SLIDE_MS = 320
+    const val BANNER_SLIDE_FROM = -1.2f
+    val bannerSlideEasing = CubicBezierEasing(0.2f, 0.9f, 0.3f, 1.2f)
+    const val BANNER_BODY_LINES = 2
+
+    /** A swipe up this far dismisses it. */
+    val bannerSwipeDismiss = 24.dp
 }

@@ -1029,3 +1029,34 @@ Actions:
 5. Capture `adb logcat` on both own devices during 1-4. Expected: "Mars" never appears.
 6. Compare the nickname sheet with the artboard (title, copy, NICKNAME label, focused border, n/32 counter, preview card,
    buttons). Expected: same structure, copy and states; note any value that differs for the MsgrDimens tokens.
+
+## MSGR-19.1-ANDROID — the in-app message banner on a real device (PENDING)
+
+Protects: the banner's feel and the parts no emulator test observes — the 320 ms slide-in and its absence under a real
+"Remove animations", the held-press pause under a real finger, the banner never appearing on a real lock screen, and
+the card against the design of record (https://claude.ai/artifact/JFYEPyG36XYffcSr2oavRU, board export
+design/msgr/InAppNotification.dc.html, phone pane). The instrumented tests (InAppBannerFlowTest, InAppBannerMuteTest,
+InAppBannerTimerTest, InAppBannerPrivacyTest) prove the rules over a fake relay on a pinned clock; none of that is a
+real finger, a real animator scale, a real lock, or a real sender-key group message (InAppBannerMuteTest stores the
+group rows itself). Not yet run; nothing here is claimed by local checks.
+
+Preconditions: a debug install with a direct chat ("Mara Okafor") and a muted group, and other phones that can message
+them, all online against the deployed relay.
+
+Actions:
+
+1. On the chat list, have Mara send a message. Expected: within half a second the card slides in from above (about a
+   third of a second, slight overshoot), 10dp from each side, below the status bar; no system notification, no sound.
+2. Hold a finger on the card for ten seconds. Expected: it stays and the accent line along its bottom stops shrinking;
+   lifting the finger lets it run out, and the release opens nothing.
+3. Swipe the next card up. Expected: it leaves at once. Tap the next one. Expected: Mara's chat opens, card gone.
+4. Settings → Accessibility → Remove animations on; have Mara send again. Expected: the card appears without sliding
+   and has no timer line; it still leaves after 4 s.
+5. In the muted group, have a member send a plain message, then one that @mentions you. Expected: no card, then a card
+   titled with the group's name.
+6. Turn App lock on, background the app past the lock timeout, return to the app's lock view and have Mara send.
+   Expected: no card over the lock view and no notification; after unlocking, the next message shows the card.
+7. With TalkBack on, have Mara send. Expected: the card is announced politely once; "Open Mara Okafor" and "Dismiss"
+   are its two buttons.
+8. Compare the card with the artboard (tile, name line with "now", two-line body, Dismiss, grab handle, timer line,
+   shadow). Expected: same structure and copy; note any value that differs for MsgrDimens' "In-app banner" block.

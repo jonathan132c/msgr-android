@@ -26,7 +26,8 @@ import kotlinx.coroutines.withContext
  * the app-lock setting is on, when the notification_previews setting is off (MSGR-3.11-ANDROID), or when the message
  * has no text (both settings read from msgr.db, since an FCM-started process has no UI state). The lock-screen
  * (public) version is always the generic one. Tapping opens the conversation. Turning previews off also redacts the
- * notifications already shown ([redactShown], MSGR-11.39-ANDROID). Nothing here is logged.
+ * notifications already shown ([redactShown], MSGR-11.39-ANDROID). While an activity is resumed, a message shows the
+ * in-app banner instead of a notification (MSGR-19.1-ANDROID, [InAppBannerFeed]). Nothing here is logged.
  */
 object MessageNotifier {
     /** The one channel, "Messages". */
@@ -45,8 +46,12 @@ object MessageNotifier {
         NotificationManagerCompat.from(context).createNotificationChannel(channel)
     }
 
-    /** Posts a notification for [outcome] when [NotificationGate] says it is a text received in the background. */
-    // detekt ReturnCount: three guards (not a background text, row gone, not an incoming text) before posting.
+    /**
+     * Posts a notification for [outcome] when [NotificationGate] says it is a text received in the background. While
+     * an activity is resumed (MSGR-19.1-ANDROID) the message goes to the in-app banner INSTEAD ([InAppBannerFeed]) and
+     * nothing is posted; with no activity resumed this is exactly the background path it always was.
+     */
+    // detekt ReturnCount: four guards (banner instead, not a background text, row gone, not an incoming text).
     @Suppress("ReturnCount")
     suspend fun onOutcome(
         context: Context,
@@ -54,6 +59,10 @@ object MessageNotifier {
         outcome: EnvelopeOutcome,
         foreground: Boolean,
     ) {
+        if (InAppBannerController.state.activityResumed) {
+            InAppBannerFeed.offer(context, runtime, outcome)
+            return
+        }
         val id = NotificationGate.candidate(outcome, foreground) ?: return
         val row = withContext(MsgrDb.dispatcher) { runtime.dao.message(id) } ?: return
         if (!NotificationGate.notifies(row, runtime.selfAci)) return

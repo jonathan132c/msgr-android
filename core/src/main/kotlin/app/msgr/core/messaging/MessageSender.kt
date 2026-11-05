@@ -107,6 +107,9 @@ class SelfSync(
  * Note to Self (MSGR-3.20-ANDROID, with [selfSync]): a document to the own aci is [SendResult.Sent] with no request
  * when there is no sibling, else it is only the sentSync batch to the siblings ([sendToSelf]).
  *
+ * Account state (MSGR-18.4-ANDROID, [syncNickname]): a `nicknameSync` document goes ONLY to the own siblings,
+ * unwrapped, in `sync`-tagged envelopes — whatever peer [send] is handed, it is never addressed to anyone else.
+ *
  * All cryptography is libsignal's. Blocking and NOT thread-safe — callers serialize every use of [store] (:app holds
  * one protocol mutex). Logs event names only, never content.
  */
@@ -136,6 +139,8 @@ class MessageSender(
         content: Content,
         timestamp: Long,
     ): SendResult {
+        // MSGR-18.4-ANDROID: account state goes to this account's own devices only, whatever peer it names.
+        if (content is Content.NicknameSync) return syncNickname(content)
         if (isBlocked(peerAci)) {
             logger?.warn(TAG, "send_refused_blocked")
             return SendResult.Blocked
@@ -213,23 +218,52 @@ class MessageSender(
         content: Content,
         timestamp: Long,
     ) {
+        val wrapped = Content.SentSync(peerAci, timestamp, ContentCodec.encodeJson(content))
+        fanOutToSiblings(sync, ContentCodec.encode(wrapped), timestamp, tag = null, event = "self_sync")
+    }
+
+    /**
+     * An account-state document (MSGR-18.4-ANDROID: a [Content.NicknameSync]) to this account's own other devices:
+     * the document itself, NEVER wrapped in a sentSync, in ONE batch PUT /messages/{ownAci} whose every envelope is
+     * tagged [EnvelopeType.SYNC], over the same sibling sessions, bundle fetches and 409/410 repair as the sentSync
+     * fan-out. It names a peer but is never addressed to one: nothing here sends to [Content.NicknameSync.peerAci].
+     * [SendResult.Sent] with no request when there is no [selfSync] or no sibling — the local store write is the save.
+     */
+    fun syncNickname(document: Content.NicknameSync): SendResult {
+        val sync = selfSync ?: return SendResult.Sent
+        val plaintext = ContentCodec.encode(document)
+        return fanOutToSiblings(sync, plaintext, document.timestamp, EnvelopeType.SYNC, "nickname_sync")
+    }
+
+    /**
+     * [plaintext] to every own device except this one (none listed: [SendResult.Sent], nothing sent), under the PUT
+     * timestamp [timestamp] and envelope [tag] (null: by libsignal's message type). Logs `<event>_ok` only when every
+     * listed sibling got it, else `<event>_failed`.
+     */
+    private fun fanOutToSiblings(
+        sync: SelfSync,
+        plaintext: ByteArray,
+        timestamp: Long,
+        tag: String?,
+        event: String,
+    ): SendResult {
         val listed = sync.ownDevices()
         val siblings = listed?.filter { it != sync.ownDeviceId }?.distinct().orEmpty()
-        if (siblings.isEmpty()) return
+        if (siblings.isEmpty()) return SendResult.Sent
         val failures = sessionSiblings(sync.ownAci, listed to sync.listGeneration(), siblings)
-        val wrapped = Content.SentSync(peerAci, timestamp, ContentCodec.encodeJson(content))
         val result =
             if (devices(sync.ownAci).isEmpty()) {
                 failures.firstOrNull() ?: SendFailure.InvalidResponse
             } else {
-                deliver(sync.ownAci, ContentCodec.encode(wrapped), timestamp)
+                deliver(sync.ownAci, plaintext, timestamp, tag)
             }
         // A sibling skipped as unserved is still a sibling that did not get this message.
         if (result == SendResult.Sent && failures.isEmpty() && unserved.isEmpty()) {
-            logger?.info(TAG, "self_sync_ok")
+            logger?.info(TAG, "${event}_ok")
         } else {
-            logger?.warn(TAG, "self_sync_failed")
+            logger?.warn(TAG, "${event}_failed")
         }
+        return result
     }
 
     /**
@@ -274,6 +308,7 @@ class MessageSender(
     private fun fixedTag(content: Content): String? = when (content) {
         is Content.Call -> EnvelopeType.CALL
         is Content.Typing -> EnvelopeType.TYPING
+        is Content.NicknameSync -> EnvelopeType.SYNC
         else -> null
     }
 

@@ -72,7 +72,7 @@ class FindContactsUiStateTest {
     fun `a match known only by its address-book name shows that name over its number`() {
         val found = DiscoveredContact(PEER, "+15555550100")
         val records = ContactNames.join(listOf(found), mapOf("+15555550100" to "Ada (book)"))
-        val titles = records.associate { it.aci to ContactTitle.of(it.aci, null, null, it.contactName, it.e164) }
+        val titles = records.associate { it.aci to ContactTitle.of(null, null, it.contactName) }
         val run = DiscoveryState.Done(listOf(found), complete = true, titles = titles)
 
         val done = uiState(true, false, run)

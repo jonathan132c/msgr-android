@@ -5,6 +5,7 @@ import app.msgr.core.calls.CallRecord
 import app.msgr.core.chatlist.PreviewKind
 import app.msgr.core.content.AttachmentPointer
 import app.msgr.core.content.Quote
+import app.msgr.core.profile.ContactTitle
 import org.junit.jupiter.api.Test
 
 /**
@@ -576,7 +577,8 @@ abstract class MessageStoreContractTest {
         )
         val afterPhotos = checkNotNull(store.conversation(conversation.id))
         check(afterPhotos.previewKind == PreviewKind.Photos.sql) { "photos preview kind ${afterPhotos.previewKind}" }
-        check(afterPhotos.previewMeta == "{\"sender\":\"$PEER\",\"count\":2}") {
+        // MSGR-18.4-ANDROID: the sender is the conversation's title, which for an unknown account is "Unknown".
+        check(afterPhotos.previewMeta == "{\"sender\":\"${ContactTitle.UNKNOWN}\",\"count\":2}") {
             "photos preview meta ${afterPhotos.previewMeta}"
         }
         check(afterPhotos.unreadCount == 3) { "unread count ${afterPhotos.unreadCount}" }

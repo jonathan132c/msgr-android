@@ -147,6 +147,10 @@ class ContentSchemaVectorsTest {
                 ),
             "call-hangup" to
                 Content.Call(CALL_ID, CallMessageType.Hangup, video = false, reason = CallEndReason.Timeout),
+            // MSGR-18.4-ANDROID: the ticket's two account-state vectors, byte-exact, and one missing a required field.
+            "nickname-sync-set" to Content.NicknameSync(1_767_225_600_000, PEER, "Mars"),
+            "nickname-sync-remove" to Content.NicknameSync(1_767_225_660_000, PEER, ""),
+            "nickname-sync-without-nickname" to Content.Unsupported("nicknameSync"),
             "call-offer-without-sdp" to Content.Unsupported("call"),
             "unknown-kind" to Content.Unsupported("hologram"),
             "future-version" to Content.Unsupported("text"),
@@ -190,7 +194,7 @@ class ContentSchemaVectorsTest {
     fun `decode-only vectors read as Unsupported with their kind`() {
         val decodeOnly = vectors.filter { it.attributes["decode"] == "unsupported" }
 
-        assertEquals(5, decodeOnly.size, "decode-only vectors: ${decodeOnly.map { it.name }}")
+        assertEquals(6, decodeOnly.size, "decode-only vectors: ${decodeOnly.map { it.name }}")
         decodeOnly.forEach { vector ->
             val decoded = ContentCodec.decode(ContentCodec.pad(vector.json.toByteArray(Charsets.UTF_8)))
             assertEquals(Content.Unsupported(vector.attributes["kind"]), decoded, "${vector.name} decoded as $decoded")
@@ -288,5 +292,8 @@ class ContentSchemaVectorsTest {
         const val B = "7c9e2b4d-1a3f-4e5b-8c6d-0f1e2a3b4c5d"
         const val GROUP = "5e1b8a3c-0d2f-4b6a-9c7e-1f2a3b4c5d6e"
         const val CALL_ID = "9b1c2d3e-4f50-4a61-8b72-c3d4e5f60718"
+
+        /** MSGR-18.4-ANDROID's vector peer. */
+        const val PEER = "0f8c2a4e-6b1d-4f3a-9c7e-2d5b8a1e4f60"
     }
 }

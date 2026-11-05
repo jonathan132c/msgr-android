@@ -5,8 +5,17 @@ object SafetyNumberTags {
     const val ROOT = "safety.root"
     const val BACK = "safety.back"
 
-    /** "Compare these numbers with ...", shown only once there is a number to compare (MSGR-11.23-ANDROID). */
+    /**
+     * "Compare this with <name>'s screen, …", shown only once there is a number to compare (MSGR-11.23-ANDROID; the
+     * displayed name since MSGR-18.4-ANDROID).
+     */
     const val INTRO = "safety.intro"
+
+    /** MSGR-18.4-ANDROID: "<nickname> is your nickname for <profile name>.", only while a nickname is set. */
+    const val NICKNAME_NOTE = "safety.nicknameNote"
+
+    /** MSGR-18.4-ANDROID: the Mark as verified footnote, "A check shows next to <name> in your chats." */
+    const val VERIFIED_FOOTNOTE = "safety.verifiedFootnote"
 
     /** The spinner shown while the number is computed (MSGR-11.23-ANDROID). */
     const val LOADING = "safety.loading"

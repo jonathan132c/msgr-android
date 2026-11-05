@@ -6,6 +6,7 @@ import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.chatlist.MessagePreview
 import app.msgr.core.chatlist.MessagePreviewLine
 import app.msgr.core.content.Quote
+import app.msgr.core.profile.ContactTitle
 import java.util.UUID
 
 /**
@@ -53,7 +54,8 @@ class InMemoryMessageStore(
             id = UUID.randomUUID().toString(),
             kind = ConversationKind.Direct,
             peerAci = peerAci,
-            title = peerAci,
+            // MSGR-18.4-ANDROID: like MessageDao, an account nothing is known about is "Unknown" — never its aci.
+            title = ContactTitle.UNKNOWN,
             lastMessageAt = now,
             request = request,
             expireTimerSeconds = ExpiryRules.timerOf(defaultTimerSeconds()),

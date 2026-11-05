@@ -35,6 +35,12 @@ sealed interface ReceiveResult {
      */
     data object GroupUpdated : ReceiveResult
 
+    /**
+     * A private nickname change from this account's own device was applied (MSGR-18.4-ANDROID: a `nicknameSync`
+     * newer than the stored one); no message row was stored.
+     */
+    data object NicknameUpdated : ReceiveResult
+
     /** An unreadable document was stored as "Unsupported message" row [messageId]. */
     data class Unsupported(
         val messageId: String,

@@ -23,4 +23,15 @@ object ContactProfileTags {
     const val BLOCK_CONFIRM = "contact-profile-block-confirm"
     const val BLOCK_CANCEL = "contact-profile-block-cancel"
     const val NOTICE = "contact-profile-notice"
+
+    /** MSGR-18.4-ANDROID: the Nickname row, the line under the title, and the nickname sheet's nodes. */
+    const val NICKNAME = "contact-profile-nickname"
+    const val NICKNAME_SUBTITLE = "contact-profile-nickname-subtitle"
+    const val NICKNAME_SHEET = "contact-profile-nickname-sheet"
+    const val NICKNAME_FIELD = "contact-profile-nickname-field"
+    const val NICKNAME_COUNTER = "contact-profile-nickname-counter"
+    const val NICKNAME_PREVIEW = "contact-profile-nickname-preview"
+    const val NICKNAME_SAVE = "contact-profile-nickname-save"
+    const val NICKNAME_CANCEL = "contact-profile-nickname-cancel"
+    const val NICKNAME_REMOVE = "contact-profile-nickname-remove"
 }

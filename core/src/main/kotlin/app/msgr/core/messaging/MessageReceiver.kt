@@ -6,6 +6,7 @@ import app.msgr.core.content.Content
 import app.msgr.core.content.ContentCodec
 import app.msgr.core.content.ReceiptType
 import app.msgr.core.log.Logger
+import app.msgr.core.profile.NicknameStore
 import app.msgr.core.profile.ProfileKey
 import app.msgr.core.store.IdentityVerificationStore
 import org.signal.libsignal.protocol.DuplicateMessageException
@@ -53,6 +54,8 @@ import java.util.UUID
  * - call (MSGR-8.2-ANDROID, envelope type `call`) → [ReceiveResult.CallSignal], nothing stored; ignored from an
  *   account with no conversation or a message request, and an offer is ignored while the sender's changed safety
  *   number waits to be accepted (MSGR-11.33-ANDROID);
+ * - nicknameSync (MSGR-18.4-ANDROID, only from this account's own devices) → the nickname store's newest-wins
+ *   apply, nothing stored as a message; a `sync` envelope, like `call` and `typing`, may carry either libsignal form;
  * - anything unreadable → an "Unsupported message" row; the envelope is never dropped. From an account with no
  *   conversation the row lands in a new conversation that is a message request, so content no one can read never
  *   adds a chat to the top of the main list (MSGR-11.18-ANDROID).
@@ -96,6 +99,8 @@ class MessageReceiver(
     private val onProfileKey: (sourceAci: String, key: ProfileKey) -> Unit = { _, _ -> },
     /** Groups (MSGR-6.2-ANDROID): group-tagged envelopes and the groupKey / senderKeyDistribution documents. */
     private val groups: GroupInbound? = null,
+    /** MSGR-18.4-ANDROID: where a `nicknameSync` from this account's own devices is applied; null: ignored. */
+    private val nicknames: NicknameStore? = null,
 ) : EnvelopeReceiver {
     /**
      * Decrypts [envelope] and applies its content. Every row it stores records [IncomingEnvelope.guid] as processed
@@ -146,8 +151,30 @@ class MessageReceiver(
             is Content.GroupKey, is Content.SenderKeyDistribution -> onGroupDocument(source, deviceId, content)
             // MSGR-5.6 mutations and MSGR-8.2 call signaling: content that acts on state, stored as no new row.
             is Content.Reaction, is Content.Edit, is Content.Pin, is Content.Call -> actOn(source, content)
+            is Content.NicknameSync -> onNicknameSync(source, content)
             is Content.Unsupported -> onUnsupported(source, envelope.timestamp, now, guid)
         }
+    }
+
+    /**
+     * MSGR-18.4-ANDROID: a private nickname change is account state, so — like a sentSync — only this account's own
+     * other devices may send it; from any other aci it is [ReceiveResult.Ignored] and nothing is stored. The store's
+     * newest-wins rule decides the rest: an equal or older timestamp than the stored change is ignored too.
+     */
+    private fun onNicknameSync(
+        source: String,
+        document: Content.NicknameSync,
+    ): ReceiveResult {
+        val store = nicknames
+        val event =
+            when {
+                source != selfAci -> "nickname_sync_foreign_ignored"
+                store == null -> "nickname_sync_unwired_ignored"
+                !store.apply(document.peerAci, document.nickname, document.timestamp) -> "nickname_sync_stale_ignored"
+                else -> null
+            }
+        logger?.info(TAG, event ?: "nickname_sync_applied")
+        return if (event == null) ReceiveResult.NicknameUpdated else ReceiveResult.Ignored
     }
 
     /**
@@ -584,7 +611,7 @@ class MessageReceiver(
         bytes: ByteArray,
     ): PreKeySignalMessage? = when (type) {
         EnvelopeType.PREKEY -> PreKeySignalMessage(bytes)
-        EnvelopeType.CALL, EnvelopeType.TYPING -> preKeyMessageOrNull(bytes)
+        EnvelopeType.CALL, EnvelopeType.TYPING, EnvelopeType.SYNC -> preKeyMessageOrNull(bytes)
         else -> null
     }
 
@@ -649,13 +676,8 @@ private fun Content.sentAt(
     is Content.TimerUpdate -> timestamp
     is Content.SentSync -> timestamp
     is Content.Attachment -> timestamp
-    is Content.Typing -> now
-    is Content.Receipt -> now
-    is Content.GroupKey -> now
-    is Content.SenderKeyDistribution -> now
-    is Content.Reaction -> now
-    is Content.Edit -> now
-    is Content.Pin -> now
-    is Content.Call -> now
     is Content.Unsupported -> envelopeTimestamp
+    // Typing, receipts, the group documents, reactions, edits, pins, call signaling and account state
+    // (MSGR-18.4-ANDROID's nicknameSync) carry no sent time of their own.
+    else -> now
 }

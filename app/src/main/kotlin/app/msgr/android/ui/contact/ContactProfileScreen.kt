@@ -60,10 +60,11 @@ import app.msgr.core.profile.ContactTitle
 /**
  * The contact profile of a direct conversation's peer (MSGR-18.1-ANDROID), the Contact info artboard top to bottom:
  * back; the large rounded-square avatar (picture, else initials on the accent-dim tile); the name with the accent
- * verified check; Message / Voice / Video; a card of Profile name and Username (each hidden when unknown); a card of
- * Disappearing messages, Verify safety number and Mute notifications; and the destructive Block / Unblock button,
- * Block behind a confirmation dialog. Every row and button is one semantics node at least
- * [MsgrDimens.contactProfileRowMinHeight] tall. Stateless but for the dialog.
+ * verified check (MSGR-18.4-ANDROID: and, while a nickname is set, "Nickname · profile name …" under it); Message /
+ * Voice / Video; a card of the Nickname row (always first, opening [NicknameSheet]), Profile name and Username (each
+ * hidden when unknown); a card of Disappearing messages, Verify safety number and Mute notifications; and the
+ * destructive Block / Unblock button, Block behind a confirmation dialog. Every row and button is one semantics node
+ * at least [MsgrDimens.contactProfileRowMinHeight] tall. Stateless but for the dialog and the sheet.
  */
 @Composable
 fun ContactProfileScreen(
@@ -72,6 +73,7 @@ fun ContactProfileScreen(
     modifier: Modifier = Modifier,
 ) {
     val firstName = ContactTitle.firstName(state.title)
+    var editingNickname by remember { mutableStateOf(false) }
     Column(
         modifier =
         modifier
@@ -85,10 +87,25 @@ fun ContactProfileScreen(
         Header(actions)
         Identity(state)
         ActionButtons(state, firstName, actions)
-        DetailsCard(state)
+        DetailsCard(state) { editingNickname = true }
         SettingsCard(state, actions)
         BlockButton(state.blocked, firstName, actions)
         state.notice?.let { Notice(it) }
+    }
+    if (editingNickname) {
+        NicknameSheet(
+            current = state.nickname,
+            nicknamedName = state.nicknamedName.ifBlank { state.title },
+            onSave = { text ->
+                editingNickname = false
+                actions.onSaveNickname(text)
+            },
+            onRemove = {
+                editingNickname = false
+                actions.onRemoveNickname()
+            },
+            onDismiss = { editingNickname = false },
+        )
     }
 }
 
@@ -171,7 +188,21 @@ private fun Identity(state: ContactProfileUiState) {
                 )
             }
         }
+        NicknameSubtitle(state)
     }
+}
+
+/** MSGR-18.4-ANDROID: while a nickname is the title, "Nickname · profile name <name>" says what it replaces. */
+@Composable
+private fun NicknameSubtitle(state: ContactProfileUiState) {
+    if (state.nickname == null || state.nicknamedName.isBlank()) return
+    Text(
+        text = stringResource(R.string.nickname_subtitle, state.nicknamedName),
+        style = MsgrTypography.caption,
+        color = MsgrColors.muted,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.testTag(ContactProfileTags.NICKNAME_SUBTITLE),
+    )
 }
 
 /** Message, Voice and Video: three equal buttons; Voice and Video disabled while calls are not allowed. */
@@ -257,13 +288,20 @@ private fun ActionButton(
     }
 }
 
-/** Profile name (the decrypted name) and Username (mono); each row only when known, the card only when either is. */
+/**
+ * The first card: the Nickname row first (MSGR-18.4-ANDROID, always), then Profile name (the decrypted name) and
+ * Username (mono), each only when known.
+ */
 @Composable
-private fun DetailsCard(state: ContactProfileUiState) {
+private fun DetailsCard(
+    state: ContactProfileUiState,
+    onEditNickname: () -> Unit,
+) {
     val name = state.profileName?.takeIf { it.isNotBlank() }
     val username = state.username?.takeIf { it.isNotBlank() }
-    if (name == null && username == null) return
     Card {
+        NicknameRow(state.nickname, onEditNickname)
+        if (name != null || username != null) RowRule()
         if (name != null) {
             val label = stringResource(R.string.contact_profile_name)
             InfoRow(label, name, MsgrTypography.body, ContactProfileTags.PROFILE_NAME)
@@ -306,6 +344,46 @@ private fun SettingsCard(
         )
         RowRule()
         MuteRow(state.muted, actions::onToggleMute)
+    }
+}
+
+/**
+ * MSGR-18.4-ANDROID: the pencil, "Nickname: <nickname>" (or "Add nickname") over "Only you see this", and a chevron —
+ * one button opening the nickname sheet.
+ */
+@Composable
+private fun NicknameRow(
+    nickname: String?,
+    onClick: () -> Unit,
+) {
+    val line =
+        if (nickname != null) stringResource(R.string.nickname_row, nickname) else stringResource(R.string.nickname_add)
+    Row(
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = MsgrDimens.contactProfileRowMinHeight)
+            .clickable(onClickLabel = line, role = Role.Button, onClick = onClick)
+            .padding(horizontal = MsgrDimens.contactRowPadding)
+            .testTag(ContactProfileTags.NICKNAME),
+        horizontalArrangement = Arrangement.spacedBy(MsgrDimens.contactRowGap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(ContactIcons.pencil, contentDescription = null, tint = MsgrColors.accent)
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(MsgrDimens.nicknameRowLineGap),
+        ) {
+            Text(
+                text = line,
+                style = MsgrTypography.body,
+                color = MsgrColors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(stringResource(R.string.nickname_only_you), style = MsgrTypography.caption, color = MsgrColors.muted)
+        }
+        Icon(ContactIcons.chevron, contentDescription = null, tint = MsgrColors.muted)
     }
 }
 

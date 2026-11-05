@@ -1006,3 +1006,26 @@ Actions:
    (a switch, on or off), "Block <first name>". No row is read in pieces.
 3. Compare the screen with the Contact info artboard. Expected: same structure, copy and states; note any spacing or
    size that differs for a follow-up to the MsgrDimens tokens.
+
+## MSGR-18.4-ANDROID — a private nickname synced to a real linked device, and the sheet against the artboard (PENDING)
+
+Protects: a nickname saved on the phone reaches a linked device of the same account through the deployed relay (one
+`sync`-tagged batch to the own aci, nothing to the peer) and retitles the chat there, and the nickname sheet matches
+the design of record (https://claude.ai/artifact/JFYEPyG36XYffcSr2oavRU). The JVM tests prove the bytes, the single
+own-aci batch and the receiver's rules over a fake relay, and the emulator tests prove the three surfaces and the sheet;
+none of that is the live relay, a real second device, or the artboard (not opened while this was built — its values
+live in MsgrDimens' "Nickname" block). Not yet run; nothing here is claimed by local checks.
+
+Preconditions: two debug installs of the same account (phone + a linked device, MSGR-7.2), both online against the
+deployed relay, sharing a direct conversation with a contact whose profile name is known (e.g. "Mara Okafor").
+
+Actions:
+
+1. On the phone: conversation header → contact profile → "Add nickname" → type "Mars" → Save nickname. Expected: the
+   profile title, header and chat-list row read "Mars"; under the title "Nickname · profile name Mara Okafor".
+2. On the linked device, within a few seconds. Expected: its chat-list row and header for the same contact read "Mars".
+3. On the contact's own phone. Expected: nothing changes and no message, notification or request appears.
+4. On the phone: Remove nickname. Expected: "Mara Okafor" again on both own devices.
+5. Capture `adb logcat` on both own devices during 1-4. Expected: "Mars" never appears.
+6. Compare the nickname sheet with the artboard (title, copy, NICKNAME label, focused border, n/32 counter, preview card,
+   buttons). Expected: same structure, copy and states; note any value that differs for the MsgrDimens tokens.

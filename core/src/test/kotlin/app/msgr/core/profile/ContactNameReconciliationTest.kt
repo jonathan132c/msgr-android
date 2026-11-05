@@ -25,7 +25,8 @@ class ContactNameReconciliationTest {
 
         val ada = store.contact(ADA)
         assertNull(ada?.contactName, "deleted entry's name kept: ${ada?.contactName}")
-        assertEquals(ADA_NUMBER, ada?.title, "title after the entry was deleted")
+        // MSGR-18.4-ANDROID: the next fallback is "Unknown", never the number the store still keeps.
+        assertEquals(ContactTitle.UNKNOWN, ada?.title, "title after the entry was deleted")
         assertEquals(ADA_NUMBER, ada?.e164, "number kept")
         assertEquals("Bob (book)", store.contact(BOB)?.title, "a name still in the book")
     }

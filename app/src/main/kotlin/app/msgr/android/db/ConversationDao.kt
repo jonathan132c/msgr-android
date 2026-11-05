@@ -8,6 +8,7 @@ import app.msgr.core.chatlist.DeletedFolder
 import app.msgr.core.chatlist.FolderRecord
 import app.msgr.core.chatlist.MessagePreviewLine
 import app.msgr.core.messaging.ConversationScanRow
+import app.msgr.core.profile.ContactTitle
 import app.msgr.core.settings.SettingKeys
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,7 +41,8 @@ class ConversationDao internal constructor(
 
     /**
      * The title a NEW direct conversation with an account starts with (MSGR-2.8-ANDROID: ProfileDao's ContactTitle
-     * result when the account is already known), else its aci. MsgrDb sets it once, right after construction.
+     * result when the account is already known), else "Unknown" (MSGR-18.4-ANDROID: never its aci). MsgrDb sets it
+     * once, right after construction.
      */
     internal var titleFor: (peerAci: String) -> String? = { null }
 
@@ -143,8 +145,8 @@ class ConversationDao internal constructor(
     }
 
     /**
-     * The id of the direct conversation with [peerAci], creating it (titled by [titleFor], else the aci, until a
-     * profile name exists) when there is none. One direct conversation per peer: a second call opens the first.
+     * The id of the direct conversation with [peerAci], creating it (titled by [titleFor], else "Unknown", until
+     * a name exists) when there is none. One direct conversation per peer: a second call opens the first.
      */
     suspend fun createOrOpenDirect(peerAci: String): String = write { directConversationNow(peerAci, clock()).id }
 
@@ -269,7 +271,8 @@ class ConversationDao internal constructor(
                 id,
                 ConversationKind.Direct.sql,
                 peerAci,
-                titleFor(peerAci) ?: peerAci,
+                // MSGR-18.4-ANDROID: an account nothing is known about is "Unknown" — never its aci.
+                titleFor(peerAci) ?: ContactTitle.UNKNOWN,
                 now,
                 request.asInt(),
                 defaultTimerNow(),

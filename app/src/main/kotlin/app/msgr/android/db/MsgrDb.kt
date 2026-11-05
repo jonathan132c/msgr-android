@@ -78,6 +78,12 @@ class MsgrDb private constructor(
             conversations.archiveTitleFor = dao::archiveTitleNow
         }
 
+    /**
+     * The private nicknames (MSGR-18.4-ANDROID): the nicknames table's only writer; an applied change retitles the
+     * peer's direct conversation through [profiles], which reads the nickname with the contact.
+     */
+    val nicknames: SqlNicknameStore = SqlNicknameStore(sql, profiles)
+
     /** The single instance, the single-writer dispatcher, and the encrypted-open recipe tests reuse. */
     companion object {
         /** File name under the app's databases/ directory. */

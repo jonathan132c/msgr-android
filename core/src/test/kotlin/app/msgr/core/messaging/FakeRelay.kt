@@ -9,6 +9,7 @@ import app.msgr.core.keys.PreKeyUploadResult
 import app.msgr.core.keys.SignedKeyBody
 import app.msgr.core.keys.UploadKeysRequest
 import app.msgr.core.log.Logger
+import app.msgr.core.profile.InMemoryNicknameStore
 import app.msgr.core.profile.ProfileKey
 import app.msgr.core.profile.ProfileKeyShare
 import app.msgr.core.registration.HttpMethod
@@ -484,6 +485,9 @@ class Party(
 
     /** Which conversation is on screen; none unless a test says so. */
     var onScreen: String? = null
+
+    /** MSGR-18.4-ANDROID: this device's private nicknames, where an own-aci nicknameSync is applied. */
+    val nicknames = InMemoryNicknameStore()
     val receiver =
         MessageReceiver(
             protocol,
@@ -497,6 +501,7 @@ class Party(
             { it == onScreen },
             logger,
             onProfileKey,
+            nicknames = nicknames,
         )
     val outbox = Outbox(messages, sender, aci, clock, profileKeys = profileKeys)
 

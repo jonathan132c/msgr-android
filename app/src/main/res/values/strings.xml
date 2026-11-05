@@ -481,7 +481,6 @@
     <string name="safety_number_title">Verify safety number</string>
     <string name="safety_number_back">Back to chat</string>
     <string name="safety_number_open">Verify safety number</string>
-    <string name="safety_number_intro">Compare these numbers with %1$s, in person or on a call, or scan their code. If they match, no one is between you.</string>
     <string name="safety_number_loading">Computing safety number</string>
     <string name="safety_number_unavailable">No safety number yet. Exchange a message with this person first, then compare.</string>
     <string name="safety_number_qr">Your safety number code</string>
@@ -714,4 +713,22 @@
     <string name="contact_block_confirm">Block</string>
     <string name="contact_cancel">Cancel</string>
     <string name="contact_action_failed">Could not reach the server. Try again.</string>
+
+    <!-- MSGR-18.4-ANDROID: private nicknames — the profile's Nickname row, the line under the title and the sheet. -->
+    <string name="nickname_row">Nickname: %1$s</string>
+    <string name="nickname_add">Add nickname</string>
+    <string name="nickname_only_you">Only you see this</string>
+    <string name="nickname_subtitle">Nickname · profile name %1$s</string>
+    <string name="nickname_sheet_title">Nickname for %1$s</string>
+    <string name="nickname_sheet_body">Only you see this. It replaces their profile name and username everywhere in the app, on all your linked devices. %1$s is never told.</string>
+    <string name="nickname_label">NICKNAME</string>
+    <string name="nickname_counter">%1$d/%2$d</string>
+    <string name="nickname_preview">Preview in your chat list</string>
+    <string name="nickname_save">Save nickname</string>
+    <string name="nickname_cancel">Cancel</string>
+    <string name="nickname_remove">Remove nickname</string>
+    <!-- MSGR-18.4-ANDROID: Verify safety number's copy, by the displayed name. -->
+    <string name="safety_number_compare">Compare this with %1$s\'s screen, or scan their code, to confirm nobody is between you.</string>
+    <string name="safety_number_nickname_note">%1$s is your nickname for %2$s.</string>
+    <string name="safety_number_verified_footnote">A check shows next to %1$s in your chats.</string>
 </resources>

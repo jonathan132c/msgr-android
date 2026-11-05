@@ -41,6 +41,8 @@ import app.msgr.core.messaging.TypingSender
 import app.msgr.core.messaging.TypingState
 import app.msgr.core.previews.PreviewDraft
 import app.msgr.core.profile.DefaultProfileClient
+import app.msgr.core.profile.NicknameStore
+import app.msgr.core.profile.Nicknames
 import app.msgr.core.profile.ProfileStore
 import app.msgr.core.profile.StoreProfileKeyShare
 import app.msgr.core.safety.SafetyNumbers
@@ -163,6 +165,8 @@ object Messaging {
         val typing = TypingState(clock).also { it.onChange = { typingChanges.update { v -> v + 1 } } }
         val profiles = profileRuntime(app, db, selfAci, clock)
         val groups = groupRuntime(app, db, protocol, messages, sender, selfAci, clock)
+        // MSGR-18.4-ANDROID: private nicknames over msgr.db, hopped like every store; a change syncs to own devices.
+        val nicknameStore = dbHopping(NicknameStore::class.java, db.nicknames, MsgrDb.dispatcher)
         val receiver =
             MessageReceiver(
                 protocol,
@@ -177,6 +181,7 @@ object Messaging {
                 MsgrLogger,
                 profiles::onProfileKey,
                 groups.inbound,
+                nicknameStore,
             )
         // MSGR-3.7-ANDROID: the one idempotent door for socket and mailbox envelopes. Guids older than 30 days are
         // pruned once per runtime (each process start, or a reopened database); a failure is logged, never thrown.
@@ -224,6 +229,7 @@ object Messaging {
             },
             typing = typing,
             clock = clock,
+            nicknames = Nicknames(nicknameStore, { sender.syncNickname(it) }, clock, MsgrLogger),
         )
     }
 
@@ -359,6 +365,7 @@ class MessagingRuntime internal constructor(
     private val typingSender: TypingSender,
     private val typing: TypingState,
     private val clock: () -> Long,
+    private val nicknames: Nicknames,
 ) {
     /** The messages table's Flow side, for the conversation screen. */
     val dao: MessageDao get() = db.messages
@@ -539,6 +546,19 @@ class MessagingRuntime internal constructor(
         identityKey: ByteArray,
     ): Boolean = Messaging.storeWork { identities.acceptIdentity(peerAci, identityKey) }
         .also { conversations.notifyChanged() }
+
+    /**
+     * MSGR-18.4-ANDROID: saves [input] (trimmed) as [peerAci]'s private nickname — stored in msgr.db, which retitles
+     * their chat, then synced to this account's own other devices, never to [peerAci] — under the protocol lock, as
+     * the sync is a send. False when nothing changed (blank, too long, or the nickname already set).
+     */
+    suspend fun saveNickname(
+        peerAci: String,
+        input: String,
+    ): Boolean = Messaging.protocolWork { nicknames.save(peerAci, input) }
+
+    /** MSGR-18.4-ANDROID: removes [peerAci]'s nickname like [saveNickname] saves one; false if none was set. */
+    suspend fun removeNickname(peerAci: String): Boolean = Messaging.protocolWork { nicknames.remove(peerAci) }
 
     /** True while [peerAci]'s last typing "started" is under 10 s old. */
     fun isTyping(peerAci: String): Boolean = typing.isTyping(peerAci)

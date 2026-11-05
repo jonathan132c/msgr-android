@@ -171,6 +171,25 @@ sealed interface Content {
     }
 
     /**
+     * An account-state document (MSGR-18.4-ANDROID; field order is docs/content-schema.md's `nicknameSync` kind): the
+     * private [nickname] this account gave [peerAci] at [timestamp] (ms), "" when it was removed. It travels ONLY to
+     * this account's own other devices, as the top-level document of `sync` envelopes, and is never sent to the peer;
+     * a receiver applies it only from its own aci and keeps the newest timestamp per peer.
+     *
+     * toString prints flags only: the nickname is what the user calls someone and never reaches a log line.
+     */
+    data class NicknameSync(
+        val timestamp: Long,
+        val peerAci: String,
+        val nickname: String,
+    ) : Content {
+        /** True when this document removes the nickname rather than setting one. */
+        val removed: Boolean get() = nickname.isEmpty()
+
+        override fun toString(): String = "NicknameSync(timestamp=$timestamp, removed=$removed)"
+    }
+
+    /**
      * A document this build cannot read: an unknown [kind] (null when the document had none), another version, or
      * malformed JSON. Stored as an "Unsupported message" row — never dropped, never an exception.
      */

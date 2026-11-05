@@ -35,6 +35,7 @@ Implementation: `core/src/main/kotlin/app/msgr/core/content/` (`Content`, `Conte
 | `edit` | `targetTimestamp`, `body` |
 | `pin` | `targetTimestamp`, `targetAuthorAci`, `unpin` (always written, `true` or `false`) |
 | `call` | `callId`, `type` (`"offer"`, `"answer"`, `"ice"`, `"hangup"` or `"busy"`), optional `sdp`, optional `candidates: [{sdpMid, sdpMLineIndex, candidate}]`, `video` (always written), optional `reason` (`"normal"`, `"timeout"`, `"declined"` or `"failed"`) |
+| `nicknameSync` | `timestamp`, `peerAci` (lowercase UUID), `nickname` (`""` = removed) — all three required, none nullable |
 
 `profileKey` (MSGR-2.8-ANDROID; iOS MSGR-2.9-IOS reads and writes the same) is the sender's 32-byte profile key as
 **standard padded base64** (44 characters), written **last**. A sender puts it in the first `text` or `attachment`
@@ -89,6 +90,19 @@ each `sdpMid` string, `sdpMLineIndex` non-negative integer, `candidate` line), b
 why in `reason` (`timeout` after 60 s unanswered); `busy` answers an offer that arrives while a call is in progress.
 `video` is a JSON boolean on every message. A call document is never stored: a receiver hands it to its call state
 machine, and ignores it from an account it has no accepted conversation with.
+
+`nicknameSync` (MSGR-18.4-ANDROID; iOS MSGR-18.5-IOS reads and writes the same) is ACCOUNT STATE: the private
+nickname this account gave the contact `peerAci`, changed at `timestamp`. Keys in exactly the order `v`, `kind`,
+`timestamp`, `peerAci`, `nickname`; every field is required and none may be `null`. `peerAci` is a lowercase canonical
+UUID. `nickname` is `""` when the nickname was removed, otherwise 1–32 user-perceived characters (extended grapheme
+clusters, UAX #29) after trimming leading and trailing whitespace — a writer trims before writing, so a stored or synced
+value never starts or ends with whitespace. A document missing a field, with a field of the wrong type or out of these
+rules, is **Unsupported** as a whole. It travels ONLY as the top-level document (never inside a `sentSync`) of
+envelopes of type **`sync`**, in one batch addressed to the account's own aci for every own device except the sender's
+(a receiver decrypts a `sync` envelope as a PreKeySignalMessage when its bytes parse as one, else as a SignalMessage);
+it is never sent to the peer. A receiver applies it only when the envelope's source is its own aci, and keeps the change
+with the newest `timestamp` per `peerAci` — an equal or older one is ignored. A client that predates the kind reads it
+as Unsupported, like any unknown kind. Nothing about it is ever logged.
 
 An attachment pointer (MSGR-5.4-ANDROID; iOS MSGR-5.5-IOS reads and writes the same) is an object with, in order:
 `attachmentId` (the server-minted id), `key`, `nonce`, `digest`, `size`, `contentType`, optional `fileName`, optional
@@ -535,6 +549,24 @@ The caller gives up after 60 s unanswered (`reason` last). 118 bytes of JSON, pa
 {"v":1,"kind":"call","callId":"9b1c2d3e-4f50-4a61-8b72-c3d4e5f60718","type":"hangup","video":false,"reason":"timeout"}
 ```
 
+### `nickname-sync-set`
+
+The nickname "Mars" set for a contact (MSGR-18.4-ANDROID; the ticket's `set` vector). 122 bytes of JSON, padded to
+160 bytes (38 zero bytes; 320 hex characters).
+
+```json vector=nickname-sync-set bytes=122 padded=160
+{"v":1,"kind":"nicknameSync","timestamp":1767225600000,"peerAci":"0f8c2a4e-6b1d-4f3a-9c7e-2d5b8a1e4f60","nickname":"Mars"}
+```
+
+### `nickname-sync-remove`
+
+The same contact's nickname removed a minute later (the ticket's `remove` vector): `nickname` is `""`, never omitted.
+118 bytes of JSON, padded to 160 bytes (42 zero bytes; 320 hex characters).
+
+```json vector=nickname-sync-remove bytes=118 padded=160
+{"v":1,"kind":"nicknameSync","timestamp":1767225660000,"peerAci":"0f8c2a4e-6b1d-4f3a-9c7e-2d5b8a1e4f60","nickname":""}
+```
+
 ## Decode-only vectors
 
 These must read as **Unsupported** (with the `kind` shown, or none), never as an error.
@@ -578,6 +610,15 @@ An offer with no session description (MSGR-8.2-ANDROID): nothing a callee could 
 
 ```json vector=call-offer-without-sdp decode=unsupported kind=call
 {"v":1,"kind":"call","callId":"9b1c2d3e-4f50-4a61-8b72-c3d4e5f60718","type":"offer","video":true}
+```
+
+### `nickname-sync-without-nickname`
+
+A nicknameSync with no `nickname` (MSGR-18.4-ANDROID): every field is required, so it is rejected — never read as a
+removal.
+
+```json vector=nickname-sync-without-nickname decode=unsupported kind=nicknameSync
+{"v":1,"kind":"nicknameSync","timestamp":1767225600000,"peerAci":"0f8c2a4e-6b1d-4f3a-9c7e-2d5b8a1e4f60"}
 ```
 
 ## Decode-to-text vectors

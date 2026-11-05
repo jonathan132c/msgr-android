@@ -40,10 +40,10 @@ class MsgrMigrationsTest {
     }
 
     @Test
-    fun `0003 settings through 0016 the messages kind index, contiguous`() {
+    fun `0003 settings through 0017 the nicknames table, contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals((1..16).toList(), versions, "shipped versions $versions")
+        assertEquals((1..17).toList(), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
         val fifth = MsgrMigrations.ALL[4]
@@ -70,8 +70,28 @@ class MsgrMigrationsTest {
         assertEquals(MsgrMigrations.CONTACT_AVATAR_IDENTITY, fourteenth, "fourteenth migration $fourteenth")
         val fifteenth = MsgrMigrations.ALL[14]
         assertEquals(MsgrMigrations.CONTACT_NAME, fifteenth, "fifteenth migration $fifteenth")
-        assertEquals(MsgrMigrations.MESSAGE_KIND_INDEX, last, "last migration $last")
-        assertEquals(16, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        val sixteenth = MsgrMigrations.ALL[15]
+        assertEquals(MsgrMigrations.MESSAGE_KIND_INDEX, sixteenth, "sixteenth migration $sixteenth")
+        assertEquals(MsgrMigrations.NICKNAMES, last, "last migration $last")
+        assertEquals(17, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+    }
+
+    /**
+     * MSGR-18.4-ANDROID: private nicknames as a NEW table keyed by the peer's aci, with the last change's timestamp;
+     * one CREATE TABLE that seeds nothing and edits no shipped migration (0008's contacts stays as shipped).
+     */
+    @Test
+    fun `0017 creates nicknames keyed by peer aci with updated_at without touching an older migration`() {
+        val statements = RecordingSql().also { MsgrMigrations.NICKNAMES.apply(it) }.statements
+        val ddl = statements.single().replace(Regex("\\s+"), " ")
+
+        assertTrue(ddl.startsWith("CREATE TABLE nicknames ("), "0017 ran $statements")
+        listOf("peer_aci TEXT PRIMARY KEY", "nickname TEXT NOT NULL", "updated_at INTEGER NOT NULL").forEach {
+            assertTrue(it in ddl, "0017 lacks '$it': $ddl")
+        }
+        assertEquals(17, MsgrMigrations.NICKNAMES.version, "0017's version")
+        val older = statementsBefore(17)
+        assertTrue(older.none { "nicknames" in it }, "an older migration was edited")
     }
 
     /**

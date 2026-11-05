@@ -15,6 +15,7 @@ import app.msgr.android.messaging.Messaging
 import app.msgr.android.messaging.MessagingRuntime
 import app.msgr.android.messaging.PeerSafetyNumber
 import app.msgr.android.ui.chatlist.rememberConversationDao
+import app.msgr.android.ui.contact.rememberContact
 import app.msgr.android.ui.registration.SecureWindow
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.safety.SafetyNumbers
@@ -48,6 +49,8 @@ fun SafetyNumberRoute(
         dao?.conversation(conversationId) ?: emptyFlow()
     }.collectAsState(initial = null)
     val peer = conversation?.peerAci
+    // MSGR-18.4-ANDROID: the nickname line names the profile name (else username) the nickname replaces.
+    val contact = rememberContact(peer)
     // Bumped after the switch writes, so the number and flag are re-read from the store.
     var version by remember(conversationId) { mutableIntStateOf(0) }
     // Loading until the read finishes, then the number or Unavailable (MSGR-11.23-ANDROID): no key on record and a
@@ -103,6 +106,8 @@ fun SafetyNumberRoute(
                 SafetyNumberLoad.Unavailable -> SafetyNumberAvailability.Unavailable
                 is SafetyNumberLoad.Ready -> SafetyNumberAvailability.Ready
             },
+            nickname = contact?.nickname,
+            nicknamedName = contact?.titleWithoutNickname,
         ),
         actions = actions,
         scanner = {

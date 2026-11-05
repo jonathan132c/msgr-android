@@ -20,10 +20,10 @@ import java.util.Base64
 /**
  * The content document's ONE byte form (MSGR-3.6-ANDROID; the rules and test vectors are docs/content-schema.md,
  * which iOS reproduces byte for byte; `reaction`, `edit` and `pin` since MSGR-5.6-ANDROID; `call` since
- * MSGR-8.2-ANDROID): UTF-8 JSON with `v` first, then `kind`, then the fields in the spec table's order, absent
- * optional fields omitted, no whitespace, non-ASCII as raw UTF-8 and `/` unescaped; zero-padded to the next
- * multiple of [PADDING_BLOCK] bytes before SessionCipher.encrypt (a document that is already a multiple gets no
- * padding).
+ * MSGR-8.2-ANDROID; the account-state `nicknameSync` since MSGR-18.4-ANDROID): UTF-8 JSON with `v` first, then
+ * `kind`, then the fields in the spec table's order, absent optional fields omitted, no whitespace, non-ASCII as raw
+ * UTF-8 and `/` unescaped; zero-padded to the next multiple of [PADDING_BLOCK] bytes before SessionCipher.encrypt (a
+ * document that is already a multiple gets no padding).
  *
  * [decode] never throws: whatever it cannot read becomes [Content.Unsupported], so an envelope is never dropped.
  * Nothing here logs — a body never leaves this object except as the value it returns.
@@ -52,6 +52,9 @@ object ContentCodec {
     const val KIND_EDIT = "edit"
     const val KIND_PIN = "pin"
     const val KIND_CALL = "call"
+
+    /** MSGR-18.4-ANDROID: the account-state kind a private nickname travels to this account's own devices in. */
+    const val KIND_NICKNAME_SYNC = "nicknameSync"
 
     /** A group key is exactly this many bytes (AES-256). */
     const val GROUP_KEY_BYTES = 32
@@ -153,6 +156,10 @@ object ContentCodec {
                 content.profileKey?.let { put(PROFILE_KEY, it.toBase64()) }
             }
             is Content.GroupKey, is Content.SenderKeyDistribution -> putGroupDocument(content)
+            is Content.NicknameSync -> {
+                put("kind", KIND_NICKNAME_SYNC)
+                with(NicknameSyncJson) { putNicknameSync(content) }
+            }
             // The MSGR-5.6-ANDROID kinds, MSGR-8.2-ANDROID's call, and Unsupported (which throws), in one helper to
             // keep this dispatch flat.
             is Content.Reaction, is Content.Edit, is Content.Pin, is Content.Call, is Content.Unsupported ->
@@ -233,6 +240,7 @@ object ContentCodec {
         KIND_EDIT -> readEdit(document)
         KIND_PIN -> readPin(document)
         KIND_CALL -> CallJson.read(document)
+        KIND_NICKNAME_SYNC -> NicknameSyncJson.read(document)
         else -> null
     }
 

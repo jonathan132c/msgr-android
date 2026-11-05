@@ -72,8 +72,10 @@ enum class SafetyNumberAvailability {
 }
 
 /**
- * Everything the screen shows: the peer's [title], whether a number is [availability], the 12 digit [groups], the
- * QR [qrPayload], whether the key is [verified], and the [scan] state.
+ * Everything the screen shows: the peer's [title] (the displayed name: their nickname when one is set,
+ * MSGR-18.4-ANDROID), whether a number is [availability], the 12 digit [groups], the QR [qrPayload], whether the key
+ * is [verified], and the [scan] state. [nickname] and [nicknamedName] (the profile name, else the username, it
+ * replaces) are set only while a nickname is: then the "<nickname> is your nickname for <profile name>." line shows.
  */
 data class SafetyNumberUiState(
     val title: String,
@@ -82,6 +84,8 @@ data class SafetyNumberUiState(
     val verified: Boolean = false,
     val scan: ScanState = ScanState.Idle,
     val availability: SafetyNumberAvailability = SafetyNumberAvailability.Ready,
+    val nickname: String? = null,
+    val nicknamedName: String? = null,
 ) {
     /** Never prints the digits or the payload. */
     override fun toString(): String = "SafetyNumberUiState(availability=$availability, scan=$scan, verified=$verified)"
@@ -129,13 +133,15 @@ fun SafetyNumberScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // The intro asks the user to compare numbers, so it shows only once there are numbers to compare.
+            // MSGR-18.4-ANDROID: it names the displayed name, and a set nickname says whose it is.
             if (state.availability == SafetyNumberAvailability.Ready) {
                 Text(
-                    text = stringResource(R.string.safety_number_intro, state.title),
+                    text = stringResource(R.string.safety_number_compare, state.title),
                     style = MsgrTypography.body,
                     color = MsgrColors.muted,
                     modifier = Modifier.testTag(SafetyNumberTags.INTRO),
                 )
+                NicknameNote(state.nickname, state.nicknamedName)
             }
             when (state.availability) {
                 SafetyNumberAvailability.Loading -> Loading()
@@ -161,7 +167,31 @@ fun SafetyNumberScreen(
             enabled = state.qrPayload != null,
             modifier = Modifier.testTag(SafetyNumberTags.VERIFIED_SWITCH),
         )
+        Text(
+            text = stringResource(R.string.safety_number_verified_footnote, state.title),
+            style = MsgrTypography.caption,
+            color = MsgrColors.muted,
+            modifier =
+            Modifier
+                .padding(horizontal = MsgrDimens.screenHorizontalPadding)
+                .testTag(SafetyNumberTags.VERIFIED_FOOTNOTE),
+        )
     }
+}
+
+/** MSGR-18.4-ANDROID: "<nickname> is your nickname for <profile name>.", only while a nickname is set. */
+@Composable
+private fun NicknameNote(
+    nickname: String?,
+    nicknamedName: String?,
+) {
+    if (nickname.isNullOrBlank() || nicknamedName.isNullOrBlank()) return
+    Text(
+        text = stringResource(R.string.safety_number_nickname_note, nickname, nicknamedName),
+        style = MsgrTypography.body,
+        color = MsgrColors.muted,
+        modifier = Modifier.testTag(SafetyNumberTags.NICKNAME_NOTE),
+    )
 }
 
 @Composable

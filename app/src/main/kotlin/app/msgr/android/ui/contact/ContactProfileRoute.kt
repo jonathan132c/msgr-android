@@ -1,6 +1,5 @@
 package app.msgr.android.ui.contact
 
-import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -12,9 +11,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import app.msgr.android.R
-import app.msgr.android.db.MsgrDb
-import app.msgr.android.db.ProfileDao
-import app.msgr.android.log.MsgrLogger
 import app.msgr.android.messaging.Messaging
 import app.msgr.android.messaging.MessagingRuntime
 import app.msgr.android.ui.chatlist.rememberConversationDao
@@ -23,11 +19,8 @@ import app.msgr.android.ui.registration.SecureWindow
 import app.msgr.core.calls.CallPolicy
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.messaging.RequestActionResult
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * The contact profile destination (MSGR-18.1-ANDROID): [ContactProfileScreen] for conversation [conversationId]'s
@@ -62,11 +55,8 @@ fun ContactProfileRoute(
         conversations?.conversation(conversationId) ?: emptyFlow()
     }.collectAsState(initial = null)
     val peer = conversation?.peerAci
-    val profiles by produceState<ProfileDao?>(initialValue = null, context) { value = openProfiles(context) }
-    val contact by remember(profiles, peer) {
-        val dao = profiles
-        if (dao != null && peer != null) dao.contactChanges(peer) else flowOf(null)
-    }.collectAsState(initial = null)
+    // Re-read after every profile or nickname write (MSGR-18.4-ANDROID: a saved nickname shows at once).
+    val contact = rememberContact(peer)
     val avatar = rememberPeerAvatar(runtime, peer)
     // Re-read with the conversation row: a key-change notice or an accept both write it.
     val safetyNumberChanged by produceState(false, runtime, peer, conversation) {
@@ -90,6 +80,17 @@ fun ContactProfileRoute(
             val result = Messaging.guarded(event) { call(ready, aci) }
             failed = result !is RequestActionResult.Done
         }
+    }
+
+    // MSGR-18.4-ANDROID: a nickname save or remove is local first (msgr.db retitles the chat and the contact flow
+    // re-reads), then a sync to own devices; the screen follows the stored value, so nothing else is set here.
+    fun nickname(
+        event: String,
+        call: suspend (MessagingRuntime, String) -> Boolean,
+    ) {
+        val ready = runtime ?: return
+        val aci = peer ?: return
+        scope.launch { Messaging.guarded(event) { call(ready, aci) } }
     }
 
     // Captured under other names: inside the object below these names are its own members.
@@ -121,6 +122,14 @@ fun ContactProfileRoute(
             override fun onBlock() = request("contact_block_failed") { ready, aci -> ready.actions.block(aci) }
 
             override fun onUnblock() = request("contact_unblock_failed") { ready, aci -> ready.actions.unblock(aci) }
+
+            override fun onSaveNickname(text: String) = nickname("nickname_save_failed") { ready, aci ->
+                ready.saveNickname(aci, text)
+            }
+
+            override fun onRemoveNickname() = nickname("nickname_remove_failed") { ready, aci ->
+                ready.removeNickname(aci)
+            }
         }
     val row = conversation
     ContactProfileScreen(
@@ -137,22 +146,9 @@ fun ContactProfileRoute(
             blocked = row?.blocked == true,
             callsEnabled = CallPolicy.canCall(row, safetyNumberChanged),
             notice = if (failed) stringResource(R.string.contact_action_failed) else null,
+            nickname = contact?.nickname,
+            nicknamedName = contact?.titleWithoutNickname.orEmpty(),
         ),
         actions = actions,
     )
 }
-
-/** msgr.db's [ProfileDao], opened off the main thread; null while it opens or when it cannot be opened (logged). */
-private suspend fun openProfiles(context: Context): ProfileDao? = try {
-    withContext(MsgrDb.dispatcher) { MsgrDb.get(context).profiles }
-} catch (e: CancellationException) {
-    throw e
-} catch (
-    // detekt TooGenericExceptionCaught: any open failure (SQLCipher, Keystore, I/O) is reported the same way.
-    @Suppress("TooGenericExceptionCaught") e: Exception,
-) {
-    MsgrLogger.error(LOG_TAG, "contact_db_open_failed", e)
-    null
-}
-
-private const val LOG_TAG = "msgr.contact"

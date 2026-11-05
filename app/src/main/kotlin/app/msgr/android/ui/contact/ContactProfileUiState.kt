@@ -19,9 +19,19 @@ data class ContactProfileUiState(
     val callsEnabled: Boolean = true,
     /** A one-line notice under the Block button ("Could not reach the server…"), or null. */
     val notice: String? = null,
+    /**
+     * The private nickname (MSGR-18.4-ANDROID), null when none is set: the Nickname row reads "Nickname: <it>" (else
+     * "Add nickname") and, while set, the line under the title reads "Nickname · profile name <[nicknamedName]>".
+     */
+    val nickname: String? = null,
+    /** What the nickname replaces: the profile name, else the username (the sheet's "Nickname for …" too). */
+    val nicknamedName: String = "",
 ) {
-    /** Flags only: a name or username never reaches a log line. */
-    override fun toString(): String = "ContactProfileUiState(verified=$verified, muted=$muted, blocked=$blocked)"
+    /** Flags only: a name, username or nickname never reaches a log line. */
+    override fun toString(): String {
+        val flags = "verified=$verified, muted=$muted, blocked=$blocked, nickname=${nickname != null}"
+        return "ContactProfileUiState($flags)"
+    }
 }
 
 /** The screen's events; the route turns them into the flows that already exist. All no-ops by default. */
@@ -49,4 +59,10 @@ interface ContactProfileActions {
 
     /** "Unblock <first name>". */
     fun onUnblock() = Unit
+
+    /** MSGR-18.4-ANDROID: the sheet's "Save nickname" with the field's text (trimmed by the save rule). */
+    fun onSaveNickname(text: String) = Unit
+
+    /** MSGR-18.4-ANDROID: the sheet's "Remove nickname". */
+    fun onRemoveNickname() = Unit
 }

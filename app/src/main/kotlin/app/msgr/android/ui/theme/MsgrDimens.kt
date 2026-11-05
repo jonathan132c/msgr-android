@@ -699,4 +699,37 @@ object MsgrDimens {
     val contactBlockHeight = 52.dp
     val contactBlockCorner = 16.dp
     val contactBottomPadding = 24.dp
+
+    // Nickname (MSGR-18.4-ANDROID): the profile's Nickname row and its sheet. The claude.ai artboard is the visual
+    // reference; these are the only places its values live, so a design-system token can replace each one.
+
+    /** The Nickname row: 2dp between its line and "Only you see this". */
+    val nicknameRowLineGap = 2.dp
+
+    /** The sheet: 20dp inset, 16dp between blocks, 24dp under the last button, 24dp corners on top. */
+    val nicknameSheetPadding = 20.dp
+    val nicknameSheetGap = 16.dp
+    val nicknameSheetBottomPadding = 24.dp
+    val nicknameSheetCorner = 24.dp
+
+    /** The field: 52dp tall, 14dp corners, 1dp border (2dp in the accent while focused), 14dp text inset. */
+    val nicknameFieldHeight = 52.dp
+    val nicknameFieldCorner = 14.dp
+    val nicknameFieldBorder = 1.dp
+    val nicknameFieldFocusedBorder = 2.dp
+    val nicknameFieldPadding = 14.dp
+
+    /** The NICKNAME label and the n/32 counter: 6dp from the field. */
+    val nicknameLabelGap = 6.dp
+
+    /** The "Preview in your chat list" card: 14dp corners and inset, a 40dp initials tile, 12dp tile-to-name. */
+    val nicknamePreviewCorner = 14.dp
+    val nicknamePreviewPadding = 14.dp
+    val nicknamePreviewTile = 40.dp
+    val nicknamePreviewGap = 12.dp
+
+    /** The sheet's buttons: at least the contact profile's 48dp row floor, the house 52dp primary height. */
+    val nicknameButtonHeight = 52.dp
+    val nicknameButtonCorner = 16.dp
+    val nicknameButtonGap = 8.dp
 }

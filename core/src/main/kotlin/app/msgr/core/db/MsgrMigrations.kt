@@ -272,6 +272,21 @@ object MsgrMigrations {
             db.execSQL("CREATE INDEX messages_by_kind ON messages (kind, sent_at)")
         }
 
+    /**
+     * 0017 (MSGR-18.4-ANDROID): `nicknames` — the private nickname this account gave each peer, keyed by the peer's
+     * aci (independent of `contacts`, so a nickname may name an account with no contacts row), with `updated_at`, the
+     * timestamp of the last change: a removal keeps its row with nickname '' so an older synced change cannot bring it
+     * back. Kept only here, inside SQLCipher; never logged or archived. Numbered after 0016 (MSGR-11.45), which shipped
+     * first; no shipped table changes.
+     */
+    val NICKNAMES =
+        Migration(17) { db ->
+            db.execSQL(
+                """CREATE TABLE nicknames (
+                    peer_aci TEXT PRIMARY KEY, nickname TEXT NOT NULL, updated_at INTEGER NOT NULL)""",
+            )
+        }
+
     /** Every migration, in order; what the app's database opens with. */
     val ALL: List<Migration> =
         listOf(
@@ -291,5 +306,6 @@ object MsgrMigrations {
             CONTACT_AVATAR_IDENTITY,
             CONTACT_NAME,
             MESSAGE_KIND_INDEX,
+            NICKNAMES,
         )
 }

@@ -189,11 +189,17 @@ private class DaoRowActions(
 @Composable
 fun rememberConversationDao(): ConversationDao? {
     val context = LocalContext.current.applicationContext
-    val dao by produceState<ConversationDao?>(initialValue = null, context) { value = openDao(context) }
+    val dao by produceState<ConversationDao?>(initialValue = null, context) {
+        value = openConversationDao(context, "chat_list_db_open_failed")
+    }
     return dao
 }
 
-private suspend fun openDao(context: Context): ConversationDao? = try {
+/**
+ * The ONE opener of msgr.db's [ConversationDao] off the main thread, on the single-writer dispatcher; null when it
+ * cannot be opened, logged as [failureEvent] (MSGR-11.90-ANDROID: shared with the contact profile's load seam).
+ */
+internal suspend fun openConversationDao(context: Context, failureEvent: String): ConversationDao? = try {
     withContext(MsgrDb.dispatcher) { MsgrDb.get(context).conversations }
 } catch (e: CancellationException) {
     throw e
@@ -201,7 +207,7 @@ private suspend fun openDao(context: Context): ConversationDao? = try {
     // detekt TooGenericExceptionCaught: any open failure (SQLCipher, Keystore, I/O) is reported the same way.
     @Suppress("TooGenericExceptionCaught") e: Exception,
 ) {
-    MsgrLogger.error(LOG_TAG, "chat_list_db_open_failed", e)
+    MsgrLogger.error(LOG_TAG, failureEvent, e)
     null
 }
 

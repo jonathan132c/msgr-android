@@ -1,8 +1,10 @@
 package app.msgr.android.ui.contact
 
+import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -11,15 +13,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import app.msgr.android.R
+import app.msgr.android.db.ConversationDao
 import app.msgr.android.messaging.Messaging
 import app.msgr.android.messaging.MessagingRuntime
-import app.msgr.android.ui.chatlist.rememberConversationDao
 import app.msgr.android.ui.conversation.rememberPeerAvatar
 import app.msgr.android.ui.registration.SecureWindow
 import app.msgr.core.calls.CallPolicy
 import app.msgr.core.chatlist.ChatListFormat
+import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.messaging.RequestActionResult
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -32,9 +36,18 @@ import kotlinx.coroutines.launch
  * unaccepted changed safety number); Disappearing messages opens [onOpenTimer]; Verify safety number opens
  * [onOpenVerify]; Mute notifications flips the row's muted flag through ConversationDao.setMuted; Block (after the
  * screen's confirmation) and Unblock run the runtime's existing ConversationActionsRuntime block flow.
+ *
+ * MSGR-11.90-ANDROID: msgr.db's ConversationDao is opened here through [load], so an open still running, or one whose
+ * row has not been read yet, is a spinner, and an open that finished without a store is an error with "Try again"
+ * (re-runs [load]) — never a blank title and "Block " ([ContactProfileStatus]). Voice / Video stay disabled until
+ * [safetyNumberChanged] has answered for the peer, and while its last answer failed: an unknown safety-number state
+ * never allows a call.
+ *
+ * [load] and [safetyNumberChanged] are test seams with production defaults.
  */
 // detekt LongMethod: the body is the one ContactProfileActions object over the destination's state.
-// LongParameterList: one navigation callback per row the profile opens; onMessage is a defaulted seam.
+// LongParameterList: one navigation callback per row the profile opens; onMessage, load and safetyNumberChanged are
+// defaulted seams (MSGR-11.90-ANDROID: the latter two let a test hold or fail the open and the safety-number check).
 @Suppress("LongMethod", "LongParameterList")
 @Composable
 fun ContactProfileRoute(
@@ -44,28 +57,35 @@ fun ContactProfileRoute(
     onOpenTimer: () -> Unit,
     onStartCall: (peerAci: String, video: Boolean) -> Unit,
     onMessage: () -> Unit = onBack,
+    load: suspend (Context) -> ConversationDao? = ::openConversations,
+    safetyNumberChanged: suspend (MessagingRuntime, String) -> Boolean = { ready, peer ->
+        ready.pendingKeyChange(peer) != null
+    },
 ) {
     SecureWindow()
     val context = LocalContext.current.applicationContext
     val runtime by produceState<MessagingRuntime?>(initialValue = null, context) {
         value = Messaging.guarded("contact_runtime_failed") { Messaging.get(context) }
     }
-    val conversations = rememberConversationDao()
-    val conversation by remember(conversations, conversationId) {
-        conversations?.conversation(conversationId) ?: emptyFlow()
+    // "Try again" bumps the attempt, which re-runs the open below; null from a FINISHED open is the failure.
+    var attempt by remember { mutableIntStateOf(0) }
+    var loadFailed by remember { mutableStateOf(false) }
+    val conversations by produceState<ConversationDao?>(initialValue = null, attempt) {
+        loadFailed = false
+        val opened = load(context)
+        loadFailed = opened == null
+        value = opened
+    }
+    // Wrapped, so "not read yet" (null) and "read: no such conversation" (Loaded(null)) stay apart.
+    val loaded by remember(conversations, conversationId) {
+        conversations?.conversation(conversationId)?.map(::LoadedConversation) ?: emptyFlow()
     }.collectAsState(initial = null)
+    val conversation = loaded?.row
     val peer = conversation?.peerAci
     // Re-read after every profile or nickname write (MSGR-18.4-ANDROID: a saved nickname shows at once).
     val contact = rememberContact(peer)
     val avatar = rememberPeerAvatar(runtime, peer)
-    // Re-read with the conversation row: a key-change notice or an accept both write it.
-    val safetyNumberChanged by produceState(false, runtime, peer, conversation) {
-        val ready = runtime
-        if (ready != null && peer != null) {
-            val pending = Messaging.guarded("contact_safety_state_failed") { ready.pendingKeyChange(peer) }
-            value = pending != null
-        }
-    }
+    val safetyNumberState = rememberSafetyNumberChanged(runtime, peer, conversation, safetyNumberChanged)
     var failed by remember(conversationId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -91,6 +111,11 @@ fun ContactProfileRoute(
         val ready = runtime ?: return
         val aci = peer ?: return
         scope.launch { Messaging.guarded(event) { call(ready, aci) } }
+    }
+
+    if (loaded == null) {
+        ContactProfileStatus(failed = loadFailed, onBack = onBack, onRetry = { if (loadFailed) attempt += 1 })
+        return
     }
 
     // Captured under other names: inside the object below these names are its own members.
@@ -132,6 +157,7 @@ fun ContactProfileRoute(
             }
         }
     val row = conversation
+    val changed = safetyNumberState
     ContactProfileScreen(
         state =
         ContactProfileUiState(
@@ -144,7 +170,7 @@ fun ContactProfileRoute(
             timerSeconds = row?.expireTimerSeconds ?: 0,
             muted = row?.muted == true,
             blocked = row?.blocked == true,
-            callsEnabled = CallPolicy.canCall(row, safetyNumberChanged),
+            callsEnabled = changed != null && CallPolicy.canCall(row, changed),
             notice = if (failed) stringResource(R.string.contact_action_failed) else null,
             nickname = contact?.nickname,
             nicknamedName = contact?.titleWithoutNickname.orEmpty(),
@@ -152,3 +178,28 @@ fun ContactProfileRoute(
         actions = actions,
     )
 }
+
+/**
+ * Whether [peer]'s safety number changed and is unaccepted, asked through [check] — re-asked with the conversation
+ * [row], as a key-change notice or an accept both write it. Null — no runtime yet, a check still running (the first or
+ * any re-ask: each run drops the previous answer first, as produceState keeps its value across key changes), or its
+ * last run failed (MSGR-11.90-ANDROID) — is unknown, and unknown disables calls.
+ */
+@Composable
+private fun rememberSafetyNumberChanged(
+    runtime: MessagingRuntime?,
+    peer: String?,
+    row: ConversationRow?,
+    check: suspend (MessagingRuntime, String) -> Boolean,
+): Boolean? {
+    val changed by produceState<Boolean?>(null, runtime, peer, row) {
+        value = null
+        val ready = runtime ?: return@produceState
+        val aci = peer ?: return@produceState
+        value = Messaging.guarded("contact_safety_state_failed") { check(ready, aci) }
+    }
+    return changed
+}
+
+/** One emission of ConversationDao's row flow: [row] is null when msgr.db has no such conversation. */
+private class LoadedConversation(val row: ConversationRow?)

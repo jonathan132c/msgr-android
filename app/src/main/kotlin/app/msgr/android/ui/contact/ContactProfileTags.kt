@@ -24,6 +24,11 @@ object ContactProfileTags {
     const val BLOCK_CANCEL = "contact-profile-block-cancel"
     const val NOTICE = "contact-profile-notice"
 
+    /** MSGR-11.90-ANDROID: the spinner while msgr.db's row loads, the failed-load message and its "Try again". */
+    const val LOADING = "contact-profile-loading"
+    const val LOAD_FAILED = "contact-profile-load-failed"
+    const val RETRY = "contact-profile-retry"
+
     /** MSGR-18.4-ANDROID: the Nickname row, the line under the title, and the nickname sheet's nodes. */
     const val NICKNAME = "contact-profile-nickname"
     const val NICKNAME_SUBTITLE = "contact-profile-nickname-subtitle"

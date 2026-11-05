@@ -3,19 +3,28 @@ package app.msgr.android
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
@@ -31,7 +40,10 @@ import app.msgr.android.ui.conversation.ConversationScreen
 import app.msgr.android.ui.conversation.ConversationTags
 import app.msgr.android.ui.conversation.ConversationUiState
 import app.msgr.android.ui.conversation.GroupConversation
+import app.msgr.android.ui.theme.DISABLED_CONTENT_ALPHA
+import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrTheme
+import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.conversation.ConversationFormat
 import app.msgr.core.groups.GroupComposerMode
 import app.msgr.core.messaging.MessageRow
@@ -43,6 +55,7 @@ import org.junit.runner.RunWith
 import java.time.ZoneOffset
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * MSGR-18.1-ANDROID on the stateless screens: the conversation header's avatar and name block open the contact
@@ -245,6 +258,83 @@ class ContactProfileScreenTest {
         compose.onNodeWithTag(ContactProfileTags.MESSAGE).assertIsEnabled()
     }
 
+    /**
+     * MSGR-11.90-ANDROID nit 4: a disabled Voice button's FILL is dimmed, not just its glyph and label; enabled it is
+     * the full surface. Rendered pixels, like BackupsScreenTest's MSGR-11.30 check.
+     */
+    @Test
+    fun aDisabledVoiceButtonsFillIsDimmedAndTheEnabledOneHasTheFullSurfaceFill() {
+        var enabled by mutableStateOf(false)
+        compose.setContent { MsgrTheme { ContactProfileScreen(full.copy(callsEnabled = enabled), actions) } }
+
+        val surface = MsgrColors.surface.toArgb()
+        val voice = compose.onNodeWithTag(ContactProfileTags.VOICE)
+        val disabled = voice.assertIsNotEnabled().colors()
+        compose.runOnIdle { enabled = true }
+        val shown = voice.assertIsEnabled().colors()
+
+        // Counted over the whole capture, not one sample point: the fill is most of the button either way. Disabled,
+        // the fill must be the surface at DISABLED_CONTENT_ALPHA over the screen background — not the full surface.
+        val dimmed = MsgrColors.surface.copy(alpha = DISABLED_CONTENT_ALPHA).compositeOver(MsgrColors.background).toArgb()
+        val shownShare = shown.share(surface)
+        val dimmedShare = disabled.share(dimmed)
+        assertTrue(
+            "enabled: only $shownShare of the button is the surface ${hex(surface)}; $shown",
+            shownShare > MOSTLY_FILL,
+        )
+        assertTrue(
+            "disabled: only $dimmedShare of the button is the dimmed fill ${hex(dimmed)}; $disabled",
+            dimmedShare > MOSTLY_FILL,
+        )
+        assertTrue("disabled: full-surface pixels left; $disabled", disabled.share(surface) < STRAY_EDGES)
+    }
+
+    /** A captured node's pixels, and the share of them that is a colour. */
+    private class Capture(val width: Int, val height: Int, val pixels: IntArray) {
+        fun share(color: Int): Double = pixels.count { sameColor(it, color) }.toDouble() / pixels.size
+
+        /** Size and the three commonest colours, for an assertion message. */
+        override fun toString(): String {
+            val top = pixels.toList().groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(3)
+            return "${width}x$height px, commonest ${top.joinToString { "${hex(it.key)}=${it.value}" }}"
+        }
+    }
+
+    /**
+     * The node's pixels as the SCREEN shows them: cut from a capture of the root at the node's bounds. A capture of the
+     * node itself can record only the node's own graphics layer, which — with alpha after the fill, the very defect
+     * under test — leaves the fill out of the image.
+     */
+    private fun SemanticsNodeInteraction.colors(): Capture {
+        val bounds = fetchSemanticsNode().boundsInRoot
+        val root = compose.onRoot().captureToImage().asAndroidBitmap()
+        val left = bounds.left.roundToInt()
+        val top = bounds.top.roundToInt()
+        val width = bounds.width.roundToInt().coerceAtMost(root.width - left)
+        val height = bounds.height.roundToInt().coerceAtMost(root.height - top)
+        val pixels = IntArray(width * height)
+        root.getPixels(pixels, 0, width, left, top, width, height)
+        return Capture(width, height, pixels)
+    }
+
+    /**
+     * MSGR-11.90-ANDROID nit 2: with no photo the initials are still drawn on the tile, but TalkBack has no node for
+     * them — from Back it goes straight to the name heading.
+     */
+    @Test
+    fun withNoPhotoTheInitialsAreDrawnButAreNotAnAccessibilityNode() {
+        show(full.copy(avatar = null))
+
+        val initials = ChatListFormat.initials(full.title)
+        val onTile = hasAnyAncestor(hasTestTag(ContactProfileTags.AVATAR))
+        compose.onAllNodes(onTile and hasText(initials), useUnmergedTree = true).assertCountEquals(0)
+        compose.onAllNodes(hasText(initials), useUnmergedTree = true).assertCountEquals(0)
+        compose.onNode(hasTestTag(ContactProfileTags.TITLE) and hasText(full.title)).assert(isHeading())
+
+        val tile = compose.onNodeWithTag(ContactProfileTags.AVATAR).colors()
+        assertTrue("no accent initials drawn on the avatar tile: $tile", tile.share(MsgrColors.accent.toArgb()) > 0.0)
+    }
+
     @Test
     fun blockAsksFirstCancelDoesNothingAndUnblockNeedsNoConfirmation() {
         var state by mutableStateOf(full)
@@ -269,3 +359,9 @@ class ContactProfileScreenTest {
         assertEquals("events after Unblock", listOf("block", "unblock"), events.toList())
     }
 }
+
+/** At least this share of an enabled action button's captured pixels is its surface fill (glyph and label aside). */
+private const val MOSTLY_FILL = 0.25
+
+/** A dimmed button may still show a few anti-aliased glyph-edge pixels that land on the surface colour; no more. */
+private const val STRAY_EDGES = 0.02

@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -84,7 +85,7 @@ fun ContactProfileScreen(
             .testTag(ContactProfileTags.ROOT),
         verticalArrangement = Arrangement.spacedBy(MsgrDimens.contactSectionGap),
     ) {
-        Header(actions)
+        Header(actions::onBack)
         Identity(state)
         ActionButtons(state, firstName, actions)
         DetailsCard(state) { editingNickname = true }
@@ -109,8 +110,9 @@ fun ContactProfileScreen(
     }
 }
 
+/** Back, where the profile and its not-ready states ([ContactProfileStatus]) both have it. */
 @Composable
-private fun Header(actions: ContactProfileActions) {
+internal fun Header(onBack: () -> Unit) {
     Row(
         modifier =
         Modifier
@@ -123,7 +125,7 @@ private fun Header(actions: ContactProfileActions) {
             modifier =
             Modifier
                 .size(MsgrDimens.contactProfileRowMinHeight)
-                .clickable(role = Role.Button, onClick = actions::onBack)
+                .clickable(role = Role.Button, onClick = onBack)
                 .testTag(ContactProfileTags.BACK),
             contentAlignment = Alignment.Center,
         ) {
@@ -159,10 +161,12 @@ private fun Identity(state: ContactProfileUiState) {
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
+                // Decorative like the picture (MSGR-11.90-ANDROID): TalkBack goes from Back straight to the name.
                 Text(
                     text = ChatListFormat.initials(state.title),
                     style = MsgrTypography.callInitials,
                     color = MsgrColors.accent,
+                    modifier = Modifier.clearAndSetSemantics {},
                 )
             }
         }
@@ -270,15 +274,18 @@ private fun ActionButton(
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
+    // Alpha BEFORE the fill (MSGR-11.90-ANDROID, as BackupsButtons since MSGR-11.30): a graphics layer only affects
+    // what is drawn after it in the chain, so the other order dimmed the glyph and label but left the surface fill at
+    // full strength — disabled, yet looking tappable.
     Column(
         modifier =
         modifier
             .heightIn(min = MsgrDimens.contactActionHeight)
+            .alpha(if (enabled) 1f else DISABLED_CONTENT_ALPHA)
             .clip(RoundedCornerShape(MsgrDimens.contactActionCorner))
             .background(MsgrColors.surface)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = spec.description }
-            .alpha(if (enabled) 1f else DISABLED_CONTENT_ALPHA)
             .testTag(spec.tag),
         verticalArrangement = Arrangement.spacedBy(MsgrDimens.contactActionInnerGap, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,

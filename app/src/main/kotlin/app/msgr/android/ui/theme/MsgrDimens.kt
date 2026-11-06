@@ -666,6 +666,8 @@ object MsgrDimens {
     const val TYPING_DOT_MIN_ALPHA = 0.5f
     const val TYPING_STATIC_DOT_ALPHA = 0.8f
 
+    // Message motion (MSGR-21.1-ANDROID): MessageMotionDimens.kt, as MsgrDimens extensions (this file is at the cap).
+
     // Onboarding (MSGR-3.17-ANDROID). Field, buttons and type reuse the username field and primaryButton* tokens.
 
     /** A step: 32dp above the step counter, 16dp between blocks, 8dp from the content to the Next / Skip footer. */

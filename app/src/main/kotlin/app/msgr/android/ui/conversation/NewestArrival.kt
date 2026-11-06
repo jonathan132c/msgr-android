@@ -80,4 +80,55 @@ internal object NewMessages {
         if (sentHere || atBottom) return ArrivalOutcome.ScrollToNewest
         return ArrivalOutcome.ShowPill(unread + arrived.count { it.senderAci != selfAci })
     }
+
+    /**
+     * Which of the [arrived] rows (oldest first) play an entrance (MSGR-21.1-ANDROID), and whether the typing row
+     * fades out first. Only an arrival — never an open, an older page, a status change or an expiry, which
+     * [NewestArrival] does not report — and only one that scrolls: at the bottom every arrived row moves; scrolled
+     * away only the rows the user sent (which scroll the list down, MSGR-3.10-ANDROID), while received ones are added
+     * still and counted by the pill. Rows start [MessageMotion.staggerDelay] apart in order; when [typingShown] and a
+     * peer's row moves, the typing row fades out first and the peer's rows start [MessageMotion.typingOutMs] later.
+     */
+    fun entrances(
+        arrived: List<MessageRow>,
+        selfAci: String,
+        atBottom: Boolean,
+        typingShown: Boolean,
+    ): EntrancePlan {
+        if (outcome(arrived, selfAci, atBottom, unread = 0) is ArrivalOutcome.ShowPill) return EntrancePlan.NONE
+        val moving = if (atBottom) arrived else arrived.filter { it.senderAci == selfAci }
+        val typingOut = typingShown && moving.any { it.senderAci != selfAci }
+        val entrances =
+            moving.mapIndexed { index, row ->
+                val sent = row.senderAci == selfAci
+                val afterTyping = if (typingOut && !sent) MessageMotion.typingOutMs else 0L
+                Entrance(
+                    id = row.id,
+                    kind = if (sent) EntranceKind.Send else EntranceKind.Receive,
+                    delayMs = MessageMotion.staggerDelay(index) + afterTyping,
+                )
+            }
+        return EntrancePlan(entrances, typingOut)
+    }
+}
+
+/** Which entrance a row plays: lifting out of the composer, or rising in from below. */
+internal enum class EntranceKind { Send, Receive }
+
+/** One row's one-shot entrance: [kind], starting [delayMs] after the arrival. */
+internal data class Entrance(
+    val id: String,
+    val kind: EntranceKind,
+    val delayMs: Long,
+)
+
+/** What one arrival animates: the rows' [entrances], and whether the typing row fades out first ([typingOut]). */
+internal data class EntrancePlan(
+    val entrances: List<Entrance>,
+    val typingOut: Boolean,
+) {
+    companion object {
+        /** Nothing moves. */
+        val NONE = EntrancePlan(emptyList(), typingOut = false)
+    }
 }

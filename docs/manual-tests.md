@@ -1060,3 +1060,73 @@ Actions:
    are its two buttons.
 8. Compare the card with the artboard (tile, name line with "now", two-line body, Dismiss, grab handle, timer line,
    shadow). Expected: same structure and copy; note any value that differs for MsgrDimens' "In-app banner" block.
+
+## MSGR-17.5-ANDROID — pending publication obligations
+
+The step below is **pending**: it needs the pushed repair commit and GitHub Actions, so only an executed run records a
+pass. A procedure, a fixture, a local run, or a focused PR run does not. The behavior it checks is already covered
+before merge by automation:
+- `GroupAddMembersTabScrollTest`, in the gate's `instrumented` phase: the Add members picker laid out 320x640dp (CI's
+  default emulator) on any device. After a pick under Recent chats, the Contacts tab opens at Amir, its first row (red
+  before the repair: no Amir node, as the red nightly run 41019905554 saw), and Recent chats keeps its own place.
+- `AddMembersScreenTest#jonasSelectedUnderRecentChatsIsAlreadyCheckedUnderContacts` is the test that went red. As
+  repaired on main (#76, #77), it checks that Amir is displayed, without scrolling, right after the tab switch. It
+  scrolls the list to each later row before asserting on it, and it reads the Contacts order from the LazyColumn's
+  `IndexForKey`. So it holds on a screen where not all six contacts fit.
+- The committed workflow configuration, checked by `test/test_ui_schedule.py` in the gate's `check` phase
+  (`./gradlew build check` → root `uiScheduleCheck`): a five-field cron and `workflow_dispatch` on the nightly, reuse
+  of `claude-quality-gate.yml`, `full` selection off PRs, the `ui-regression-receipt-<run_attempt>` upload.
+
+Identity: `<repair-sha>` is the commit the lane ships for MSGR-17.5-ANDROID (`git rev-parse HEAD` on the pushed
+branch `<repair-branch>`). A run on any other SHA does not count. Evidence location: the PR description and
+`docs/evidence/msgr-17-5-android.md`, under "Producer proofs". Record the run URL, `headSha`, the jobs JSON and the
+receipt JSON verbatim. Keep downloaded artifacts outside the repository, in a new empty directory such as
+`/tmp/msgr-17-5-<run-id>`; never commit them.
+
+### MSGR-17.5-ANDROID — AC2 (pending)
+
+Original obligation (verbatim, pending): Given the nightly workflow, when a full-suite canary runs at the repair commit, then all required jobs pass and its producer receipt identifies that commit; the default-branch schedule is configured and enabled.
+
+Local requirement (binding, unchanged): the default-branch schedule is configured and enabled.
+
+Actions and commands:
+1. Canary: `gh workflow run ui-regression-nightly.yml --repo jonathan132c/msgr-android --ref <repair-branch>`.
+   This workflow only runs the gate. Do not dispatch `android-release.yml` for this step: it can distribute an APK.
+2. `gh run list --repo jonathan132c/msgr-android --workflow ui-regression-nightly.yml --branch <repair-branch> -L 1 --json databaseId,headSha,event,url`.
+   Then `gh run watch <run-id> --repo jonathan132c/msgr-android --exit-status`.
+3. `gh run view <run-id> --repo jonathan132c/msgr-android --json conclusion,headSha,jobs --jq '{conclusion,headSha,jobs:[.jobs[]|{name,conclusion}]}'`.
+4. `gh run download <run-id> --repo jonathan132c/msgr-android -n ui-regression-receipt-1 -n instrumented-results -D /tmp/msgr-17-5-<run-id>`.
+   Then `jq '{head,mode,reason,exitCode,complete,executionState,workflowRun}' /tmp/msgr-17-5-<run-id>/ui-regression-receipt-1/ui-selection.json`.
+   Use `-<attempt>` instead of `-1` for a re-run attempt.
+5. Schedule, after merge:
+   - `gh api repos/jonathan132c/msgr-android/actions/workflows/ui-regression-nightly.yml --jq '{state,path}'`.
+   - `git show origin/main:.github/workflows/ui-regression-nightly.yml | head -10`.
+6. First scheduled run after merge:
+   `gh run list --repo jonathan132c/msgr-android --workflow ui-regression-nightly.yml --event schedule -L 1 --json databaseId,headSha,conclusion`.
+
+Expected observations:
+- The canary's `headSha` == `<repair-sha>`, and its `conclusion` is `success`.
+- `full / checks`, `full / instrumented` and `full / build` each report `success`. None is `skipped`.
+- The receipt shows:
+  - `head` == `<repair-sha>`. The producer writes this from `git rev-parse HEAD` in its own checkout.
+  - `mode` == `full`, `reason` == `explicit-full`, `exitCode` == 0, `complete` == true,
+    `executionState` == `completed`.
+  - `workflowRun` == `<run-id>`.
+- The `instrumented` results show 0 failed. In
+  `instrumented-results/connected/debug/app.msgr.android.AddMembersScreenTest.html`,
+  `jonasSelectedUnderRecentChatsIsAlreadyCheckedUnderContacts` passes on the 320x640 emulator (the test that went red
+  in run 41019905554), and `app.msgr.android.GroupAddMembersTabScrollTest.html` passes.
+- `ui-regression-nightly.yml` reports `state` == `active`, and on main it keeps `cron: '17 7 * * *'` with
+  `workflow_dispatch`.
+- The first scheduled nightly after the merge concludes `success`.
+
+Readback before merge, from the default branch at 2026-10-30 and again at 2026-11-03 (a recorded observation, not a
+live pass):
+- `ui-regression-nightly.yml` (id 394864425) and `android-release.yml` (id 378129927) were `active`.
+  `claude-quality-gate.yml` is `disabled_manually`, which only disables its own push/PR triggers. The nightly reaches
+  it through `workflow_call`: run 41019905554 executed its jobs on 2026-10-30.
+- Later nightlies at newer commits failed on other tests: `PrivacySettingsLoadTest` in 41284482323 and
+  `LinkPreviewRoundTripTest` in 41406071740. These reds are not the Add members one, and each needs its own
+  investigation. If the canary goes red on one of them, record the run as a failure of AC2. Do not count it as a pass,
+  and do not attribute it to this repair. See "Later nightly runs" in `docs/evidence/msgr-17-5-android.md`.
+- See `docs/evidence/msgr-17-5-android-nightly-config.json`.

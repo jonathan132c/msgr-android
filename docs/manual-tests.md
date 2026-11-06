@@ -1130,3 +1130,15 @@ live pass):
   investigation. If the canary goes red on one of them, record the run as a failure of AC2. Do not count it as a pass,
   and do not attribute it to this repair. See "Later nightly runs" in `docs/evidence/msgr-17-5-android.md`.
 - See `docs/evidence/msgr-17-5-android-nightly-config.json`.
+
+## MSGR-21.4-ANDROID — "New messages" pill on a real phone (pending)
+
+Two phones, A (this build) and B, in one 1:1 conversation with at least 60 messages.
+1. On A, scroll far up the history and keep a message in view. From B, send a message. A's list does not move; a pill
+   reading "1 new message" shows centred above the composer. Send a second from B: "2 new messages".
+2. Tap the pill: A lands on B's newest message and the pill is gone.
+3. Scroll up again, receive one more, then scroll down by hand to the bottom: the pill goes when the bottom is reached.
+4. Scroll up and send a text from A: the list scrolls to the bottom and no pill shows.
+5. Leave and reopen the conversation, and scroll to load older history: no pill appears.
+6. Compare the pill with the MessageMotion artboard's phone pane and the composer's accent Send button (fill, ink,
+   44dp height). TalkBack reads the pill as a button with its count.

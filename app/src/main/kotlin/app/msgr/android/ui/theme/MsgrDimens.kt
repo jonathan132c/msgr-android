@@ -220,6 +220,14 @@ object MsgrDimens {
     /** Above/below a multi-line draft (MSGR-3.12-ANDROID); one line still measures the 44dp control height. */
     val composerFieldVerticalPadding = composerTopPadding
 
+    /**
+     * New messages pill (MSGR-21.4-ANDROID; the MessageMotion artboard names it but draws none): MinTouchTarget tall,
+     * fully rounded, a chip's 16dp side inset, the list's own 12dp bottom inset above the composer.
+     */
+    val newMessagesPillCorner = MinTouchTarget / 2
+    val newMessagesPillPadding = chipHorizontalPadding
+    val newMessagesPillBottom = messageListBottomPadding
+
     /** The reply chip above the composer while quoting. */
     val replyChipPadding = 10.dp
 

@@ -278,9 +278,11 @@ class ConversationKeyboardTest {
     }.getOrElse { "; geometry unavailable: ${it::class.simpleName}" }
 
     /**
-     * MSGR-3.10-ANDROID kept alongside MSGR-3.12-ANDROID: while reading history with the keyboard up and a grown draft,
-     * a message received and then one sent still scroll the list to the new newest bubble, which settles fully above
-     * the (multi-line) composer and the keyboard. The resize anchoring must not swallow the send/receive auto-scroll.
+     * MSGR-3.10-ANDROID's send half kept alongside MSGR-3.12-ANDROID, with MSGR-21.4-ANDROID's receive half: while
+     * reading history with the keyboard up and a grown draft, a received message leaves the reference message in place
+     * and shows the "1 new message" pill instead of scrolling; a message then sent still scrolls the list to the new
+     * newest bubble, which settles fully above the (multi-line) composer and the keyboard. The resize anchoring must not
+     * swallow the send auto-scroll.
      */
     @Test
     fun sendingOrReceivingWithTheKeyboardUpAndAGrownDraftStillScrollsToTheNewMessageAboveTheComposer() {
@@ -289,17 +291,17 @@ class ConversationKeyboardTest {
         compose.waitForIdle()
         readHistory()
         draft(3)
+        val reference = compose.captureReference()
 
         messages = messages + row(RECEIVED_ID, ConversationFixture.MARA_ACI, "Row received", MessageStatus.Delivered)
-        awaitNewestAboveComposer(RECEIVED_ID, "received with a 3-line draft and the keyboard up")
-
-        compose.onNodeWithTag(ConversationTags.LIST).performScrollToNode(hasText(MIXED_HISTORY_TEXT))
-        compose.waitForIdle()
-        assertEquals("received row fully visible while reading history", false, compose.messageFullyInList(RECEIVED_ID))
+        runCatching { compose.awaitNode(hasTestTag(ConversationTags.NEW_MESSAGES) and hasText("1 new message")) }
+        compose.onNode(hasTestTag(ConversationTags.NEW_MESSAGES) and hasText("1 new message")).assertExists()
+        compose.assertReferenceHeld(reference, RECEIVED_ID, "received with a 3-line draft and the keyboard up")
         draft(4)
         compose.onNodeWithContentDescription("Send").performClick()
         awaitNewestAboveComposer(SENT_ID, "sent a 4-line draft with the keyboard up")
         assertEquals("draft cleared by the send", "", composer.text)
+        compose.onNodeWithTag(ConversationTags.NEW_MESSAGES).assertDoesNotExist()
     }
 
     private companion object {

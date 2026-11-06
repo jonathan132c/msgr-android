@@ -77,6 +77,12 @@ object ConversationTags {
     /** The pinned banner. */
     const val PINNED_BANNER = "conversation.pinnedBanner"
 
+    /**
+     * The "N new messages" pill centred above the composer while messages arrive with the list scrolled away from the
+     * bottom (MSGR-21.4-ANDROID); a tap scrolls to the newest row.
+     */
+    const val NEW_MESSAGES = "conversation.newMessages"
+
     /** The "Editing message" chip above the composer. */
     const val EDITING_CHIP = "conversation.editingChip"
 

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,11 +25,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,6 +58,7 @@ import app.msgr.core.groups.GroupComposerMode
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * One conversation, as drawn on the Conversation artboard (MSGR-3.6-ANDROID): the header (back, initials, name with
@@ -317,7 +324,9 @@ private fun PinnedBannerRow(
 /**
  * Newest at the bottom (a reversed list), the typing row below the newest message. When the oldest loaded message
  * scrolls into view it tells [actions] once per window, so the route can load an older page (MSGR-11.18-ANDROID).
- * A new newest message — sent or received — scrolls back to the bottom (MSGR-3.10-ANDROID).
+ * A new newest message the user sent scrolls back to the bottom (MSGR-3.10-ANDROID); a received one does only when
+ * the list is already there, and otherwise the [NewMessagesPill] counts it until a tap or a scroll reaches the bottom
+ * (MSGR-21.4-ANDROID).
  */
 @Composable
 private fun MessageList(
@@ -326,28 +335,16 @@ private fun MessageList(
     actions: ConversationActions,
     modifier: Modifier,
 ) {
-    val listState = rememberLazyListState()
+    val listState = LocalConversationListState.current ?: rememberLazyListState()
     // MSGR-5.6-ANDROID: each banner tap names a message (and bumps a counter, so the same one scrolls again).
     LaunchedEffect(state.scrollTo) {
         val id = state.scrollTo?.first ?: return@LaunchedEffect
         val index = state.messages.asReversed().indexOfFirst { it.id == id }
         if (index >= 0) listState.animateScrollToItem(index + if (state.peerTyping) 1 else 0)
     }
-    // MSGR-3.10-ANDROID: a message sent or received in this conversation scrolls the list to the bottom, even from far
-    // up, so the newest bubble is fully visible (item 0 of the reversed list is the bottom-most: the typing row when
-    // shown, with the newest message directly above it). Only a newest message that was NOT in the previous emission
-    // scrolls (NewestArrival): an older page arriving, a status/receipt change, the newest row expiring, or the list
-    // re-entering composition (back from the timer screen, a rotation — the restored position must survive) does not
-    // move the user. The scroll is keyed on the arrived ID, so a later re-emission (a status change on the message
-    // just sent) does not cancel the animation in flight.
-    val arrival = remember { NewestArrival() }
-    var arrivedId by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(state.messages) {
-        arrival.observe(state.messages.map { it.id })?.let { arrivedId = it }
-    }
-    LaunchedEffect(arrivedId) {
-        if (arrivedId != null) listState.animateScrollToItem(0)
-    }
+    // MSGR-3.10 / MSGR-21.4-ANDROID: what a new newest message does — scroll, or the pill's count.
+    var unread by rememberUnreadArrivals(state, listState)
+    val scope = rememberCoroutineScope()
     // The oldest loaded message is the last item of the reversed list. Matching its KEY (not just "last index is the
     // final one") keeps a not-yet-measured layout — empty, or only the typing row — from reading as "oldest reached"
     // the moment a page arrives, which would load a second page before the user has scrolled at all.
@@ -361,24 +358,91 @@ private fun MessageList(
             .first()
         actions.onReachedOldest()
     }
-    LazyColumn(
-        modifier = modifier.fillMaxWidth().testTag(ConversationTags.LIST),
-        state = listState,
-        reverseLayout = true,
-        verticalArrangement = Arrangement.spacedBy(MsgrDimens.messageGap),
-        contentPadding =
-        PaddingValues(
-            start = MsgrDimens.messageListPadding,
-            top = MsgrDimens.messageListPadding,
-            end = MsgrDimens.messageListPadding,
-            bottom = MsgrDimens.messageListBottomPadding,
-        ),
-    ) {
-        if (state.peerTyping) item(key = TYPING_KEY) { TypingRow(state.title) }
-        items(state.messages.asReversed(), key = { it.id }) { message ->
-            MessageItem(message, state, format, actions)
+    Box(modifier = modifier.fillMaxWidth()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().testTag(ConversationTags.LIST),
+            state = listState,
+            reverseLayout = true,
+            verticalArrangement = Arrangement.spacedBy(MsgrDimens.messageGap),
+            contentPadding =
+            PaddingValues(
+                start = MsgrDimens.messageListPadding,
+                top = MsgrDimens.messageListPadding,
+                end = MsgrDimens.messageListPadding,
+                bottom = MsgrDimens.messageListBottomPadding,
+            ),
+        ) {
+            if (state.peerTyping) item(key = TYPING_KEY) { TypingRow(state.title) }
+            items(state.messages.asReversed(), key = { it.id }) { message ->
+                MessageItem(message, state, format, actions)
+            }
+        }
+        // Over the list's bottom edge, centred, just above whatever sits under the list (the composer).
+        if (unread > 0) {
+            NewMessagesPill(
+                count = unread,
+                onClick = {
+                    unread = 0
+                    scope.launch { listState.animateScrollToItem(0) }
+                },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = MsgrDimens.newMessagesPillBottom),
+            )
         }
     }
+}
+
+/**
+ * The newest-arrival effects of [MessageList], returning the "New messages" pill's count (0 = no pill).
+ *
+ * MSGR-3.10-ANDROID: a message SENT in this conversation scrolls the list to the bottom, even from far up, so the
+ * newest bubble is fully visible (item 0 of the reversed list is the bottom-most: the typing row when shown, with the
+ * newest message directly above it). Only a newest message that was NOT in the previous emission counts
+ * (NewestArrival): an older page arriving, a status/receipt change, the newest row expiring, or the list re-entering
+ * composition (back from the timer screen, a rotation — the restored position must survive) does not move the user.
+ * The scroll is keyed on the arrived ID, so a later re-emission (a status change on the message just sent) does not
+ * cancel the animation in flight.
+ *
+ * MSGR-21.4-ANDROID: a RECEIVED message scrolls only when the list is already at the bottom; scrolled away, the list
+ * stays put (stable keys keep the first visible row anchored) and the count grows. Reaching the bottom by scrolling
+ * resets it; so does a scroll to the newest row, and the pill's own tap (the caller sets it to 0). The count is not
+ * saved, so re-entering composition never shows a pill.
+ */
+@Composable
+private fun rememberUnreadArrivals(
+    state: ConversationUiState,
+    listState: LazyListState,
+): MutableIntState {
+    val arrival = remember { NewestArrival() }
+    var arrivedId by remember { mutableStateOf<String?>(null) }
+    val unread = remember { mutableIntStateOf(0) }
+    // Read in composition, so it is the layout from BEFORE these messages were placed (the effect below may start
+    // after the new row is laid out and re-anchored); without read observation, so scrolling does not recompose here.
+    val atBottom =
+        Snapshot.withoutReadObservation {
+            NewMessages.isAtBottom(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+        }
+    LaunchedEffect(state.messages) {
+        val id = arrival.observe(state.messages.map { it.id }) ?: return@LaunchedEffect
+        val arrived = NewMessages.arrivedRows(state.messages, arrival.previousNewest)
+        when (val outcome = NewMessages.outcome(arrived, state.selfAci, atBottom, unread.intValue)) {
+            ArrivalOutcome.ScrollToNewest -> {
+                unread.intValue = 0
+                arrivedId = id
+            }
+            is ArrivalOutcome.ShowPill -> unread.intValue = outcome.count
+        }
+    }
+    LaunchedEffect(arrivedId) {
+        if (arrivedId != null) listState.animateScrollToItem(0)
+    }
+    // Reaching the bottom by scrolling hides the pill (MSGR-21.4-ANDROID).
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 }
+            .distinctUntilChanged()
+            .filter { it }
+            .collect { unread.intValue = 0 }
+    }
+    return unread
 }
 
 /** A one-line notice above the composer (a block or report that could not reach the server). */
@@ -393,3 +457,10 @@ private fun Notice(text: String) {
 }
 
 private const val TYPING_KEY = "typing"
+
+/**
+ * Test-only seam: the message list's [LazyListState], null (the default) = the list remembers its own. Lets
+ * ConversationNewestArrivalTest read the list's first visible item directly (MSGR-21.4-ANDROID AC1), as
+ * LocalAddMembersListState does for the add-members tabs; production never provides it.
+ */
+internal val LocalConversationListState = staticCompositionLocalOf<LazyListState?> { null }

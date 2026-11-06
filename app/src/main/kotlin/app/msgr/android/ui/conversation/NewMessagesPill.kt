@@ -1,0 +1,53 @@
+package app.msgr.android.ui.conversation
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.Role
+import app.msgr.android.R
+import app.msgr.android.ui.theme.MinTouchTarget
+import app.msgr.android.ui.theme.MsgrColors
+import app.msgr.android.ui.theme.MsgrDimens
+import app.msgr.android.ui.theme.MsgrTypography
+
+/**
+ * The "N new messages" pill (MSGR-21.4-ANDROID) the list shows centred above the composer while messages arrive with
+ * it scrolled away from the bottom: accent fill, on-accent ink, 44dp tall, the in-app banner's existing
+ * "%1$d new messages" plural. Stateless: [count] comes from the list's [NewMessages] rule, [onClick] scrolls to the
+ * newest row.
+ */
+@Composable
+internal fun NewMessagesPill(
+    count: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier =
+        modifier
+            .heightIn(min = MinTouchTarget)
+            .clip(RoundedCornerShape(MsgrDimens.newMessagesPillCorner))
+            .background(MsgrColors.accent)
+            .clickable(role = Role.Button, onClick = onClick)
+            .testTag(ConversationTags.NEW_MESSAGES)
+            .padding(horizontal = MsgrDimens.newMessagesPillPadding),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = pluralStringResource(R.plurals.in_app_banner_count, count, count),
+            style = MsgrTypography.bodyStrong,
+            color = MsgrColors.onAccent,
+            maxLines = 1,
+        )
+    }
+}

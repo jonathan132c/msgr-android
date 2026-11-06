@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -147,16 +148,32 @@ fun AddMembersScreen(
     }
 }
 
+/**
+ * The people list's scroll state for the open tab (MSGR-17.5-ANDROID): a fresh [LazyListState] per tab, so each tab
+ * scrolls from its own top. A LazyColumn keeps its place by the KEY of its first visible item, so ONE state shared by
+ * both tabs opened Contacts scrolled to Mara (first under Recent chats, fifth under Contacts) and, on CI's 320x640dp
+ * screen, hid Amir, Bea and Chen above the viewport (nightly run 41019905554).
+ */
+@Composable
+internal fun rememberAddMembersListState(tab: AddMembersTab): LazyListState = remember(tab) { LazyListState() }
+
+/**
+ * Where [PeopleList] gets its scroll state. The app never provides it, so the default is always
+ * [rememberAddMembersListState]; GroupAddMembersTabScrollTest provides the pre-MSGR-17.5 shared state to show that its
+ * regression assertion is red against it and green against this rule, in the same gate run.
+ */
+internal val LocalAddMembersListState =
+    staticCompositionLocalOf<@Composable (AddMembersTab) -> LazyListState> {
+        { tab -> rememberAddMembersListState(tab) }
+    }
+
 /** The open tab's rows, the empty state, and (Contacts) the footnote, scrolling together. */
 @Composable
 private fun PeopleList(
     ui: AddMembersUi,
     actions: AddMembersActions,
 ) {
-    // Each tab scrolls from its own top. A LazyColumn keeps its scroll position by item KEY, so one shared state
-    // opened Contacts scrolled to Mara (first under Recent, fourth under Contacts) and, on a short screen, hid
-    // Amir, Bea and Chen above the viewport.
-    val listState = remember(ui.tab) { LazyListState() }
+    val listState = LocalAddMembersListState.current(ui.tab)
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize().testTag(AddMembersTags.LIST)) {
         items(ui.rows, key = { it.aci }) { row -> PersonRow(row, actions::onToggle) }
         // An empty Contacts tab without a query says nothing more than its footnote.

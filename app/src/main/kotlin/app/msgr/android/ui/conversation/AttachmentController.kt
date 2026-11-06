@@ -31,6 +31,7 @@ import app.msgr.android.attachments.VoiceRecorder
 import app.msgr.android.log.MsgrLogger
 import app.msgr.android.messaging.AttachmentSendOutcome
 import app.msgr.android.messaging.MessagingRuntime
+import app.msgr.android.notify.MessageSounds
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.content.AttachmentPointer
 import app.msgr.core.messaging.MessageRow
@@ -296,7 +297,12 @@ internal class AttachmentController(
     ) {
         val row = conversation() ?: return
         val ready = runtime() ?: return
-        ready.attachments.launchSend({ sendPicked(row, uris, viewOnce) }, ::report)
+        ready.attachments.launchSend({ sendPicked(row, uris, viewOnce) }) { outcome ->
+            // MSGR-20.1-ANDROID: the outgoing tone once the picked attachment reached the outbox, never on a refusal.
+            // A voice note (voiceRelease) is not onSendPicked's send and stays silent.
+            MessageSounds.get(context).sentAttachment(outcome)
+            report(outcome)
+        }
     }
 
     private fun report(outcome: AttachmentSendOutcome) {

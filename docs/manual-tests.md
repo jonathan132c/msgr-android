@@ -1142,3 +1142,20 @@ Two phones, A (this build) and B, in one 1:1 conversation with at least 60 messa
 5. Leave and reopen the conversation, and scroll to load older history: no pill appears.
 6. Compare the pill with the MessageMotion artboard's phone pane and the composer's accent Send button (fill, ink,
    44dp height). TalkBack reads the pill as a button with its count.
+
+## MSGR-21.1-ANDROID — Message send and receive motion on a real phone (pending)
+
+Two phones, A (this build, animations on) and B, in one 1:1 conversation; open the MessageMotion artboard
+(design/msgr/MessageMotion.dc.html) beside A at "Slow motion" for comparison.
+1. At the bottom, send a text from A. The field clears at once; the new bubble rises out of the composer area in the
+   field's dark surface with light text, turns into the accent bubble about half-way, settles with a slight overshoot
+   (~0.4 s), and the older messages glide up rather than jump.
+2. From B, start typing, then send. On A the "is typing" row fades and lifts away, then B's bubble rises from below,
+   fades in over its first third and settles with a small spring.
+3. From B, send three messages back to back: on A they come in one after another, in order.
+4. Scroll A far up and send from B: nothing moves, the "New messages" pill counts. Send from A: the list scrolls to the
+   bottom and the sent bubble plays its lift.
+5. Leave and reopen the conversation, rotate, and scroll to load older history: no row animates.
+6. Settings > Accessibility > Remove animations on: a sent and a received message only fade in (~0.15 s), nothing
+   moves, grows or changes colour; the typing row simply disappears.
+7. Watch for jank (Profile GPU rendering or `adb shell dumpsys gfxinfo app.msgr.android`) during steps 1-3.

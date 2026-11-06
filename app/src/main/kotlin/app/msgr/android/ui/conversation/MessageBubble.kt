@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -27,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -40,10 +42,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.lerp
 import app.msgr.android.R
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.messageSendFromCorner
 import app.msgr.core.conversation.ConversationFormat
 import app.msgr.core.groups.AddMembersRules
 import app.msgr.core.messaging.MessageKind
@@ -78,6 +82,9 @@ internal val outgoingShape =
  * Only a Text row can be replied to (swipe or the accessibility "Reply" action, MSGR-11.18-ANDROID): a quote carries
  * the quoted message's body, and an Unsupported row has none, a voice note's is its duration in ms and a view-once or
  * attachment row has no text of its own — so replying to them would send the peer an empty or meaningless quote.
+ *
+ * A row entering (MSGR-21.1-ANDROID) is given its running entrance as [LocalMessageEntrance]: a sent text bubble then
+ * starts in the composer field's look and becomes the accent bubble as it settles.
  */
 @Composable
 internal fun MessageItem(
@@ -150,6 +157,34 @@ private fun MessageContent(
         MessageKind.Attachment -> AttachmentBubble(message, outgoing, state, format, actions)
         else -> TextBubble(message, outgoing, state, format, actions)
     }
+}
+
+/** The running entrance of the row being composed (MSGR-21.1-ANDROID), null when it is not entering. */
+internal val LocalMessageEntrance = compositionLocalOf<EntranceClock?> { null }
+
+/**
+ * How far a sent text bubble entering (MSGR-21.1-ANDROID) has gone from the composer field's look to its own:
+ * (fill and ink, corners), both 1 once settled, with no entrance, or under reduced motion (which fades only).
+ */
+private fun sendLook(entrance: EntranceClock?): Pair<Float, Float> {
+    val sending = entrance?.takeIf { it.kind == EntranceKind.Send && !it.reduced }
+    if (sending == null || sending.done) return 1f to 1f
+    // Read in composition: the colors and shape feed the bubble's own modifiers; only this bubble recomposes, and
+    // only until its entrance ends.
+    val frame = sending.frame()
+    return frame.fill to frame.shape
+}
+
+/** The outgoing bubble's shape [progress] of the way from the composer field's corners to its own. */
+private fun sendShape(progress: Float): RoundedCornerShape {
+    if (progress >= 1f) return outgoingShape
+    val from = MsgrDimens.messageSendFromCorner
+    return RoundedCornerShape(
+        topStart = lerp(from, MsgrDimens.bubbleCorner, progress),
+        topEnd = lerp(from, MsgrDimens.bubbleTailCorner, progress),
+        bottomEnd = lerp(from, MsgrDimens.bubbleCorner, progress),
+        bottomStart = lerp(from, MsgrDimens.bubbleCorner, progress),
+    )
 }
 
 /** "You set disappearing messages to 1 week": centred, muted, with the timer glyph. */
@@ -282,6 +317,10 @@ private fun TextBubble(
     actions: ConversationActions,
 ) {
     val failed = outgoing && message.status == MessageStatus.Failed
+    // MSGR-21.1-ANDROID: a sent bubble entering starts as the composer field (surface fill, text ink, its corners).
+    val (fill, shapeProgress) = if (outgoing) sendLook(LocalMessageEntrance.current) else 1f to 1f
+    val outgoingFill = lerp(MsgrColors.surface, MsgrColors.accent, fill)
+    val outgoingInk = lerp(MsgrColors.text, MsgrColors.onAccent, fill)
     // MSGR-5.10-ANDROID: a text's web links are tappable spans; the Unsupported placeholder is never linked. On the
     // accent bubble the link takes the body's own ink, told apart by its underline.
     val body =
@@ -293,8 +332,8 @@ private fun TextBubble(
     val bubble =
         Modifier
             .widthIn(max = MsgrDimens.bubbleMaxWidth)
-            .clip(if (outgoing) outgoingShape else incomingShape)
-            .background(if (outgoing) MsgrColors.accent else MsgrColors.surface2)
+            .clip(if (outgoing) sendShape(shapeProgress) else incomingShape)
+            .background(if (outgoing) outgoingFill else MsgrColors.surface2)
             .clickable(enabled = failed, role = Role.Button) { actions.onRetry(message) }
     if (outgoing) {
         Column(
@@ -311,7 +350,7 @@ private fun TextBubble(
             Text(
                 text = body,
                 style = MsgrTypography.body,
-                color = MsgrColors.onAccent,
+                color = outgoingInk,
                 modifier = Modifier.padding(horizontal = MsgrDimens.outgoingTextInset),
             )
             PreviewCard(message, outgoing = true, state.images)

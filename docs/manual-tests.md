@@ -1159,3 +1159,20 @@ Two phones, A (this build, animations on) and B, in one 1:1 conversation; open t
 6. Settings > Accessibility > Remove animations on: a sent and a received message only fade in (~0.15 s), nothing
    moves, grows or changes colour; the typing row simply disappears.
 7. Watch for jank (Profile GPU rendering or `adb shell dumpsys gfxinfo app.msgr.android`) during steps 1-3.
+
+## MSGR-20.1-ANDROID — Message sounds on a real phone (pending)
+
+Local tests use a recording player in place of SoundPool and read the channel back from the system; they cannot hear
+a speaker. Two phones, A (this build, notification volume up) and B, in one 1:1 conversation.
+1. Upgrade A from a build before MSGR-20.1 (with a notification posted once): after the upgrade, Settings > Apps >
+   msgr > Notifications lists one "Messages" category; the old one is gone.
+2. Background A. From B send a text: A's notification plays the bundled notification tone (not the system default).
+   Repeat with A on its lock screen.
+3. Open A on the chat list. From B send a text: message_incoming plays once (and the banner shows). Open B's chat on A
+   and send again from B: the tone still plays once, with no banner.
+4. From B send five texts as fast as possible: A plays one incoming tone for the burst.
+5. On A send a text: message_outgoing plays once; nothing plays when B's delivery receipt arrives. Press Send on an
+   empty composer: nothing. Send a picked photo: one tone; a file over 100 MiB (refused): none. A voice note: none.
+6. Put A's ringer on vibrate, then silent: no in-app tone for an incoming or a sent message. Mute B's chat on A: no
+   incoming tone. Turn on app lock and let it lock: no tone while authentication is required.
+7. `adb logcat | grep -i msgr` across steps 2-6 shows no message text, guid or sender.

@@ -23,6 +23,7 @@ import app.msgr.android.db.MsgrDb
 import app.msgr.android.log.MsgrLogger
 import app.msgr.android.messaging.Messaging
 import app.msgr.android.messaging.MessagingRuntime
+import app.msgr.android.notify.MessageSounds
 import app.msgr.android.ui.chatlist.rememberConversationDao
 import app.msgr.android.ui.registration.SecureWindow
 import app.msgr.core.calls.CallPolicy
@@ -187,6 +188,8 @@ fun ConversationRoute(
                 // MSGR-5.12-ANDROID: whatever preview is Loaded for this body goes with it; anything else sends text
                 // only — Send never waits on a preview. An edit or a group send carries none.
                 val preview = previews.takeForSend(previewBody(composer, body))
+                // MSGR-20.1-ANDROID: the outgoing tone, once per text handed to the outbox — never for an edit's save.
+                MessageSounds.get(context).sentText(body, editing = composer.editing != null)
                 composer.editing?.let { target ->
                     composer = ComposerState()
                     messageActions.saveEdit(target, body)

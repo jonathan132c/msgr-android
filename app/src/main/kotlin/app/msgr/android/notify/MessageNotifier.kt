@@ -3,14 +3,18 @@ package app.msgr.android.notify
 import android.Manifest
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import app.msgr.android.MainActivity
 import app.msgr.android.R
 import app.msgr.android.db.MsgrDb
@@ -27,24 +31,58 @@ import kotlinx.coroutines.withContext
  * has no text (both settings read from msgr.db, since an FCM-started process has no UI state). The lock-screen
  * (public) version is always the generic one. Tapping opens the conversation. Turning previews off also redacts the
  * notifications already shown ([redactShown], MSGR-11.39-ANDROID). While an activity is resumed, a message shows the
- * in-app banner instead of a notification (MSGR-19.1-ANDROID, [InAppBannerFeed]). Nothing here is logged.
+ * in-app banner instead of a notification (MSGR-19.1-ANDROID, [InAppBannerFeed]). The channel sounds the bundled
+ * notification tone (MSGR-20.1-ANDROID; the in-app tones are [MessageSounds]'). Nothing here is logged.
  */
 object MessageNotifier {
-    /** The one channel, "Messages". */
-    const val CHANNEL_ID = "messages"
+    /**
+     * The one channel, "Messages" (MSGR-20.1-ANDROID: `messages_v2`, sounding raw/notification). A channel's sound is
+     * immutable once created, so the sound needed a new channel id; [LEGACY_CHANNEL_ID] is deleted on every start.
+     */
+    const val CHANNEL_ID = "messages_v2"
+
+    /** The soundless "Messages" channel every build before MSGR-20.1-ANDROID created; [createChannel] deletes it. */
+    const val LEGACY_CHANNEL_ID = "messages"
 
     /** The MainActivity extra naming the conversation a tapped notification opens. */
     const val EXTRA_CONVERSATION_ID = "app.msgr.android.extra.CONVERSATION_ID"
 
-    /** Creates (or updates) the "Messages" channel; idempotent, called on every app start. */
+    /**
+     * Creates (or updates) the "Messages" channel and deletes the legacy one; idempotent, called on every app start
+     * (MsgrApp.onCreate). The channel sounds the bundled raw/notification as an instant-message notification
+     * (MSGR-20.1-ANDROID).
+     */
     fun createChannel(context: Context) {
         val channel =
             NotificationChannelCompat
                 .Builder(CHANNEL_ID, NotificationManagerCompat.IMPORTANCE_HIGH)
                 .setName(context.getString(R.string.notification_channel_messages))
+                .setSound(soundUri(context), soundAttributes())
                 .build()
-        NotificationManagerCompat.from(context).createNotificationChannel(channel)
+        val manager = NotificationManagerCompat.from(context)
+        manager.createNotificationChannel(channel)
+        manager.deleteNotificationChannel(LEGACY_CHANNEL_ID)
     }
+
+    /**
+     * android.resource://<package>/raw/notification, built from the resource's own names so the reference to
+     * R.raw.notification is a compiled one (no resource is kept alive by a string alone).
+     */
+    private fun soundUri(context: Context): Uri {
+        val resources = context.resources
+        val id = R.raw.notification
+        val path = "${resources.getResourceTypeName(id)}/${resources.getResourceEntryName(id)}"
+        return "${ContentResolver.SCHEME_ANDROID_RESOURCE}://${context.packageName}/$path".toUri()
+    }
+
+    // The ticket's usage for a chat message's notification; API 33 deprecated it in favour of USAGE_NOTIFICATION,
+    // which the platform maps it to anyway, so keeping the more specific value changes nothing on newer releases.
+    @Suppress("DEPRECATION")
+    private fun soundAttributes(): AudioAttributes = AudioAttributes
+        .Builder()
+        .setUsage(AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
 
     /**
      * Posts a notification for [outcome] when [NotificationGate] says it is a text received in the background. While

@@ -134,4 +134,61 @@ class MessageSoundsTest {
     fun `the player prints nothing it was given`() {
         assertEquals("MessageSoundPlayer", player.toString(), "toString")
     }
+
+    // MSGR-20.4-ANDROID: Privacy's In-app sounds switch, as the seam the production player reads on every event.
+    private var soundsOn = true
+    private val switched =
+        MessageSoundPlayer(output, ringerNormal = { ringerNormal }, now = { now }, soundsEnabled = { soundsOn })
+
+    @Test
+    fun `In-app sounds off silences an arrival and a sent text, and back on the next arrival plays once`() {
+        soundsOn = false
+        val offArrival = switched.incoming(muted = false, isGroup = false, mentionsSelf = false, locked = false)
+        val offText = switched.sentText("hi", editing = false)
+        val offAttachment = switched.sentAttachment(AttachmentSendOutcome.Queued)
+
+        assertFalse(offArrival, "an arrival on the chat list with the switch off")
+        assertFalse(offText, "a sent text with the switch off")
+        assertFalse(offAttachment, "a queued attachment with the switch off")
+        assertEquals(0, output.incoming, "incoming plays while off")
+        assertEquals(0, output.outgoing, "outgoing plays while off")
+
+        // The same player, the same instant: no relaunch, and the silenced arrival opened no coalescing window.
+        soundsOn = true
+        val onArrival = switched.incoming(muted = false, isGroup = false, mentionsSelf = false, locked = false)
+
+        assertTrue(onArrival, "the first arrival after turning the switch back on")
+        assertEquals(1, output.incoming, "incoming plays after turning it back on")
+        assertEquals(0, output.outgoing, "outgoing plays after turning it back on")
+    }
+
+    @Test
+    fun `the switch is read on every event, so off then on then off each holds for the next tone`() {
+        val played =
+            listOf(true, false, true, false).map { on ->
+                soundsOn = on
+                now += WINDOW_PASSED_MS
+                switched.incoming(muted = false, isGroup = false, mentionsSelf = false, locked = false) to
+                    switched.sentText("hello", editing = false)
+            }
+
+        assertEquals(
+            listOf(true to true, false to false, true to true, false to false),
+            played,
+            "(incoming, outgoing) per step on, off, on, off",
+        )
+        assertEquals(2, output.incoming, "incoming plays")
+        assertEquals(2, output.outgoing, "outgoing plays")
+    }
+
+    @Test
+    fun `the switch defaults on, so a player built without it plays as MSGR-20_1 did`() {
+        assertTrue(player.incoming(muted = false, isGroup = false, mentionsSelf = false, locked = false), "incoming")
+        assertTrue(player.sentText("hello", editing = false), "outgoing")
+    }
+
+    private companion object {
+        /** Past the 1,000 ms incoming window, so coalescing never explains a silent step. */
+        const val WINDOW_PASSED_MS = 5_000L
+    }
 }

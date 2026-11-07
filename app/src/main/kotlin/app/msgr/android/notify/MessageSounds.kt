@@ -7,6 +7,10 @@ import android.media.SoundPool
 import android.os.SystemClock
 import app.msgr.android.R
 import app.msgr.android.messaging.AttachmentSendOutcome
+import app.msgr.core.settings.Settings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
 
 /** Where the in-app tones go (MSGR-20.1-ANDROID): [SoundPoolOutput] in production, a recording fake in tests. */
 internal interface MessageSoundOutput {
@@ -22,11 +26,16 @@ internal interface MessageSoundOutput {
  * ([ringerNormal]) and a clock ([now]) — so every decision is a JVM test with a fake player (MessageSoundsTest).
  * [MessageSoundGate] holds the rules; this adds the incoming window: several messages inside one second play one tone.
  * Thread-safe: messages arrive on IO threads, sends on the main thread. Nothing here is logged.
+ *
+ * MSGR-20.4-ANDROID: [soundsEnabled] is Privacy's In-app sounds switch, read FIRST on every event — off plays
+ * neither tone and leaves the incoming window untouched, so the first arrival after turning it back on sounds at once.
+ * Production reads [MessageSounds.inAppSoundsOn], the live follower of msgr.db's in_app_sounds.
  */
 internal class MessageSoundPlayer(
     private val output: MessageSoundOutput,
     private val ringerNormal: () -> Boolean,
     private val now: () -> Long,
+    private val soundsEnabled: () -> Boolean = { true },
 ) {
     private val lock = Any()
     private var lastIncomingAt: Long? = null
@@ -41,7 +50,10 @@ internal class MessageSoundPlayer(
         mentionsSelf: Boolean,
         locked: Boolean,
     ): Boolean {
-        if (!MessageSoundGate.incoming(ringerNormal(), locked, muted, isGroup, mentionsSelf)) return false
+        // The switch first: off returns before the gate and the window, so it leaves no trace for the next arrival.
+        if (!soundsEnabled() || !MessageSoundGate.incoming(ringerNormal(), locked, muted, isGroup, mentionsSelf)) {
+            return false
+        }
         val play =
             synchronized(lock) {
                 val at = now()
@@ -55,11 +67,15 @@ internal class MessageSoundPlayer(
     fun sentText(
         body: String,
         editing: Boolean,
-    ): Boolean = MessageSoundGate.outgoingText(ringerNormal(), body, editing).also { if (it) output.outgoing() }
+    ): Boolean {
+        val play = soundsEnabled() && MessageSoundGate.outgoingText(ringerNormal(), body, editing)
+        if (play) output.outgoing()
+        return play
+    }
 
     /** An attachment send ended as [outcome]; true when the tone played (only a send that reached the outbox). */
     fun sentAttachment(outcome: AttachmentSendOutcome): Boolean {
-        val play = MessageSoundGate.outgoingAttachment(ringerNormal(), outcome)
+        val play = soundsEnabled() && MessageSoundGate.outgoingAttachment(ringerNormal(), outcome)
         if (play) output.outgoing()
         return play
     }
@@ -153,11 +169,38 @@ object MessageSoundClock {
  * The process-wide in-app tones (MSGR-20.1-ANDROID): [InAppBannerFeed] plays the incoming one, the conversation's
  * onSend / onSendPicked the outgoing one. Built on first use over the application context (SoundPool, the ringer mode
  * from AudioManager, [MessageSoundClock]); a test installs its own [player] first. Mirrors InAppBannerController.
+ * MSGR-20.4-ANDROID: the player's switch is [inAppSoundsOn], fed by [follow] from msgr.db's in_app_sounds.
  */
 internal object MessageSounds {
     /** The one player; null until first use (or a test's install). */
     @Volatile
     var player: MessageSoundPlayer? = null
+
+    /** The followed in_app_sounds of the current messaging runtime's msgr.db; null until a runtime follows it. */
+    @Volatile
+    private var inAppSounds: StateFlow<Boolean>? = null
+
+    /** What [inAppSoundsOn] reads, for a test to await a write's emission on (null until a runtime follows). */
+    internal val followedInAppSounds: StateFlow<Boolean>? get() = inAppSounds
+
+    /**
+     * Privacy's In-app sounds switch as last stored (MSGR-20.4-ANDROID): read on every tone, never a database read on
+     * the caller's (often main) thread. On (the default) until a runtime has read msgr.db.
+     */
+    fun inAppSoundsOn(): Boolean = inAppSounds?.value ?: true
+
+    /**
+     * Follows [settings]' in_app_sounds in [scope] (the messaging runtime's settings scope, so a replaced runtime's
+     * database stops being followed once the new one follows its own); returns once the stored value has been read,
+     * so the first tone after a runtime build already honors a switch turned off before a relaunch. Every Privacy
+     * write emits through the same flow, so a toggle reaches the next tone without a relaunch.
+     */
+    suspend fun follow(
+        settings: Settings,
+        scope: CoroutineScope,
+    ) {
+        inAppSounds = settings.inAppSounds.stateIn(scope)
+    }
 
     /** The process-wide player, built over [context]'s application context on first use. */
     fun get(context: Context): MessageSoundPlayer {
@@ -171,6 +214,7 @@ internal object MessageSounds {
             output = SoundPoolOutput(context),
             ringerNormal = { audio?.ringerMode == AudioManager.RINGER_MODE_NORMAL },
             now = { MessageSoundClock.now() },
+            soundsEnabled = ::inAppSoundsOn,
         )
     }
 }

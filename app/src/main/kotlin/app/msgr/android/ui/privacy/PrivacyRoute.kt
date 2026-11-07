@@ -125,6 +125,9 @@ fun PrivacyRoute(
 
             override fun onLinkPreviews(on: Boolean) = write(settings, scope) { setLinkPreviews(on) }
 
+            // MSGR-20.4-ANDROID: the write's flow emission is what the in-app tones follow (MessageSounds.follow).
+            override fun onInAppSounds(on: Boolean) = write(settings, scope) { setInAppSounds(on) }
+
             override fun onBlockScreenshots(on: Boolean) = write(settings, scope) { setBlockScreenshots(on) }
 
             override fun onAlwaysRelayCalls(on: Boolean) = write(settings, scope) { setAlwaysRelayCalls(on) }

@@ -11,7 +11,8 @@ PROOFS this driver runs the test class's two halves as separate `am instrument` 
 
 Proofs: MSGR-3.17-ANDROID AC5 (OnboardingForceStopTest: onboarding completed -> Chats with no onboarding step and the
 msgr.device flag), MSGR-3.20-ANDROID AC1 (NoteToSelfForceStopTest: a text sent to Note to Self -> still Sent, still the
-chat-list preview, not re-sent). The app's data is cleared before and after each proof (`pm clear`) whatever the
+chat-list preview, not re-sent), MSGR-20.4-ANDROID AC1 (InAppSoundsForceStopTest: In-app sounds turned off from
+Privacy -> still off in Privacy, in msgr.db and at the tones' gate). The app's data is cleared before and after each proof (`pm clear`) whatever the
 outcome. A JSON receipt records every step and, per proof, the staged pid.
 Build first: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
 Usage: force_stop_relaunch.py [--serial S | --avd NAME] [--receipt PATH] [--only TICKET]
@@ -42,6 +43,8 @@ PROOFS = (
      'pidFile': 'msgr-3-17-force-stop.pid'},
     {'ticket': 'MSGR-3.20-ANDROID', 'criterion': 'AC1', 'testClass': f'{PACKAGE}.NoteToSelfForceStopTest',
      'pidFile': 'msgr-3-20-force-stop.pid'},
+    {'ticket': 'MSGR-20.4-ANDROID', 'criterion': 'AC1', 'testClass': f'{PACKAGE}.InAppSoundsForceStopTest',
+     'pidFile': 'msgr-20-4-force-stop.pid'},
 )
 # `am instrument -r` per-test status codes: 0 ok; -1 error, -2 failure, -3 ignored, -4 assumption skipped.
 STATUS = re.compile(r'^INSTRUMENTATION_STATUS_CODE: (-?\d+)$', re.M)

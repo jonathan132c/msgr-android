@@ -24,6 +24,7 @@ import app.msgr.core.settings.FindByNumber
 import app.msgr.core.settings.NumberVisibility
 import app.msgr.core.settings.PrivacySettings
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -318,5 +319,70 @@ class PrivacyScreenTest {
         compose.waitForIdle()
 
         assertEquals("actions reported while busy: $calls", emptyList<String>(), calls.toList())
+    }
+
+    /** The recording fake above, plus the MSGR-20.4-ANDROID In-app sounds event. */
+    private val soundActions =
+        object : PrivacyActions by actions {
+            override fun onInAppSounds(on: Boolean) {
+                calls += "sounds:$on"
+            }
+        }
+
+    private fun showSounds(
+        state: PrivacySettings = PrivacySettings.DEFAULTS,
+        extras: PrivacyExtras = PrivacyExtras(),
+    ) {
+        compose.setContent { MsgrTheme { PrivacyScreen(state = state, extras = extras, actions = soundActions) } }
+    }
+
+    /**
+     * MSGR-20.4-ANDROID: the In-app sounds switch sits under Messages between Link previews and Default timer, reads
+     * on by default, carries its subtitle in the same one switch node, is at least 44dp and reports the flipped value.
+     */
+    @Test
+    fun theInAppSoundsSwitchDefaultsOnWithItsSubtitleAndReportsTheFlippedValue() {
+        showSounds()
+
+        val row =
+            hasTestTag(PrivacyTags.IN_APP_SOUNDS) and
+                hasText("In-app sounds") and
+                hasText("Play a sound for messages you send and receive while the app is open.")
+        compose
+            .onNode(row)
+            .performScrollTo()
+            .assertHeightIsAtLeast(44.dp)
+            .assertIsOn()
+        val top = { tag: String -> compose.onNode(hasTestTag(tag)).fetchSemanticsNode().boundsInRoot.top }
+        val links = top(PrivacyTags.LINK_PREVIEWS)
+        val sounds = top(PrivacyTags.IN_APP_SOUNDS)
+        val timer = top(PrivacyTags.DEFAULT_TIMER)
+        val order = "link previews $links < in-app sounds $sounds < default timer $timer"
+        assertTrue(order, links < sounds && sounds < timer)
+        compose.onNode(row).performClick()
+        compose.waitForIdle()
+
+        assertEquals("actions reported: $calls", listOf("sounds:false"), calls.toList())
+    }
+
+    @Test
+    fun theInAppSoundsSwitchRendersOffAndReportsOn() {
+        showSounds(state = PrivacySettings.DEFAULTS.copy(inAppSounds = false))
+
+        compose.onNode(hasTestTag(PrivacyTags.IN_APP_SOUNDS)).performScrollTo().assertIsOff().performClick()
+        compose.waitForIdle()
+
+        assertEquals("actions reported: $calls", listOf("sounds:true"), calls.toList())
+    }
+
+    /** MSGR-20.4-ANDROID: until msgr.db's settings have loaded, the switch is disabled so no tap is lost. */
+    @Test
+    fun theInAppSoundsSwitchIsDisabledUntilTheSettingsLoad() {
+        showSounds(extras = PrivacyExtras(ready = false))
+
+        compose.onNode(hasTestTag(PrivacyTags.IN_APP_SOUNDS)).performScrollTo().assertIsNotEnabled().performClick()
+        compose.waitForIdle()
+
+        assertEquals("actions reported before load: $calls", emptyList<String>(), calls.toList())
     }
 }

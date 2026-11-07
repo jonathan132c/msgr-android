@@ -82,6 +82,12 @@ object SettingKeys {
     const val LINK_PREVIEWS = "link_previews"
 
     /**
+     * Whether the in-app message tones play (MSGR-20.4-ANDROID): off silences message_incoming and message_outgoing
+     * while the app is open; the messages_v2 notification channel's own sound is not this setting's and keeps sounding.
+     */
+    const val IN_APP_SOUNDS = "in_app_sounds"
+
+    /**
      * The aci whose Note to Self the user deleted from the chat list (MSGR-11.88-ANDROID); "" or absent while none is.
      * Not a privacy setting and never shown: while set, the runtime's seed recreates nothing, so a deletion sticks
      * across launches; an explicit open of the own account, or a sentSync naming it, recreates the row and clears it.
@@ -155,6 +161,8 @@ data class PrivacySettings(
      * nothing — the sender's device contacts the linked site only after an explicit Generate tap on that draft.
      */
     val linkPreviews: Boolean = true,
+    /** The in-app message tones (MSGR-20.4-ANDROID); on by default, which is MSGR-20.1's behavior before the switch. */
+    val inAppSounds: Boolean = true,
 ) {
     /** True while secure backups are on. */
     val backupsOn: Boolean get() = backupTier != null
@@ -188,6 +196,7 @@ data class PrivacySettings(
             lastBackupAttemptAt = rows[SettingKeys.LAST_BACKUP_ATTEMPT_AT]?.toLongOrNull()?.takeIf { it > 0 },
             notificationPreviews = rows.bool(SettingKeys.NOTIFICATION_PREVIEWS, DEFAULTS.notificationPreviews),
             linkPreviews = rows.bool(SettingKeys.LINK_PREVIEWS, DEFAULTS.linkPreviews),
+            inAppSounds = rows.bool(SettingKeys.IN_APP_SOUNDS, DEFAULTS.inAppSounds),
         )
 
         /** The stored backup tiers; anything else (including "") reads as off. */
@@ -255,6 +264,9 @@ class Settings(
     /** link_previews (default on, MSGR-5.12-ANDROID): whether the composer offers "Generate preview". */
     val linkPreviews: Flow<Boolean> = field { it.linkPreviews }
 
+    /** in_app_sounds (default on, MSGR-20.4-ANDROID): whether the in-app message tones play. */
+    val inAppSounds: Flow<Boolean> = field { it.inAppSounds }
+
     /** find_by_number_synced: the value the server last accepted, or null before the first sync (MSGR-2.8-ANDROID). */
     val findByNumberSynced: Flow<FindByNumber?> =
         storage.values.map { FindByNumber.fromStored(it[SettingKeys.FIND_BY_NUMBER_SYNCED]) }.distinctUntilChanged()
@@ -296,6 +308,9 @@ class Settings(
 
     /** Sets link_previews (MSGR-5.12-ANDROID). */
     suspend fun setLinkPreviews(on: Boolean) = storage.putBoolean(SettingKeys.LINK_PREVIEWS, on)
+
+    /** Sets in_app_sounds (MSGR-20.4-ANDROID). */
+    suspend fun setInAppSounds(on: Boolean) = storage.putBoolean(SettingKeys.IN_APP_SOUNDS, on)
 
     /** Records the server's registration lock state after a successful PUT (true) or DELETE (false). */
     suspend fun setRegistrationLock(on: Boolean) = storage.putBoolean(SettingKeys.REGISTRATION_LOCK, on)

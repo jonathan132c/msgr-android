@@ -1176,3 +1176,19 @@ a speaker. Two phones, A (this build, notification volume up) and B, in one 1:1 
 6. Put A's ringer on vibrate, then silent: no in-app tone for an incoming or a sent message. Mute B's chat on A: no
    incoming tone. Turn on app lock and let it lock: no tone while authentication is required.
 7. `adb logcat | grep -i msgr` across steps 2-6 shows no message text, guid or sender.
+
+## MSGR-20.4-ANDROID — In-app sounds switch on a real phone (pending)
+
+Local tests use a recording player and read the switch and the channel back from msgr.db and the system; they cannot
+hear a speaker. The switch surviving a real `am force-stop` is proven by InAppSoundsForceStopTest, the MSGR-20.4
+proof in scripts/device/force_stop_relaunch.py (`:app:forceStopRelaunch`, receipt build/force-stop-relaunch.json);
+step 4 adds only the audible half. Two phones, A (this build, ringer normal, notification volume up) and B, in one
+1:1 conversation. Not yet run; nothing here is claimed by local checks.
+1. Fresh install of A: Settings > Privacy > Messages shows "In-app sounds" on, with the subtitle "Play a sound for
+   messages you send and receive while the app is open.", between Link previews and Default timer.
+2. Turn it off. On the chat list, have B send a text: no tone (the banner still shows). Send a text from A: no tone.
+3. Without leaving the app, turn it back on and have B send: message_incoming plays once.
+4. Turn it off again, then `adb shell am force-stop app.msgr.android`, check `adb shell pidof app.msgr.android` prints
+   nothing, relaunch: Privacy shows the switch off, and an arrival on the chat list plays nothing.
+5. With the switch still off, background A and have B send: the system notification posts and plays the bundled
+   notification tone, as before (also on the lock screen).

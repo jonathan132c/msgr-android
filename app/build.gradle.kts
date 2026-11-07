@@ -312,9 +312,10 @@ androidComponents {
     }
 }
 
-// MSGR-3.17-ANDROID AC5 (onboarding completed) and MSGR-3.20-ANDROID AC1 (a text sent to Note to Self), each across a
-// real `am force-stop` and a relaunch in a new process. An instrumented test cannot kill its own process, so
-// scripts/device/force_stop_relaunch.py drives OnboardingForceStopTest's and then NoteToSelfForceStopTest's `stage`
+// MSGR-3.17-ANDROID AC5 (onboarding completed), MSGR-3.20-ANDROID AC1 (a text sent to Note to Self) and
+// MSGR-20.4-ANDROID AC1 (In-app sounds turned off), each across a real `am force-stop` and a relaunch in a new process.
+// An instrumented test cannot kill its own process, so scripts/device/force_stop_relaunch.py drives
+// OnboardingForceStopTest's, NoteToSelfForceStopTest's and then InAppSoundsForceStopTest's `stage`
 // and `verify` halves from the host over adb and force-stops the app between them. It finalizes the gate's
 // `instrumented` phase (mediumPhoneApi35DebugAndroidTest), so every gate run records it: the managed device is torn
 // down by then and the script boots its own read-only AVD (-PmsgrForceStopTarget, default `--avd
@@ -327,7 +328,7 @@ val androidSdkDir = androidComponents.sdkComponents.sdkDirectory
 val forceStopRelaunch =
     tasks.register<Exec>("forceStopRelaunch") {
         group = "verification"
-        description = "MSGR-3.17 AC5 + MSGR-3.20 AC1: stage, am force-stop, verify in a new process (host-driven)."
+        description = "MSGR-3.17 AC5 + MSGR-3.20 AC1 + MSGR-20.4 AC1: stage, am force-stop, verify in a new process."
         dependsOn("assembleDebug", "assembleDebugAndroidTest")
         workingDir = rootDir
         commandLine(

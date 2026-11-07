@@ -30,8 +30,15 @@
   verbatim and followed by "Notifications keep their sound." (review round 1 nit; PrivacyScreenTest pins the text).
 - **AC3's "unit test over MessageNotifier".** MessageNotifier needs a Context, NotificationManagerCompat and msgr.db,
   and the repo has no Robolectric, so InAppSoundsNotificationTest is a device-local JUnit test that drives the real
-  notifier through LiveDelivery.drain with no activity resumed and reads the system's shade and channel. If the
-  acceptance judge reads "unit test" as strictly JVM, this needs the spec author's decision.
+  notifier through LiveDelivery.drain with no activity resumed and reads the system's shade and channel; it is kept
+  as the end-to-end proof. Review round 2 added the closest honest JVM proof, app JVM
+  `notify/MessageNotifierInAppSoundsIndependenceTest`: CHANNEL_ID `messages_v2` / LEGACY_CHANNEL_ID `messages`;
+  NotificationGate's candidacy and notify rule (no sounds input) give the same answers with the player's switch on
+  and off; a switched-off MessageSoundPlayer stays silent while the same arrival is still a notification; and
+  MessageNotifier.kt's source never names the switch or the in-app player. **Open question for the spec author**
+  (no decision record exists at subprojects/boards/MSGR/decisions/msgr-20-4-android.md, and none is invented here):
+  is this JVM test plus the instrumented InAppSoundsNotificationTest an acceptable reading of AC3's "unit test over
+  MessageNotifier", given MessageNotifier itself cannot run on the JVM without Robolectric?
 - **AC1's "killed and relaunched".** InAppSoundsSettingTest relaunches in one process (closing msgr.db), where the
   MessageSounds follower survives, so the real kill is InAppSoundsForceStopTest, the third proof in
   scripts/device/force_stop_relaunch.py's PROOFS (MSGR-20.4-ANDROID / AC1, pid marker msgr-20-4-force-stop.pid),
@@ -106,6 +113,47 @@
   to 0..100 (pinned by test/test_force_stop_settle.py).
 - Not rerun here: the gate's `instrumented` phase as a whole (`scripts/ci/ui-tests.py --mode focused ...
   mediumPhoneApi35DebugAndroidTest`). The workflow's Gate step runs it next.
+
+### Review round 2: the startup-ANR retry needs load evidence (2026-11-07)
+
+- Finding: the retry fired on any "failed to complete startup" line, which AMS prints for a loaded host AND for an
+  app whose own startup blocks its main thread, and `await_settled` never fails, so an intermittent startup
+  regression could be retried green inside the gate's `instrumented` phase.
+- Red before the change: `python3 test/test_force_stop_settle.py` with the rewritten RetryTest against round 1's
+  drive(): 3 failed — a quiet (5 %, settled) and an unreadable (None) reading both "StartupAnr not raised" (retried
+  green), and the busy case had no `retriedAfterStartupAnr`/warning.
+- Rule now (scripts/device/force_stop_relaunch.py `anr_under_load`): a stage killed by a startup ANR runs again,
+  still at most STARTUP_ANR_RETRIES times, only when the settle reading taken just before that attempt, or a reading
+  taken right after the ANR (recorded under `anrLoad`), is at or above SETTLE_CPU_BUSY. An unreadable reading is no
+  evidence. Otherwise the ANR re-raises at once and the proof is red. Every attempt still records `settle` and
+  `startupAnrs`; a rescued proof sets `retriedAfterStartupAnr`, adds to the receipt's `startupAnrRetries`, and prints
+  "force_stop_relaunch: warning: ... proof went green only after N startup ANR retry(ies)" on stderr.
+- Post-change: test/test_force_stop_settle.py 13/13 green (busy before → retried green and loud; busy right after →
+  retried; quiet → not retried, red; unreadable → not retried; budget exhausted → red; other failures never retried;
+  the busy settle records come from the real await_settled path with the clock advanced to its timeout).
+- Post-change, on the device: `python3 scripts/device/force_stop_relaunch.py --avd Medium_Phone_API_35 --only
+  MSGR-20.4-ANDROID --receipt build/force-stop-relaunch-20-4-repair2.json`: green on the first attempt (settled at
+  14 % busy, staged pid 4725, `verify` "OK (1 test)"), no startup ANR, no retry.
+- Post-change, the gate's `instrumented` phase (AC4): `python3 scripts/ci/ui-tests.py --mode focused --receipt
+  build/ui-selection.json -- ./gradlew mediumPhoneApi35DebugAndroidTest --console=plain`: BUILD SUCCESSFUL (exit 0).
+  The focused selection (43 classes) ran on mediumPhoneApi35 with 0 failed and 2 skipped, on the same sources. That
+  result came from an earlier invocation that the harness stopped inside the finalizer. The run that exited 0 found
+  `mediumPhoneApi35DebugAndroidTest` UP-TO-DATE and reused it. Its finalizer
+  `:app:forceStopRelaunch` (receipt build/force-stop-relaunch.json) was green for all three proofs. MSGR-3.20 and
+  MSGR-20.4 passed on the first attempt (settled at 44 % and 8 % busy). MSGR-3.17 (not changed by this ticket) went
+  green only after 2 startup-ANR retries, and the new rule reported it loudly: stderr printed "force_stop_relaunch:
+  warning: MSGR-3.17-ANDROID AC5 proof went green only after 2 startup ANR retry(ies)" and the receipt has
+  `startupAnrRetries: 2`. Each retry had load evidence. The readings taken right after the ANRs (`anrLoad`) were 80 %
+  and 74 % busy, and the settle before the third attempt timed out at 95 %. The host was shared with another lane's
+  UI work at the time.
+
+### Review round 2: AC3 at unit level (2026-11-07)
+
+- `./gradlew :app:testDebugUnitTest --tests app.msgr.android.notify.MessageNotifierInAppSoundsIndependenceTest`:
+  4/4 green (test-results TEST-app.msgr.android.notify.MessageNotifierInAppSoundsIndependenceTest.xml).
+- Mutant red: with `if (!privacy.inAppSounds) return` temporarily added to MessageNotifier.onOutcome, the source
+  guard failed "expected: <[]> but was: <[inAppSounds]>"; the mutant was reverted and MessageNotifier.kt has no diff
+  against origin/main.
 
 ### AC3 mutant red (2026-11-07, mediumPhoneApi35)
 

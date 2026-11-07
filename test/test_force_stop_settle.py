@@ -4,10 +4,15 @@ MSGR-20.4-ANDROID review round 1: on a cold-booted read-only AVD the stage's pro
 app.msgr.android ... failed to complete startup", then "Killing ...: bg anr") with CPU pressure `some avg10=99.31`,
 which `am instrument` reported only as "Process crashed." before any test status. These pin the driver's answer:
 wait on the device's CPU load (/proc/pressure/cpu when readable, else toybox top), re-run a stage that a startup ANR
-killed at most STARTUP_ANR_RETRIES times, and never retry anything else.
+killed at most STARTUP_ANR_RETRIES times and only when a load reading shows the device busy (review round 2: a quiet
+or unreadable reading re-raises, since AMS prints the same ANR line for a real startup regression), say so loudly
+when a retry rescued the proof, and never retry anything else.
 Run: python3 test/test_force_stop_settle.py
 """
+import contextlib
 import importlib.util
+import io
+import itertools
 import sys
 import unittest
 from pathlib import Path
@@ -110,35 +115,79 @@ class SettleTest(unittest.TestCase):
 
 
 class RetryTest(unittest.TestCase):
+    """A startup ANR is retried only on the device's own load evidence (review round 2).
+
+    AMS prints the same "failed to complete startup" line for a loaded host and for an app whose startup blocks its
+    main thread, so a retry on the line alone would re-run an intermittent startup regression until one try passed.
+    Every settle record here comes from the real await_settled/cpu_busy path over FakeDevice, never a hand-built dict.
+    """
+
     def setUp(self):
         self.fsr = load()
         mock.patch.object(self.fsr.time, 'sleep', return_value=None).start()
+        # Each time.time() call advances 100 s, so a still-busy device reaches SETTLE_TIMEOUT_S in a few probes.
+        clock = itertools.count(0, 100)
+        mock.patch.object(self.fsr.time, 'time', side_effect=lambda: next(clock)).start()
         mock.patch.object(self.fsr.APK.__class__, 'is_file', return_value=True).start()
         self.verify = mock.patch.object(self.fsr, 'instrument').start()
         self.addCleanup(mock.patch.stopall)
         self.proof = self.fsr.PROOFS[-1]
 
-    def drive(self, outcomes):
+    def drive(self, device, outcomes):
         self.stages = mock.patch.object(self.fsr, 'stage_and_kill', side_effect=outcomes).start()
-        receipt = {'proofs': [], 'steps': []}
+        self.receipt = {'proofs': [], 'steps': []}
+        self.err = io.StringIO()
         try:
-            self.fsr.drive(FakeDevice([5.0]), receipt, [self.proof])
+            with contextlib.redirect_stderr(self.err):
+                self.fsr.drive(device, self.receipt, [self.proof])
         finally:
-            self.record = receipt['proofs'][0]
+            self.record = self.receipt['proofs'][0]
         return self.stages
 
-    def test_a_stage_killed_by_a_startup_anr_runs_once_more_and_can_go_green(self):
-        stages = self.drive([self.fsr.StartupAnr('startup anr'), None])
+    def test_an_anr_after_a_busy_settle_reading_runs_once_more_and_can_go_green_loudly(self):
+        # 0 % idle of 800 %cpu: 100 % busy until SETTLE_TIMEOUT_S -> settled False, cpuBusy 100.0.
+        stages = self.drive(FakeDevice(idles=[0]), [self.fsr.StartupAnr('startup anr'), None])
         self.assertEqual(stages.call_count, 2)
         self.assertEqual(self.record['result'], 'green', self.record)
+        settle = self.record['settle'][0]
+        self.assertEqual((settle['settled'], settle['cpuBusy']), (False, 100.0), self.record)
         self.assertEqual(len(self.record['startupAnrs']), 1, self.record)
-        self.assertEqual(len(self.record['settle']), 2, self.record)
+        self.assertTrue(self.record.get('retriedAfterStartupAnr'), self.record)
+        self.assertEqual(self.receipt.get('startupAnrRetries'), 1, self.receipt)
+        self.assertIn('proof went green only after 1 startup ANR retry', self.err.getvalue())
         self.verify.assert_called_once()
+
+    def test_an_anr_after_a_quiet_settle_reading_is_not_retried(self):
+        with self.assertRaises(self.fsr.StartupAnr):
+            self.drive(FakeDevice(pressures=[5.0]), [self.fsr.StartupAnr('startup anr'), None])
+        self.assertEqual(self.stages.call_count, 1)
+        settle = self.record['settle'][0]
+        self.assertEqual((settle['settled'], settle['cpuBusy']), (True, 5.0), self.record)
+        self.assertEqual(self.record['result'], 'red', self.record)
+        self.assertEqual(len(self.record['startupAnrs']), 1, self.record)
+        self.assertNotIn('retriedAfterStartupAnr', self.record)
+        self.verify.assert_not_called()
+
+    def test_an_anr_with_the_device_busy_right_after_it_is_retried(self):
+        # Settled at 5 % before the attempt, 90 % read right after the ANR, 5 % again before the retry.
+        stages = self.drive(FakeDevice(pressures=[5.0, 90.0, 5.0]), [self.fsr.StartupAnr('startup anr'), None])
+        self.assertEqual(stages.call_count, 2)
+        self.assertEqual(self.record['anrLoad'], [{'cpuBusy': 90.0, 'source': 'pressure'}], self.record)
+        self.assertEqual(self.record['result'], 'green', self.record)
+        self.assertIn('startup ANR retry', self.err.getvalue())
+
+    def test_an_anr_with_an_unreadable_load_signal_is_not_retried(self):
+        with self.assertRaises(self.fsr.StartupAnr):
+            self.drive(FakeDevice(), [self.fsr.StartupAnr('startup anr'), None])
+        self.assertEqual(self.stages.call_count, 1)
+        self.assertIsNone(self.record['settle'][0]['cpuBusy'], self.record)
+        self.assertEqual(self.record['result'], 'red', self.record)
+        self.verify.assert_not_called()
 
     def test_startup_anrs_past_the_retry_budget_stay_red(self):
         anrs = [self.fsr.StartupAnr(f'anr {n}') for n in range(self.fsr.STARTUP_ANR_RETRIES + 1)]
         with self.assertRaises(self.fsr.StartupAnr):
-            self.drive(anrs + [None])
+            self.drive(FakeDevice(idles=[0]), anrs + [None])
         self.assertEqual(self.stages.call_count, self.fsr.STARTUP_ANR_RETRIES + 1)
         self.assertEqual(self.record['result'], 'red', self.record)
         self.assertEqual(len(self.record['startupAnrs']), self.fsr.STARTUP_ANR_RETRIES + 1, self.record)
@@ -146,7 +195,7 @@ class RetryTest(unittest.TestCase):
 
     def test_any_other_stage_failure_is_never_retried(self):
         with self.assertRaises(RuntimeError):
-            self.drive([RuntimeError('stage was not ended by the force-stop'), None])
+            self.drive(FakeDevice(idles=[0]), [RuntimeError('stage was not ended by the force-stop'), None])
         self.assertEqual(self.stages.call_count, 1)
         self.assertEqual(self.record['result'], 'red', self.record)
         self.assertNotIn('startupAnrs', self.record)

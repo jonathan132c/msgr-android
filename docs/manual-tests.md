@@ -1185,7 +1185,7 @@ proof in scripts/device/force_stop_relaunch.py (`:app:forceStopRelaunch`, receip
 step 4 adds only the audible half. Two phones, A (this build, ringer normal, notification volume up) and B, in one
 1:1 conversation. Not yet run; nothing here is claimed by local checks.
 1. Fresh install of A: Settings > Privacy > Messages shows "In-app sounds" on, with the subtitle "Play a sound for
-   messages you send and receive while the app is open.", between Link previews and Default timer.
+   messages you send and receive while the app is open. Notifications keep their sound.", between Link previews and Default timer.
 2. Turn it off. On the chat list, have B send a text: no tone (the banner still shows). Send a text from A: no tone.
 3. Without leaving the app, turn it back on and have B send: message_incoming plays once.
 4. Turn it off again, then `adb shell am force-stop app.msgr.android`, check `adb shell pidof app.msgr.android` prints

@@ -270,7 +270,7 @@
     <string name="privacy_link_previews">Link previews</string>
     <!-- MSGR-20.4-ANDROID: off silences the in-app tones only; the messages_v2 notification keeps its own sound. -->
     <string name="privacy_in_app_sounds">In-app sounds</string>
-    <string name="privacy_in_app_sounds_caption">Play a sound for messages you send and receive while the app is open.</string>
+    <string name="privacy_in_app_sounds_caption">Play a sound for messages you send and receive while the app is open. Notifications keep their sound.</string>
     <string name="privacy_default_timer">Default timer for new chats</string>
     <string name="privacy_app_lock">App lock</string>
     <string name="privacy_block_screenshots">Block screenshots</string>

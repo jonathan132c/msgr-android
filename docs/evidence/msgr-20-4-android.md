@@ -25,9 +25,9 @@
 - **No main-thread database read.** onSend and launchSend run on the main thread, so the player reads a StateFlow the
   runtime follows (the SettingsMessagingPrefs precedent), not msgr.db. Every Privacy write emits through the same
   flow; the window between a write and the follower's emission is the flow's own propagation.
-- **Subtitle wording.** The task text says the subtitle also says the system notification keeps sounding, but it
-  dictates the exact string "Play a sound for messages you send and receive while the app is open.", which does not.
-  The dictated string is used verbatim; adding a second sentence is a one-string change if the spec author wants it.
+- **Subtitle wording.** Task 1 dictates "Play a sound for messages you send and receive while the app is open." and
+  task 2 says the subtitle also says the system notification keeps sounding. Both hold: the dictated sentence is kept
+  verbatim and followed by "Notifications keep their sound." (review round 1 nit; PrivacyScreenTest pins the text).
 - **AC3's "unit test over MessageNotifier".** MessageNotifier needs a Context, NotificationManagerCompat and msgr.db,
   and the repo has no Robolectric, so InAppSoundsNotificationTest is a device-local JUnit test that drives the real
   notifier through LiveDelivery.drain with no activity resumed and reads the system's shade and channel. If the
@@ -74,6 +74,38 @@
   alone right after. A third, full direct run into build/force-stop-relaunch.json never got a device slot (queued
   1,183 s behind that lane, then cancelled), so that receipt is still the red gradle one and does not yet name the
   MSGR-20.4 proof. The gate's `instrumented` phase reruns `:app:forceStopRelaunch` and writes it.
+
+### Review round 1: why the force-stop stage "crashed" (2026-11-07)
+
+- Reproduced red: `python3 scripts/device/force_stop_relaunch.py --avd Medium_Phone_API_35 --only MSGR-20.4-ANDROID
+  --receipt build/force-stop-relaunch-20-4-repair.json` and `...-repair-2.json`: exit 1, "stage ended before
+  publishing its pid: INSTRUMENTATION_RESULT: shortMsg=Process crashed.", as in the reviewer's receipts.
+- The crash buffer was empty (no exception). The driver now saves the system's kill lines per failed proof
+  (`killLog`), and they name the cause: `am_anr: [0,2926,app.msgr.android,...,Process ProcessRecord{...} failed to
+  complete startup]`, then `ActivityManager: Killing 2926:app.msgr.android/u0a207 (adj 0): bg anr` and "Crash of app
+  app.msgr.android running instrumentation". CPU pressure at that moment was `some avg10=99.31` and memory pressure
+  96.09, while lowmemorykiller was killing cached apps. The freshly cold-booted, read-only AVD was still running its
+  post-boot work (GMS, Play Store, search). The app process could not finish bindApplication in time, so AMS killed
+  it before any test code ran. Neither the test nor the app code caused it. The 3.17 proof's identical reds have
+  the same shape.
+- Fix (scripts/device/force_stop_relaunch.py): before each proof, after `pm clear`, the driver waits up to 300 s for
+  the device's own load signal and records it under `settle`. That signal is CPU busy below 50 %, read from
+  `/proc/pressure/cpu` when readable, or else as 100 - the idle share of toybox `top`'s second frame. The first
+  version read only `/proc/pressure/cpu`, which the adb shell user cannot read (receipt
+  build/force-stop-relaunch-20-4-repair-3.json: `cpuSomeAvg10: null`, no wait, two startup ANRs). If a stage dies
+  and the events log holds this app's "failed to complete startup" ANR (`StartupAnr`), the driver settles and runs
+  the stage again, at most twice more. Every attempt is recorded under `startupAnrs`. No other failure is retried.
+  Host tests: test/test_force_stop_settle.py (the observed ANR line, both load sources, the bounded settle, the
+  retry budget, never another failure), plus test/test_force_stop_shutdown.py unchanged.
+- Post-fix, same AVD, same host and lane load: `--only MSGR-20.4-ANDROID --receipt
+  build/force-stop-relaunch-20-4-repair-4.json` was green. It settled after 55 s (top, 39 % busy). On the first
+  attempt the `stage` showed status 1, then "Process crashed." from the force-stop, with pid 4437 live before it.
+  `verify` passed "OK (1 test)". All three proofs with no `--only` (`--receipt build/force-stop-relaunch-all-repair.json`,
+  what `:app:forceStopRelaunch` runs): MSGR-3.17, MSGR-3.20 and MSGR-20.4 each green, with no startup ANR retried.
+  That run once read busy as -11 %, because toybox's idle can exceed its %cpu total, so the reading is now clamped
+  to 0..100 (pinned by test/test_force_stop_settle.py).
+- Not rerun here: the gate's `instrumented` phase as a whole (`scripts/ci/ui-tests.py --mode focused ...
+  mediumPhoneApi35DebugAndroidTest`). The workflow's Gate step runs it next.
 
 ### AC3 mutant red (2026-11-07, mediumPhoneApi35)
 

@@ -347,7 +347,10 @@ class PrivacyScreenTest {
         val row =
             hasTestTag(PrivacyTags.IN_APP_SOUNDS) and
                 hasText("In-app sounds") and
-                hasText("Play a sound for messages you send and receive while the app is open.")
+                hasText(
+                    "Play a sound for messages you send and receive while the app is open. " +
+                        "Notifications keep their sound.",
+                )
         compose
             .onNode(row)
             .performScrollTo()

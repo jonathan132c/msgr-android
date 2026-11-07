@@ -13,7 +13,9 @@ Proofs: MSGR-3.17-ANDROID AC5 (OnboardingForceStopTest: onboarding completed -> 
 msgr.device flag), MSGR-3.20-ANDROID AC1 (NoteToSelfForceStopTest: a text sent to Note to Self -> still Sent, still the
 chat-list preview, not re-sent), MSGR-20.4-ANDROID AC1 (InAppSoundsForceStopTest: In-app sounds turned off from
 Privacy -> still off in Privacy, in msgr.db and at the tones' gate). The app's data is cleared before and after each proof (`pm clear`) whatever the
-outcome. A JSON receipt records every step and, per proof, the staged pid.
+outcome. Before each proof the driver waits (bounded) for the device's CPU pressure to settle, and a stage killed by
+a startup ANR runs once more (see SETTLE_CPU_AVG10). A JSON receipt records every step and, per proof, the staged
+pid, the settle readings and, when red, the crash and kill log lines.
 Build first: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
 Usage: force_stop_relaunch.py [--serial S | --avd NAME] [--receipt PATH] [--only TICKET]
 """
@@ -35,6 +37,19 @@ TEST_APK = ROOT / 'app/build/outputs/apk/androidTest/debug/app-debug-androidTest
 BOOT_TIMEOUT_S = 300
 DEATH_TIMEOUT_S = 15
 PHASE_TIMEOUT_S = 240
+# A cold-booted, read-only AVD spends its first minutes on post-boot jobs (GMS, Play Store, dexopt) with CPU pressure
+# near 100 %, and the app's process then fails to finish bindApplication in time: AMS reports "ANR ... failed to
+# complete startup" and kills it ("bg anr") before the test runs, which `am instrument` shows only as "Process
+# crashed.". Before each proof the driver waits (bounded) for the device's own load signal to fall below
+# SETTLE_CPU_BUSY: the busy share of toybox top's second frame (a real 2 s sample; /proc/pressure/cpu, which AMS
+# prints in the ANR, is not readable by the adb shell user but is used when it is). A stage killed by that startup
+# ANR runs again after settling, at most STARTUP_ANR_RETRIES times; nothing else is ever retried.
+SETTLE_CPU_BUSY = 50.0
+SETTLE_TIMEOUT_S = 300
+STARTUP_ANR_RETRIES = 2
+STARTUP_ANR = re.compile(rf'am_anr\s*:.*{re.escape(PACKAGE)},.*failed to complete startup')
+CPU_SOME_AVG10 = re.compile(r'^some avg10=([\d.]+)', re.M)
+TOP_HEADER = re.compile(r'(\d+)%cpu\s+.*?(\d+)%idle')
 
 # Each proof: its ticket and criterion, the test class holding `stage`/`verify`, and the pid marker that class's
 # stage publishes under noBackupFilesDir (ForceStopSupport.kt's forceStopPidFile).
@@ -46,6 +61,10 @@ PROOFS = (
     {'ticket': 'MSGR-20.4-ANDROID', 'criterion': 'AC1', 'testClass': f'{PACKAGE}.InAppSoundsForceStopTest',
      'pidFile': 'msgr-20-4-force-stop.pid'},
 )
+# The system's own lines on why an app process went away (ActivityManager kills/ANRs, lmkd, the events log).
+KILL_TAGS = ('ActivityManager:I', 'ActivityTaskManager:W', 'am_kill:I', 'am_proc_died:I', 'am_anr:I', 'am_crash:I',
+             'lowmemorykiller:I', 'lmkd:I', 'TestRunner:I', 'AndroidRuntime:E', 'DEBUG:F', 'MonitoringInstr:I',
+             'MsgrTestRunner:I')
 # `am instrument -r` per-test status codes: 0 ok; -1 error, -2 failure, -3 ignored, -4 assumption skipped.
 STATUS = re.compile(r'^INSTRUMENTATION_STATUS_CODE: (-?\d+)$', re.M)
 
@@ -83,6 +102,46 @@ class Device:
         return out or None
 
 
+class StartupAnr(RuntimeError):
+    """`stage` never ran: AMS killed the app's process for not finishing startup (device load, not the proof)."""
+
+
+def cpu_busy(device):
+    """The device's CPU busy percent and where it was read, or (None, None) when neither source answers.
+
+    /proc/pressure/cpu's `some avg10` first (unreadable by the adb shell user on the API 35 images), then toybox top's
+    second frame — the first one counts since boot — as 100 - idle share of all cores.
+    """
+    out = device.run('cpu pressure', 'shell', 'cat', '/proc/pressure/cpu', check=False)
+    found = CPU_SOME_AVG10.search(out)
+    if found:
+        return float(found.group(1)), 'pressure'
+    out = device.run('cpu top', 'shell', 'top', '-b', '-n', '2', '-d', '2', '-m', '1', check=False, timeout=30)
+    frames = TOP_HEADER.findall(out)
+    if frames and int(frames[-1][0]) > 0:
+        cores, idle = (int(v) for v in frames[-1])
+        # toybox can report idle above %cpu on an emulator between frames (seen: -11 % busy); clamp to 0..100.
+        return round(min(100.0, max(0.0, 100.0 - 100.0 * idle / cores)), 1), 'top'
+    return None, None
+
+
+def await_settled(device, record):
+    """Waits on the device's own load signal until it can start the app in time, bounded by SETTLE_TIMEOUT_S.
+
+    Never fails the proof by itself: an unreadable or still-busy CPU is recorded, and the startup-ANR check after the
+    stage names the real outcome.
+    """
+    started, deadline = time.time(), time.time() + SETTLE_TIMEOUT_S
+    busy, source = cpu_busy(device)
+    while busy is not None and busy >= SETTLE_CPU_BUSY and time.time() < deadline:
+        time.sleep(5)
+        busy, source = cpu_busy(device)
+    record.setdefault('settle', []).append({
+        'cpuBusy': busy, 'source': source, 'seconds': round(time.time() - started, 1),
+        'settled': busy is not None and busy < SETTLE_CPU_BUSY,
+    })
+
+
 def instrument_args(proof, phase):
     return ['shell', 'am', 'instrument', '-w', '-r', '-e', 'msgr.forceStop', phase,
             '-e', 'class', f"{proof['testClass']}#{phase}", RUNNER]
@@ -98,7 +157,11 @@ def stage_and_kill(device, proof, record):
         staged, deadline = None, time.time() + PHASE_TIMEOUT_S
         while staged is None and time.time() < deadline:
             if run.poll() is not None:
-                raise RuntimeError(f'stage ended before publishing its pid:\n{run.stdout.read()[-3000:]}')
+                ended = f'stage ended before publishing its pid:\n{run.stdout.read()[-3000:]}'
+                events = device.run('logcat am_anr', 'logcat', '-d', '-b', 'events', '-s', 'am_anr:I', check=False)
+                if STARTUP_ANR.search(events):
+                    raise StartupAnr(f'{ended}\nthe app process was killed by a startup ANR: {events.strip()[-1000:]}')
+                raise RuntimeError(ended)
             out = device.run('staged pid', 'shell', 'run-as', PACKAGE, 'cat', pid_path, check=False)
             staged = out.strip() if out.strip().isdigit() else None
             if staged is None:
@@ -221,14 +284,31 @@ def drive(device, receipt, proofs):
         record = {'ticket': proof['ticket'], 'criterion': proof['criterion'], 'testClass': proof['testClass'],
                   'result': 'red'}
         receipt['proofs'].append(record)
-        device.run(f"pm clear (before {proof['ticket']})", 'shell', 'pm', 'clear', PACKAGE)
         try:
-            # A finished instrumentation is torn down by AMS itself, so a force-stop after it would hit no process:
-            # the kill must land while `stage` is still running, on the process that just reached its state.
-            stage_and_kill(device, proof, record)
+            for attempt in range(STARTUP_ANR_RETRIES + 1):
+                device.run(f"pm clear (before {proof['ticket']})", 'shell', 'pm', 'clear', PACKAGE)
+                device.run(f"logcat clear (before {proof['ticket']})", 'logcat', '-b', 'all', '-c', check=False)
+                await_settled(device, record)
+                try:
+                    # A finished instrumentation is torn down by AMS itself, so a force-stop after it would hit
+                    # no process: the kill must land while `stage` still runs, on the process at its state.
+                    stage_and_kill(device, proof, record)
+                    break
+                except StartupAnr as anr:
+                    record.setdefault('startupAnrs', []).append(str(anr)[-1500:])
+                    if attempt == STARTUP_ANR_RETRIES:
+                        raise
             record['pidAfterForceStop'] = None
             instrument(device, proof, 'verify')
             record['result'] = 'green'
+        except (RuntimeError, subprocess.SubprocessError):
+            # A half that ends "Process crashed." before any status line names no cause in `am instrument`'s output:
+            # the crash buffer (an uncaught exception, a native abort) or the system's own kill/ANR lines say why.
+            record['crashLog'] = device.run(f"logcat crash ({proof['ticket']})", 'logcat', '-d', '-b', 'crash',
+                                            check=False)[-6000:]
+            record['killLog'] = device.run(f"logcat kills ({proof['ticket']})", 'logcat', '-d', '-b', 'all', '-s',
+                                           *KILL_TAGS, check=False)[-8000:]
+            raise
         finally:
             device.run(f"pm clear (after {proof['ticket']})", 'shell', 'pm', 'clear', PACKAGE, check=False)
 

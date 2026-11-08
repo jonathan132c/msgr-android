@@ -49,16 +49,21 @@ class NicknameSheetTest {
             }
         }
 
-    private fun openSheet(nickname: String? = null) {
+    private fun openSheet(
+        nickname: String? = null,
+        nicknamedName: String? = "Mara Okafor",
+        previewTitle: String = "Mara Okafor",
+    ) {
         val state =
             ContactProfileUiState(
-                title = nickname ?: "Mara Okafor",
-                profileName = "Mara Okafor",
+                title = nickname ?: previewTitle,
+                profileName = nicknamedName,
                 nickname = nickname,
-                nicknamedName = "Mara Okafor",
+                nicknamedName = nicknamedName,
+                nicknamePreviewTitle = previewTitle,
             )
         compose.setContent { MsgrTheme { ContactProfileScreen(state, actions) } }
-        compose.onNodeWithTag(ContactProfileTags.NICKNAME).performClick()
+        compose.onNodeWithTag(ContactProfileTags.NICKNAME).assertHeightIsAtLeast(48.dp).performClick()
         compose.awaitNode(hasTestTag(ContactProfileTags.NICKNAME_FIELD))
     }
 
@@ -123,5 +128,78 @@ class NicknameSheetTest {
 
         compose.waitForIdle()
         assertEquals("events", listOf("remove"), events.toList())
+    }
+
+    @Test
+    fun absentIdentityUsesGenericTitleAndBodyWhileTheEmptyFieldPreviewsTheAddressBookTitle() {
+        openSheet(nicknamedName = null, previewTitle = BOOK_TITLE)
+
+        compose.onNode(heading("Nickname")).assertTextEquals("Nickname")
+        compose.onNode(hasText(GENERIC_BODY)).assertTextEquals(GENERIC_BODY)
+        compose.onNode(hasText("Nickname for $BOOK_TITLE")).assertDoesNotExist()
+        assertPreview(BOOK_TITLE)
+
+        compose.onNodeWithTag(ContactProfileTags.NICKNAME_FIELD).performTextInput("  Mars  ")
+        assertPreview("Mars")
+        compose.onNode(heading("Nickname")).assertTextEquals("Nickname")
+        compose.onNode(hasText(GENERIC_BODY)).assertTextEquals(GENERIC_BODY)
+
+        compose.onNodeWithTag(ContactProfileTags.NICKNAME_FIELD).performTextClearance()
+        assertPreview(BOOK_TITLE)
+        compose.onNodeWithTag(ContactProfileTags.NICKNAME_SAVE).assertIsNotEnabled().assertHeightIsAtLeast(48.dp)
+    }
+
+    @Test
+    fun blankIdentityUsesGenericCopyAndTheUnknownPreviewWithoutNamingTheNickname() {
+        openSheet(nickname = "Mars", nicknamedName = " \t ", previewTitle = "Unknown")
+
+        compose.onNode(heading("Nickname")).assertTextEquals("Nickname")
+        compose.onNode(hasText(GENERIC_BODY)).assertTextEquals(GENERIC_BODY)
+        compose.onNode(hasText("Nickname for Mars")).assertDoesNotExist()
+        assertPreview("Mars")
+
+        compose.onNodeWithTag(ContactProfileTags.NICKNAME_FIELD).performTextClearance()
+        assertPreview("Unknown")
+        compose.onNodeWithTag(ContactProfileTags.NICKNAME_SAVE).assertIsNotEnabled()
+        compose.onNodeWithTag(ContactProfileTags.NICKNAME_REMOVE).assertHeightIsAtLeast(48.dp)
+    }
+
+    @Test
+    fun knownIdentityKeepsPersonalizedCopyAndTheProfileNameAsItsEmptyFieldPreview() {
+        openSheet(nickname = "Mars")
+
+        compose.onNode(heading("Nickname for Mara Okafor")).assertTextEquals("Nickname for Mara Okafor")
+        compose.onNode(hasText(PERSONALIZED_BODY)).assertTextEquals(PERSONALIZED_BODY)
+        assertPreview("Mars")
+        compose.onNodeWithTag(ContactProfileTags.NICKNAME_FIELD).performTextClearance()
+        assertPreview("Mara Okafor")
+    }
+
+    @Test
+    fun cancelDismissesAnEditedSheetWithoutSavingOrRemovingAndReopeningKeepsTheStoredValue() {
+        openSheet(nickname = "Mars")
+        compose.onNodeWithTag(ContactProfileTags.NICKNAME_FIELD).performTextClearance()
+        compose.onNodeWithTag(ContactProfileTags.NICKNAME_FIELD).performTextInput("Other")
+        compose.onNodeWithTag(ContactProfileTags.NICKNAME_CANCEL).assertHeightIsAtLeast(48.dp).performClick()
+
+        compose.awaitNoNode(hasTestTag(ContactProfileTags.NICKNAME_SHEET))
+        assertEquals("events after Cancel", emptyList<String>(), events.toList())
+        compose.onNodeWithTag(ContactProfileTags.NICKNAME).performClick()
+        compose.awaitNode(hasTestTag(ContactProfileTags.NICKNAME_FIELD))
+        assertEquals("stored value on reopen", "Mars", fieldText())
+        compose.onNodeWithTag(ContactProfileTags.NICKNAME_SAVE).assertIsNotEnabled()
+    }
+
+    private fun assertPreview(title: String) {
+        compose.onNode(hasTestTag(ContactProfileTags.NICKNAME_PREVIEW) and hasText(title)).assertExists()
+    }
+
+    private companion object {
+        const val BOOK_TITLE = "Mara from contacts"
+        const val BODY_PREFIX =
+            "Only you see this. It replaces their profile name and username everywhere in the app, " +
+                "on all your linked devices. "
+        const val GENERIC_BODY = BODY_PREFIX + "They are never told."
+        const val PERSONALIZED_BODY = BODY_PREFIX + "Mara is never told."
     }
 }

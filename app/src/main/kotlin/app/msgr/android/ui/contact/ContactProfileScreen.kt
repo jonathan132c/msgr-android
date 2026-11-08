@@ -61,7 +61,7 @@ import app.msgr.core.profile.ContactTitle
 /**
  * The contact profile of a direct conversation's peer (MSGR-18.1-ANDROID), the Contact info artboard top to bottom:
  * back; the large rounded-square avatar (picture, else initials on the accent-dim tile); the name with the accent
- * verified check (MSGR-18.4-ANDROID: and, while a nickname is set, "Nickname · profile name …" under it); Message /
+ * verified check (and, while a nickname and identity name are known, "Nickname · profile name …" under it); Message /
  * Voice / Video; a card of the Nickname row (always first, opening [NicknameSheet]), Profile name and Username (each
  * hidden when unknown); a card of Disappearing messages, Verify safety number and Mute notifications; and the
  * destructive Block / Unblock button, Block behind a confirmation dialog. Every row and button is one semantics node
@@ -96,7 +96,8 @@ fun ContactProfileScreen(
     if (editingNickname) {
         NicknameSheet(
             current = state.nickname,
-            nicknamedName = state.nicknamedName.ifBlank { state.title },
+            nicknamedName = state.nicknamedName,
+            previewTitle = state.nicknamePreviewTitle,
             onSave = { text ->
                 editingNickname = false
                 actions.onSaveNickname(text)
@@ -196,10 +197,10 @@ private fun Identity(state: ContactProfileUiState) {
     }
 }
 
-/** MSGR-18.4-ANDROID: while a nickname is the title, "Nickname · profile name <name>" says what it replaces. */
+/** While a nickname is the title, name the known identity it replaces (MSGR-11.91-ANDROID: no display fallback). */
 @Composable
 private fun NicknameSubtitle(state: ContactProfileUiState) {
-    if (state.nickname == null || state.nicknamedName.isBlank()) return
+    if (state.nickname == null || state.nicknamedName.isNullOrBlank()) return
     Text(
         text = stringResource(R.string.nickname_subtitle, state.nicknamedName),
         style = MsgrTypography.caption,

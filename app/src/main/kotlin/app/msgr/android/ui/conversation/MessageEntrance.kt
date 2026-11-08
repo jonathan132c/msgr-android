@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.messageRowGrowEasing
@@ -205,6 +206,7 @@ internal fun Modifier.messageEntrance(
     id: String,
     clock: EntranceClock?,
     probe: MessageMotionProbe?,
+    layoutDirection: LayoutDirection,
 ): Modifier {
     if (clock == null) return this
     val grown =
@@ -217,10 +219,13 @@ internal fun Modifier.messageEntrance(
                 layout(placeable.width, height) { placeable.place(0, 0) }
             }
         }
-    val origin = if (clock.kind == EntranceKind.Send) TransformOrigin(1f, 1f) else TransformOrigin(0f, 1f)
+    val rtl = layoutDirection == LayoutDirection.Rtl
+    val trailing = clock.kind == EntranceKind.Send
+    // Layer pivots and translations are physical; resolve the logical leading/trailing corners here.
+    val origin = TransformOrigin(if (trailing != rtl) 1f else 0f, 1f)
     return grown.graphicsLayer {
         val frame = clock.frame()
-        translationX = frame.offsetXDp.dp.toPx()
+        translationX = frame.offsetXDp.dp.toPx() * if (rtl) -1f else 1f
         translationY = frame.offsetYDp.dp.toPx()
         scaleX = frame.scaleX
         scaleY = frame.scaleY

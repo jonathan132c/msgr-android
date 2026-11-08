@@ -327,7 +327,7 @@ private fun TextBubble(
         if (message.kind == MessageKind.Unsupported) {
             AnnotatedString(MessageKind.UNSUPPORTED_TEXT)
         } else {
-            rememberLinkedBody(message.body.orEmpty(), if (outgoing) MsgrColors.onAccent else MsgrColors.accent)
+            rememberLinkedBody(message.body.orEmpty(), if (outgoing) outgoingInk else MsgrColors.accent)
         }
     val bubble =
         Modifier
@@ -346,7 +346,7 @@ private fun TextBubble(
             ),
             verticalArrangement = Arrangement.spacedBy(MsgrDimens.outgoingBubbleGap),
         ) {
-            message.quote?.let { QuoteBlock(it.authorAci, it.text, state, onAccent = true) }
+            message.quote?.let { QuoteBlock(it.authorAci, it.text, state, accentProgress = fill) }
             Text(
                 text = body,
                 style = MsgrTypography.body,
@@ -357,7 +357,7 @@ private fun TextBubble(
             Text(
                 text = format.outgoingMeta(message),
                 style = MsgrTypography.meta,
-                color = MsgrColors.onAccentMuted,
+                color = lerp(MsgrColors.muted, MsgrColors.onAccentMuted, fill),
                 modifier = Modifier.align(Alignment.End).padding(horizontal = MsgrDimens.outgoingTextInset),
             )
         }
@@ -370,7 +370,7 @@ private fun TextBubble(
             ),
             verticalArrangement = Arrangement.spacedBy(MsgrDimens.incomingBubbleGap),
         ) {
-            message.quote?.let { QuoteBlock(it.authorAci, it.text, state, onAccent = false) }
+            message.quote?.let { QuoteBlock(it.authorAci, it.text, state, accentProgress = 0f) }
             Text(text = body, style = MsgrTypography.body, color = MsgrColors.text)
             PreviewCard(message, outgoing = false, state.images)
             Text(
@@ -383,24 +383,24 @@ private fun TextBubble(
     }
 }
 
-/** The quoted message above a bubble's body: author (semibold) and excerpt, with a left rule. */
+/** The quoted message above a bubble's body: its ink, leading rule and fill follow the sent bubble's fill. */
 @Composable
 private fun QuoteBlock(
     authorAci: String,
     text: String,
     state: ConversationUiState,
-    onAccent: Boolean,
+    accentProgress: Float,
 ) {
     val author = if (authorAci == state.selfAci) stringResource(R.string.conversation_you) else state.title
-    val ink = if (onAccent) MsgrColors.onAccent else MsgrColors.text
+    val ink = lerp(MsgrColors.text, MsgrColors.onAccent, accentProgress)
     // The rule is drawn in the accent; inside an accent bubble that would vanish, so it takes the bubble's ink.
-    val rule = if (onAccent) MsgrColors.onAccent else MsgrColors.accent
+    val rule = lerp(MsgrColors.accent, MsgrColors.onAccent, accentProgress)
     Row(
         modifier =
         Modifier
             .height(IntrinsicSize.Min)
             .clip(RoundedCornerShape(MsgrDimens.quoteCorner))
-            .background(if (onAccent) MsgrColors.quoteOnAccent else MsgrColors.quoteOnSurface),
+            .background(lerp(MsgrColors.quoteOnSurface, MsgrColors.quoteOnAccent, accentProgress)),
     ) {
         Box(modifier = Modifier.width(MsgrDimens.quoteRule).fillMaxHeight().background(rule))
         Column(

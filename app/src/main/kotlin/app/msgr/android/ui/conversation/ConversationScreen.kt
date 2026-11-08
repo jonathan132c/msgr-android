@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -427,7 +428,7 @@ private fun LazyListScope.messageRows(
             modifier =
             Modifier
                 .animateItem(fadeInSpec = null, placementSpec = motion.placement, fadeOutSpec = null)
-                .messageEntrance(message.id, entrance, motion.probe),
+                .messageEntrance(message.id, entrance, motion.probe, LocalLayoutDirection.current),
         ) {
             CompositionLocalProvider(LocalMessageEntrance provides entrance) {
                 MessageItem(message, state, format, actions)

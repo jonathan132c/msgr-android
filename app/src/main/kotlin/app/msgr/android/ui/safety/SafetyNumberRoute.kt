@@ -107,7 +107,7 @@ fun SafetyNumberRoute(
                 is SafetyNumberLoad.Ready -> SafetyNumberAvailability.Ready
             },
             nickname = contact?.nickname,
-            nicknamedName = contact?.titleWithoutNickname,
+            nicknamedName = contact?.nicknameIdentityName,
         ),
         actions = actions,
         scanner = {

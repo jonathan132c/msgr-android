@@ -49,10 +49,14 @@ data class ContactProfile(
     val title: String get() = ContactTitle.of(name, username, contactName, nickname)
 
     /**
-     * [title] without the nickname: the profile name, else the username (else the address-book name, else Unknown) —
-     * what the nickname sheet and the "Nickname · profile name …" line name, and what a secure backup may archive.
+     * [title] without the nickname, including the address-book and Unknown fallbacks: the nickname sheet's empty-field
+     * preview. Identity copy uses [nicknameIdentityName]; backups separately exclude the address-book name too.
      */
     val titleWithoutNickname: String get() = ContactTitle.of(name, username, contactName)
+
+    /** The known profile name or username for nickname identity copy, absent when neither is known. */
+    val nicknameIdentityName: String?
+        get() = listOf(name, username).firstOrNull { !it.isNullOrBlank() }?.trim()
 
     /** Flags only: a name, number or key never reaches a log line. */
     override fun toString(): String = "ContactProfile(key=${profileKey != null}, name=${name != null})"

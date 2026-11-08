@@ -1,6 +1,7 @@
 package app.msgr.android.ui.contact
 
 import androidx.compose.ui.graphics.ImageBitmap
+import app.msgr.core.profile.ContactTitle
 
 /**
  * Everything [ContactProfileScreen] renders (MSGR-18.1-ANDROID), as plain values so a test can seed it directly.
@@ -21,11 +22,13 @@ data class ContactProfileUiState(
     val notice: String? = null,
     /**
      * The private nickname (MSGR-18.4-ANDROID), null when none is set: the Nickname row reads "Nickname: <it>" (else
-     * "Add nickname") and, while set, the line under the title reads "Nickname · profile name <[nicknamedName]>".
+     * "Add nickname") and, while set and the identity is known, the subtitle names [nicknamedName].
      */
     val nickname: String? = null,
-    /** What the nickname replaces: the profile name, else the username (the sheet's "Nickname for …" too). */
-    val nicknamedName: String = "",
+    /** Known profile name, else username, for identity copy; null omits the subtitle and makes sheet copy generic. */
+    val nicknamedName: String? = null,
+    /** The empty-field sheet preview's display title, including address-book and Unknown fallbacks. */
+    val nicknamePreviewTitle: String = ContactTitle.UNKNOWN,
 ) {
     /** Flags only: a name, username or nickname never reaches a log line. */
     override fun toString(): String {

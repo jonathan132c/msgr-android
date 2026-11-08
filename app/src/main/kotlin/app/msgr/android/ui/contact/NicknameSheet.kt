@@ -54,20 +54,25 @@ import app.msgr.core.profile.NicknameRules
  * a live "<n>/32" counter, and no 33rd user-perceived character ([NicknameRules.clamp], the one rule) — the "Preview in
  * your chat list" card (initials tile and name exactly as ChatListFormat renders them), "Save nickname" (disabled while
  * the trimmed field is empty or unchanged), "Cancel", and "Remove nickname" in the warning colour only while [current]
- * is set. Stateless but for the field; every value lives in MsgrDimens' Nickname block, Colors and Type.
+ * is set. Without a known [nicknamedName], the title and body are generic; [previewTitle] still supplies the
+ * empty-field display preview. Stateless but for the field; every value lives in MsgrDimens' Nickname block, Colors
+ * and Type.
  */
 // detekt LongMethod: the sheet is one column of the artboard's blocks, top to bottom.
-@Suppress("LongMethod")
+// LongParameterList: identity copy and the display preview have separate inputs, beside the value and three actions.
+@Suppress("LongMethod", "LongParameterList")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NicknameSheet(
     current: String?,
-    nicknamedName: String,
+    nicknamedName: String?,
+    previewTitle: String,
     onSave: (String) -> Unit,
     onRemove: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     var text by remember(current) { mutableStateOf(current.orEmpty()) }
+    val identityName = nicknamedName?.trim()?.takeIf { it.isNotEmpty() }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MsgrColors.surface,
@@ -89,18 +94,28 @@ fun NicknameSheet(
             verticalArrangement = Arrangement.spacedBy(MsgrDimens.nicknameSheetGap),
         ) {
             Text(
-                text = stringResource(R.string.nickname_sheet_title, nicknamedName),
+                text =
+                if (identityName == null) {
+                    stringResource(R.string.nickname_sheet_title_generic)
+                } else {
+                    stringResource(R.string.nickname_sheet_title, identityName)
+                },
                 style = MsgrTypography.sheetTitle,
                 color = MsgrColors.text,
                 modifier = Modifier.semantics { heading() },
             )
             Text(
-                text = stringResource(R.string.nickname_sheet_body, ContactTitle.firstName(nicknamedName)),
+                text =
+                if (identityName == null) {
+                    stringResource(R.string.nickname_sheet_body_generic)
+                } else {
+                    stringResource(R.string.nickname_sheet_body, ContactTitle.firstName(identityName))
+                },
                 style = MsgrTypography.note,
                 color = MsgrColors.muted,
             )
             NicknameField(text) { text = NicknameRules.clamp(it) }
-            PreviewCard(text.trim().ifEmpty { nicknamedName })
+            PreviewCard(text.trim().ifEmpty { previewTitle })
             Column(verticalArrangement = Arrangement.spacedBy(MsgrDimens.nicknameButtonGap)) {
                 SheetButton(
                     label = stringResource(R.string.nickname_save),

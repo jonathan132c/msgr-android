@@ -22,6 +22,7 @@ import app.msgr.core.calls.CallPolicy
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.messaging.RequestActionResult
+import app.msgr.core.profile.ContactTitle
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -173,7 +174,8 @@ fun ContactProfileRoute(
             callsEnabled = changed != null && CallPolicy.canCall(row, changed),
             notice = if (failed) stringResource(R.string.contact_action_failed) else null,
             nickname = contact?.nickname,
-            nicknamedName = contact?.titleWithoutNickname.orEmpty(),
+            nicknamedName = contact?.nicknameIdentityName,
+            nicknamePreviewTitle = contact?.titleWithoutNickname ?: ContactTitle.UNKNOWN,
         ),
         actions = actions,
     )

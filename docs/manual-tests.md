@@ -1068,7 +1068,7 @@ pass. A procedure, a fixture, a local run, or a focused PR run does not. The beh
 before merge by automation:
 - `GroupAddMembersTabScrollTest`, in the gate's `instrumented` phase: the Add members picker laid out 320x640dp (CI's
   default emulator) on any device. After a pick under Recent chats, the Contacts tab opens at Amir, its first row (red
-  before the repair: no Amir node, as the red nightly run 41019905554 saw), and Recent chats keeps its own place.
+  before the repair: no Amir node, as the red nightly run 41019905554 saw), and Recent chats opens at its own top on return.
 - `AddMembersScreenTest#jonasSelectedUnderRecentChatsIsAlreadyCheckedUnderContacts` is the test that went red. As
   repaired on main (#76, #77), it checks that Amir is displayed, without scrolling, right after the tab switch. It
   scrolls the list to each later row before asserting on it, and it reads the Contacts order from the LazyColumn's

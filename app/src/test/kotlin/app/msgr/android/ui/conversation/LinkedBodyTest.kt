@@ -4,6 +4,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.LinkInteractionListener
+import androidx.compose.ui.text.style.TextDecoration
+import app.msgr.android.ui.theme.MsgrColors
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
@@ -42,6 +44,28 @@ class LinkedBodyTest {
         val annotated = linkedBody("javascript:alert(1) www.example.com", Color.Red, ignore)
 
         assertEquals(0, annotated.getLinkAnnotations(0, annotated.length).size, "annotations")
+    }
+
+    @Test
+    fun `recolouring keeps the exact text link ranges underline destinations and interaction`() {
+        val body = "a https://x.example/p?q=1#f. b http://y.example"
+        val listener = LinkInteractionListener { openMessageLink(recorder, it) }
+        val original = linkedBody(body, MsgrColors.text, listener)
+        val originalRanges = original.getLinkAnnotations(0, body.length)
+        listOf(MsgrColors.text, Color.Gray, MsgrColors.onAccent).forEach { ink ->
+            val recoloured = linkedBody(body, ink, listener)
+            assertEquals(body, recoloured.text, "raw body at $ink")
+            val ranges = recoloured.getLinkAnnotations(0, body.length)
+            assertEquals(originalRanges.map { it.start to it.end }, ranges.map { it.start to it.end }, "ranges at $ink")
+            ranges.zip(originalRanges).forEach { (range, before) ->
+                val link = range.item as LinkAnnotation.Url
+                assertEquals((before.item as LinkAnnotation.Url).url, link.url, "destination at $ink")
+                assertEquals(ink, link.styles?.style?.color, "link ink at $ink")
+                assertEquals(TextDecoration.Underline, link.styles?.style?.textDecoration, "underline at $ink")
+                link.linkInteractionListener?.onClick(link)
+            }
+        }
+        assertEquals(List(3) { listOf("https://x.example/p?q=1#f", "http://y.example") }.flatten(), opened, "taps")
     }
 
     @Test

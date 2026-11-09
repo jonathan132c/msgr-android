@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.msgr.android.ui.conversation.ComposerState
@@ -138,13 +140,18 @@ class ConversationMessageMotionTest {
         scale: String,
         messages: List<MessageRow>,
         peerTyping: Boolean = false,
+        direction: LayoutDirection = LayoutDirection.Ltr,
     ) {
         animatorScale.set(scale)
         live = state(messages).copy(peerTyping = peerTyping)
         compose.mainClock.autoAdvance = false
         compose.setContent {
             val list = rememberLazyListState().also { listState = it }
-            CompositionLocalProvider(LocalConversationListState provides list, LocalMessageMotionProbe provides probe) {
+            CompositionLocalProvider(
+                LocalConversationListState provides list,
+                LocalMessageMotionProbe provides probe,
+                LocalLayoutDirection provides direction,
+            ) {
                 MsgrTheme { ConversationScreen(live, composer, actions, ConversationFormat(ZoneOffset.UTC)) }
             }
         }
@@ -173,6 +180,22 @@ class ConversationMessageMotionTest {
         val node = compose.onNodeWithTag(ConversationTags.message(id)).fetchSemanticsNode()
         return node.size.width
     }
+
+    /** The LazyColumn item's actual allocated height, separate from the transformed content bounds. */
+    private fun allocatedHeight(id: String): Int {
+        compose.waitForIdle()
+        var height: Int? = null
+        compose.runOnUiThread {
+            height = checkNotNull(listState).layoutInfo.visibleItemsInfo.single { it.key == id }.size
+        }
+        return checkNotNull(height) { "no measured item height for $id" }
+    }
+
+    private fun contentHeight(id: String): Int = compose
+        .onNodeWithTag(ConversationTags.message(id))
+        .fetchSemanticsNode()
+        .size
+        .height
 
     private fun dp(value: Float): Float {
         val metrics = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics
@@ -268,6 +291,93 @@ class ConversationMessageMotionTest {
         val receiveStartFrame = checkNotNull(receiveStartLayer) { "the received row's layer was given no entrance frame" }
         assertNear(0f, receiveStartFrame.alpha, 0.001f, "received opacity at t = 0")
         assertNear(1f, checkNotNull(receiveAt340Layer).alpha, 0.001f, "received opacity at t = 340 ms")
+    }
+
+    @Test
+    fun rtlSendMirrorsItsOffsetAndBottomTrailingPivot() {
+        show(scale = "1", messages = ConversationFixture.messages("mara", self), direction = LayoutDirection.Rtl)
+        sendThroughTheComposer()
+        val start = shown(SENT)
+        val startHeight = allocatedHeight(SENT)
+        advance(FRAME_MS * 2)
+        val middle = shown(SENT)
+        val middleFrame = checkNotNull(latest(SENT))
+        val middleHeight = allocatedHeight(SENT)
+        advance(ROW_GROW_MS)
+        val grownHeight = allocatedHeight(SENT)
+        advance(MOTION_SEND_MS - ROW_GROW_MS)
+        val at380 = shown(SENT)
+        advance(SETTLE_MS)
+        val rest = shown(SENT)
+
+        assertNear(rest.left + dp(56f), start.left, PIXEL, "RTL send starts 56dp toward the leading edge")
+        assertNear(0.9f, start.width / rest.width, RATIO_SLACK, "RTL send width scale")
+        assertNear(0.82f, start.height / rest.height, RATIO_SLACK, "RTL send height scale")
+        assertTrue("RTL send must rise from below: $start / $rest", start.bottom >= rest.bottom + dp(70f))
+        assertNear(rest.left - dp(middleFrame.offsetXDp), middle.left, PIXEL, "RTL send bottom-left pivot in flight")
+        assertNear(middleFrame.scaleX, middle.width / rest.width, RATIO_SLACK, "RTL send intermediate scale")
+        assertSameRect(rest, at380, "RTL send at 380ms")
+        assertGrowth(SENT, startHeight, middleHeight, grownHeight)
+    }
+
+    @Test
+    fun rtlReceiveUsesTheBottomLeadingPivot() {
+        show(scale = "1", messages = ConversationFixture.messages("mara", self), direction = LayoutDirection.Rtl)
+        compose.runOnUiThread { live = live.copy(messages = live.messages + received("in0")) }
+        frame()
+        val start = shown("in0")
+        val startHeight = allocatedHeight("in0")
+        advance(FRAME_MS * 2)
+        val middle = shown("in0")
+        val middleFrame = checkNotNull(latest("in0"))
+        val middleHeight = allocatedHeight("in0")
+        advance(ROW_GROW_MS)
+        val grownHeight = allocatedHeight("in0")
+        advance(MOTION_RECEIVE_MS - ROW_GROW_MS)
+        val at340 = shown("in0")
+        advance(SETTLE_MS)
+        val rest = shown("in0")
+
+        assertNear(rest.right, start.right, PIXEL, "RTL receive bottom-right pivot at start")
+        assertNear(rest.right, middle.right, PIXEL, "RTL receive bottom-right pivot in flight")
+        assertNear(0.94f, start.width / rest.width, RATIO_SLACK, "RTL receive initial scale")
+        assertNear(middleFrame.scaleX, middle.width / rest.width, RATIO_SLACK, "RTL receive intermediate scale")
+        assertTrue("RTL receive must rise from below: $start / $rest", start.top >= rest.top + dp(90f))
+        assertSameRect(rest, at340, "RTL receive at 340ms")
+        assertGrowth("in0", startHeight, middleHeight, grownHeight)
+    }
+
+    @Test
+    fun ltrRowsGrowTheirAllocatedHeightToTheirMeasuredContentHeight() {
+        show(scale = "1", messages = ConversationFixture.messages("mara", self))
+        sendThroughTheComposer()
+        assertMeasuredGrowth(SENT)
+        compose.runOnUiThread { live = live.copy(messages = live.messages + received("in0")) }
+        frame()
+        assertMeasuredGrowth("in0")
+    }
+
+    private fun assertMeasuredGrowth(id: String) {
+        val start = allocatedHeight(id)
+        advance(FRAME_MS * 2)
+        val middle = allocatedHeight(id)
+        advance(ROW_GROW_MS + START_SLACK_MS)
+        val grown = allocatedHeight(id)
+        advance(SETTLE_MS)
+        assertGrowth(id, start, middle, grown)
+    }
+
+    private fun assertGrowth(
+        id: String,
+        start: Int,
+        middle: Int,
+        grown: Int,
+    ) {
+        val full = contentHeight(id).toFloat()
+        assertNear(0f, start.toFloat(), PIXEL, "$id initial allocated height")
+        assertTrue("$id intermediate allocated height $middle / $full", middle > start && middle < full)
+        assertNear(full, grown.toFloat(), PIXEL, "$id allocated height after 280ms")
+        assertNear(full, allocatedHeight(id).toFloat(), PIXEL, "$id settled allocated height")
     }
 
     /** AC3: a peer's message while their typing row shows: the row fades out by 140 ms, the bubble starts after. */
@@ -386,6 +496,16 @@ class ConversationMessageMotionTest {
         assertReducedFade("in0")
     }
 
+    @Test
+    fun rtlReducedMotionKeepsFullMeasuredHeightThroughoutTheFade() {
+        show(scale = "0", messages = ConversationFixture.messages("mara", self), direction = LayoutDirection.Rtl)
+        sendThroughTheComposer()
+        assertReducedFade(SENT)
+        compose.runOnUiThread { live = live.copy(messages = live.messages + received("in0")) }
+        frame()
+        assertReducedFade("in0")
+    }
+
     /** Samples [id] at t = 0, 75 and 150 ms (+ the start frame): opacity 0 -> between -> 1, at rest every time. */
     private fun assertReducedFade(id: String) {
         val opacities = mutableListOf<Float>()
@@ -398,6 +518,7 @@ class ConversationMessageMotionTest {
             assertNear(1f, sample.scaleX * sample.scaleY, 0.001f, "$label: layer scale")
             assertNear(1f, sample.height, 0.001f, "$label: row height")
             assertNear(laidOutWidth(id).toFloat(), shown(id).width, PIXEL, "$label: drawn width (scale)")
+            assertNear(contentHeight(id).toFloat(), allocatedHeight(id).toFloat(), PIXEL, "$label: measured full height")
         }
         assertNear(0f, opacities[0], 0.001f, "$id opacity at t = 0")
         assertTrue("$id opacity at t = 75 ms was ${opacities[1]}", opacities[1] > 0f && opacities[1] < 1f)
@@ -474,6 +595,7 @@ class ConversationMessageMotionTest {
         const val ANCHOR_TEXT = "m message 5"
         const val MOTION_SEND_MS = 380L
         const val MOTION_RECEIVE_MS = 340L
+        const val ROW_GROW_MS = 280L
         const val MOTION_TYPING_OUT_MS = 140L
         const val REDUCED_HALF_MS = 75L
 

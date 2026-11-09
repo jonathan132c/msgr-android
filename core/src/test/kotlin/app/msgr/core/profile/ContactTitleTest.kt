@@ -64,6 +64,44 @@ class ContactTitleTest {
         assertEquals("ContactProfile(key=false, name=true)", nicknamed.toString(), "toString must carry flags only")
     }
 
+    @Test
+    fun `nickname identity copy selects the trimmed profile name then the username`() {
+        val profile =
+            ContactProfile(ACI, name = "  Mara Okafor  ", username = "mara.42", contactName = BOOK, nickname = "Mars")
+        val username = profile.copy(name = " \t ", username = "  mara.42  ")
+        val nullName = username.copy(name = null)
+
+        assertEquals("Mara Okafor", profile.nicknameIdentityName, "identity ${profile.nicknameIdentityName}")
+        assertEquals("mara.42", username.nicknameIdentityName, "identity ${username.nicknameIdentityName}")
+        assertEquals("mara.42", nullName.nicknameIdentityName, "identity ${nullName.nicknameIdentityName}")
+        assertEquals("Mars", profile.title, "display title ${profile.title}")
+        assertEquals("Mara Okafor", profile.titleWithoutNickname, "preview title ${profile.titleWithoutNickname}")
+    }
+
+    @Test
+    fun `nickname identity is explicitly absent for null empty and whitespace names regardless of other titles`() {
+        listOf(null, "", " \t\n ").forEach { name ->
+            listOf(null, "", " \t\n ").forEach { username ->
+                val profile =
+                    ContactProfile(ACI, name = name, username = username, contactName = BOOK, nickname = "Mars")
+
+                assertEquals(null, profile.nicknameIdentityName, "identity ${profile.nicknameIdentityName}")
+                assertEquals("Mars", profile.title, "display title ${profile.title}")
+                assertEquals(BOOK, profile.titleWithoutNickname, "preview title ${profile.titleWithoutNickname}")
+            }
+        }
+        val unknown = ContactProfile(ACI, e164 = NUMBER, nickname = "Mars")
+        assertEquals(null, unknown.nicknameIdentityName, "identity ${unknown.nicknameIdentityName}")
+        assertEquals(ContactTitle.UNKNOWN, unknown.titleWithoutNickname, "preview ${unknown.titleWithoutNickname}")
+    }
+
+    @Test
+    fun `a supplied profile name equal to Unknown remains a known nickname identity`() {
+        val profile = ContactProfile(ACI, name = "Unknown", username = "mara.42", nickname = "Mars")
+
+        assertEquals("Unknown", profile.nicknameIdentityName, "identity ${profile.nicknameIdentityName}")
+    }
+
     /** MSGR-18.1-ANDROID: the contact profile's "Block <first name>" label reads the title's first word. */
     @Test
     fun `the first name is the title's first word`() {

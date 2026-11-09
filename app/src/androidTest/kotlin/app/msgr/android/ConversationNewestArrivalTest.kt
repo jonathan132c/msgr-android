@@ -10,6 +10,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
@@ -294,7 +300,8 @@ class ConversationNewestArrivalTest {
     /**
      * MSGR-21.4-ANDROID AC1 (replaces MSGR-3.10's "a received message scrolls from far up"): the first visible row
      * stays where it was, the rows are added, the pill counts "1 new message" then "2 new messages", and a tap on it
-     * lands on the newest row and hides it.
+     * lands on the newest row and hides it. MSGR-11.102-ANDROID: both counts expose a polite live region, button role
+     * and click action for accessibility services.
      */
     @Test
     fun receivingWhileScrolledAwayKeepsThePlaceAndShowsTheNewMessagesPill() {
@@ -305,6 +312,11 @@ class ConversationNewestArrivalTest {
 
         live = live.copy(messages = live.messages + received("in0"))
         awaitPill("1 new message")
+        compose
+            .onNodeWithTag(ConversationTags.NEW_MESSAGES)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assertHasClickAction()
         assertAnchorHeld(anchor, "after the first arrival")
         assertFirstVisibleHeld(first, added = 1, "after the first arrival")
         assertEquals("first arrival not scrolled into view", false, fullyInList("in0"))
@@ -312,6 +324,11 @@ class ConversationNewestArrivalTest {
 
         live = live.copy(messages = live.messages + received("in1"))
         awaitPill("2 new messages")
+        compose
+            .onNodeWithTag(ConversationTags.NEW_MESSAGES)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assertHasClickAction()
         assertAnchorHeld(anchor, "after the second arrival")
         assertFirstVisibleHeld(first, added = 2, "after the second arrival")
         assertEquals("rows added", listOf("in0", "in1"), live.messages.takeLast(2).map { it.id })

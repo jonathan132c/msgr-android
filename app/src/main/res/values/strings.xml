@@ -727,7 +727,9 @@
     <string name="nickname_only_you">Only you see this</string>
     <string name="nickname_subtitle">Nickname · profile name %1$s</string>
     <string name="nickname_sheet_title">Nickname for %1$s</string>
+    <string name="nickname_sheet_title_generic">Nickname</string>
     <string name="nickname_sheet_body">Only you see this. It replaces their profile name and username everywhere in the app, on all your linked devices. %1$s is never told.</string>
+    <string name="nickname_sheet_body_generic">Only you see this. It replaces their profile name and username everywhere in the app, on all your linked devices. They are never told.</string>
     <string name="nickname_label">NICKNAME</string>
     <string name="nickname_counter">%1$d/%2$d</string>
     <string name="nickname_preview">Preview in your chat list</string>

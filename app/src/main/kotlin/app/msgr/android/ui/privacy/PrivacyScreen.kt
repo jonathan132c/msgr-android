@@ -85,6 +85,9 @@ interface PrivacyActions {
 
     /** Link previews switched to [on] (MSGR-5.12-ANDROID): whether the composer offers "Generate preview". */
     fun onLinkPreviews(on: Boolean) = Unit
+
+    /** In-app sounds switched to [on] (MSGR-20.4-ANDROID): whether the in-app message tones play. */
+    fun onInAppSounds(on: Boolean) = Unit
 }
 
 /** The live data the Privacy screen shows besides the settings themselves. */
@@ -109,8 +112,9 @@ data class PrivacyExtras(
  * opens the list of blocked accounts; Default timer opens the Timer screen for new chats (MSGR-5.2-ANDROID); Secure
  * backups (MSGR-9.2-ANDROID) reads "On · last <date>" or "Off" and opens the Backups screen. Linked devices
  * (MSGR-7.2-ANDROID) reads "N of 5" and opens the Linked devices screen. The notification-previews switch
- * (MSGR-3.11-ANDROID) sits with the other message switches. The rows scroll; a notice is pinned below
- * them, outside the scroll, so it is always visible however far the rows are scrolled (MSGR-11.15-ANDROID).
+ * (MSGR-3.11-ANDROID) and the In-app sounds switch (MSGR-20.4-ANDROID) sit with the other message switches. The
+ * rows scroll; a notice is pinned below them, outside the scroll, so it is always visible however far the rows are
+ * scrolled (MSGR-11.15-ANDROID).
  */
 @Composable
 fun PrivacyScreen(
@@ -249,6 +253,15 @@ private fun MessagesSection(
         onCheckedChange = actions::onLinkPreviews,
         enabled = extras.ready,
         modifier = Modifier.testTag(PrivacyTags.LINK_PREVIEWS),
+    )
+    // MSGR-20.4-ANDROID: off silences the in-app tones only; the messages_v2 notification keeps its own sound.
+    SwitchRow(
+        label = stringResource(R.string.privacy_in_app_sounds),
+        caption = stringResource(R.string.privacy_in_app_sounds_caption),
+        checked = state.inAppSounds,
+        onCheckedChange = actions::onInAppSounds,
+        enabled = extras.ready,
+        modifier = Modifier.testTag(PrivacyTags.IN_APP_SOUNDS),
     )
     ValueRow(
         label = stringResource(R.string.privacy_default_timer),

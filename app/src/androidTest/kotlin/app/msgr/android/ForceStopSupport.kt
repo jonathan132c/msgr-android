@@ -14,7 +14,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 // Shared pieces of the host-driven force-stop proofs (OnboardingForceStopTest, MSGR-3.17; NoteToSelfForceStopTest,
-// MSGR-3.20). Instrumentation shares the app's process, so it cannot kill the app it runs in:
+// MSGR-3.20; InAppSoundsForceStopTest, MSGR-20.4). Instrumentation shares the app's process, so it cannot kill the app it runs in:
 // scripts/device/force_stop_relaunch.py runs each class's `stage` half, force-stops the app on the pid it publishes,
 // then runs `verify` in a new process.
 

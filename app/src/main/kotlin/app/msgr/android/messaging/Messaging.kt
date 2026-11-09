@@ -13,6 +13,7 @@ import app.msgr.android.keys.dbHoppingStore
 import app.msgr.android.log.MsgrLogger
 import app.msgr.android.net.MsgrBlobs
 import app.msgr.android.net.MsgrHttp
+import app.msgr.android.notify.MessageSounds
 import app.msgr.android.profile.EncryptedAvatarStore
 import app.msgr.android.profile.ProfileRuntime
 import app.msgr.core.attachments.AttachmentDownloader
@@ -156,6 +157,8 @@ object Messaging {
         // stops and the last read values stay. A failed FIRST read still throws out of follow(), to the guarded caller.
         val settingsScope = settingsScope()
         val settings = SettingsMessagingPrefs.follow(db.privacy, settingsScope)
+        // MSGR-20.4-ANDROID: Privacy's In-app sounds switch, followed in the same scope, read by every in-app tone.
+        MessageSounds.follow(db.privacy, settingsScope)
         val clock: () -> Long = System::currentTimeMillis
         // MSGR-7.2-ANDROID: own linked devices get a sentSync copy of each sent message (LinkedDevices' list); a
         // sibling serving no keys is asked again once per GET /devices, not on every send (MSGR-11.31).

@@ -214,8 +214,11 @@ internal fun <T> ChooserRow(
 /**
  * A label and the artboard's 48x28 switch. The whole 52dp row is the toggle (Role.Switch), so the touch target and
  * the node TalkBack announces are the row, not the small track. While [enabled] is false the label and switch are
- * drawn at [DISABLED_CONTENT_ALPHA] (MSGR-11.15-ANDROID); the touch target and semantics are unchanged.
+ * drawn at [DISABLED_CONTENT_ALPHA] (MSGR-11.15-ANDROID); the touch target and semantics are unchanged. [caption]
+ * adds a muted second line under the label with [ValueRow]'s caption treatment (MSGR-20.4-ANDROID's In-app sounds).
  */
+// detekt LongParameterList: a Compose row API — each parameter is one independent visual input with a default.
+@Suppress("LongParameterList")
 @Composable
 internal fun SwitchRow(
     label: String,
@@ -223,6 +226,7 @@ internal fun SwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    caption: String? = null,
 ) {
     Row(
         modifier =
@@ -231,11 +235,22 @@ internal fun SwitchRow(
             .heightIn(min = MsgrDimens.settingsRowHeight)
             .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
             .padding(horizontal = MsgrDimens.screenHorizontalPadding)
+            .then(if (caption != null) Modifier.padding(vertical = MsgrDimens.rowCaptionVerticalPadding) else Modifier)
             .alpha(if (enabled) 1f else DISABLED_CONTENT_ALPHA),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MsgrDimens.settingsRowGap),
     ) {
-        Text(text = label, style = MsgrTypography.body, color = MsgrColors.text, modifier = Modifier.weight(1f))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = label, style = MsgrTypography.body, color = MsgrColors.text)
+            if (caption != null) {
+                Text(
+                    text = caption,
+                    style = MsgrTypography.caption,
+                    color = MsgrColors.muted,
+                    modifier = Modifier.padding(top = MsgrDimens.rowCaptionGap),
+                )
+            }
+        }
         Box(
             modifier = Modifier.size(MsgrDimens.switchTouchWidth, MsgrDimens.switchTouchHeight),
             contentAlignment = Alignment.Center,

@@ -11,8 +11,14 @@ PROOFS this driver runs the test class's two halves as separate `am instrument` 
 
 Proofs: MSGR-3.17-ANDROID AC5 (OnboardingForceStopTest: onboarding completed -> Chats with no onboarding step and the
 msgr.device flag), MSGR-3.20-ANDROID AC1 (NoteToSelfForceStopTest: a text sent to Note to Self -> still Sent, still the
-chat-list preview, not re-sent). The app's data is cleared before and after each proof (`pm clear`) whatever the
-outcome. A JSON receipt records every step and, per proof, the staged pid.
+chat-list preview, not re-sent), MSGR-20.4-ANDROID AC1 (InAppSoundsForceStopTest: In-app sounds turned off from
+Privacy -> still off in Privacy, in msgr.db and at the tones' gate). The app's data is cleared before and after each proof (`pm clear`) whatever the
+outcome. On its own `--avd` emulator the driver first disables the image's unused background apps; on any device it
+AOT-compiles both APKs after install. Before each proof it waits (bounded) for consecutive quiet samples — CPU busy,
+available memory and no dex2oat — and warns by name when the device never settles. A stage killed by a startup ANR
+fails the proof regardless of load: aggregate load cannot distinguish device contention from application startup work. A JSON receipt records every step and, per proof, the staged pid, the settle readings,
+any startup ANR and, when red, the crash and kill log lines. Logs are never cleared: each proof reads them from a
+start cursor (`logcatSince`, the device clock), and the kill log keeps only this app's lines.
 Build first: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
 Usage: force_stop_relaunch.py [--serial S | --avd NAME] [--receipt PATH] [--only TICKET]
 """
@@ -34,6 +40,35 @@ TEST_APK = ROOT / 'app/build/outputs/apk/androidTest/debug/app-debug-androidTest
 BOOT_TIMEOUT_S = 300
 DEATH_TIMEOUT_S = 15
 PHASE_TIMEOUT_S = 240
+# A cold-booted, read-only AVD spends its first minutes on post-boot jobs (GMS, Play Store, dexopt) with CPU pressure
+# near 100 %, and the app's process then fails to finish bindApplication in time: AMS reports "ANR ... failed to
+# complete startup" and kills it ("bg anr") before the test runs, which `am instrument` shows only as "Process
+# crashed.". Before each proof the driver waits (bounded) for the device's own load signal to fall below
+# SETTLE_CPU_BUSY: the busy share of toybox top's second frame (a real 2 s sample; /proc/pressure/cpu, which AMS
+# prints in the ANR, is not readable by the adb shell user but is used when it is). This wait only reduces contention
+# before the attempt. A startup ANR always fails: the same ANR and high aggregate CPU can come from the app itself,
+# so neither is evidence that retrying a failed gate is safe.
+# One CPU reading is not a settled device (repair round 3): a run "settled" on a single 0 % top frame and its app was
+# ANR-killed 30 s later beside webview's and gms's own ANRs, with /proc/pressure/cpu at 99.5 %, 161 MB free, 487 MB
+# of swap in use and kswapd0 busy — the 2 GB AVD was swapping through post-boot work, which no CPU figure shows. A
+# settled device is SETTLE_QUIET_SAMPLES consecutive samples, SETTLE_INTERVAL_S apart, each with CPU busy under
+# SETTLE_CPU_BUSY, MemAvailable at or above SETTLE_MEM_AVAILABLE_MB (when /proc/meminfo is readable) and no dex2oat.
+SETTLE_CPU_BUSY = 50.0
+SETTLE_MEM_AVAILABLE_MB = 300
+SETTLE_QUIET_SAMPLES = 3
+SETTLE_INTERVAL_S = 5
+SETTLE_TIMEOUT_S = 300
+DEXOPT_PROCESSES = ('dex2oat64', 'dex2oat32', 'dex2oat')
+# Post-boot load on the Google-Play AVD image that the proofs never use (the run2 ANR dump's busiest apps). Disabled
+# only on the driver's own `--avd` emulator, which runs -read-only, so the change is discarded at shutdown; a device
+# passed with --serial is never altered.
+BACKGROUND_PACKAGES = ('com.android.vending', 'com.google.android.apps.wellbeing',
+                       'com.google.android.googlequicksearchbox', 'com.google.android.apps.messaging',
+                       'com.google.android.tts')
+STARTUP_ANR = re.compile(rf'am_anr\s*:.*{re.escape(PACKAGE)},.*failed to complete startup')
+CPU_SOME_AVG10 = re.compile(r'^some avg10=([\d.]+)', re.M)
+TOP_HEADER = re.compile(r'(\d+)%cpu\s+.*?(\d+)%idle')
+MEM_AVAILABLE = re.compile(r'^MemAvailable:\s+(\d+)\s+kB', re.M)
 
 # Each proof: its ticket and criterion, the test class holding `stage`/`verify`, and the pid marker that class's
 # stage publishes under noBackupFilesDir (ForceStopSupport.kt's forceStopPidFile).
@@ -42,9 +77,18 @@ PROOFS = (
      'pidFile': 'msgr-3-17-force-stop.pid'},
     {'ticket': 'MSGR-3.20-ANDROID', 'criterion': 'AC1', 'testClass': f'{PACKAGE}.NoteToSelfForceStopTest',
      'pidFile': 'msgr-3-20-force-stop.pid'},
+    {'ticket': 'MSGR-20.4-ANDROID', 'criterion': 'AC1', 'testClass': f'{PACKAGE}.InAppSoundsForceStopTest',
+     'pidFile': 'msgr-20-4-force-stop.pid'},
 )
+# The system's own lines on why an app process went away (ActivityManager kills/ANRs, lmkd, the events log).
+KILL_TAGS = ('ActivityManager:I', 'ActivityTaskManager:W', 'am_kill:I', 'am_proc_died:I', 'am_anr:I', 'am_crash:I',
+             'lowmemorykiller:I', 'lmkd:I', 'TestRunner:I', 'AndroidRuntime:E', 'DEBUG:F', 'MonitoringInstr:I',
+             'MsgrTestRunner:I')
 # `am instrument -r` per-test status codes: 0 ok; -1 error, -2 failure, -3 ignored, -4 assumption skipped.
 STATUS = re.compile(r'^INSTRUMENTATION_STATUS_CODE: (-?\d+)$', re.M)
+# logcat's threadtime line: date, time, pid, tid, level, tag. The pid column lets killLog keep the staged process's
+# own lines (TestRunner, AndroidRuntime) that never name the package.
+LOG_PID = re.compile(r'^\S+\s+\S+\s+(\d+)\s+\d+\s')
 
 
 def sdk_dir():
@@ -80,6 +124,76 @@ class Device:
         return out or None
 
 
+class StartupAnr(RuntimeError):
+    """AMS killed the app's process for not finishing startup; always a proof failure, whatever the load."""
+
+
+def cpu_busy(device):
+    """The device's CPU busy percent and where it was read, or (None, None) when neither source answers.
+
+    /proc/pressure/cpu's `some avg10` first (unreadable by the adb shell user on the API 35 images), then toybox top's
+    second frame — the first one counts since boot — as 100 - idle share of all cores.
+    """
+    out = device.run('cpu pressure', 'shell', 'cat', '/proc/pressure/cpu', check=False)
+    found = CPU_SOME_AVG10.search(out)
+    if found:
+        return float(found.group(1)), 'pressure'
+    out = device.run('cpu top', 'shell', 'top', '-b', '-n', '2', '-d', '2', '-m', '1', check=False, timeout=30)
+    frames = TOP_HEADER.findall(out)
+    if frames and int(frames[-1][0]) > 0:
+        cores, idle = (int(v) for v in frames[-1])
+        # toybox can report idle above %cpu on an emulator between frames (seen: -11 % busy); clamp to 0..100.
+        return round(min(100.0, max(0.0, 100.0 - 100.0 * idle / cores)), 1), 'top'
+    return None, None
+
+
+def mem_available_mb(device):
+    """/proc/meminfo's MemAvailable in MB, or None when it cannot be read."""
+    found = MEM_AVAILABLE.search(device.run('meminfo', 'shell', 'cat', '/proc/meminfo', check=False))
+    return int(found.group(1)) // 1024 if found else None
+
+
+def dexopt_running(device):
+    """Whether a dex2oat compiler process is alive (post-boot or background dexopt)."""
+    return bool(device.run('dexopt pids', 'shell', 'pidof', *DEXOPT_PROCESSES, check=False).strip())
+
+
+def load_sample(device):
+    """One quiescence sample: CPU busy, available memory and dexopt, and whether all three are quiet."""
+    busy, source = cpu_busy(device)
+    mem = mem_available_mb(device)
+    dexopt = dexopt_running(device)
+    quiet = (busy is not None and busy < SETTLE_CPU_BUSY and (mem is None or mem >= SETTLE_MEM_AVAILABLE_MB)
+             and not dexopt)
+    return {'cpuBusy': busy, 'source': source, 'memAvailableMb': mem, 'dexopt': dexopt, 'quiet': quiet}
+
+
+def await_settled(device, record):
+    """Waits until SETTLE_QUIET_SAMPLES consecutive samples are quiet, bounded by SETTLE_TIMEOUT_S.
+
+    Never fails the proof by itself: an unreadable CPU or a device that never settles is recorded (`settled: false`)
+    and announced as a named warning in the caller's log, and the startup-ANR check after the stage names the real
+    outcome — a startup ANR fails the proof whatever this recorded.
+    """
+    started, deadline = time.time(), time.time() + SETTLE_TIMEOUT_S
+    sample, samples = load_sample(device), 1
+    streak = 1 if sample['quiet'] else 0
+    while sample['cpuBusy'] is not None and streak < SETTLE_QUIET_SAMPLES and time.time() < deadline:
+        time.sleep(SETTLE_INTERVAL_S)
+        sample, samples = load_sample(device), samples + 1
+        streak = streak + 1 if sample['quiet'] else 0
+    settled = streak >= SETTLE_QUIET_SAMPLES
+    record.setdefault('settle', []).append({
+        'cpuBusy': sample['cpuBusy'], 'source': sample['source'], 'memAvailableMb': sample['memAvailableMb'],
+        'dexopt': sample['dexopt'], 'quietSamples': streak, 'samples': samples,
+        'seconds': round(time.time() - started, 1), 'settled': settled,
+    })
+    if not settled:
+        print(f"force_stop_relaunch: warning: {record.get('ticket', 'proof')} device not settled after "
+              f"{samples} sample(s) (cpuBusy {sample['cpuBusy']}, memAvailableMb {sample['memAvailableMb']}, "
+              f"dexopt {sample['dexopt']}); running the proof anyway, a startup ANR still fails it", flush=True)
+
+
 def instrument_args(proof, phase):
     return ['shell', 'am', 'instrument', '-w', '-r', '-e', 'msgr.forceStop', phase,
             '-e', 'class', f"{proof['testClass']}#{phase}", RUNNER]
@@ -95,7 +209,12 @@ def stage_and_kill(device, proof, record):
         staged, deadline = None, time.time() + PHASE_TIMEOUT_S
         while staged is None and time.time() < deadline:
             if run.poll() is not None:
-                raise RuntimeError(f'stage ended before publishing its pid:\n{run.stdout.read()[-3000:]}')
+                ended = f'stage ended before publishing its pid:\n{run.stdout.read()[-3000:]}'
+                events = device.run('logcat am_anr', 'logcat', '-d', *since(record), '-b', 'events', '-s',
+                                    'am_anr:I', check=False)
+                if STARTUP_ANR.search(events):
+                    raise StartupAnr(f'{ended}\nthe app process was killed by a startup ANR: {events.strip()[-1000:]}')
+                raise RuntimeError(ended)
             out = device.run('staged pid', 'shell', 'run-as', PACKAGE, 'cat', pid_path, check=False)
             staged = out.strip() if out.strip().isdigit() else None
             if staged is None:
@@ -205,11 +324,51 @@ def shutdown(adb, proc, serial):
     return f'group {proc.pid} still alive after SIGKILL'
 
 
-def drive(device, receipt, proofs):
+def logcat_cursor(device, ticket):
+    """The device's clock as logcat `-T` epoch time, or None when it cannot be read.
+
+    Every log read of a proof starts here instead of clearing the buffers first: `logcat -c` would also wipe the logs
+    of a device the caller passed with --serial (review nit, PR #100).
+    """
+    out = device.run(f'logcat cursor (before {ticket})', 'shell', 'date', '+%s', check=False).strip()
+    return f'{out}.000' if out.isdigit() else None
+
+
+def since(record):
+    """`-T <cursor>` for a proof's log reads, empty when the device clock was unreadable."""
+    cursor = record.get('logcatSince')
+    return ('-T', cursor) if cursor else ()
+
+
+def own_lines(log, pid):
+    """The kill-log lines about this app: naming PACKAGE, or logged by the staged process itself."""
+    def ours(line):
+        logged = LOG_PID.match(line)
+        return PACKAGE in line or (pid is not None and logged is not None and logged.group(1) == pid)
+    return ''.join(line for line in log.splitlines(keepends=True) if ours(line))
+
+
+def quiet_background(device, receipt):
+    """Disables BACKGROUND_PACKAGES on the driver's own read-only AVD (discarded at shutdown); a missing one is noted."""
+    receipt['quieted'] = []
+    for package in BACKGROUND_PACKAGES:
+        device.run(f'disable {package}', 'shell', 'pm', 'disable-user', '--user', '0', package, check=False)
+        receipt['quieted'].append({'package': package, 'exit': device.receipt['steps'][-1]['exit']
+                                   if device.receipt['steps'] else None})
+
+
+def drive(device, receipt, proofs, disposable=False):
+    if disposable:
+        quiet_background(device, receipt)
     for apk in (APK, TEST_APK):
         if not apk.is_file():
             raise RuntimeError(f'missing {apk}: run ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest')
         device.run(f'install {apk.name}', 'install', '-r', '-t', str(apk), timeout=180)
+    # AOT-compile both APKs once, so the stage's bindApplication does not JIT/verify cold dex on a loaded device. The
+    # startup-ANR rule is unchanged: a startup that still misses AMS's deadline fails the proof.
+    for package in (PACKAGE, f'{PACKAGE}.test'):
+        device.run(f'compile {package}', 'shell', 'cmd', 'package', 'compile', '-f', '-m', 'speed', package,
+                   timeout=600, check=False)
     receipt['device'] = {
         'model': device.run('model', 'shell', 'getprop', 'ro.product.model').strip(),
         'sdk': device.run('sdk', 'shell', 'getprop', 'ro.build.version.sdk').strip(),
@@ -218,14 +377,29 @@ def drive(device, receipt, proofs):
         record = {'ticket': proof['ticket'], 'criterion': proof['criterion'], 'testClass': proof['testClass'],
                   'result': 'red'}
         receipt['proofs'].append(record)
-        device.run(f"pm clear (before {proof['ticket']})", 'shell', 'pm', 'clear', PACKAGE)
         try:
-            # A finished instrumentation is torn down by AMS itself, so a force-stop after it would hit no process:
-            # the kill must land while `stage` is still running, on the process that just reached its state.
-            stage_and_kill(device, proof, record)
+            device.run(f"pm clear (before {proof['ticket']})", 'shell', 'pm', 'clear', PACKAGE)
+            record['logcatSince'] = logcat_cursor(device, proof['ticket'])
+            await_settled(device, record)
+            try:
+                # A finished instrumentation is torn down by AMS itself, so a force-stop after it would hit
+                # no process: the kill must land while `stage` still runs, on the process at its state.
+                stage_and_kill(device, proof, record)
+            except StartupAnr as anr:
+                record['startupAnrs'] = [str(anr)[-1500:]]
+                raise
             record['pidAfterForceStop'] = None
             instrument(device, proof, 'verify')
             record['result'] = 'green'
+        except (RuntimeError, subprocess.SubprocessError):
+            # A half that ends "Process crashed." before any status line names no cause in `am instrument`'s output:
+            # the crash buffer (an uncaught exception, a native abort) or the system's own kill/ANR lines say why.
+            record['crashLog'] = device.run(f"logcat crash ({proof['ticket']})", 'logcat', '-d', *since(record),
+                                            '-b', 'crash', check=False)[-6000:]
+            kills = device.run(f"logcat kills ({proof['ticket']})", 'logcat', '-d', *since(record), '-b', 'all',
+                               '-s', *KILL_TAGS, check=False)
+            record['killLog'] = own_lines(kills, record.get('stagedPid'))[-8000:]
+            raise
         finally:
             device.run(f"pm clear (after {proof['ticket']})", 'shell', 'pm', 'clear', PACKAGE, check=False)
 
@@ -253,7 +427,7 @@ def main():
             serial = args.serial or os.environ.get('ANDROID_SERIAL')
             if not serial:
                 raise RuntimeError('name a device with --serial / ANDROID_SERIAL, or boot one with --avd')
-        drive(Device(adb, serial, receipt), receipt, proofs)
+        drive(Device(adb, serial, receipt), receipt, proofs, disposable=proc is not None)
         receipt['result'] = 'green'
     except (RuntimeError, subprocess.SubprocessError, OSError) as error:
         receipt['error'] = str(error)

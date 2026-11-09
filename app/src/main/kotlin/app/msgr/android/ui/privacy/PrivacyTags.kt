@@ -15,6 +15,9 @@ object PrivacyTags {
 
     /** The link-previews switch (MSGR-5.12-ANDROID). */
     const val LINK_PREVIEWS = "privacy.row.link_previews"
+
+    /** The In-app sounds switch (MSGR-20.4-ANDROID): the in-app message tones, not the notification's sound. */
+    const val IN_APP_SOUNDS = "privacy.row.in_app_sounds"
     const val DEFAULT_TIMER = "privacy.row.default_timer"
     const val APP_LOCK = "privacy.row.app_lock"
     const val BLOCK_SCREENSHOTS = "privacy.row.block_screenshots"

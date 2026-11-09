@@ -137,9 +137,13 @@ class MessageSoundFlowTest {
 
 /**
  * Installs a [MessageSoundPlayer] over a recording output, a normal ringer and the pinned [time] for one test, and
- * removes it after, so the next use builds the production SoundPool player again.
+ * removes it after, so the next use builds the production SoundPool player again. [soundsEnabled] is the player's
+ * In-app sounds switch (MSGR-20.4-ANDROID): always on by default, or `MessageSounds::inAppSoundsOn` — the production
+ * binding to msgr.db's in_app_sounds — for a test of the switch itself.
  */
-class RecordingSoundsRule : ExternalResource() {
+class RecordingSoundsRule(
+    private val soundsEnabled: () -> Boolean = { true },
+) : ExternalResource() {
     val incoming = AtomicInteger()
     val outgoing = AtomicInteger()
     val time = AtomicLong(START_MS)
@@ -156,7 +160,13 @@ class RecordingSoundsRule : ExternalResource() {
                 }
             }
         MessageSoundClock.now = { time.get() }
-        MessageSounds.player = MessageSoundPlayer(output, ringerNormal = { true }, now = { MessageSoundClock.now() })
+        MessageSounds.player =
+            MessageSoundPlayer(
+                output,
+                ringerNormal = { true },
+                now = { MessageSoundClock.now() },
+                soundsEnabled = soundsEnabled,
+            )
     }
 
     override fun after() {

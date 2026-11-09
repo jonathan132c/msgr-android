@@ -1,5 +1,31 @@
 # MSGR-20.4-ANDROID — In-app sounds toggle: evidence
 
+## Repair on ffc9a1f (2026-11-09, PR #100 review round 2 — AC1/AC4 startup ANR)
+
+- **Cause read from the receipts (not reproduced live this round):** both AC1 receipts on ffc9a1f
+  (proofs/force-stop-relaunch-20-4-ffc9a1f.json and -run2.json) are red with this app's "failed to complete startup"
+  ANR before `stage` published its pid. run2 "settled" on its FIRST reading (toybox top, cpuBusy 0.0); within 30 s
+  webview, gms and wellbeing also ANR'd, the ANR dump shows `/proc/pressure/cpu some avg10=99.54`, io 43.8 %, the
+  app at 6.2 % CPU with 30034 minor / 120 major faults, and top shows a 2 GB AVD (2022448K) with 161 MB free, 487 MB
+  of swap in use and kswapd0 at 22.5 %. The first receipt ran the full 300 s and recorded settled at 48.0 %. So the
+  old settle signal — one CPU reading under 50 % — let the proof start into a swapping, post-boot device. AC4's red
+  instrumented phase is finalized by this same proof (`:app:forceStopRelaunch`), so it is the same defect.
+- **Change (scripts/device/force_stop_relaunch.py):** settle = `SETTLE_QUIET_SAMPLES` (3) consecutive samples, 5 s
+  apart, each CPU-quiet AND MemAvailable ≥ 300 MB AND no dex2oat; an unsettled wait prints a named warning. On the
+  driver's own `--avd` emulator only, `BACKGROUND_PACKAGES` are disabled before install (`quieted` in the receipt;
+  the AVD is read-only, so nothing persists; `--serial` devices are untouched). Both APKs are AOT-compiled after
+  install. Unchanged: every startup ANR fails the proof, no retry, logcat never cleared.
+- **Pre-fix red** (`python3 test/test_force_stop_settle.py` with the new QuiescenceTest/DeviceSetupTest against
+  ffc9a1f's script): `FAILED (failures=2, errors=8)` — e.g. quiet CPU with MemAvailable 120 MB settled after one
+  `cpu pressure` probe and never read /proc/meminfo; no named warning when unsettled; `drive()` had no disposable
+  setup. **Post-fix:** `Ran 27 tests ... OK`.
+- **Still pending (controller):** a fresh green
+  `python3 scripts/device/force_stop_relaunch.py --avd Medium_Phone_API_35 --only MSGR-20.4-ANDROID` receipt, the
+  focused `ui-tests.py` run and the full instrumented gate on the final tree. AC1 and AC4 are NOT proven by this
+  change. If the proof stays red with `settle[].settled: true`, the startup ANR is the app's (diagnose
+  `MsgrApp.onCreate`); if it stays red with `settled: false`, the 2 GB `Medium_Phone_API_35` AVD needs more RAM
+  (`hw.ramSize`, a local AVD setting outside this repo) — a human decision.
+
 ## Repair on 4fcbde5b (2026-11-09, PR #100 review round 1)
 
 - **Logcat nit:** `drive()` in scripts/device/force_stop_relaunch.py no longer runs `logcat -b all -c` before each

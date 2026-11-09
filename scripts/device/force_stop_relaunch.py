@@ -13,9 +13,10 @@ Proofs: MSGR-3.17-ANDROID AC5 (OnboardingForceStopTest: onboarding completed -> 
 msgr.device flag), MSGR-3.20-ANDROID AC1 (NoteToSelfForceStopTest: a text sent to Note to Self -> still Sent, still the
 chat-list preview, not re-sent), MSGR-20.4-ANDROID AC1 (InAppSoundsForceStopTest: In-app sounds turned off from
 Privacy -> still off in Privacy, in msgr.db and at the tones' gate). The app's data is cleared before and after each proof (`pm clear`) whatever the
-outcome. Before each proof the driver waits (bounded) for the device's CPU pressure to settle, and a stage killed by
-a startup ANR fails the proof regardless of load: aggregate CPU usage cannot distinguish device contention from
-application startup work. A JSON receipt records every step and, per proof, the staged pid, the settle readings,
+outcome. On its own `--avd` emulator the driver first disables the image's unused background apps; on any device it
+AOT-compiles both APKs after install. Before each proof it waits (bounded) for consecutive quiet samples — CPU busy,
+available memory and no dex2oat — and warns by name when the device never settles. A stage killed by a startup ANR
+fails the proof regardless of load: aggregate load cannot distinguish device contention from application startup work. A JSON receipt records every step and, per proof, the staged pid, the settle readings,
 any startup ANR and, when red, the crash and kill log lines. Logs are never cleared: each proof reads them from a
 start cursor (`logcatSince`, the device clock), and the kill log keeps only this app's lines.
 Build first: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
@@ -47,11 +48,27 @@ PHASE_TIMEOUT_S = 240
 # prints in the ANR, is not readable by the adb shell user but is used when it is). This wait only reduces contention
 # before the attempt. A startup ANR always fails: the same ANR and high aggregate CPU can come from the app itself,
 # so neither is evidence that retrying a failed gate is safe.
+# One CPU reading is not a settled device (repair round 3): a run "settled" on a single 0 % top frame and its app was
+# ANR-killed 30 s later beside webview's and gms's own ANRs, with /proc/pressure/cpu at 99.5 %, 161 MB free, 487 MB
+# of swap in use and kswapd0 busy — the 2 GB AVD was swapping through post-boot work, which no CPU figure shows. A
+# settled device is SETTLE_QUIET_SAMPLES consecutive samples, SETTLE_INTERVAL_S apart, each with CPU busy under
+# SETTLE_CPU_BUSY, MemAvailable at or above SETTLE_MEM_AVAILABLE_MB (when /proc/meminfo is readable) and no dex2oat.
 SETTLE_CPU_BUSY = 50.0
+SETTLE_MEM_AVAILABLE_MB = 300
+SETTLE_QUIET_SAMPLES = 3
+SETTLE_INTERVAL_S = 5
 SETTLE_TIMEOUT_S = 300
+DEXOPT_PROCESSES = ('dex2oat64', 'dex2oat32', 'dex2oat')
+# Post-boot load on the Google-Play AVD image that the proofs never use (the run2 ANR dump's busiest apps). Disabled
+# only on the driver's own `--avd` emulator, which runs -read-only, so the change is discarded at shutdown; a device
+# passed with --serial is never altered.
+BACKGROUND_PACKAGES = ('com.android.vending', 'com.google.android.apps.wellbeing',
+                       'com.google.android.googlequicksearchbox', 'com.google.android.apps.messaging',
+                       'com.google.android.tts')
 STARTUP_ANR = re.compile(rf'am_anr\s*:.*{re.escape(PACKAGE)},.*failed to complete startup')
 CPU_SOME_AVG10 = re.compile(r'^some avg10=([\d.]+)', re.M)
 TOP_HEADER = re.compile(r'(\d+)%cpu\s+.*?(\d+)%idle')
+MEM_AVAILABLE = re.compile(r'^MemAvailable:\s+(\d+)\s+kB', re.M)
 
 # Each proof: its ticket and criterion, the test class holding `stage`/`verify`, and the pid marker that class's
 # stage publishes under noBackupFilesDir (ForceStopSupport.kt's forceStopPidFile).
@@ -130,21 +147,51 @@ def cpu_busy(device):
     return None, None
 
 
-def await_settled(device, record):
-    """Waits on the device's own load signal until it can start the app in time, bounded by SETTLE_TIMEOUT_S.
+def mem_available_mb(device):
+    """/proc/meminfo's MemAvailable in MB, or None when it cannot be read."""
+    found = MEM_AVAILABLE.search(device.run('meminfo', 'shell', 'cat', '/proc/meminfo', check=False))
+    return int(found.group(1)) // 1024 if found else None
 
-    Never fails the proof by itself: an unreadable or still-busy CPU is recorded, and the startup-ANR check after the
-    stage names the real outcome.
+
+def dexopt_running(device):
+    """Whether a dex2oat compiler process is alive (post-boot or background dexopt)."""
+    return bool(device.run('dexopt pids', 'shell', 'pidof', *DEXOPT_PROCESSES, check=False).strip())
+
+
+def load_sample(device):
+    """One quiescence sample: CPU busy, available memory and dexopt, and whether all three are quiet."""
+    busy, source = cpu_busy(device)
+    mem = mem_available_mb(device)
+    dexopt = dexopt_running(device)
+    quiet = (busy is not None and busy < SETTLE_CPU_BUSY and (mem is None or mem >= SETTLE_MEM_AVAILABLE_MB)
+             and not dexopt)
+    return {'cpuBusy': busy, 'source': source, 'memAvailableMb': mem, 'dexopt': dexopt, 'quiet': quiet}
+
+
+def await_settled(device, record):
+    """Waits until SETTLE_QUIET_SAMPLES consecutive samples are quiet, bounded by SETTLE_TIMEOUT_S.
+
+    Never fails the proof by itself: an unreadable CPU or a device that never settles is recorded (`settled: false`)
+    and announced as a named warning in the caller's log, and the startup-ANR check after the stage names the real
+    outcome — a startup ANR fails the proof whatever this recorded.
     """
     started, deadline = time.time(), time.time() + SETTLE_TIMEOUT_S
-    busy, source = cpu_busy(device)
-    while busy is not None and busy >= SETTLE_CPU_BUSY and time.time() < deadline:
-        time.sleep(5)
-        busy, source = cpu_busy(device)
+    sample, samples = load_sample(device), 1
+    streak = 1 if sample['quiet'] else 0
+    while sample['cpuBusy'] is not None and streak < SETTLE_QUIET_SAMPLES and time.time() < deadline:
+        time.sleep(SETTLE_INTERVAL_S)
+        sample, samples = load_sample(device), samples + 1
+        streak = streak + 1 if sample['quiet'] else 0
+    settled = streak >= SETTLE_QUIET_SAMPLES
     record.setdefault('settle', []).append({
-        'cpuBusy': busy, 'source': source, 'seconds': round(time.time() - started, 1),
-        'settled': busy is not None and busy < SETTLE_CPU_BUSY,
+        'cpuBusy': sample['cpuBusy'], 'source': sample['source'], 'memAvailableMb': sample['memAvailableMb'],
+        'dexopt': sample['dexopt'], 'quietSamples': streak, 'samples': samples,
+        'seconds': round(time.time() - started, 1), 'settled': settled,
     })
+    if not settled:
+        print(f"force_stop_relaunch: warning: {record.get('ticket', 'proof')} device not settled after "
+              f"{samples} sample(s) (cpuBusy {sample['cpuBusy']}, memAvailableMb {sample['memAvailableMb']}, "
+              f"dexopt {sample['dexopt']}); running the proof anyway, a startup ANR still fails it", flush=True)
 
 
 def instrument_args(proof, phase):
@@ -301,11 +348,27 @@ def own_lines(log, pid):
     return ''.join(line for line in log.splitlines(keepends=True) if ours(line))
 
 
-def drive(device, receipt, proofs):
+def quiet_background(device, receipt):
+    """Disables BACKGROUND_PACKAGES on the driver's own read-only AVD (discarded at shutdown); a missing one is noted."""
+    receipt['quieted'] = []
+    for package in BACKGROUND_PACKAGES:
+        device.run(f'disable {package}', 'shell', 'pm', 'disable-user', '--user', '0', package, check=False)
+        receipt['quieted'].append({'package': package, 'exit': device.receipt['steps'][-1]['exit']
+                                   if device.receipt['steps'] else None})
+
+
+def drive(device, receipt, proofs, disposable=False):
+    if disposable:
+        quiet_background(device, receipt)
     for apk in (APK, TEST_APK):
         if not apk.is_file():
             raise RuntimeError(f'missing {apk}: run ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest')
         device.run(f'install {apk.name}', 'install', '-r', '-t', str(apk), timeout=180)
+    # AOT-compile both APKs once, so the stage's bindApplication does not JIT/verify cold dex on a loaded device. The
+    # startup-ANR rule is unchanged: a startup that still misses AMS's deadline fails the proof.
+    for package in (PACKAGE, f'{PACKAGE}.test'):
+        device.run(f'compile {package}', 'shell', 'cmd', 'package', 'compile', '-f', '-m', 'speed', package,
+                   timeout=600, check=False)
     receipt['device'] = {
         'model': device.run('model', 'shell', 'getprop', 'ro.product.model').strip(),
         'sdk': device.run('sdk', 'shell', 'getprop', 'ro.build.version.sdk').strip(),
@@ -364,7 +427,7 @@ def main():
             serial = args.serial or os.environ.get('ANDROID_SERIAL')
             if not serial:
                 raise RuntimeError('name a device with --serial / ANDROID_SERIAL, or boot one with --avd')
-        drive(Device(adb, serial, receipt), receipt, proofs)
+        drive(Device(adb, serial, receipt), receipt, proofs, disposable=proc is not None)
         receipt['result'] = 'green'
     except (RuntimeError, subprocess.SubprocessError, OSError) as error:
         receipt['error'] = str(error)

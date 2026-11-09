@@ -9,6 +9,7 @@ still fail the gate, even if a second attempt would have passed.
 Run: python3 test/test_force_stop_settle.py
 """
 import importlib.util
+import io
 import itertools
 import sys
 import unittest
@@ -32,11 +33,13 @@ class FakeDevice:
     """Answers the load probes from a script of values; every other adb call succeeds empty.
 
     `pressures` feeds `cat /proc/pressure/cpu` (empty = unreadable, as for the adb shell user on API 35) and `idles`
-    feeds toybox top's idle percent of an 800 %cpu (8-core) device, one frame pair per call.
+    feeds toybox top's idle percent of an 800 %cpu (8-core) device, one frame pair per call. `mems` feeds
+    /proc/meminfo's MemAvailable in MB (empty = unreadable) and `dexopts` whether `pidof dex2oat…` finds a compiler.
     """
 
-    def __init__(self, pressures=(), idles=()):
+    def __init__(self, pressures=(), idles=(), mems=(), dexopts=()):
         self.pressures, self.idles = list(pressures), list(idles)
+        self.mems, self.dexopts = list(mems), list(dexopts)
         self.calls = []
         self.receipt = {'steps': []}
 
@@ -50,6 +53,12 @@ class FakeDevice:
             if not self.pressures:
                 return ''
             return f'some avg10={self.next_of(self.pressures):.2f} avg60=1.00 avg300=1.00 total=1\nfull avg10=0.00\n'
+        if args[-1] == '/proc/meminfo':
+            if not self.mems:
+                return ''
+            return f'MemTotal:        2022448 kB\nMemFree:          161664 kB\nMemAvailable: {self.next_of(self.mems) * 1024} kB\n'
+        if 'pidof' in args and 'dex2oat64' in args:
+            return '4242\n' if self.dexopts and self.next_of(self.dexopts) else ''
         if 'top' in args:
             if not self.idles:
                 return 'top: not found\n'
@@ -75,9 +84,10 @@ class SettleTest(unittest.TestCase):
         self.assertIsNone(self.fsr.STARTUP_ANR.search(later))
 
     def test_waits_until_pressure_falls_below_the_bound(self):
+        # Three busy readings, then SETTLE_QUIET_SAMPLES consecutive quiet ones.
         device, record = FakeDevice(pressures=[99.31, 82.0, 51.0, 12.5]), {}
         self.fsr.await_settled(device, record)
-        self.assertEqual(device.calls.count('cpu pressure'), 4, device.calls)
+        self.assertEqual(device.calls.count('cpu pressure'), 3 + self.fsr.SETTLE_QUIET_SAMPLES, device.calls)
         self.assertNotIn('cpu top', device.calls)
         self.assertEqual((record['settle'][0]['cpuBusy'], record['settle'][0]['source']), (12.5, 'pressure'), record)
         self.assertTrue(record['settle'][0]['settled'], record)
@@ -86,7 +96,7 @@ class SettleTest(unittest.TestCase):
         # 800 %cpu: 40 % idle -> 95 % busy, 400 % -> 50 % (still busy: the bound is strict), 720 % -> 10 %.
         device, record = FakeDevice(idles=[40, 400, 720]), {}
         self.fsr.await_settled(device, record)
-        self.assertEqual(device.calls.count('cpu top'), 3, device.calls)
+        self.assertEqual(device.calls.count('cpu top'), 2 + self.fsr.SETTLE_QUIET_SAMPLES, device.calls)
         self.assertEqual((record['settle'][0]['cpuBusy'], record['settle'][0]['source']), (10.0, 'top'), record)
         self.assertTrue(record['settle'][0]['settled'], record)
 
@@ -109,6 +119,70 @@ class SettleTest(unittest.TestCase):
         self.assertFalse(record['settle'][0]['settled'], record)
         self.assertEqual(record['settle'][0]['cpuBusy'], 100.0, record)
         self.assertLess(device.calls.count('cpu top'), 10, device.calls)
+
+
+class QuiescenceTest(unittest.TestCase):
+    """Repair round 3: one CPU reading under 50 % is not a settled device.
+
+    proofs/force-stop-relaunch-20-4-ffc9a1f-run2.json settled on its FIRST reading (top, cpuBusy 0.0) and the app was
+    then killed by a startup ANR within 30 s, beside webview's, gms's and wellbeing's own ANRs, with /proc/pressure/cpu
+    at avg10=99.54, 161 MB free, 487 MB of swap in use and kswapd0 at 22 % — a 2 GB AVD swapping through post-boot work.
+    The first receipt ran the full 300 s and "settled" at 48.0 %. The settle now needs SETTLE_QUIET_SAMPLES consecutive
+    samples that are each CPU-quiet, with MemAvailable at or above SETTLE_MEM_AVAILABLE_MB and no dex2oat running.
+    """
+
+    def setUp(self):
+        self.fsr = load()
+        mock.patch.object(self.fsr.time, 'sleep', return_value=None).start()
+        self.addCleanup(mock.patch.stopall)
+
+    def bounded_clock(self):
+        clock = itertools.count(0, 100)
+        mock.patch.object(self.fsr.time, 'time', side_effect=lambda: next(clock)).start()
+
+    def test_one_quiet_reading_between_busy_ones_does_not_settle(self):
+        device, record = FakeDevice(pressures=[99.0, 0.0, 99.0, 5.0]), {}
+        self.fsr.await_settled(device, record)
+        self.assertEqual(device.calls.count('cpu pressure'), 3 + self.fsr.SETTLE_QUIET_SAMPLES, device.calls)
+        settle = record['settle'][0]
+        self.assertEqual((settle['cpuBusy'], settle['settled']), (5.0, True), settle)
+        self.assertEqual(settle['quietSamples'], self.fsr.SETTLE_QUIET_SAMPLES, settle)
+
+    def test_quiet_cpu_with_low_available_memory_keeps_waiting_and_records_unsettled(self):
+        self.bounded_clock()
+        device, record = FakeDevice(pressures=[5.0], mems=[120]), {}
+        with mock.patch('sys.stdout', new_callable=io.StringIO):
+            self.fsr.await_settled(device, record)
+        settle = record['settle'][0]
+        self.assertGreater(device.calls.count('meminfo'), 1, device.calls)
+        self.assertEqual((settle['cpuBusy'], settle['memAvailableMb'], settle['settled']), (5.0, 120, False), settle)
+
+    def test_memory_recovering_above_the_floor_settles(self):
+        device, record = FakeDevice(pressures=[5.0], mems=[120, 200, 900]), {}
+        self.fsr.await_settled(device, record)
+        settle = record['settle'][0]
+        self.assertEqual((settle['memAvailableMb'], settle['settled']), (900, True), settle)
+        self.assertEqual(device.calls.count('meminfo'), 2 + self.fsr.SETTLE_QUIET_SAMPLES, device.calls)
+
+    def test_a_running_dex2oat_keeps_waiting(self):
+        device, record = FakeDevice(pressures=[5.0], mems=[900], dexopts=[True, True, False]), {}
+        self.fsr.await_settled(device, record)
+        settle = record['settle'][0]
+        self.assertEqual((settle['dexopt'], settle['settled']), (False, True), settle)
+        self.assertEqual(device.calls.count('dexopt pids'), 2 + self.fsr.SETTLE_QUIET_SAMPLES, device.calls)
+
+    def test_an_unsettled_wait_prints_a_named_warning(self):
+        self.bounded_clock()
+        device, record = FakeDevice(idles=[0]), {'ticket': 'MSGR-20.4-ANDROID'}
+        with mock.patch('sys.stdout', new_callable=io.StringIO) as out:
+            self.fsr.await_settled(device, record)
+        self.assertIn('force_stop_relaunch: warning: MSGR-20.4-ANDROID device not settled', out.getvalue())
+
+    def test_a_settled_wait_prints_no_warning(self):
+        device, record = FakeDevice(pressures=[5.0], mems=[900]), {'ticket': 'MSGR-20.4-ANDROID'}
+        with mock.patch('sys.stdout', new_callable=io.StringIO) as out:
+            self.fsr.await_settled(device, record)
+        self.assertNotIn('warning', out.getvalue())
 
 
 class StartupFailureTest(unittest.TestCase):
@@ -169,11 +243,12 @@ class StartupFailureTest(unittest.TestCase):
 
     def test_load_after_an_anr_cannot_authorize_a_retry(self):
         # Settled at 5 % before the attempt; a subsequent 90 % reading cannot excuse the app's ANR.
-        device = FakeDevice(pressures=[5.0, 90.0])
+        quiet = [5.0] * self.fsr.SETTLE_QUIET_SAMPLES
+        device = FakeDevice(pressures=[*quiet, 90.0])
         with self.assertRaises(self.fsr.StartupAnr):
             self.drive(device, [self.fsr.StartupAnr('startup anr'), None])
         self.assertEqual(self.stages.call_count, 1)
-        self.assertEqual(device.calls.count('cpu pressure'), 1, device.calls)
+        self.assertEqual(device.calls.count('cpu pressure'), len(quiet), device.calls)
         self.assertEqual(self.record['result'], 'red', self.record)
         self.verify.assert_not_called()
 
@@ -300,6 +375,58 @@ class LogcatCursorTest(unittest.TestCase):
         reads = [a for a in device.argvs if a and a[0] == 'logcat']
         self.assertTrue(all('-T' not in a and '-c' not in a for a in reads), reads)
         self.assertIsNone(self.record['logcatSince'], self.record)
+
+
+class DeviceSetupTest(unittest.TestCase):
+    """Repair round 3: shed the load source on the driver's own disposable AVD, and compile the app ahead of time.
+
+    The run2 ANR dump named com.android.vending (two processes), wellbeing and googlequicksearchbox among the busiest
+    processes on a swapping 2 GB AVD. Only the `--avd` path (read-only, discarded at shutdown) disables them; a device
+    passed with --serial is never altered. Both APKs are AOT-compiled once after install on either path.
+    """
+
+    def setUp(self):
+        self.fsr = load()
+        mock.patch.object(self.fsr.time, 'sleep', return_value=None).start()
+        mock.patch.object(self.fsr.APK.__class__, 'is_file', return_value=True).start()
+        mock.patch.object(self.fsr, 'instrument').start()
+        mock.patch.object(self.fsr, 'stage_and_kill', return_value=None).start()
+        self.addCleanup(mock.patch.stopall)
+
+    def drive(self, **kwargs):
+        device = ArgvDevice(pressures=[5.0], mems=[900])
+        receipt = {'proofs': [], 'steps': []}
+        self.fsr.drive(device, receipt, [self.fsr.PROOFS[-1]], **kwargs)
+        return device, receipt
+
+    @staticmethod
+    def index(argvs, predicate):
+        return next(i for i, a in enumerate(argvs) if predicate(a))
+
+    def test_the_disposable_avd_disables_the_background_packages_before_installing(self):
+        device, receipt = self.drive(disposable=True)
+        disabled = [a[-1] for a in device.argvs if a[:3] == ('shell', 'pm', 'disable-user')]
+        self.assertEqual(disabled, list(self.fsr.BACKGROUND_PACKAGES), device.argvs)
+        first_install = self.index(device.argvs, lambda a: a[:1] == ('install',))
+        last_disable = max(i for i, a in enumerate(device.argvs) if a[:3] == ('shell', 'pm', 'disable-user'))
+        self.assertLess(last_disable, first_install, device.argvs)
+        self.assertEqual([q['package'] for q in receipt['quieted']], list(self.fsr.BACKGROUND_PACKAGES), receipt)
+
+    def test_a_serial_device_is_never_altered(self):
+        device, receipt = self.drive()
+        self.assertFalse([a for a in device.argvs if 'disable-user' in a], device.argvs)
+        self.assertNotIn('quieted', receipt)
+
+    def test_both_apks_are_compiled_after_install_and_before_the_first_proof(self):
+        for disposable in (False, True):
+            device, _ = self.drive(disposable=disposable)
+            compiled = [a[-1] for a in device.argvs if a[:4] == ('shell', 'cmd', 'package', 'compile')]
+            self.assertEqual(compiled, [self.fsr.PACKAGE, f'{self.fsr.PACKAGE}.test'], device.argvs)
+            last_install = max(i for i, a in enumerate(device.argvs) if a[:1] == ('install',))
+            first_compile = self.index(device.argvs, lambda a: a[:4] == ('shell', 'cmd', 'package', 'compile'))
+            first_clear = self.index(device.argvs, lambda a: a[:3] == ('shell', 'pm', 'clear'))
+            self.assertLess(last_install, first_compile, device.argvs)
+            self.assertLess(first_compile, first_clear, device.argvs)
 
 
 if __name__ == '__main__':

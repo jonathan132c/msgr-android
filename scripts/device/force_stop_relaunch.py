@@ -16,7 +16,8 @@ Privacy -> still off in Privacy, in msgr.db and at the tones' gate). The app's d
 outcome. Before each proof the driver waits (bounded) for the device's CPU pressure to settle, and a stage killed by
 a startup ANR fails the proof regardless of load: aggregate CPU usage cannot distinguish device contention from
 application startup work. A JSON receipt records every step and, per proof, the staged pid, the settle readings,
-any startup ANR and, when red, the crash and kill log lines.
+any startup ANR and, when red, the crash and kill log lines. Logs are never cleared: each proof reads them from a
+start cursor (`logcatSince`, the device clock), and the kill log keeps only this app's lines.
 Build first: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
 Usage: force_stop_relaunch.py [--serial S | --avd NAME] [--receipt PATH] [--only TICKET]
 """
@@ -68,6 +69,9 @@ KILL_TAGS = ('ActivityManager:I', 'ActivityTaskManager:W', 'am_kill:I', 'am_proc
              'MsgrTestRunner:I')
 # `am instrument -r` per-test status codes: 0 ok; -1 error, -2 failure, -3 ignored, -4 assumption skipped.
 STATUS = re.compile(r'^INSTRUMENTATION_STATUS_CODE: (-?\d+)$', re.M)
+# logcat's threadtime line: date, time, pid, tid, level, tag. The pid column lets killLog keep the staged process's
+# own lines (TestRunner, AndroidRuntime) that never name the package.
+LOG_PID = re.compile(r'^\S+\s+\S+\s+(\d+)\s+\d+\s')
 
 
 def sdk_dir():
@@ -159,7 +163,8 @@ def stage_and_kill(device, proof, record):
         while staged is None and time.time() < deadline:
             if run.poll() is not None:
                 ended = f'stage ended before publishing its pid:\n{run.stdout.read()[-3000:]}'
-                events = device.run('logcat am_anr', 'logcat', '-d', '-b', 'events', '-s', 'am_anr:I', check=False)
+                events = device.run('logcat am_anr', 'logcat', '-d', *since(record), '-b', 'events', '-s',
+                                    'am_anr:I', check=False)
                 if STARTUP_ANR.search(events):
                     raise StartupAnr(f'{ended}\nthe app process was killed by a startup ANR: {events.strip()[-1000:]}')
                 raise RuntimeError(ended)
@@ -272,6 +277,30 @@ def shutdown(adb, proc, serial):
     return f'group {proc.pid} still alive after SIGKILL'
 
 
+def logcat_cursor(device, ticket):
+    """The device's clock as logcat `-T` epoch time, or None when it cannot be read.
+
+    Every log read of a proof starts here instead of clearing the buffers first: `logcat -c` would also wipe the logs
+    of a device the caller passed with --serial (review nit, PR #100).
+    """
+    out = device.run(f'logcat cursor (before {ticket})', 'shell', 'date', '+%s', check=False).strip()
+    return f'{out}.000' if out.isdigit() else None
+
+
+def since(record):
+    """`-T <cursor>` for a proof's log reads, empty when the device clock was unreadable."""
+    cursor = record.get('logcatSince')
+    return ('-T', cursor) if cursor else ()
+
+
+def own_lines(log, pid):
+    """The kill-log lines about this app: naming PACKAGE, or logged by the staged process itself."""
+    def ours(line):
+        logged = LOG_PID.match(line)
+        return PACKAGE in line or (pid is not None and logged is not None and logged.group(1) == pid)
+    return ''.join(line for line in log.splitlines(keepends=True) if ours(line))
+
+
 def drive(device, receipt, proofs):
     for apk in (APK, TEST_APK):
         if not apk.is_file():
@@ -287,7 +316,7 @@ def drive(device, receipt, proofs):
         receipt['proofs'].append(record)
         try:
             device.run(f"pm clear (before {proof['ticket']})", 'shell', 'pm', 'clear', PACKAGE)
-            device.run(f"logcat clear (before {proof['ticket']})", 'logcat', '-b', 'all', '-c', check=False)
+            record['logcatSince'] = logcat_cursor(device, proof['ticket'])
             await_settled(device, record)
             try:
                 # A finished instrumentation is torn down by AMS itself, so a force-stop after it would hit
@@ -302,10 +331,11 @@ def drive(device, receipt, proofs):
         except (RuntimeError, subprocess.SubprocessError):
             # A half that ends "Process crashed." before any status line names no cause in `am instrument`'s output:
             # the crash buffer (an uncaught exception, a native abort) or the system's own kill/ANR lines say why.
-            record['crashLog'] = device.run(f"logcat crash ({proof['ticket']})", 'logcat', '-d', '-b', 'crash',
-                                            check=False)[-6000:]
-            record['killLog'] = device.run(f"logcat kills ({proof['ticket']})", 'logcat', '-d', '-b', 'all', '-s',
-                                           *KILL_TAGS, check=False)[-8000:]
+            record['crashLog'] = device.run(f"logcat crash ({proof['ticket']})", 'logcat', '-d', *since(record),
+                                            '-b', 'crash', check=False)[-6000:]
+            kills = device.run(f"logcat kills ({proof['ticket']})", 'logcat', '-d', *since(record), '-b', 'all',
+                               '-s', *KILL_TAGS, check=False)
+            record['killLog'] = own_lines(kills, record.get('stagedPid'))[-8000:]
             raise
         finally:
             device.run(f"pm clear (after {proof['ticket']})", 'shell', 'pm', 'clear', PACKAGE, check=False)

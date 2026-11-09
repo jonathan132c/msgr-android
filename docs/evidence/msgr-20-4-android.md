@@ -1,6 +1,26 @@
 # MSGR-20.4-ANDROID — In-app sounds toggle: evidence
 
-## Current repair status (2026-11-08)
+## Repair on 4fcbde5b (2026-11-09, PR #100 review round 1)
+
+- **Logcat nit:** `drive()` in scripts/device/force_stop_relaunch.py no longer runs `logcat -b all -c` before each
+  proof, which wiped the logs of a device passed with `--serial`. Each proof now records a start cursor
+  (`logcatSince` = the device's `date +%s` as `-T <epoch>.000`). The startup-ANR events read, `crashLog` and
+  `killLog` all read from that cursor, and when the device clock cannot be read they read without one and still
+  clear nothing. `killLog` keeps only lines that name `app.msgr.android` or that the staged pid logged.
+- **Pre-fix red** (`python3 test/test_force_stop_settle.py`, against 4fcbde5b plus the new `LogcatCursorTest`):
+  `FAILED (failures=4)`. The failures were `('logcat', '-b', 'all', '-c')` issued, 3 logcat reads with no `-T`, a
+  killLog that still held the `com.android.vending` kill line, and a clear issued even with an unreadable clock.
+  **Post-fix:** `Ran 18 tests ... OK`.
+- **AC4 (instrumented gate phase red twice on 4fcbde5b, both after a startup ANR):** no source change can fix this,
+  and the startup-ANR retry stays removed. AC4 still needs a green, non-UP-TO-DATE run of
+  `python3 scripts/ci/ui-tests.py --mode focused --receipt build/ui-selection.json -- ./gradlew
+  mediumPhoneApi35DebugAndroidTest --console=plain`, with `:app:forceStopRelaunch` passing, on the committed head
+  (dirty=false), on a quiet host. `build/force-stop-relaunch.json` must show all three proofs green and no
+  `startupAnrs`. If the ANR recurs while the settle reading is under 50 % busy, it is a real startup regression
+  (diagnose `MsgrApp.onCreate`); read the receipt's `killLog`/`crashLog` before any re-run. No such receipt exists
+  for this revision yet.
+
+## Earlier repair status (2026-11-08)
 
 - **Startup ANRs (thread PRRT_kwDOU_Np6c60-AST):** removed all startup-ANR retries from the force-stop driver.
   The bounded CPU settle happens before one attempt; any startup ANR is recorded and re-raised, so the proof and
@@ -222,10 +242,11 @@ player parameter is defaulted, so every existing 3-argument construction is unch
 (MessageSoundFlowTest.kt) gained an optional `soundsEnabled` constructor parameter defaulting to always-on; the
 existing MessageSoundFlowTest cases are unchanged. NotificationChannelTest, NotificationGateTest and the pre-existing
 banner tests are untouched. MessageNotifierInAppSoundsIndependenceTest is replaced as described above. The full gate
-(`./gradlew build check`) is the workflow's Gate phase; it has not run on this repair.
+(`./gradlew build check`) and the instrumented phase are the workflow's Gate phase. Neither has a receipt on the
+2026-11-09 repair's committed head yet (see the top of this file).
 
 ## Pending
 
-The current revision's real-force-stop Compose proof (AC1), real-notifier JVM proof (AC3), and complete gate (AC4)
-await controller execution. The audible check (tones actually silent in the app while the system notification still
+The current revision's real-force-stop Compose proof (AC1), real-notifier JVM proof (AC3), and complete gate (AC4),
+including the instrumented phase with `:app:forceStopRelaunch`, await controller execution on the committed head. The audible check (tones actually silent in the app while the system notification still
 sounds, including after a real force-stop) remains a pending step in docs/manual-tests.md.

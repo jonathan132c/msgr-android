@@ -210,5 +210,97 @@ class StartupFailureTest(unittest.TestCase):
         self.verify.assert_not_called()
 
 
+class ArgvDevice(FakeDevice):
+    """FakeDevice that also records every adb argv, answers the logcat cursor and serves a mixed-app kill log."""
+
+    CURSOR = '1731170000'
+    KILL_LOG = (
+        '11-09 10:00:01.000   537   600 I ActivityManager: Killing 2926:app.msgr.android/u0a207 (adj 0): stop\n'
+        '11-09 10:00:01.100   537   600 I ActivityManager: Killing 3100:com.android.vending/u0a50 (adj 900): empty\n'
+        '11-09 10:00:01.200  2926  2926 I TestRunner: started: stage(app.msgr.android.InAppSoundsForceStopTest)\n'
+        '11-09 10:00:01.300  3200  3200 E AndroidRuntime: FATAL EXCEPTION: main (com.google.android.gms)\n'
+    )
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.argvs = []
+
+    def run(self, step, *args, timeout=60, check=True):
+        self.argvs.append(args)
+        if args[:3] == ('shell', 'date', '+%s'):
+            self.calls.append(step)
+            return self.CURSOR + '\n'
+        if args[:2] == ('logcat', '-d') and '-s' in args and 'events' not in args:
+            self.calls.append(step)
+            return self.KILL_LOG
+        return super().run(step, *args, timeout=timeout, check=check)
+
+
+class LogcatCursorTest(unittest.TestCase):
+    """Review nit (PR #100): `drive()` must not wipe a caller's device logs, and killLog names only this app.
+
+    Before: `logcat -b all -c` ran before every proof, erasing the buffers of a device passed with --serial, and
+    killLog kept every app's kill lines. Now a start cursor (device epoch) bounds every read and killLog is filtered to
+    PACKAGE or the staged pid.
+    """
+
+    def setUp(self):
+        self.fsr = load()
+        mock.patch.object(self.fsr.time, 'sleep', return_value=None).start()
+        mock.patch.object(self.fsr.APK.__class__, 'is_file', return_value=True).start()
+        mock.patch.object(self.fsr, 'instrument').start()
+        self.addCleanup(mock.patch.stopall)
+        self.proof = self.fsr.PROOFS[-1]
+
+    def drive(self, device, outcome):
+        def stage(_device, _proof, record):
+            record['stagedPid'] = '2926'
+            if outcome:
+                raise outcome
+        mock.patch.object(self.fsr, 'stage_and_kill', side_effect=stage).start()
+        receipt = {'proofs': [], 'steps': []}
+        try:
+            self.fsr.drive(device, receipt, [self.proof])
+        finally:
+            self.record = receipt['proofs'][0]
+
+    def test_no_logcat_clear_is_ever_issued(self):
+        device = ArgvDevice(pressures=[5.0])
+        with self.assertRaises(RuntimeError):
+            self.drive(device, RuntimeError('stage failed'))
+        clears = [a for a in device.argvs if a and a[0] == 'logcat' and '-c' in a]
+        self.assertEqual(clears, [], device.argvs)
+
+    def test_every_logcat_read_starts_at_the_proofs_cursor(self):
+        device = ArgvDevice(pressures=[5.0])
+        with self.assertRaises(RuntimeError):
+            self.drive(device, RuntimeError('stage failed'))
+        reads = [a for a in device.argvs if a and a[0] == 'logcat']
+        self.assertEqual(len(reads), 2, device.argvs)
+        for argv in reads:
+            self.assertIn('-T', argv, argv)
+            self.assertEqual(argv[argv.index('-T') + 1], f'{ArgvDevice.CURSOR}.000', argv)
+        self.assertEqual(self.record['logcatSince'], f'{ArgvDevice.CURSOR}.000', self.record)
+
+    def test_kill_log_keeps_only_this_apps_lines(self):
+        device = ArgvDevice(pressures=[5.0])
+        with self.assertRaises(RuntimeError):
+            self.drive(device, RuntimeError('stage failed'))
+        kill_log = self.record['killLog']
+        self.assertIn('Killing 2926:app.msgr.android', kill_log, kill_log)
+        self.assertIn('TestRunner: started: stage', kill_log, kill_log)
+        self.assertNotIn('com.android.vending', kill_log, kill_log)
+        self.assertNotIn('com.google.android.gms', kill_log, kill_log)
+
+    def test_an_unreadable_device_clock_reads_without_a_cursor_and_still_never_clears(self):
+        device = ArgvDevice(pressures=[5.0])
+        device.CURSOR = 'date: not found'
+        with self.assertRaises(RuntimeError):
+            self.drive(device, RuntimeError('stage failed'))
+        reads = [a for a in device.argvs if a and a[0] == 'logcat']
+        self.assertTrue(all('-T' not in a and '-c' not in a for a in reads), reads)
+        self.assertIsNone(self.record['logcatSince'], self.record)
+
+
 if __name__ == '__main__':
     sys.exit(unittest.main())

@@ -1,111 +1,144 @@
 package app.msgr.android.notify
 
+import android.Manifest
+import android.app.Application
+import android.app.Notification
+import android.app.NotificationManager
+import app.msgr.android.messaging.MessagingRuntime
+import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.messaging.EnvelopeOutcome
-import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.ReceiveResult
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.Test
-import java.io.File
+import app.msgr.core.settings.Settings
+import app.msgr.core.settings.SettingsStorage
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.mockito.Mockito
+import org.mockito.Mockito.RETURNS_DEEP_STUBS
+import org.mockito.Mockito.mock
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 
 /**
- * MSGR-20.4-ANDROID AC3 at unit level: with In-app sounds off and the app in the background, MessageNotifier's
- * decision to post on `messages_v2` is unchanged. MessageNotifier itself needs a Context and NotificationManagerCompat,
- * so it cannot run on the JVM; this pins the parts it is built from — the channel ids, [NotificationGate]'s candidacy
- * and notify rule (which take no sounds input) evaluated with the player's switch off and on, and the notifier's source
- * never reading the switch. The end-to-end proof (posted on messages_v2, channel sound unchanged) stays the
- * instrumented InAppSoundsNotificationTest.
+ * MSGR-20.4 AC3: call the real MessageNotifier and inspect its posted notification and channel on the JVM.
+ * Only the database collaborators are mocked; Settings, notification construction and channel creation are real.
+ * A plain Application avoids starting MsgrApp's network, encrypted database and background jobs in this unit test.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
 class MessageNotifierInAppSoundsIndependenceTest {
-    private class RecordingOutput : MessageSoundOutput {
-        var incoming = 0
-        var outgoing = 0
+    private lateinit var context: Application
+    private lateinit var manager: NotificationManager
+    private lateinit var runtime: MessagingRuntime
+    private lateinit var settings: Settings
 
-        override fun incoming() {
-            incoming++
+    @Before
+    fun background() {
+        context = RuntimeEnvironment.getApplication()
+        manager = context.getSystemService(NotificationManager::class.java)
+        shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        InAppBannerController.state.activityResumed = false
+        settings = Settings(MemorySettingsStorage())
+        runtime = mock(MessagingRuntime::class.java, RETURNS_DEEP_STUBS)
+        Mockito.`when`(runtime.selfAci).thenReturn(SELF)
+        Mockito.`when`(runtime.db.privacy).thenReturn(settings)
+        Mockito.`when`(runtime.dao.message(MESSAGE_ID)).thenReturn(
+            MessageRow(id = MESSAGE_ID, conversationId = CONVERSATION, senderAci = PEER, sentAt = 1, body = BODY),
+        )
+        Mockito.`when`(runtime.conversations.conversationNow(CONVERSATION)).thenReturn(
+            ConversationRow(id = CONVERSATION, peerAci = PEER, title = TITLE),
+        )
+        MessageNotifier.createChannel(context)
+        manager.cancelAll()
+    }
+
+    @After
+    fun clear() {
+        manager.cancelAll()
+        InAppBannerController.state.activityResumed = false
+    }
+
+    @Test
+    fun `background notifications keep their channel and sound through on off on toggles`() {
+        runBlocking {
+            val original = checkNotNull(manager.getNotificationChannel(CHANNEL))
+            val sound = original.sound
+            val attributes = original.audioAttributes
+            assertEquals(
+                "bundled notification sound",
+                "android.resource://${context.packageName}/raw/notification",
+                sound?.toString(),
+            )
+            assertEquals("channel importance", NotificationManager.IMPORTANCE_HIGH, original.importance)
+
+            for (enabled in listOf(true, false, true)) {
+                settings.setInAppSounds(enabled)
+                assertEquals("stored in_app_sounds", enabled, settings.privacy.first().inAppSounds)
+                assertFalse("background precondition", InAppBannerController.state.activityResumed)
+                manager.cancelAll()
+
+                MessageNotifier.createChannel(context)
+                MessageNotifier.onOutcome(context, runtime, STORED, foreground = false)
+
+                // onOutcome is awaited, and Robolectric's NotificationManager records notify() synchronously.
+                val posted = manager.activeNotifications
+                assertEquals("notification count with in_app_sounds=$enabled", 1, posted.size)
+                assertEquals("conversation tag", CONVERSATION, posted.single().tag)
+                val notification = posted.single().notification
+                assertEquals("posted channel with in_app_sounds=$enabled", CHANNEL, notification.channelId)
+                assertEquals("posted title", TITLE, notification.extras.getString(Notification.EXTRA_TITLE))
+                assertEquals("posted body", BODY, notification.extras.getString(Notification.EXTRA_TEXT))
+                val channel = manager.getNotificationChannel(CHANNEL)
+                assertNotNull("channel still exists with in_app_sounds=$enabled", channel)
+                assertEquals("channel sound with in_app_sounds=$enabled", sound, checkNotNull(channel).sound)
+                assertEquals("channel audio attributes", attributes, channel.audioAttributes)
+                assertEquals("channel importance", original.importance, channel.importance)
+            }
         }
+    }
 
-        override fun outgoing() {
-            outgoing++
+    @Test
+    fun `a background acknowledgement without a stored message still posts nothing with sounds off`() {
+        runBlocking {
+            settings.setInAppSounds(false)
+
+            MessageNotifier.onOutcome(context, runtime, EnvelopeOutcome.Ack(null), foreground = false)
+
+            assertEquals("notifications for an acknowledgement", 0, manager.activeNotifications.size)
         }
     }
 
-    private val output = RecordingOutput()
-    private var soundsOn = true
-    private val player =
-        MessageSoundPlayer(output, ringerNormal = { true }, now = { NOW }, soundsEnabled = { soundsOn })
+    private class MemorySettingsStorage : SettingsStorage {
+        override val values = MutableStateFlow<Map<String, String?>>(emptyMap())
 
-    private fun row(
-        sender: String = PEER,
-        kind: MessageKind = MessageKind.Text,
-        body: String? = "hi",
-    ) = MessageRow(id = "m1", conversationId = "c1", senderAci = sender, sentAt = 1, body = body, kind = kind)
-
-    /** NotificationGate's whole background decision over the NotificationGateTest fixtures, in a fixed order. */
-    private fun backgroundDecision(): List<Any?> = listOf(
-        NotificationGate.candidate(STORED, foreground = false),
-        NotificationGate.candidate(STORED, foreground = true),
-        NotificationGate.candidate(EnvelopeOutcome.Ack(null), foreground = false),
-        NotificationGate.notifies(row(), SELF),
-        NotificationGate.notifies(row(sender = SELF), SELF),
-        NotificationGate.notifies(row(kind = MessageKind.TimerUpdate), SELF),
-        NotificationGate.notifies(row(kind = MessageKind.Unsupported, body = null), SELF),
-    )
-
-    @Test
-    fun `the notification channel is still messages_v2 and the legacy messages channel is still the deleted one`() {
-        assertEquals("messages_v2", MessageNotifier.CHANNEL_ID, "CHANNEL_ID")
-        assertEquals("messages", MessageNotifier.LEGACY_CHANNEL_ID, "LEGACY_CHANNEL_ID")
-    }
-
-    @Test
-    fun `the background notification decision is the same with In-app sounds on and off`() {
-        soundsOn = true
-        val on = backgroundDecision()
-        soundsOn = false
-        val off = backgroundDecision()
-
-        assertEquals(on, off, "NotificationGate decision with the switch on vs off")
-        assertEquals(listOf("m1", null, null, true, false, false, false), off, "decision with the switch off")
-    }
-
-    @Test
-    fun `switching In-app sounds off silences the player but the incoming text is still a notification`() {
-        soundsOn = false
-        val played = player.incoming(muted = false, isGroup = false, mentionsSelf = false, locked = false)
-        val candidate = NotificationGate.candidate(STORED, foreground = false)
-        val notifies = NotificationGate.notifies(row(), SELF)
-
-        assertFalse(played, "the in-app tone with the switch off")
-        assertEquals(0, output.incoming, "incoming plays with the switch off")
-        assertEquals("m1", candidate, "background candidacy with the switch off")
-        assertTrue(notifies, "an incoming text notifies with the switch off")
-    }
-
-    @Test
-    fun `MessageNotifier's source never reads the In-app sounds switch or the in-app player`() {
-        val source = File(NOTIFIER_SOURCE)
-        assertTrue(source.isFile, "missing ${source.absolutePath}")
-        val text = source.readText()
-
-        val found = FORBIDDEN.filter { text.contains(it, ignoreCase = true) }
-
-        assertEquals(emptyList<String>(), found, "in-app sounds references in $NOTIFIER_SOURCE")
+        override suspend fun put(
+            key: String,
+            value: String,
+        ) {
+            values.value = values.value + (key to value)
+        }
     }
 
     private companion object {
         const val SELF = "00000000-0000-4000-8000-00000000000a"
         const val PEER = "00000000-0000-4000-8000-00000000000b"
-        const val NOW = 10_000L
-        val STORED = EnvelopeOutcome.Ack(ReceiveResult.Stored("m1", startedCountdown = false))
+        const val MESSAGE_ID = "m1"
+        const val CONVERSATION = "c1"
+        const val TITLE = "Mara"
+        const val BODY = "hi"
 
-        /** Gradle runs :app's unit tests with the module directory as the working directory (as SoundAssetsTest). */
-        const val NOTIFIER_SOURCE = "src/main/kotlin/app/msgr/android/notify/MessageNotifier.kt"
-
-        /** The switch's names in :core and :app and the in-app player's call sites (not the KDoc's link). */
-        val FORBIDDEN =
-            listOf("inAppSounds", "soundsEnabled", "in_app_sounds", "MessageSounds.", "MessageSoundPlayer")
+        // Literals pin the system contract independently of MessageNotifier's constants.
+        const val CHANNEL = "messages_v2"
+        val STORED = EnvelopeOutcome.Ack(ReceiveResult.Stored(MESSAGE_ID, startedCountdown = false))
     }
 }

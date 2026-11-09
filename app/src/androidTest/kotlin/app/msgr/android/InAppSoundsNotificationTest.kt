@@ -24,8 +24,8 @@ import java.util.UUID
  * msgr.db's in_app_sounds off, a peer's message drained as an FCM wake does is still posted on messages_v2, and that
  * channel, read back from the system, still sounds raw/notification — the switch silences only the in-app tones. Two
  * separate assertions: the post, and the channel's sound. No in-app tone plays either (the recording player reads the
- * production switch). MessageNotifier is an Android object (Context, NotificationManagerCompat, msgr.db) and the repo
- * has no Robolectric, so this device-local JUnit test is the narrowest test over it the repo supports.
+ * production switch). This complements MessageNotifierInAppSoundsIndependenceTest, the required JVM unit test over
+ * the actual notifier with Robolectric, with a device check through delivery, decryption and the system manager.
  */
 @RunWith(AndroidJUnit4::class)
 class InAppSoundsNotificationTest {

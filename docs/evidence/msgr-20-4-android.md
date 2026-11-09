@@ -1,5 +1,47 @@
 # MSGR-20.4-ANDROID — In-app sounds toggle: evidence
 
+## Current repair status (2026-11-08)
+
+- **Startup ANRs (thread PRRT_kwDOU_Np6c60-AST):** removed all startup-ANR retries from the force-stop driver.
+  The bounded CPU settle happens before one attempt; any startup ANR is recorded and re-raised, so the proof and
+  command stay red even under high load. Aggregate CPU cannot distinguish device contention from an app regression.
+  `test/test_force_stop_settle.py` now covers busy, quiet and unreadable load, a later attempt that would pass,
+  verification failures, diagnostics/cleanup, and a successful first attempt.
+- **AC3 (thread PRRT_kwDOU_Np6c60-ASe):** replaced the NotificationGate/source-scan substitute with a JVM test
+  calling `MessageNotifier.createChannel` and `MessageNotifier.onOutcome` themselves. Real Settings writes toggle
+  in_app_sounds on/off/on; Robolectric's NotificationManager is read back for the posted conversation, body and
+  `messages_v2` channel, whose sound URI, audio attributes and importance must remain unchanged. Only the database
+  collaborators are mocked. Production MessageNotifier needs no change.
+- **Unit-test compilation repair:** the supplied investigation reports unresolved `org.junit` imports in the new
+  notifier test at `:app:compileDebugUnitTestKotlin`. JUnit 4 was available only through the runtime-only Vintage
+  engine, while Robolectric's Gradle metadata did not export it to the compile classpath. Added a separate catalog
+  pin for `junit:junit:4.13.2` and `testImplementation(libs.junit4)` in `:app`. The Jupiter version, JUnit Platform,
+  Vintage runtime engine and Android resource inclusion are preserved. This diagnosis has not been reproduced
+  locally in this model step; both unit-test variants and the two real-notifier tests still await the controller.
+- The new test dependencies are JVM-only: Robolectric 4.14.1 (MIT, Android framework shadows and instrumented
+  Android SDK artifacts), Mockito 5.18.0 (MIT, Byte Buddy/Objenesis for final Kotlin collaborators), JUnit 4.13.2
+  (EPL-1.0, runner/annotation API; Hamcrest matcher dependency), and JUnit Vintage 5.12.2 (EPL-2.0, executes
+  Robolectric's JUnit 4 runner alongside the existing Jupiter suite). Versions
+  live in the catalog; merged resources are enabled for unit tests. No dependency enters an APK or adds a manifest
+  component or permission. Dependency setup belongs to the controller.
+- **AC1 (thread PRRT_kwDOU_Np6c60-ASZ): pending an explicit device receipt.** The existing Compose stage/verify
+  proof and force-stop finalizer are wired; ordinary instrumentation deliberately skips those halves. No source
+  change can supply the missing execution evidence. Run the real host-driven proof below and retain its receipt.
+- **AC4 / gantry/local-ci: pending the controller's Gate.** The feedback names stale/incomplete local-CI proof,
+  with no runnable targetedVerify command. Historical runs below do not establish acceptance on this repair.
+- No setup, builds, test compilation, tests, lifecycle commands or device checks were run in this model step,
+  as instructed. There is no pre-edit local red observation; the diagnostic verdict is `cause-unproven`.
+
+Targeted checks for the controller, all **unrun** in this repair (commands relative to the worktree):
+
+1. `python3 test/test_force_stop_settle.py`
+2. `./gradlew :app:compileDebugUnitTestKotlin :app:compileReleaseUnitTestKotlin :app:compileDebugAndroidTestKotlin`
+3. `./gradlew :app:testDebugUnitTest --tests app.msgr.android.notify.MessageNotifierInAppSoundsIndependenceTest`
+4. `python3 scripts/device/force_stop_relaunch.py --avd Medium_Phone_API_35 --only MSGR-20.4-ANDROID --receipt build/force-stop-relaunch-20-4-repair3.json`
+
+The controller also owns the complete gate and its local-CI receipt. AC1, AC3 and AC4 remain unverified for this
+revision until their checks finish. The real-phone audible observation in docs/manual-tests.md remains pending.
+
 ## What changed
 
 - :core `settings/Settings.kt`: `SettingKeys.IN_APP_SOUNDS` (`in_app_sounds`), `PrivacySettings.inAppSounds` (default
@@ -28,17 +70,10 @@
 - **Subtitle wording.** Task 1 dictates "Play a sound for messages you send and receive while the app is open." and
   task 2 says the subtitle also says the system notification keeps sounding. Both hold: the dictated sentence is kept
   verbatim and followed by "Notifications keep their sound." (review round 1 nit; PrivacyScreenTest pins the text).
-- **AC3's "unit test over MessageNotifier".** MessageNotifier needs a Context, NotificationManagerCompat and msgr.db,
-  and the repo has no Robolectric, so InAppSoundsNotificationTest is a device-local JUnit test that drives the real
-  notifier through LiveDelivery.drain with no activity resumed and reads the system's shade and channel; it is kept
-  as the end-to-end proof. Review round 2 added the closest honest JVM proof, app JVM
-  `notify/MessageNotifierInAppSoundsIndependenceTest`: CHANNEL_ID `messages_v2` / LEGACY_CHANNEL_ID `messages`;
-  NotificationGate's candidacy and notify rule (no sounds input) give the same answers with the player's switch on
-  and off; a switched-off MessageSoundPlayer stays silent while the same arrival is still a notification; and
-  MessageNotifier.kt's source never names the switch or the in-app player. **Open question for the spec author**
-  (no decision record exists at subprojects/boards/MSGR/decisions/msgr-20-4-android.md, and none is invented here):
-  is this JVM test plus the instrumented InAppSoundsNotificationTest an acceptable reading of AC3's "unit test over
-  MessageNotifier", given MessageNotifier itself cannot run on the JVM without Robolectric?
+- **AC3's "unit test over MessageNotifier".** The required proof is now a JVM test over the actual notifier with
+  Robolectric (see current repair status). InAppSoundsNotificationTest remains additional device coverage through
+  LiveDelivery.drain, decryption and the real system notification manager. No alternative interpretation of the
+  required proof or spec decision is needed.
 - **AC1's "killed and relaunched".** InAppSoundsSettingTest relaunches in one process (closing msgr.db), where the
   MessageSounds follower survives, so the real kill is InAppSoundsForceStopTest, the third proof in
   scripts/device/force_stop_relaunch.py's PROOFS (MSGR-20.4-ANDROID / AC1, pid marker msgr-20-4-force-stop.pid),
@@ -48,7 +83,7 @@
   after `Messaging.get` the new process's `MessageSounds.inAppSoundsOn()` (on by default, before any follower) reads
   off.
 
-## Commands (from the worktree, through the kit's test_lifecycle.py wrapper)
+## Historical commands (earlier revisions, through the kit's test_lifecycle.py wrapper)
 
 1. `./gradlew :core:test --tests app.msgr.core.settings.SettingsTest :app:testDebugUnitTest
    --tests app.msgr.android.notify.MessageSoundsTest --tests app.msgr.android.notify.InAppSoundsFollowTest`
@@ -58,7 +93,7 @@
    app.msgr.android.PrivacyScreenTest,app.msgr.android.InAppSoundsSettingTest,app.msgr.android.InAppSoundsNotificationTest,
    app.msgr.android.MessageSoundFlowTest,app.msgr.android.NotificationChannelTest`
 
-## Results
+## Historical results (earlier revisions; not current acceptance evidence)
 
 - 2026-11-07, command 1: green — SettingsTest 11/11, MessageSoundsTest 13/13 (10 existing unchanged + 3 new),
   InAppSoundsFollowTest 3/3.
@@ -93,8 +128,8 @@
   app.msgr.android running instrumentation". CPU pressure at that moment was `some avg10=99.31` and memory pressure
   96.09, while lowmemorykiller was killing cached apps. The freshly cold-booted, read-only AVD was still running its
   post-boot work (GMS, Play Store, search). The app process could not finish bindApplication in time, so AMS killed
-  it before any test code ran. Neither the test nor the app code caused it. The 3.17 proof's identical reds have
-  the same shape.
+  it before any test code ran. Those observations did not distinguish device contention from application startup
+  work; the current repair treats every startup ANR as a failure. The 3.17 proof's identical reds had the same shape.
 - Fix (scripts/device/force_stop_relaunch.py): before each proof, after `pm clear`, the driver waits up to 300 s for
   the device's own load signal and records it under `settle`. That signal is CPU busy below 50 %, read from
   `/proc/pressure/cpu` when readable, or else as 100 - the idle share of toybox `top`'s second frame. The first
@@ -122,12 +157,13 @@
 - Red before the change: `python3 test/test_force_stop_settle.py` with the rewritten RetryTest against round 1's
   drive(): 3 failed — a quiet (5 %, settled) and an unreadable (None) reading both "StartupAnr not raised" (retried
   green), and the busy case had no `retriedAfterStartupAnr`/warning.
-- Rule now (scripts/device/force_stop_relaunch.py `anr_under_load`): a stage killed by a startup ANR runs again,
+- Rule at that revision (superseded by the current repair): a stage killed by a startup ANR ran again,
   still at most STARTUP_ANR_RETRIES times, only when the settle reading taken just before that attempt, or a reading
   taken right after the ANR (recorded under `anrLoad`), is at or above SETTLE_CPU_BUSY. An unreadable reading is no
   evidence. Otherwise the ANR re-raises at once and the proof is red. Every attempt still records `settle` and
   `startupAnrs`; a rescued proof sets `retriedAfterStartupAnr`, adds to the receipt's `startupAnrRetries`, and prints
-  "force_stop_relaunch: warning: ... proof went green only after N startup ANR retry(ies)" on stderr.
+  "force_stop_relaunch: warning: ... proof went green only after N startup ANR retry(ies)" on stderr. This policy
+  could still hide an intermittent app regression under load and has been removed, not loosened again.
 - Post-change: test/test_force_stop_settle.py 13/13 green (busy before → retried green and loud; busy right after →
   retried; quiet → not retried, red; unreadable → not retried; budget exhausted → red; other failures never retried;
   the busy settle records come from the real await_settled path with the clock advanced to its timeout).
@@ -148,6 +184,9 @@
   UI work at the time.
 
 ### Review round 2: AC3 at unit level (2026-11-07)
+
+These were results of the old NotificationGate/source-scan substitute, which did not meet AC3. That test has been
+replaced with the real-notifier JVM test; its execution is pending.
 
 - `./gradlew :app:testDebugUnitTest --tests app.msgr.android.notify.MessageNotifierInAppSoundsIndependenceTest`:
   4/4 green (test-results TEST-app.msgr.android.notify.MessageNotifierInAppSoundsIndependenceTest.xml).
@@ -181,10 +220,12 @@ PrivacyScreenTest and MessageSoundsTest have only added lines: `PrivacyActions.o
 the existing recording fake compiles unchanged (the new cases use `object : PrivacyActions by actions`), and the new
 player parameter is defaulted, so every existing 3-argument construction is unchanged. `RecordingSoundsRule`
 (MessageSoundFlowTest.kt) gained an optional `soundsEnabled` constructor parameter defaulting to always-on; the
-existing MessageSoundFlowTest cases are unchanged. NotificationChannelTest, NotificationGateTest and every
-MessageNotifier/InAppBanner test are untouched. The full gate (`./gradlew build check`) is the workflow's Gate phase.
+existing MessageSoundFlowTest cases are unchanged. NotificationChannelTest, NotificationGateTest and the pre-existing
+banner tests are untouched. MessageNotifierInAppSoundsIndependenceTest is replaced as described above. The full gate
+(`./gradlew build check`) is the workflow's Gate phase; it has not run on this repair.
 
 ## Pending
 
-The audible check (tones actually silent in the app while the system notification still sounds, including after a
-real force-stop, whose persistence half InAppSoundsForceStopTest proves) cannot be established locally and is a pending step in docs/manual-tests.md.
+The current revision's real-force-stop Compose proof (AC1), real-notifier JVM proof (AC3), and complete gate (AC4)
+await controller execution. The audible check (tones actually silent in the app while the system notification still
+sounds, including after a real force-stop) remains a pending step in docs/manual-tests.md.

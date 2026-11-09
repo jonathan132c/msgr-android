@@ -14,10 +14,9 @@ msgr.device flag), MSGR-3.20-ANDROID AC1 (NoteToSelfForceStopTest: a text sent t
 chat-list preview, not re-sent), MSGR-20.4-ANDROID AC1 (InAppSoundsForceStopTest: In-app sounds turned off from
 Privacy -> still off in Privacy, in msgr.db and at the tones' gate). The app's data is cleared before and after each proof (`pm clear`) whatever the
 outcome. Before each proof the driver waits (bounded) for the device's CPU pressure to settle, and a stage killed by
-a startup ANR runs once more only when the device's load reading shows it busy around that attempt; a quiet or
-unreadable reading fails the proof (see SETTLE_CPU_BUSY). A JSON receipt records every step and, per proof, the
-staged pid, the settle readings, any startup ANRs and whether a retry rescued the proof (also warned on stderr) and,
-when red, the crash and kill log lines.
+a startup ANR fails the proof regardless of load: aggregate CPU usage cannot distinguish device contention from
+application startup work. A JSON receipt records every step and, per proof, the staged pid, the settle readings,
+any startup ANR and, when red, the crash and kill log lines.
 Build first: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
 Usage: force_stop_relaunch.py [--serial S | --avd NAME] [--receipt PATH] [--only TICKET]
 """
@@ -44,15 +43,11 @@ PHASE_TIMEOUT_S = 240
 # complete startup" and kills it ("bg anr") before the test runs, which `am instrument` shows only as "Process
 # crashed.". Before each proof the driver waits (bounded) for the device's own load signal to fall below
 # SETTLE_CPU_BUSY: the busy share of toybox top's second frame (a real 2 s sample; /proc/pressure/cpu, which AMS
-# prints in the ANR, is not readable by the adb shell user but is used when it is). A stage killed by that startup
-# ANR runs again after settling, at most STARTUP_ANR_RETRIES times, and ONLY when the device's load signal shows it
-# busy around that attempt (the settle reading before it, or a reading right after the ANR, at or above
-# SETTLE_CPU_BUSY): AMS prints the same ANR line for an app whose own startup blocks its main thread, so a quiet or
-# unreadable reading re-raises at once. A proof a retry rescued says so on stderr and in the receipt
-# (startupAnrRetries); nothing else is ever retried.
+# prints in the ANR, is not readable by the adb shell user but is used when it is). This wait only reduces contention
+# before the attempt. A startup ANR always fails: the same ANR and high aggregate CPU can come from the app itself,
+# so neither is evidence that retrying a failed gate is safe.
 SETTLE_CPU_BUSY = 50.0
 SETTLE_TIMEOUT_S = 300
-STARTUP_ANR_RETRIES = 2
 STARTUP_ANR = re.compile(rf'am_anr\s*:.*{re.escape(PACKAGE)},.*failed to complete startup')
 CPU_SOME_AVG10 = re.compile(r'^some avg10=([\d.]+)', re.M)
 TOP_HEADER = re.compile(r'(\d+)%cpu\s+.*?(\d+)%idle')
@@ -109,7 +104,7 @@ class Device:
 
 
 class StartupAnr(RuntimeError):
-    """`stage` never ran: AMS killed the app's process for not finishing startup (device load, not the proof)."""
+    """AMS killed the app's process for not finishing startup; always a proof failure, whatever the load."""
 
 
 def cpu_busy(device):
@@ -146,24 +141,6 @@ def await_settled(device, record):
         'cpuBusy': busy, 'source': source, 'seconds': round(time.time() - started, 1),
         'settled': busy is not None and busy < SETTLE_CPU_BUSY,
     })
-
-
-def busy_reading(busy):
-    """A load reading is evidence of a busy device only when it was read and is at or above SETTLE_CPU_BUSY."""
-    return busy is not None and busy >= SETTLE_CPU_BUSY
-
-
-def anr_under_load(device, record):
-    """Whether the device's own load signal shows it busy around the startup ANR that just killed a stage.
-
-    The settle reading taken just before that attempt, or one taken right after the ANR (recorded as `anrLoad`). A
-    quiet or unreadable signal is no evidence of load: the same "failed to complete startup" line is what a real
-    startup regression (MsgrApp.onCreate or bindApplication blocking the main thread) prints, so it is never retried.
-    """
-    before = record['settle'][-1]['cpuBusy'] if record.get('settle') else None
-    after, source = cpu_busy(device)
-    record.setdefault('anrLoad', []).append({'cpuBusy': after, 'source': source})
-    return busy_reading(before) or busy_reading(after)
 
 
 def instrument_args(proof, phase):
@@ -308,31 +285,20 @@ def drive(device, receipt, proofs):
         record = {'ticket': proof['ticket'], 'criterion': proof['criterion'], 'testClass': proof['testClass'],
                   'result': 'red'}
         receipt['proofs'].append(record)
-        retries = 0
         try:
-            for attempt in range(STARTUP_ANR_RETRIES + 1):
-                device.run(f"pm clear (before {proof['ticket']})", 'shell', 'pm', 'clear', PACKAGE)
-                device.run(f"logcat clear (before {proof['ticket']})", 'logcat', '-b', 'all', '-c', check=False)
-                await_settled(device, record)
-                try:
-                    # A finished instrumentation is torn down by AMS itself, so a force-stop after it would hit
-                    # no process: the kill must land while `stage` still runs, on the process at its state.
-                    stage_and_kill(device, proof, record)
-                    break
-                except StartupAnr as anr:
-                    record.setdefault('startupAnrs', []).append(str(anr)[-1500:])
-                    if attempt == STARTUP_ANR_RETRIES or not anr_under_load(device, record):
-                        raise
-                    record['retriedAfterStartupAnr'] = True
-                    retries += 1
+            device.run(f"pm clear (before {proof['ticket']})", 'shell', 'pm', 'clear', PACKAGE)
+            device.run(f"logcat clear (before {proof['ticket']})", 'logcat', '-b', 'all', '-c', check=False)
+            await_settled(device, record)
+            try:
+                # A finished instrumentation is torn down by AMS itself, so a force-stop after it would hit
+                # no process: the kill must land while `stage` still runs, on the process at its state.
+                stage_and_kill(device, proof, record)
+            except StartupAnr as anr:
+                record['startupAnrs'] = [str(anr)[-1500:]]
+                raise
             record['pidAfterForceStop'] = None
             instrument(device, proof, 'verify')
             record['result'] = 'green'
-            if retries:
-                receipt['startupAnrRetries'] = receipt.get('startupAnrRetries', 0) + retries
-                print(f"force_stop_relaunch: warning: {proof['ticket']} {proof['criterion']} proof went green only "
-                      f"after {retries} startup ANR retry(ies) (see startupAnrs/settle in the receipt)",
-                      file=sys.stderr, flush=True)
         except (RuntimeError, subprocess.SubprocessError):
             # A half that ends "Process crashed." before any status line names no cause in `am instrument`'s output:
             # the crash buffer (an uncaught exception, a native abort) or the system's own kill/ANR lines say why.

@@ -1180,9 +1180,10 @@ a speaker. Two phones, A (this build, notification volume up) and B, in one 1:1 
 ## MSGR-20.4-ANDROID — In-app sounds switch on a real phone (pending)
 
 Local tests use a recording player and read the switch and the channel back from msgr.db and the system; they cannot
-hear a speaker. The switch surviving a real `am force-stop` is proven by InAppSoundsForceStopTest, the MSGR-20.4
-proof in scripts/device/force_stop_relaunch.py (`:app:forceStopRelaunch`, receipt build/force-stop-relaunch.json);
-step 4 adds only the audible half. Two phones, A (this build, ringer normal, notification volume up) and B, in one
+hear a speaker. InAppSoundsForceStopTest implements the real `am force-stop` check, the MSGR-20.4 proof in
+scripts/device/force_stop_relaunch.py (`:app:forceStopRelaunch`, receipt build/force-stop-relaunch.json); its receipt
+on the current repair remains pending controller execution. Step 4 also checks the audible half. Two phones,
+A (this build, ringer normal, notification volume up) and B, in one
 1:1 conversation. Not yet run; nothing here is claimed by local checks.
 1. Fresh install of A: Settings > Privacy > Messages shows "In-app sounds" on, with the subtitle "Play a sound for
    messages you send and receive while the app is open. Notifications keep their sound.", between Link previews and Default timer.

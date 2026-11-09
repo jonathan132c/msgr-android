@@ -131,6 +131,8 @@ android {
     }
 
     testOptions {
+        // Robolectric's MessageNotifier unit test resolves the actual channel's bundled sound and strings.
+        unitTests.isIncludeAndroidResources = true
         unitTests.all { it.useJUnitPlatform() }
         // Gradle Managed Device: `./gradlew mediumPhoneApi35DebugAndroidTest` boots a headless emulator and runs
         // app/src/androidTest — the gate's `instrumented` phase, so the Compose-screen criteria are executed, not
@@ -412,6 +414,14 @@ dependencies {
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     testImplementation(libs.junit.jupiter)
+    // MSGR-20.4 AC3: execute MessageNotifier itself on the JVM, with Android framework shadows (Robolectric, MIT)
+    // and mocked database collaborators (Mockito, MIT; Byte Buddy + Objenesis). Test-only: no APK/manifest surface.
+    // JUnit 4 (EPL-1.0) is needed at compile time for the runner and annotations; Vintage below is runtime-only.
+    testImplementation(libs.junit4)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.mockito.core)
+    // Robolectric uses a JUnit 4 runner; Vintage (EPL-2.0) runs it alongside all existing Jupiter tests.
+    testRuntimeOnly(libs.junit.vintage.engine)
     testRuntimeOnly(libs.junit.platform.launcher)
 
     androidTestImplementation(platform(libs.androidx.compose.bom))

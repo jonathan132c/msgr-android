@@ -1,17 +1,14 @@
-"""scripts/device/force_stop_relaunch.py: settle before a proof, one more stage after a startup ANR (pure stdlib).
+"""scripts/device/force_stop_relaunch.py: settle before a proof, fail on every startup ANR (pure stdlib).
 
 MSGR-20.4-ANDROID review round 1: on a cold-booted read-only AVD the stage's process was killed by AMS ("ANR in
 app.msgr.android ... failed to complete startup", then "Killing ...: bg anr") with CPU pressure `some avg10=99.31`,
 which `am instrument` reported only as "Process crashed." before any test status. These pin the driver's answer:
-wait on the device's CPU load (/proc/pressure/cpu when readable, else toybox top), re-run a stage that a startup ANR
-killed at most STARTUP_ANR_RETRIES times and only when a load reading shows the device busy (review round 2: a quiet
-or unreadable reading re-raises, since AMS prints the same ANR line for a real startup regression), say so loudly
-when a retry rescued the proof, and never retry anything else.
+wait on the device's CPU load (/proc/pressure/cpu when readable, else toybox top), but never retry a stage that a
+startup ANR killed. Aggregate CPU cannot attribute the ANR to the environment: an app regression under load must
+still fail the gate, even if a second attempt would have passed.
 Run: python3 test/test_force_stop_settle.py
 """
-import contextlib
 import importlib.util
-import io
 import itertools
 import sys
 import unittest
@@ -114,8 +111,8 @@ class SettleTest(unittest.TestCase):
         self.assertLess(device.calls.count('cpu top'), 10, device.calls)
 
 
-class RetryTest(unittest.TestCase):
-    """A startup ANR is retried only on the device's own load evidence (review round 2).
+class StartupFailureTest(unittest.TestCase):
+    """A startup ANR stays red under every load condition, even if a later stage would have passed.
 
     AMS prints the same "failed to complete startup" line for a loaded host and for an app whose startup blocks its
     main thread, so a retry on the line alone would re-run an intermittent startup regression until one try passed.
@@ -136,26 +133,28 @@ class RetryTest(unittest.TestCase):
     def drive(self, device, outcomes):
         self.stages = mock.patch.object(self.fsr, 'stage_and_kill', side_effect=outcomes).start()
         self.receipt = {'proofs': [], 'steps': []}
-        self.err = io.StringIO()
         try:
-            with contextlib.redirect_stderr(self.err):
-                self.fsr.drive(device, self.receipt, [self.proof])
+            self.fsr.drive(device, self.receipt, [self.proof])
         finally:
             self.record = self.receipt['proofs'][0]
         return self.stages
 
-    def test_an_anr_after_a_busy_settle_reading_runs_once_more_and_can_go_green_loudly(self):
+    def test_an_anr_after_a_busy_settle_reading_cannot_be_rescued_by_a_later_pass(self):
         # 0 % idle of 800 %cpu: 100 % busy until SETTLE_TIMEOUT_S -> settled False, cpuBusy 100.0.
-        stages = self.drive(FakeDevice(idles=[0]), [self.fsr.StartupAnr('startup anr'), None])
-        self.assertEqual(stages.call_count, 2)
-        self.assertEqual(self.record['result'], 'green', self.record)
+        device = FakeDevice(idles=[0])
+        with self.assertRaisesRegex(self.fsr.StartupAnr, 'startup anr'):
+            self.drive(device, [self.fsr.StartupAnr('startup anr'), None])
+        self.assertEqual(self.stages.call_count, 1)
+        self.assertEqual(self.record['result'], 'red', self.record)
         settle = self.record['settle'][0]
         self.assertEqual((settle['settled'], settle['cpuBusy']), (False, 100.0), self.record)
         self.assertEqual(len(self.record['startupAnrs']), 1, self.record)
-        self.assertTrue(self.record.get('retriedAfterStartupAnr'), self.record)
-        self.assertEqual(self.receipt.get('startupAnrRetries'), 1, self.receipt)
-        self.assertIn('proof went green only after 1 startup ANR retry', self.err.getvalue())
-        self.verify.assert_called_once()
+        self.assertNotIn('retriedAfterStartupAnr', self.record)
+        self.assertNotIn('startupAnrRetries', self.receipt)
+        self.assertIn('crashLog', self.record)
+        self.assertIn('killLog', self.record)
+        self.assertEqual(device.calls[-1], f"pm clear (after {self.proof['ticket']})", device.calls)
+        self.verify.assert_not_called()
 
     def test_an_anr_after_a_quiet_settle_reading_is_not_retried(self):
         with self.assertRaises(self.fsr.StartupAnr):
@@ -168,13 +167,15 @@ class RetryTest(unittest.TestCase):
         self.assertNotIn('retriedAfterStartupAnr', self.record)
         self.verify.assert_not_called()
 
-    def test_an_anr_with_the_device_busy_right_after_it_is_retried(self):
-        # Settled at 5 % before the attempt, 90 % read right after the ANR, 5 % again before the retry.
-        stages = self.drive(FakeDevice(pressures=[5.0, 90.0, 5.0]), [self.fsr.StartupAnr('startup anr'), None])
-        self.assertEqual(stages.call_count, 2)
-        self.assertEqual(self.record['anrLoad'], [{'cpuBusy': 90.0, 'source': 'pressure'}], self.record)
-        self.assertEqual(self.record['result'], 'green', self.record)
-        self.assertIn('startup ANR retry', self.err.getvalue())
+    def test_load_after_an_anr_cannot_authorize_a_retry(self):
+        # Settled at 5 % before the attempt; a subsequent 90 % reading cannot excuse the app's ANR.
+        device = FakeDevice(pressures=[5.0, 90.0])
+        with self.assertRaises(self.fsr.StartupAnr):
+            self.drive(device, [self.fsr.StartupAnr('startup anr'), None])
+        self.assertEqual(self.stages.call_count, 1)
+        self.assertEqual(device.calls.count('cpu pressure'), 1, device.calls)
+        self.assertEqual(self.record['result'], 'red', self.record)
+        self.verify.assert_not_called()
 
     def test_an_anr_with_an_unreadable_load_signal_is_not_retried(self):
         with self.assertRaises(self.fsr.StartupAnr):
@@ -184,14 +185,21 @@ class RetryTest(unittest.TestCase):
         self.assertEqual(self.record['result'], 'red', self.record)
         self.verify.assert_not_called()
 
-    def test_startup_anrs_past_the_retry_budget_stay_red(self):
-        anrs = [self.fsr.StartupAnr(f'anr {n}') for n in range(self.fsr.STARTUP_ANR_RETRIES + 1)]
-        with self.assertRaises(self.fsr.StartupAnr):
-            self.drive(FakeDevice(idles=[0]), anrs + [None])
-        self.assertEqual(self.stages.call_count, self.fsr.STARTUP_ANR_RETRIES + 1)
+    def test_a_verification_failure_after_a_successful_stage_stays_red(self):
+        self.verify.side_effect = RuntimeError('verify failed')
+        with self.assertRaisesRegex(RuntimeError, 'verify failed'):
+            self.drive(FakeDevice(pressures=[5.0]), [None, None])
+        self.assertEqual(self.stages.call_count, 1)
         self.assertEqual(self.record['result'], 'red', self.record)
-        self.assertEqual(len(self.record['startupAnrs']), self.fsr.STARTUP_ANR_RETRIES + 1, self.record)
-        self.verify.assert_not_called()
+        self.assertNotIn('startupAnrs', self.record)
+        self.verify.assert_called_once()
+
+    def test_only_a_successful_stage_and_verification_go_green(self):
+        stages = self.drive(FakeDevice(pressures=[5.0]), [None])
+        self.assertEqual(stages.call_count, 1)
+        self.verify.assert_called_once()
+        self.assertEqual(self.record['result'], 'green', self.record)
+        self.assertNotIn('startupAnrs', self.record)
 
     def test_any_other_stage_failure_is_never_retried(self):
         with self.assertRaises(RuntimeError):

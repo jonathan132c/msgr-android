@@ -51,6 +51,7 @@ internal object InAppBannerFeed {
                 previews = previews,
                 fallbackTitle = context.getString(R.string.notification_generic_title),
             )
-        return InAppBannerController.state.offer(arrival, locked = locked)
+        // MSGR-11.128-ANDROID: read the lock again, not [locked] — the app may have locked during the privacy read.
+        return InAppBannerController.state.offer(arrival, locked = AppLockController.lock.locked.value)
     }
 }

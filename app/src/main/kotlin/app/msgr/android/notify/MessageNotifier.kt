@@ -54,11 +54,11 @@ object MessageNotifier {
      * (MSGR-20.1-ANDROID).
      *
      * Upgrade (MSGR-11.127-ANDROID): when messages_v2 does not exist yet and the legacy channel does, the new channel
-     * is created with the legacy channel's importance (incl. a user's "off", IMPORTANCE_NONE) and lock-screen
-     * visibility ([ChannelCarryOver]) BEFORE the legacy one is deleted, so the user's choices survive the id change.
-     * The platform honours the importance on a channel's first creation. AOSP's PreferencesHelper overwrites an
-     * app-supplied lock-screen visibility with the package default ("no override") on creation, so the carried
-     * visibility is passed but does not survive on stock Android (seen on mediumPhoneApi35); only importance does.
+     * is created with the legacy channel's importance (incl. a user's "off", IMPORTANCE_NONE) BEFORE the legacy one is
+     * deleted, so the user's choice survives the id change; the platform honours importance on a channel's first
+     * creation. The legacy lock-screen visibility is recorded ([CarriedLockScreen]) before the deletion and applied to
+     * every posted notification ([ChannelCarryOver.notificationVisibility]), because AOSP overwrites an app-supplied
+     * channel lockscreenVisibility with "no override" on creation (seen on mediumPhoneApi35).
      * Once messages_v2 exists nothing is copied: the system owns it, and createNotificationChannel can only update it.
      */
     fun createChannel(context: Context) = migrateChannel(context, CHANNEL_ID, LEGACY_CHANNEL_ID)
@@ -87,11 +87,9 @@ object MessageNotifier {
                 channelId,
                 context.getString(R.string.notification_channel_messages),
                 carry.importance,
-            ).apply {
-                setSound(soundUri(context), soundAttributes())
-                carry.lockscreenVisibility?.let { lockscreenVisibility = it }
-            }
+            ).apply { setSound(soundUri(context), soundAttributes()) }
         context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
+        carry.lockscreenVisibility?.let { CarriedLockScreen.record(context, it) }
         manager.deleteNotificationChannel(legacyChannelId)
     }
 
@@ -217,9 +215,15 @@ object MessageNotifier {
                     .setStyle(NotificationCompat.BigTextStyle().bigText(notice.text))
             }
         redactedAt?.let { shown.setWhen(it).setOnlyAlertOnce(true) }
+        // Private with the generic public version, or secret when the legacy channel hid it (MSGR-11.127-ANDROID).
+        val visibility =
+            ChannelCarryOver.notificationVisibility(
+                carried = CarriedLockScreen.carried(context),
+                channelVisibility = manager.getNotificationChannel(CHANNEL_ID)?.lockscreenVisibility,
+            )
         val notification =
             shown
-                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setVisibility(visibility)
                 .setPublicVersion(lockScreen)
                 .build()
         // One notification per conversation: a newer message replaces the older one.

@@ -159,6 +159,8 @@ object Messaging {
         val settings = SettingsMessagingPrefs.follow(db.privacy, settingsScope)
         // MSGR-20.4-ANDROID: Privacy's In-app sounds switch, followed in the same scope, read by every in-app tone.
         MessageSounds.follow(db.privacy, settingsScope)
+        // MSGR-11.107-ANDROID: the in-app tones' SoundPool is built and loaded on its worker now, before a first send.
+        MessageSounds.warm(app)
         val clock: () -> Long = System::currentTimeMillis
         // MSGR-7.2-ANDROID: own linked devices get a sentSync copy of each sent message (LinkedDevices' list); a
         // sibling serving no keys is asked again once per GET /devices, not on every send (MSGR-11.31).

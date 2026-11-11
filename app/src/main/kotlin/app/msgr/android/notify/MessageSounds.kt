@@ -11,6 +11,8 @@ import app.msgr.core.settings.Settings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /** Where the in-app tones go (MSGR-20.1-ANDROID): [SoundPoolOutput] in production, a recording fake in tests. */
 internal interface MessageSoundOutput {
@@ -83,55 +85,149 @@ internal class MessageSoundPlayer(
     override fun toString(): String = "MessageSoundPlayer"
 }
 
+/** The two in-app tones (MSGR-11.107-ANDROID names them so a tone asked for before its pool exists can wait). */
+internal enum class MessageTone { Incoming, Outgoing }
+
+/**
+ * A test-only observation seam on [SoundPoolOutput] (MSGR-11.107-ANDROID): null in production, so nothing is
+ * recorded. MessageSoundFirstSendTest installs a listener to learn which thread built the SoundPool and when a tone's
+ * play call was made, so it waits on those signals instead of a sleep.
+ */
+internal object MessageSoundProbe {
+    /** What the probe reports; both calls run on whichever thread did the work. */
+    interface Listener {
+        /** SoundPool.Builder().build() just returned on [thread]. */
+        fun poolBuilt(thread: Thread)
+
+        /** SoundPool.play was just called for [tone]. */
+        fun toneStarted(tone: MessageTone)
+    }
+
+    /** The installed listener; null (production) records nothing. */
+    @Volatile
+    var listener: Listener? = null
+}
+
+/**
+ * Which asked-for tones may start (MSGR-11.107-ANDROID), pure so it tests on the JVM (ToneQueueTest). The pool is
+ * built on a worker, so a tone can be asked for before its sample id exists, before its load completed, or after;
+ * SoundPool's load-complete callback can also arrive before the worker has recorded the ids. Every call returns the
+ * tones to start now, and a waiting tone starts exactly once, when both its id is known and its load succeeded; a
+ * failed load drops it silently (as before). Asking twice before the load plays once. Thread-safe under one lock.
+ */
+internal class ToneQueue {
+    /** A tone ready to start on [sample]. */
+    data class Ready(
+        val tone: MessageTone,
+        val sample: Int,
+    )
+
+    private val lock = Any()
+    private val samples = mutableMapOf<MessageTone, Int>()
+    private val loadedOk = mutableSetOf<Int>()
+    private val failed = mutableSetOf<Int>()
+    private val waiting = mutableSetOf<MessageTone>()
+
+    /** [tone] asked for: the tone to start at once when its sample is loaded, else null (it waits). */
+    fun request(tone: MessageTone): Ready? = synchronized(lock) {
+        val sample = samples[tone]
+        if (sample != null && sample in loadedOk) {
+            Ready(tone, sample)
+        } else {
+            waiting += tone
+            null
+        }
+    }
+
+    /** The pool issued [ids]' loads; returns the waiting tones whose load already completed. */
+    fun issued(ids: Map<MessageTone, Int>): List<Ready> = synchronized(lock) {
+        samples.putAll(ids)
+        drain()
+    }
+
+    /** [sample]'s load completed, [ok] or not; returns the waiting tones it makes ready. */
+    fun loaded(
+        sample: Int,
+        ok: Boolean,
+    ): List<Ready> = synchronized(lock) {
+        if (ok) loadedOk += sample else failed += sample
+        drain()
+    }
+
+    /** Under [lock]: removes every waiting tone whose load finished, returning the ones that succeeded. */
+    private fun drain(): List<Ready> {
+        val finished =
+            waiting.mapNotNull { tone ->
+                samples[tone]?.takeIf { it in loadedOk || it in failed }?.let { Ready(tone, it) }
+            }
+        finished.forEach { waiting.remove(it.tone) }
+        return finished.filter { it.sample in loadedOk }
+    }
+}
+
 /**
  * The production [MessageSoundOutput]: one SoundPool loading raw/message_incoming and raw/message_outgoing once, as
  * notification-event sounds (so they follow the notification volume). A tone asked for before its sample finished
  * loading plays when the load completes, so the first message after a cold start is not silent.
+ *
+ * MSGR-11.107-ANDROID: constructing this never builds the pool on the caller's thread (onSend calls it on the main
+ * thread). The SoundPool is built, and both samples' loads issued, on one daemon worker thread, as ToneRingbackPlayer
+ * builds its tone; a tone asked for before then waits in [ToneQueue] and starts once its sample has loaded.
  */
 internal class SoundPoolOutput(
     context: Context,
 ) : MessageSoundOutput {
-    private val pool =
-        SoundPool
-            .Builder()
-            .setMaxStreams(MAX_STREAMS)
-            .setAudioAttributes(
-                AudioAttributes
-                    .Builder()
-                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build(),
-            ).build()
-    private val lock = Any()
-    private val loaded = mutableSetOf<Int>()
-    private val waiting = mutableSetOf<Int>()
-    private val incomingSample: Int
-    private val outgoingSample: Int
+    private val queue = ToneQueue()
+
+    /** Set by the worker before any sample id is known, so every [start] finds it. */
+    @Volatile
+    private var pool: SoundPool? = null
 
     init {
-        pool.setOnLoadCompleteListener { _, sample, status ->
-            val playNow =
-                synchronized(lock) {
-                    if (status == LOAD_OK) loaded += sample
-                    waiting.remove(sample) && status == LOAD_OK
-                }
-            if (playNow) start(sample)
+        val app = context.applicationContext
+        worker.execute { build(app) }
+    }
+
+    override fun incoming() = play(MessageTone.Incoming)
+
+    override fun outgoing() = play(MessageTone.Outgoing)
+
+    private fun play(tone: MessageTone) {
+        queue.request(tone)?.let(::start)
+    }
+
+    /** On [worker]: builds the pool and issues both loads, then starts whatever was asked for and has loaded. */
+    private fun build(context: Context) {
+        val built =
+            SoundPool
+                .Builder()
+                .setMaxStreams(MAX_STREAMS)
+                .setAudioAttributes(
+                    AudioAttributes
+                        .Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build(),
+                ).build()
+        MessageSoundProbe.listener?.poolBuilt(Thread.currentThread())
+        pool = built
+        // The worker has no Looper, so SoundPool delivers this on the main looper, as it did when built on main.
+        built.setOnLoadCompleteListener { _, sample, status ->
+            queue.loaded(sample, status == LOAD_OK).forEach(::start)
         }
-        incomingSample = pool.load(context, R.raw.message_incoming, PRIORITY)
-        outgoingSample = pool.load(context, R.raw.message_outgoing, PRIORITY)
+        val ids =
+            mapOf(
+                MessageTone.Incoming to built.load(context, R.raw.message_incoming, PRIORITY),
+                MessageTone.Outgoing to built.load(context, R.raw.message_outgoing, PRIORITY),
+            )
+        queue.issued(ids).forEach(::start)
     }
 
-    override fun incoming() = play(incomingSample)
-
-    override fun outgoing() = play(outgoingSample)
-
-    private fun play(sample: Int) {
-        val ready = synchronized(lock) { (sample in loaded).also { if (!it) waiting += sample } }
-        if (ready) start(sample)
-    }
-
-    private fun start(sample: Int) {
-        pool.play(sample, FULL_VOLUME, FULL_VOLUME, PRIORITY, NO_LOOP, NORMAL_RATE)
+    private fun start(ready: ToneQueue.Ready) {
+        // Never null here: a sample becomes ready only after build() recorded its id, which follows `pool = built`.
+        val current = pool ?: return
+        current.play(ready.sample, FULL_VOLUME, FULL_VOLUME, PRIORITY, NO_LOOP, NORMAL_RATE)
+        MessageSoundProbe.listener?.toneStarted(ready.tone)
     }
 
     private companion object {
@@ -152,6 +248,12 @@ internal class SoundPoolOutput(
 
         /** SoundPool's load status for success. */
         const val LOAD_OK = 0
+
+        /** One daemon thread builds the pool and issues its loads, off the caller's (often the main) thread. */
+        val worker: ExecutorService =
+            Executors.newSingleThreadExecutor { runnable ->
+                Thread(runnable, "msgr-sounds").apply { isDaemon = true }
+            }
     }
 }
 
@@ -202,7 +304,19 @@ internal object MessageSounds {
         inAppSounds = settings.inAppSounds.stateIn(scope)
     }
 
-    /** The process-wide player, built over [context]'s application context on first use. */
+    /**
+     * Builds the process-wide player now (MSGR-11.107-ANDROID), so its SoundPool is built and its samples loaded on
+     * the sounds worker before the first send or arrival asks for a tone. Cheap on any thread: the pool itself is
+     * never built on the caller's. Messaging.build calls it beside [follow].
+     */
+    fun warm(context: Context) {
+        get(context)
+    }
+
+    /**
+     * The process-wide player, built over [context]'s application context on first use. Main-safe: building it only
+     * hands the SoundPool's construction to the sounds worker (MSGR-11.107-ANDROID).
+     */
     fun get(context: Context): MessageSoundPlayer {
         player?.let { return it }
         return synchronized(this) { player ?: build(context.applicationContext).also { player = it } }

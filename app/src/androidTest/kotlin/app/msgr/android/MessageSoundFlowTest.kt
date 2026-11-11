@@ -98,6 +98,9 @@ class MessageSoundFlowTest {
             val body = uniqueText("sent")
             compose.onNode(hasTestTag(ConversationTags.COMPOSER_FIELD)).performTextInput(body)
             compose.awaitNode(hasContentDescription(sendLabel) and hasClickAction())
+            // MSGR-11.107-ANDROID: the send waits on the launch's pre-key refresh (PreKeySync.mutex), which took 13 s
+            // on a loaded emulator and outlasted the row's wait; settle it first, so that wait measures the send.
+            mailbox.awaitLaunchPreKeyRefresh()
 
             compose.onNode(hasContentDescription(sendLabel) and hasClickAction()).performClick()
 

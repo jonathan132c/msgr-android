@@ -22,10 +22,9 @@ message had built the process-wide player yet, `get` built it there and then, an
     same behavior as the old `loaded`/`waiting` sets.
   - `MessageTone` names the two tones; `MessageSoundProbe` is a test-only listener (null in production, nothing
     recorded) reporting the pool's build thread and each `SoundPool.play` call.
-  - `MessageSounds.warm(context)` builds the player early; `get` is documented main-safe.
-- `messaging/Messaging.kt`: `build` calls `MessageSounds.warm(app)` beside `MessageSounds.follow`, so the samples are
-  normally loaded before the first send. A send before that still never blocks: it only queues its tone.
-- No change to `MessageSoundPlayer`, `MessageSoundGate`, the In-app sounds switch, the call sites or any existing test.
+  - `get` is documented main-safe. (Review round 1 removed an eager `MessageSounds.warm` from `Messaging.build`; see
+    "Review round 1" below.)
+- No change to `MessageSoundPlayer`, `MessageSoundGate`, the In-app sounds switch or the call sites.
 
 ## Tests
 
@@ -98,7 +97,80 @@ thread (on `msgr-sounds`). The unchanged MessageSoundFlowTest, InAppSoundsSettin
 branch ran, so the outgoing-tone clause was asserted only if the emulator's ringer was on normal (the platform
 default). The audible check on a real device is still the MSGR-20.1 step pending in docs/manual-tests.md.
 
-### 4. The gate
+### 4. Review round 1
+
+The review found AC1's proof unreliable (one `Process crashed` run of
+`MessageSoundFirstSendTest,MessageSoundFlowTest` beside two greens on the same tree), the outgoing-tone clause asserted
+only under `if (ringerMode == RINGER_MODE_NORMAL)`, and (nit) an eager `MessageSounds.warm` in `Messaging.build` that
+background-only runtimes also reach.
+
+Pre-edit rerun of the reviewer's exact command (phase `targeted`, `--resource device`):
+
+```
+./gradlew :app:mediumPhoneApi35DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.MessageSoundFirstSendTest,app.msgr.android.MessageSoundFlowTest --console=plain
+```
+
+Result: 4 tests, 1 failed, `BUILD FAILED` — not the crash this time but
+`MessageSoundFlowTest.aSentTextPlaysTheOutgoingToneOnceAndItsDeliveryReceiptNothing` at MessageSoundFlowTest.kt:105,
+`ComposeTimeoutException: Condition still not satisfied after 10000 ms` (the sent row). Its logcat shows the launch's
+pre-key refresh running from 20:07:18 to `prekey_refresh_unexpected_status` at 20:07:31 — longer than the row's 10 s
+wait after the 20:07:22 tap — and, one second into that test, `System: A resource failed to call release`: the
+SoundPool the previous test's player built, dropped by `MessageSounds.player = null`, being finalized. The original
+crash's logcat was gone, so its cause stays unproven.
+
+Changes:
+- `Messaging.build` no longer calls `MessageSounds.warm`, and `warm` is gone: the pool is built only when a tone is first
+  asked for, as before the ticket (the AC1 fix — building it on the worker — does not need the warm).
+- `MessageSounds.reset()` drops the player and releases its SoundPool on the sounds worker (`SoundPoolOutput.release`,
+  after the build, FIFO); `start` plays nothing after it. `SoundProbeRule` uses it at both ends instead of nulling the
+  player, so no test leaves an orphaned pool to the finalizer.
+- `MessageSoundRinger.normal` (null in production → AudioManager decides) is pinned to `{ true }` by `SoundProbeRule`,
+  and the outgoing-tone clause is now asserted unconditionally.
+- `MessageSoundFirstSendTest` and `MessageSoundFlowTest`'s send case call `mailbox.awaitLaunchPreKeyRefresh()`
+  (InAppBannerFlowTest's helper) before the tap, so the row's bounded wait measures the send.
+
+Post-fix: `./gradlew :app:compileDebugUnitTestKotlin :app:compileDebugAndroidTestKotlin :app:ktlintCheck :app:detekt
+:app:testDebugUnitTest --tests 'app.msgr.android.notify.*' -q` exit 0; the reviewer's command above: 4 tests, 0 failed,
+`BUILD SUCCESSFUL`, `force_stop_relaunch: green`. One green run shows the repaired proof passes, not that the crash
+can never recur; the full gate's instrumented run is the next observation.
+
+### 5. Repair round 2
+
+The round-1 fix's gate (`instrumented` phase, focused selection of 38 classes) went red at 46/191 on a test this
+ticket does not touch: `InAppBannerPrivacyTest.previewsOffShowTheNameAndNewMessageAndTheTextIsNowhereInTheBanner`,
+`ComposeTimeoutException: Condition still not satisfied after 10000 ms`, waiting for the banner after a synchronous
+drain. Its logcat was not kept.
+
+Pre-edit rerun of the four banner classes (phase `targeted`, `--resource device`):
+
+```
+./gradlew :app:mediumPhoneApi35DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.InAppBannerFeedTest,app.msgr.android.InAppBannerFlowTest,app.msgr.android.InAppBannerMuteTest,app.msgr.android.InAppBannerPrivacyTest --console=plain
+```
+
+Result: InAppBannerPrivacyTest green both cases. A different banner test went red instead:
+InAppBannerFlowTest.kt:61, `banner shown 741 ms after the relay served the message (bound 500 ms;
+BannerLatency(servedToShownMs=741, drainStartToServedMs=20, servedToDrainEndMs=256))`. By that test the process's
+player already exists, so its tone takes the same `SoundPool.play` path as before the ticket. Two different timing
+reds in banner tests, each green in the other run, do not point at a cause in this diff. The cause stays unproven.
+
+Change: `SoundPoolOutput.build` now catches a RuntimeException from building the pool or issuing a load on the
+`msgr-sounds` worker. It logs only the event name `message_sounds_unavailable` (`MsgrLogger`, ToneRingbackPlayer's
+rule) and leaves the tones silent. Before the ticket such a throw failed only the caller. Uncaught on the worker it
+would kill the process. That rules out one way the new code path could have caused the round-1 `Process crashed`.
+It does not explain that crash.
+
+Post-edit:
+- `./gradlew :app:compileDebugUnitTestKotlin :app:compileDebugAndroidTestKotlin :app:compileReleaseKotlin
+  :app:ktlintCheck :app:detekt :app:testDebugUnitTest --tests 'app.msgr.android.notify.*' -q`: exit 0. The first
+  attempt failed detekt MaxLineLength on two new comment lines, which were rewrapped.
+- `./gradlew :app:mediumPhoneApi35DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.MessageSoundFirstSendTest,app.msgr.android.MessageSoundFlowTest,app.msgr.android.InAppBannerFlowTest,app.msgr.android.InAppBannerPrivacyTest --console=plain -q`:
+  9 tests, 0 failed. The task still exited 1 because the `:app:forceStopRelaunch` finalizer went red. Its
+  OnboardingForceStopTest `stage` crashed before publishing its pid with
+  `java.lang.ArrayIndexOutOfBoundsException: length=640; index=-41 at androidx.compose.runtime.SlotWriter.moveSlotGapTo`.
+  That crash came while the activity was being destroyed, in onboarding, which plays no tone. In the pre-edit run of
+  this round the same finalizer printed `force_stop_relaunch: green`.
+
+### 6. The gate
 
 `./gradlew build check` and the full instrumented suite are the workflow's Gate phase; this implementation step did
 not run them.

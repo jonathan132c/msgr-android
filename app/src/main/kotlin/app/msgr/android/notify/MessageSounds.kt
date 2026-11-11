@@ -6,6 +6,7 @@ import android.media.AudioManager
 import android.media.SoundPool
 import android.os.SystemClock
 import app.msgr.android.R
+import app.msgr.android.log.MsgrLogger
 import app.msgr.android.messaging.AttachmentSendOutcome
 import app.msgr.core.settings.Settings
 import kotlinx.coroutines.CoroutineScope
@@ -196,8 +197,24 @@ internal class SoundPoolOutput(
         queue.request(tone)?.let(::start)
     }
 
-    /** On [worker]: builds the pool and issues both loads, then starts whatever was asked for and has loaded. */
+    /**
+     * On [worker]: builds the pool and issues both loads, then starts whatever was asked for and has loaded. A failure
+     * never escapes: an uncaught throw on the worker would kill the process, where on the caller's thread it once
+     * failed only the send; the tones stay silent instead, as a failed load leaves them.
+     */
     private fun build(context: Context) {
+        try {
+            buildPool(context)
+        } catch (
+            // detekt TooGenericExceptionCaught: SoundPool and its loads throw bare RuntimeExceptions when the audio
+            // system or the raw resource is unavailable; the app goes on without in-app tones (as ToneRingbackPlayer).
+            @Suppress("TooGenericExceptionCaught") e: RuntimeException,
+        ) {
+            MsgrLogger.error(TAG, "message_sounds_unavailable", e)
+        }
+    }
+
+    private fun buildPool(context: Context) {
         val built =
             SoundPool
                 .Builder()
@@ -223,14 +240,28 @@ internal class SoundPoolOutput(
         queue.issued(ids).forEach(::start)
     }
 
+    /**
+     * Releases the SoundPool on [worker], after its build (MessageSounds.reset — a test dropping the process-wide
+     * player releases it instead of leaving it to the finalizer). A tone asked for afterwards starts nothing.
+     */
+    fun release() {
+        worker.execute {
+            pool?.release()
+            pool = null
+        }
+    }
+
     private fun start(ready: ToneQueue.Ready) {
-        // Never null here: a sample becomes ready only after build() recorded its id, which follows `pool = built`.
+        // Null only after release(): a sample becomes ready only after build() recorded its id, after `pool = built`.
         val current = pool ?: return
         current.play(ready.sample, FULL_VOLUME, FULL_VOLUME, PRIORITY, NO_LOOP, NORMAL_RATE)
         MessageSoundProbe.listener?.toneStarted(ready.tone)
     }
 
     private companion object {
+        /** The log tag of the one event this logs (an event name, never content). */
+        const val TAG = "msgr.sounds"
+
         /** Left and right volume: the stream's own volume decides how loud. */
         const val FULL_VOLUME = 1f
 
@@ -265,6 +296,17 @@ object MessageSoundClock {
     /** The current time in milliseconds, as the incoming window reads it. */
     @Volatile
     var now: () -> Long = SystemClock::uptimeMillis
+}
+
+/**
+ * Whether the ringer is on normal, as the process-wide tones read it (MSGR-11.107-ANDROID): null in production, so
+ * AudioManager's ringer mode decides; an instrumented test pins it, like [MessageSoundClock], so its tone clause is
+ * asserted whatever the emulator's ringer is.
+ */
+internal object MessageSoundRinger {
+    /** The pinned answer; null (production) reads AudioManager. */
+    @Volatile
+    var normal: (() -> Boolean)? = null
 }
 
 /**
@@ -304,29 +346,38 @@ internal object MessageSounds {
         inAppSounds = settings.inAppSounds.stateIn(scope)
     }
 
-    /**
-     * Builds the process-wide player now (MSGR-11.107-ANDROID), so its SoundPool is built and its samples loaded on
-     * the sounds worker before the first send or arrival asks for a tone. Cheap on any thread: the pool itself is
-     * never built on the caller's. Messaging.build calls it beside [follow].
-     */
-    fun warm(context: Context) {
-        get(context)
-    }
+    /** The SoundPool output [get] built, so [reset] can release it; null until then. */
+    private var output: SoundPoolOutput? = null
 
     /**
-     * The process-wide player, built over [context]'s application context on first use. Main-safe: building it only
-     * hands the SoundPool's construction to the sounds worker (MSGR-11.107-ANDROID).
+     * The process-wide player, built over [context]'s application context on first use — the first tone asked for.
+     * Main-safe: building it only hands the SoundPool's construction to the sounds worker (MSGR-11.107-ANDROID).
      */
     fun get(context: Context): MessageSoundPlayer {
         player?.let { return it }
         return synchronized(this) { player ?: build(context.applicationContext).also { player = it } }
     }
 
+    /**
+     * Drops the process-wide player and releases the SoundPool [get] built for it (MSGR-11.107-ANDROID), so the next
+     * use builds a fresh one. For instrumented tests: production keeps one player for the process.
+     */
+    fun reset() {
+        synchronized(this) {
+            player = null
+            output?.release()
+            output = null
+        }
+    }
+
     private fun build(context: Context): MessageSoundPlayer {
         val audio = context.getSystemService(AudioManager::class.java)
+        val sounds = SoundPoolOutput(context).also { output = it }
         return MessageSoundPlayer(
-            output = SoundPoolOutput(context),
-            ringerNormal = { audio?.ringerMode == AudioManager.RINGER_MODE_NORMAL },
+            output = sounds,
+            ringerNormal = {
+                MessageSoundRinger.normal?.invoke() ?: (audio?.ringerMode == AudioManager.RINGER_MODE_NORMAL)
+            },
             now = { MessageSoundClock.now() },
             soundsEnabled = ::inAppSoundsOn,
         )

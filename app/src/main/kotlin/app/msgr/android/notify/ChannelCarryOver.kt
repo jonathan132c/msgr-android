@@ -63,7 +63,8 @@ data class ChannelCarryOver(
 /**
  * The legacy channel's lock-screen visibility, kept after the channel is deleted (MSGR-11.127-ANDROID) in the
  * app-private "msgr.notify" preferences: a notification setting only, never message content, excluded from backups
- * like every app file. Written once, by the upgrade that deletes the legacy channel.
+ * like every app file. Written by the upgrade, before messages_v2 is created (MSGR-11.142-ANDROID), so a crash cannot
+ * lose it; re-recorded idempotently if that start crashed before the channel existed.
  */
 object CarriedLockScreen {
     private const val FILE = "msgr.notify"

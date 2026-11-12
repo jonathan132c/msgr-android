@@ -5,6 +5,9 @@ import android.app.Application
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
 import android.service.notification.NotificationListenerService
 import app.msgr.android.R
 import org.junit.Assert.assertEquals
@@ -89,6 +92,48 @@ class MessageNotifierChannelUpgradeTest {
         assertNoChannelVisibility(current)
         assertNull("carried visibility", CarriedLockScreen.carried(context))
         assertSoundAndNoLegacy(current)
+    }
+
+    /**
+     * MSGR-11.142-ANDROID: a start that dies at the record step (simulated by a context whose "msgr.notify"
+     * preferences throw) must not lose the legacy SECRET choice. The next start (the real context) still sees the
+     * legacy channel and no messages_v2, so it records the visibility and completes the upgrade.
+     */
+    @Test
+    fun `a crash between creating the new channel and recording the legacy visibility does not lose it`() {
+        legacy(NotificationManager.IMPORTANCE_LOW, Notification.VISIBILITY_SECRET)
+
+        val crashed = runCatching { MessageNotifier.createChannel(CrashingAtRecord(context)) }
+        assertEquals(
+            "the first start crashed at the record step: $crashed",
+            CrashingAtRecord.MESSAGE,
+            crashed.exceptionOrNull()?.message,
+        )
+
+        MessageNotifier.createChannel(context)
+
+        val carried = CarriedLockScreen.carried(context)
+        assertEquals("carried visibility (was $carried)", Notification.VISIBILITY_SECRET, carried)
+        val current = current()
+        assertEquals("$CURRENT importance", NotificationManager.IMPORTANCE_LOW, current.importance)
+        assertSoundAndNoLegacy(current)
+    }
+
+    /** Delegates everything, except that opening the "msgr.notify" preferences throws: the crash at the record. */
+    private class CrashingAtRecord(
+        base: Context,
+    ) : ContextWrapper(base) {
+        override fun getSharedPreferences(
+            name: String?,
+            mode: Int,
+        ): SharedPreferences {
+            check(name != "msgr.notify") { MESSAGE }
+            return super.getSharedPreferences(name, mode)
+        }
+
+        companion object {
+            const val MESSAGE = "simulated crash at CarriedLockScreen.record"
+        }
     }
 
     @Test

@@ -56,9 +56,11 @@ object MessageNotifier {
      * Upgrade (MSGR-11.127-ANDROID): when messages_v2 does not exist yet and the legacy channel does, the new channel
      * is created with the legacy channel's importance (incl. a user's "off", IMPORTANCE_NONE) BEFORE the legacy one is
      * deleted, so the user's choice survives the id change; the platform honours importance on a channel's first
-     * creation. The legacy lock-screen visibility is recorded ([CarriedLockScreen]) before the deletion and applied to
-     * every posted notification ([ChannelCarryOver.notificationVisibility]), because AOSP overwrites an app-supplied
-     * channel lockscreenVisibility with "no override" on creation (seen on mediumPhoneApi35).
+     * creation. The legacy lock-screen visibility is recorded ([CarriedLockScreen]) and applied to every posted
+     * notification ([ChannelCarryOver.notificationVisibility]), because AOSP overwrites an app-supplied channel
+     * lockscreenVisibility with "no override" on creation (seen on mediumPhoneApi35). It is recorded BEFORE messages_v2
+     * is created (MSGR-11.142-ANDROID): a crash between creation and the record would lose a SECRET choice for good,
+     * since the next start sees messages_v2 and copies nothing; a crash before creation just re-records it next start.
      * Once messages_v2 exists nothing is copied: the system owns it, and createNotificationChannel can only update it.
      */
     fun createChannel(context: Context) = migrateChannel(context, CHANNEL_ID, LEGACY_CHANNEL_ID)
@@ -88,8 +90,9 @@ object MessageNotifier {
                 context.getString(R.string.notification_channel_messages),
                 carry.importance,
             ).apply { setSound(soundUri(context), soundAttributes()) }
-        context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
+        // Recorded BEFORE messages_v2 exists (MSGR-11.142-ANDROID): a crash after creating it would lose the choice.
         carry.lockscreenVisibility?.let { CarriedLockScreen.record(context, it) }
+        context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
         manager.deleteNotificationChannel(legacyChannelId)
     }
 

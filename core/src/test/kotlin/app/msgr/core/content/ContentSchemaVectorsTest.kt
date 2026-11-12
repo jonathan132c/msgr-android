@@ -48,6 +48,9 @@ class ContentSchemaVectorsTest {
             "receipt-read" to Content.Receipt(ReceiptType.Read, listOf(T0)),
             "typing-started" to Content.Typing(TypingAction.Started, T0),
             "typing-stopped" to Content.Typing(TypingAction.Stopped, T0 + 2_000),
+            // MSGR-22.1-ANDROID: the optional groupId, after timestamp; the two 1:1 vectors above stay byte-identical.
+            "typing-started-group" to Content.Typing(TypingAction.Started, T0, GROUP),
+            "typing-stopped-group" to Content.Typing(TypingAction.Stopped, T0 + 2_000, GROUP),
             "timer-update" to Content.TimerUpdate(T0, 604_800),
             "sent-sync" to Content.SentSync(B, T0, """{"v":1,"kind":"text","timestamp":$T0,"body":"there"}"""),
             "text-exactly-160" to Content.Text(T0, "x".repeat(103)),

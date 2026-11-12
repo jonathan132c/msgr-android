@@ -41,7 +41,8 @@ import java.util.UUID
  * - receipt → this device's named messages move forward, never backwards ([MessageStatus.advance]); it never
  *   creates a conversation — one from an account with no conversation names nothing and changes nothing
  *   (MSGR-11.18-ANDROID), rather than adding an empty chat to the list;
- * - typing → the peer's flag in [typing] (auto-clearing after [TYPING_WINDOW_MS] on [clock]);
+ * - typing → the sender's entry in [typing] (auto-clearing after [TYPING_CLEAR_MS] on [clock]): its 1:1
+ *   conversation's, or — with a groupId (MSGR-22.1-ANDROID) — that group's via [GroupInbound.onGroupTyping];
  * - timerUpdate → the conversation's timer, plus a timer row; like a receipt it never creates a conversation — from
  *   an account with no conversation there is no timer to set, so it is [ReceiveResult.Ignored] (MSGR-11.18-ANDROID),
  *   and so is a timer over [ExpiryRules.MAX_TIMER_SECONDS] (MSGR-5.2-ANDROID);
@@ -141,10 +142,7 @@ class MessageReceiver(
         return when (content) {
             is Content.Text -> onText(source, content, now, guid)
             is Content.Receipt -> onReceipt(source, content)
-            is Content.Typing -> {
-                typing.onReceived(source, content.action, now)
-                ReceiveResult.TypingUpdated
-            }
+            is Content.Typing -> onTyping(source, content, now)
             is Content.TimerUpdate -> onTimer(source, content, now, guid)
             is Content.SentSync -> onSentSync(source, content, now, guid)
             is Content.Attachment -> onAttachment(source, content, now, guid)
@@ -329,6 +327,20 @@ class MessageReceiver(
         messages.insertMessage(notice, incoming = false)
     }
 
+    /**
+     * MSGR-22.1-ANDROID: a typing document without a groupId is a 1:1 signal for [source]'s direct conversation; one
+     * with a groupId goes to the group half, which ignores a group it does not hold (no groups wired: ignored too).
+     */
+    private fun onTyping(
+        source: String,
+        document: Content.Typing,
+        now: Long,
+    ): ReceiveResult {
+        if (document.groupId != null) return groups?.onGroupTyping(source, document, now) ?: ReceiveResult.Ignored
+        typing.onReceived(TypingScope.Direct(source), source, document.action, now)
+        return ReceiveResult.TypingUpdated
+    }
+
     /** A sender-key message: the group half decrypts it; without one (no groups wired) it is ignored. */
     private fun onGroupEnvelope(envelope: IncomingEnvelope): ReceiveResult {
         val inbound = groups ?: return ReceiveResult.Ignored
@@ -427,7 +439,7 @@ class MessageReceiver(
         row: MessageRow,
         now: Long,
     ): Boolean {
-        typing.clear(source)
+        typing.clear(TypingScope.Direct(source), source)
         if (conversation.request) return false
         sendReceipt(source, ReceiptType.Delivery, listOf(row.sentAt), now)
         return readOnArrival(conversation, row, now)

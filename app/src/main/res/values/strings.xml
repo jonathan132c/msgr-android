@@ -753,4 +753,19 @@
         <item quantity="one">%1$d new message · %2$s</item>
         <item quantity="other">%1$d new messages · %2$s</item>
     </plurals>
+
+    <!-- MSGR-22.1-ANDROID: typing in the chat list, per the ChatListTyping artboard. The forms come from :core's
+         ChatListTyping (a group names members by first name; three or more is a count). -->
+    <string name="chat_list_typing">typing</string>
+    <string name="chat_list_typing_one">%1$s is typing</string>
+    <string name="chat_list_typing_two">%1$s and %2$s are typing</string>
+    <plurals name="chat_list_typing_many">
+        <item quantity="one">%1$d person is typing</item>
+        <item quantity="other">%1$d people are typing</item>
+    </plurals>
+    <!-- The typing row's description: "Mara Okafor, 14:06, 2 unread, typing". -->
+    <plurals name="chat_list_typing_unread">
+        <item quantity="one">%1$d unread</item>
+        <item quantity="other">%1$d unread</item>
+    </plurals>
 </resources>

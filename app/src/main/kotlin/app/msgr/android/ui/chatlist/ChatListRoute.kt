@@ -18,7 +18,6 @@ import app.msgr.android.db.ConversationDao
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.device.MsgrSettingsStore
 import app.msgr.android.log.MsgrLogger
-import app.msgr.android.messaging.Messaging
 import app.msgr.core.chatlist.ChatFilter
 import app.msgr.core.chatlist.ChatTimeFormatter
 import app.msgr.core.chatlist.ConversationRow
@@ -60,8 +59,8 @@ fun ChatListRoute(
     val scope = rememberCoroutineScope()
     // MSGR-3.20-ANDROID: building the messaging runtime seeds the pinned Note to Self row, so the Chats tab asks for it
     // rather than wait for a foreground trigger; no credential or a failure (logged) seeds nothing, and neither does
-    // a Note to Self the user deleted (MSGR-11.88-ANDROID).
-    LaunchedEffect(context) { Messaging.guarded("note_to_self_seed_failed") { Messaging.get(context) } }
+    // a Note to Self the user deleted (MSGR-11.88-ANDROID). MSGR-22.1-ANDROID: it also holds the shared typing map.
+    val typing = rememberChatListTyping(rememberMessagingRuntime(context), rows)
 
     val folderNames = folders.orEmpty()
     // A remembered folder that has since gone shows All, but only once the folders have actually loaded.
@@ -122,6 +121,7 @@ fun ChatListRoute(
             folderMenu = menu.menuFor,
             confirmDelete = menu.confirming,
             undoName = menu.pending?.deleted?.name,
+            typing = typing,
         )
     ReportFolderMenu(drawn = openMenuFolder(ui) != null, menu = menu, onChange = onFolderMenuChange)
     ChatListScreen(

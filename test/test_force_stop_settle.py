@@ -295,6 +295,17 @@ class ArgvDevice(FakeDevice):
         '11-09 10:00:01.200  2926  2926 I TestRunner: started: stage(app.msgr.android.InAppSoundsForceStopTest)\n'
         '11-09 10:00:01.300  3200  3200 E AndroidRuntime: FATAL EXCEPTION: main (com.google.android.gms)\n'
     )
+    # MSGR-11.137-ANDROID: a crash buffer holding this app's uncaught exception between another app's.
+    CRASH_LOG = (
+        '--------- beginning of crash\n'
+        '11-09 10:00:00.500  3200  3200 E AndroidRuntime: FATAL EXCEPTION: main\n'
+        '11-09 10:00:00.501  3200  3200 E AndroidRuntime: Process: com.google.android.gms, PID: 3200\n'
+        '11-09 10:00:00.502  3200  3200 E AndroidRuntime: java.lang.IllegalStateException: gms secret state\n'
+        '11-09 10:00:01.000  2926  2926 E AndroidRuntime: FATAL EXCEPTION: main\n'
+        '11-09 10:00:01.001  2926  2926 E AndroidRuntime: Process: app.msgr.android, PID: 2926\n'
+        '11-09 10:00:01.002  2926  2926 E AndroidRuntime: java.lang.IllegalStateException: msgr stage boom\n'
+        '11-09 10:00:01.003  2926  2926 E AndroidRuntime: \tat app.msgr.android.MainActivity.onCreate\n'
+    )
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -308,6 +319,9 @@ class ArgvDevice(FakeDevice):
         if args[:2] == ('logcat', '-d') and '-s' in args and 'events' not in args:
             self.calls.append(step)
             return self.KILL_LOG
+        if args[:2] == ('logcat', '-d') and args[-1] == 'crash':
+            self.calls.append(step)
+            return self.CRASH_LOG
         return super().run(step, *args, timeout=timeout, check=check)
 
 
@@ -366,6 +380,19 @@ class LogcatCursorTest(unittest.TestCase):
         self.assertIn('TestRunner: started: stage', kill_log, kill_log)
         self.assertNotIn('com.android.vending', kill_log, kill_log)
         self.assertNotIn('com.google.android.gms', kill_log, kill_log)
+
+    def test_crash_log_keeps_only_this_apps_lines(self):
+        # MSGR-11.137-ANDROID (MSGR-20.4 review nit): the crash buffer is filtered like killLog, so another app's
+        # uncaught exception never lands in this app's receipt; the staged pid's stack lines stay.
+        device = ArgvDevice(pressures=[5.0])
+        with self.assertRaises(RuntimeError):
+            self.drive(device, RuntimeError('stage failed'))
+        crash_log = self.record['crashLog']
+        self.assertIn('Process: app.msgr.android, PID: 2926', crash_log, crash_log)
+        self.assertIn('msgr stage boom', crash_log, crash_log)
+        self.assertIn('at app.msgr.android.MainActivity.onCreate', crash_log, crash_log)
+        self.assertNotIn('com.google.android.gms', crash_log, crash_log)
+        self.assertNotIn('gms secret state', crash_log, crash_log)
 
     def test_an_unreadable_device_clock_reads_without_a_cursor_and_still_never_clears(self):
         device = ArgvDevice(pressures=[5.0])

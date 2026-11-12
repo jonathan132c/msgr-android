@@ -1,5 +1,6 @@
 package app.msgr.android.notify
 
+import app.msgr.android.messaging.followMessagingSettings
 import app.msgr.core.settings.SettingKeys
 import app.msgr.core.settings.Settings
 import app.msgr.core.settings.SettingsStorage
@@ -10,13 +11,16 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * MSGR-20.4-ANDROID's production binding on the JVM: [MessageSounds.follow] over a [Settings] whose storage re-emits
@@ -26,12 +30,20 @@ import org.junit.jupiter.api.Test
  * off step.
  */
 class InAppSoundsFollowTest {
-    /** The settings table as an in-memory map, re-emitted on every write. */
+    /**
+     * The settings table as an in-memory map, re-emitted on every write. [collections] counts how often [values] is
+     * collected — each collection of SettingsDao's flow is its own query chain over msgr.db (MSGR-11.137-ANDROID).
+     */
     private class MapStorage(
         initial: Map<String, String?> = emptyMap(),
     ) : SettingsStorage {
         val rows = MutableStateFlow(initial)
-        override val values: Flow<Map<String, String?>> = rows
+        val collections = AtomicInteger()
+        override val values: Flow<Map<String, String?>> =
+            flow {
+                collections.incrementAndGet()
+                emitAll(rows)
+            }
 
         override suspend fun put(
             key: String,
@@ -109,6 +121,28 @@ class InAppSoundsFollowTest {
         )
         assertEquals(2, output.incoming, "incoming plays")
         assertEquals(2, output.outgoing, "outgoing plays")
+    }
+
+    @Test
+    fun `the runtime settings followers share one subscription to the settings table`() {
+        // MSGR-11.137-ANDROID (MSGR-20.4 review nit): Messaging.build's wiring opened storage.values twice — once for
+        // SettingsMessagingPrefs, once for MessageSounds — and awaited a second first read. Red against that wiring.
+        val storage = MapStorage(mapOf(SettingKeys.IN_APP_SOUNDS to "false", SettingKeys.READ_RECEIPTS to "false"))
+        val settings = Settings(storage)
+
+        val prefs = runBlocking { followMessagingSettings(settings, scope) }
+
+        assertEquals(1, storage.collections.get(), "collections of the settings table")
+        assertEquals(false, prefs.readReceipts(), "read_receipts right after the followers returned")
+        assertEquals(false, MessageSounds.inAppSoundsOn(), "the switch right after the followers returned")
+        assertEquals(false, arrival(), "the first arrival")
+
+        val followed = checkNotNull(MessageSounds.followedInAppSounds) { "nothing followed" }
+        runBlocking { settings.setInAppSounds(true) }
+        followed.await(true)
+        now += WINDOW_PASSED_MS
+        assertEquals(true, arrival(), "an arrival after the switch was turned back on")
+        assertEquals(1, storage.collections.get(), "collections after a write")
     }
 
     @Test

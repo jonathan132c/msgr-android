@@ -8,9 +8,11 @@ import android.os.SystemClock
 import app.msgr.android.R
 import app.msgr.android.log.MsgrLogger
 import app.msgr.android.messaging.AttachmentSendOutcome
+import app.msgr.core.settings.PrivacySettings
 import app.msgr.core.settings.Settings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -342,8 +344,18 @@ internal object MessageSounds {
     suspend fun follow(
         settings: Settings,
         scope: CoroutineScope,
+    ) = follow(settings.privacy.stateIn(scope), scope)
+
+    /**
+     * Follows in_app_sounds out of [privacy], the runtime's one already-followed settings flow (MSGR-11.137-ANDROID):
+     * no second subscription to the settings table, and no second first read — [privacy] already holds the stored
+     * value, so this returns at once with the switch as stored. Each later [privacy] emission reaches the next tone.
+     */
+    suspend fun follow(
+        privacy: StateFlow<PrivacySettings>,
+        scope: CoroutineScope,
     ) {
-        inAppSounds = settings.inAppSounds.stateIn(scope)
+        inAppSounds = privacy.map { it.inAppSounds }.stateIn(scope)
     }
 
     /** The SoundPool output [get] built, so [reset] can release it; null until then. */

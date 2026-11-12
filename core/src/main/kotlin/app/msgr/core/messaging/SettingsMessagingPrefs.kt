@@ -24,6 +24,12 @@ class SettingsMessagingPrefs private constructor(
         suspend fun follow(
             settings: Settings,
             scope: CoroutineScope,
-        ): SettingsMessagingPrefs = SettingsMessagingPrefs(settings.privacy.stateIn(scope))
+        ): SettingsMessagingPrefs = of(settings.privacy.stateIn(scope))
+
+        /**
+         * Over [privacy], an already-followed settings flow (MSGR-11.137-ANDROID): lets the caller share ONE
+         * subscription to the settings table with its other followers instead of opening another query chain.
+         */
+        fun of(privacy: StateFlow<PrivacySettings>): SettingsMessagingPrefs = SettingsMessagingPrefs(privacy)
     }
 }

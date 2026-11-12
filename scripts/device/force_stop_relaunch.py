@@ -18,7 +18,7 @@ AOT-compiles both APKs after install. Before each proof it waits (bounded) for c
 available memory and no dex2oat — and warns by name when the device never settles. A stage killed by a startup ANR
 fails the proof regardless of load: aggregate load cannot distinguish device contention from application startup work. A JSON receipt records every step and, per proof, the staged pid, the settle readings,
 any startup ANR and, when red, the crash and kill log lines. Logs are never cleared: each proof reads them from a
-start cursor (`logcatSince`, the device clock), and the kill log keeps only this app's lines.
+start cursor (`logcatSince`, the device clock), and the crash and kill logs keep only this app's lines.
 Build first: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
 Usage: force_stop_relaunch.py [--serial S | --avd NAME] [--receipt PATH] [--only TICKET]
 """
@@ -341,7 +341,7 @@ def since(record):
 
 
 def own_lines(log, pid):
-    """The kill-log lines about this app: naming PACKAGE, or logged by the staged process itself."""
+    """The crash- and kill-log lines about this app: naming PACKAGE, or logged by the staged process itself."""
     def ours(line):
         logged = LOG_PID.match(line)
         return PACKAGE in line or (pid is not None and logged is not None and logged.group(1) == pid)
@@ -394,8 +394,10 @@ def drive(device, receipt, proofs, disposable=False):
         except (RuntimeError, subprocess.SubprocessError):
             # A half that ends "Process crashed." before any status line names no cause in `am instrument`'s output:
             # the crash buffer (an uncaught exception, a native abort) or the system's own kill/ANR lines say why.
-            record['crashLog'] = device.run(f"logcat crash ({proof['ticket']})", 'logcat', '-d', *since(record),
-                                            '-b', 'crash', check=False)[-6000:]
+            # Both keep only this app's lines (MSGR-11.137-ANDROID): another app's crash never lands in the receipt.
+            crashes = device.run(f"logcat crash ({proof['ticket']})", 'logcat', '-d', *since(record), '-b', 'crash',
+                                 check=False)
+            record['crashLog'] = own_lines(crashes, record.get('stagedPid'))[-6000:]
             kills = device.run(f"logcat kills ({proof['ticket']})", 'logcat', '-d', *since(record), '-b', 'all',
                                '-s', *KILL_TAGS, check=False)
             record['killLog'] = own_lines(kills, record.get('stagedPid'))[-8000:]

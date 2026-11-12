@@ -7,7 +7,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -25,6 +24,7 @@ import app.msgr.android.messaging.Messaging
 import app.msgr.android.messaging.MessagingRuntime
 import app.msgr.android.notify.MessageSounds
 import app.msgr.android.ui.chatlist.rememberConversationDao
+import app.msgr.android.ui.chatlist.rememberTypingSnapshot
 import app.msgr.android.ui.registration.SecureWindow
 import app.msgr.core.calls.CallPolicy
 import app.msgr.core.chatlist.ChatListFormat
@@ -35,12 +35,11 @@ import app.msgr.core.conversation.ConversationFormat
 import app.msgr.core.groups.MemberRowState
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.PinnedBannerModel
-import app.msgr.core.messaging.TYPING_WINDOW_MS
+import app.msgr.core.messaging.TypingScope
 import app.msgr.core.previews.PreviewDraft
 import app.msgr.core.previews.PreviewFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
@@ -107,7 +106,7 @@ fun ConversationRoute(
         messageDao?.let { dao -> window.flatMapLatest { dao.observeExtras(conversationId, it) } } ?: emptyFlow()
     }.collectAsState(initial = ConversationExtras())
     val resumed = rememberResumed(lifecycle, conversationId)
-    val peerTyping = rememberPeerTyping(runtime, conversation?.peerAci, clock)
+    val peerTyping = rememberPeerTyping(runtime, conversation?.peerAci)
     var composer by remember(conversationId) { mutableStateOf(ComposerState()) }
     val scope = rememberCoroutineScope()
     val back = onBack
@@ -199,6 +198,7 @@ fun ConversationRoute(
                 composer = ComposerState()
                 // MSGR-6.2-ANDROID: a group message is a sender-key send carrying the mentions still in the text.
                 if (row.kind == ConversationKind.Group) {
+                    ready.onGroupComposerSent(row)
                     scope.sendToGroup(ready, row.id, body, group.mentions(draft, body))
                 } else {
                     val quote = draft.replyTo?.let { Quote(it.sentAt, it.senderAci, it.body.orEmpty()) }
@@ -454,26 +454,16 @@ private fun rememberResumed(
 }
 
 /**
- * "<Name> is typing": re-read on every typing change, and once more when the 10 s window of the last "started"
- * runs out, so the row disappears on time without anyone polling.
+ * "<Name> is typing": the peer's entry in the ONE typing map the chat list also reads (MSGR-22.1-ANDROID), re-read
+ * on every change and once more when its 15 s run out ([rememberTypingSnapshot]), so the row goes on time unpolled.
  */
 @Composable
 private fun rememberPeerTyping(
     runtime: MessagingRuntime?,
     peerAci: String?,
-    clock: () -> Long,
 ): Boolean {
-    val version by Messaging.typingVersion.collectAsState()
-    var expiredAt by remember { mutableLongStateOf(0L) }
-    val typing = runtime != null && peerAci != null && runtime.isTyping(peerAci)
-    LaunchedEffect(version, typing, peerAci) {
-        val since = peerAci?.let { runtime?.typingSince(it) } ?: return@LaunchedEffect
-        if (!typing) return@LaunchedEffect
-        delay((since + TYPING_WINDOW_MS - clock()).coerceAtLeast(0L))
-        expiredAt = clock()
-    }
-    // Reading expiredAt makes the expiry above recompose this.
-    return typing && expiredAt >= 0L
+    val snapshot = rememberTypingSnapshot(runtime)
+    return peerAci != null && peerAci in snapshot[TypingScope.Direct(peerAci)].orEmpty()
 }
 
 /**

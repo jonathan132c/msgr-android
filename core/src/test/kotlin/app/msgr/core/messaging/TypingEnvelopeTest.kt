@@ -173,6 +173,26 @@ class TypingEnvelopeTest {
         assertEquals(listOf(EnvelopeType.CIPHERTEXT), second.map { it.type }, "the answered text's envelope types")
     }
 
+    /**
+     * MSGR-22.1-ANDROID AC2 (c): the receive path, end to end — Mara's stored text clears HER entry in HER 1:1
+     * conversation (MessageReceiver's clear(conversation, aci)), with the clock unmoved and no stopped sent.
+     */
+    @Test
+    fun `an incoming text from the typer clears her 1-1 entry through the receive path`() {
+        val conversation = alice.messages.directConversation(BOB, now)
+        bob.messages.directConversation(ALICE, now)
+        alice.sender.send(BOB, Content.Typing(TypingAction.Started, now), now)
+        assertEquals(listOf(ReceiveResult.TypingUpdated), bob.pump(), "bob processed the typing")
+        assertEquals(listOf(ALICE), bob.typing.typers(TypingScope.Direct(ALICE)), "bob's entry for alice")
+
+        alice.outbox.enqueue(conversation.id, "Call me when you're free")
+        alice.outbox.runDue(now + Outbox.ATTEMPT_AT_MS.first())
+
+        assertTrue(bob.pump().single() is ReceiveResult.Stored, "bob did not store the text")
+        assertEquals(emptyList<String>(), bob.typing.typers(TypingScope.Direct(ALICE)), "bob's entry after the text")
+        assertEquals(T0, now, "the clock moved")
+    }
+
     private companion object {
         const val T0 = 1_700_000_000_000L
         const val ALICE = "00000000-0000-4000-8000-0000000000a1"

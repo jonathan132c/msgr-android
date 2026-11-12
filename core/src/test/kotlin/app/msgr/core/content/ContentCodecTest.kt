@@ -48,6 +48,35 @@ class ContentCodecTest {
         )
     }
 
+    /** MSGR-22.1-ANDROID: typing's optional groupId — written last, absent for 1:1, and validated like groupKey's. */
+    @Test
+    fun `a group typing document carries groupId after timestamp and a 1-1 one does not`() {
+        val group = Content.Typing(TypingAction.Started, T0, GROUP)
+
+        assertEquals(
+            """{"v":1,"kind":"typing","action":"started","timestamp":$T0,"groupId":"$GROUP"}""",
+            json(group),
+            "group typing document",
+        )
+        assertEquals(
+            """{"v":1,"kind":"typing","action":"stopped","timestamp":$T0}""",
+            json(Content.Typing(TypingAction.Stopped, T0)),
+            "1:1 typing document",
+        )
+        assertEquals(group, ContentCodec.decode(ContentCodec.encode(group)), "group typing round trip")
+        val absent = ContentCodec.decodeJson("""{"v":1,"kind":"typing","action":"started","timestamp":$T0}""")
+        assertEquals(Content.Typing(TypingAction.Started, T0, null), absent, "absent groupId reads as 1:1")
+    }
+
+    @Test
+    fun `a typing groupId that is not one safe id makes the document unreadable, never a 1-1 signal`() {
+        listOf("\"../groups\"", "\"\"", "42", "null", "\"a/b\"").forEach { value ->
+            val json = """{"v":1,"kind":"typing","action":"started","timestamp":$T0,"groupId":$value}"""
+            val decoded = ContentCodec.decodeJson(json)
+            assertEquals(Content.Unsupported("typing"), decoded, "groupId $value decoded as $decoded")
+        }
+    }
+
     @Test
     fun `slash is unescaped, non-ASCII is raw UTF-8, control characters use lowercase escapes`() {
         val encoded = json(Content.Text(T0, "a/b é \u0001\u001f\n\"\\"))

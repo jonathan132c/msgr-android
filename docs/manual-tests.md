@@ -1193,3 +1193,25 @@ A (this build, ringer normal, notification volume up) and B, in one
    nothing, relaunch: Privacy shows the switch off, and an arrival on the chat list plays nothing.
 5. With the switch still off, background A and have B send: the system notification posts and plays the bundled
    notification tone, as before (also on the lock screen).
+
+## MSGR-22.1-ANDROID — Typing in the chat list on real phones (pending)
+
+Local tests inject typing into the production runtime's typing map, measure the dots on a held clock and read the
+row's semantics; they cannot judge the motion's feel, listen to TalkBack, or prove the group bytes match the iOS and
+desktop builds. Three phones: A (this build, on the chat list), B and C (members of one group with A; B also has a
+1:1 chat with A). Not yet run; nothing here is claimed by local checks.
+1. On B start typing to A: A's B row reads "typing" in the accent colour with three bouncing dots; the time, unread
+   badge, "@" and "Pinned" stay as they were. Stop typing on B (clear the field): the last preview returns. Type again
+   and send: the new message's preview replaces "typing". Type, then leave B idle: the row returns after about 15 s.
+2. Leave a draft in B's chat on A, go back to the list, then have B type: the row reads "typing"; when B stops, "Draft:
+   …" returns.
+3. In the group, have B type: "<B's first name> is typing"; then C too: "<B> and <C> are typing" (in that order). With a
+   fourth member (or a linked device), three typers read "3 people are typing".
+4. On A turn Privacy > typing indicators off: no row shows typing. Mute B's chat: B's row never shows typing.
+5. Settings > Accessibility > Remove animations on A: the dots sit still, slightly dimmed, and the swap does not fade.
+6. TalkBack on A while B types: focusing B's row reads "<name>, <time>, <n> unread, typing"; the list is not announced
+   on each change; the dots are not read.
+7. Put the ChatListTyping artboard (design/msgr/ChatListTyping.dc.html) beside A's list: text weight and colour, dot
+   size, spacing and bounce match.
+8. Cross-repo: an iOS (MSGR-22.2) or desktop (MSGR-22.3) member typing in the group shows on A, and A's typing shows on
+   them — the `typing-started-group` vector bytes are the shared contract.

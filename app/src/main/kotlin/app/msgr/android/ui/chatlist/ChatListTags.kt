@@ -59,4 +59,16 @@ object ChatListTags {
 
     /** A chip in the chip row, by its filter's key (a folder may be named "All"). */
     fun chip(key: String): String = "chatlist.chip.$key"
+
+    // Typing in the chat list (MSGR-22.1-ANDROID).
+
+    /** A row's typing preview (text + dots), present only while it shows typing; and its text. */
+    const val TYPING = "chatlist.typing"
+    const val TYPING_TEXT = "chatlist.typing.text"
+
+    /** One of the typing preview's three dots, 0 first; hidden from accessibility, so tagged for measuring. */
+    fun typingDot(index: Int): String = "chatlist.typingDot.$index"
+
+    /** A row's normal preview text (or its "Draft: …"), present while it is not showing typing. */
+    const val PREVIEW_TEXT = "chatlist.preview.text"
 }

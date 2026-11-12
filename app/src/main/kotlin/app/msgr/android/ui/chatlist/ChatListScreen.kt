@@ -57,6 +57,7 @@ import app.msgr.core.chatlist.ChatFilter
 import app.msgr.core.chatlist.ChatListFilter
 import app.msgr.core.chatlist.ChatTimeFormatter
 import app.msgr.core.chatlist.ConversationRow
+import app.msgr.core.chatlist.TypingLabel
 
 /**
  * Everything the chat list renders; [rows] is null until msgr.db has answered the first query. [avatars] holds
@@ -78,6 +79,8 @@ data class ChatListUi(
     val folderMenu: String? = null,
     val confirmDelete: String? = null,
     val undoName: String? = null,
+    /** MSGR-22.1-ANDROID: the rows showing typing now, by row id, already gated (:core ChatListTyping.labels). */
+    val typing: Map<String, TypingLabel> = emptyMap(),
 )
 
 /**
@@ -237,6 +240,7 @@ fun ChatListScreen(
                                 formatter = formatter,
                                 actions = actions.row,
                                 photo = row.peerAci?.let { photo(it) },
+                                typing = ui.typing[row.id],
                             )
                         }
                     }

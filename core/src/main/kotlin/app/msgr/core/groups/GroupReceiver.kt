@@ -12,6 +12,8 @@ import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.MessageStatus
 import app.msgr.core.messaging.MessageStore
 import app.msgr.core.messaging.ReceiveResult
+import app.msgr.core.messaging.TypingScope
+import app.msgr.core.messaging.TypingState
 import org.signal.libsignal.protocol.DuplicateMessageException
 import org.signal.libsignal.protocol.InvalidKeyException
 import org.signal.libsignal.protocol.InvalidMessageException
@@ -37,7 +39,9 @@ import java.util.UUID
  * - a group-tagged envelope is decrypted with GroupCipher under the sender's sender key and stored in the group's
  *   conversation (whose id is the group id). A sender not on the roster on record triggers one re-read of the roster;
  *   still not a member, the envelope is ignored. A text that lists this account in `mentions` is stored with
- *   [MessageRow.mentionsSelf], which puts the "@" badge and "@you" on the chat-list row.
+ *   [MessageRow.mentionsSelf], which puts the "@" badge and "@you" on the chat-list row;
+ * - a typing document naming the group (MSGR-22.1-ANDROID) updates that group's entry in the shared [TypingState] —
+ *   never a row — and a stored message from a member clears that member's entry.
  *
  * Group messages send no delivery receipts (each would be one 1:1 send per member). Blocking and NOT thread-safe.
  */
@@ -53,7 +57,31 @@ class GroupReceiver(
     private val selfAci: String,
     private val clock: () -> Long,
     private val logger: Logger? = null,
+    /** MSGR-22.1-ANDROID: the shared typing map group typing documents land in; null: they are ignored. */
+    private val typing: TypingState? = null,
 ) : GroupInbound {
+    /**
+     * MSGR-22.1-ANDROID: a typing document naming a group, 1:1 or inside that group's own envelope. It changes the
+     * group's entry only when the group is on record (never fetched for it: an unknown groupId changes nothing), not
+     * left, and [sourceAci] is an active member of it.
+     */
+    override fun onGroupTyping(
+        sourceAci: String,
+        document: Content.Typing,
+        at: Long,
+    ): ReceiveResult {
+        val groupId = document.groupId?.lowercase() ?: return ReceiveResult.Ignored
+        val record = store.group(groupId)
+        val member = record != null && record.status != GroupStatus.Left && record.roleOf(sourceAci)?.isActive == true
+        val state = typing
+        if (!member || state == null) {
+            logger?.info(TAG, "group_typing_ignored")
+            return ReceiveResult.Ignored
+        }
+        state.onReceived(TypingScope.Group(groupId), sourceAci, document.action, at)
+        return ReceiveResult.TypingUpdated
+    }
+
     override fun onGroupKey(
         sourceAci: String,
         document: Content.GroupKey,
@@ -111,8 +139,9 @@ class GroupReceiver(
                 }
             }
         val now = clock()
-        val conversation = store.groupConversation(groupId, record.title, record.state?.timerSeconds ?: 0, now)
         val content = ContentCodec.decode(plaintext)
+        if (content is Content.Typing) return onEnvelopeTyping(groupId, source, content, now)
+        val conversation = store.groupConversation(groupId, record.title, record.state?.timerSeconds ?: 0, now)
         val row =
             when (content) {
                 is Content.Text ->
@@ -123,11 +152,28 @@ class GroupReceiver(
                 else -> message(conversation.id, source, envelope.timestamp, now).copy(kind = MessageKind.Unsupported)
             }
         if (!messages.insertMessage(row, incoming = true, envelopeGuid = envelope.guid)) return ReceiveResult.Duplicate
+        // MSGR-22.1-ANDROID: a message from a member ends that member's typing in this group, nowhere else.
+        typing?.clear(TypingScope.Group(groupId), source)
         return if (row.kind == MessageKind.Unsupported) {
             ReceiveResult.Unsupported(row.id)
         } else {
             ReceiveResult.Stored(row.id, startedCountdown = false)
         }
+    }
+
+    /**
+     * MSGR-22.1-ANDROID: a typing document inside group [groupId]'s own envelope — state, never a row — counts only
+     * when it names that same group; one naming another group or none is ignored.
+     */
+    private fun onEnvelopeTyping(
+        groupId: String,
+        source: String,
+        content: Content.Typing,
+        now: Long,
+    ): ReceiveResult = if (content.groupId?.lowercase() == groupId) {
+        onGroupTyping(source, content, now)
+    } else {
+        ReceiveResult.Ignored
     }
 
     /** Group [groupId] when [source] is an active member of it, re-reading the roster once when it is not. */

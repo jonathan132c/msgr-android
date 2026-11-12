@@ -1,6 +1,5 @@
 package app.msgr.android
 
-import android.os.ParcelFileDescriptor
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,7 +23,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import app.msgr.android.ui.conversation.ComposerState
 import app.msgr.android.ui.conversation.ConversationActions
 import app.msgr.android.ui.conversation.ConversationScreen
@@ -38,7 +36,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import java.time.ZoneOffset
@@ -219,37 +216,6 @@ class ConversationTypingTest {
         compose.onNodeWithContentDescription(TYPING).assertDoesNotExist()
         compose.onNodeWithTag(ConversationTags.TYPING_ROW, useUnmergedTree = true).assertDoesNotExist()
         assertFalse("an infinite transition outlived the typing row", framesPending())
-    }
-
-    /** Writes the global animator duration scale through the shell for one test, then puts the old value back. */
-    private class AnimatorScaleRule : ExternalResource() {
-        private var previous: String? = null
-
-        fun set(value: String) {
-            if (previous == null) previous = shell("settings get global $SETTING")
-            shell("settings put global $SETTING $value")
-            val now = shell("settings get global $SETTING")
-            check(now.toFloat() == value.toFloat()) { "animator duration scale is $now after writing $value" }
-        }
-
-        override fun after() {
-            val restore = previous ?: return
-            if (restore == "null") {
-                shell("settings delete global $SETTING")
-            } else {
-                shell("settings put global $SETTING $restore")
-            }
-        }
-
-        /** Runs [command] as the shell user and waits for it by reading its output to the end. */
-        private fun shell(command: String): String {
-            val output = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
-            return ParcelFileDescriptor.AutoCloseInputStream(output).bufferedReader().use { it.readText().trim() }
-        }
-
-        private companion object {
-            const val SETTING = "animator_duration_scale"
-        }
     }
 
     private companion object {

@@ -165,7 +165,7 @@ object Messaging {
         val sender = MessageSender(protocol, MsgrHttp, MsgrLogger, blockedPeers(messages), selfSync)
         val typing = TypingState(clock).also { it.onChange = { typingChanges.update { v -> v + 1 } } }
         val profiles = profileRuntime(app, db, selfAci, clock)
-        val groups = groupRuntime(app, db, protocol, messages, sender, selfAci, clock)
+        val groups = groupRuntime(app, db, protocol, messages, sender, selfAci, clock, typing)
         // MSGR-18.4-ANDROID: private nicknames over msgr.db, hopped like every store; a change syncs to own devices.
         val nicknameStore = dbHopping(NicknameStore::class.java, db.nicknames, MsgrDb.dispatcher)
         val receiver =
@@ -221,8 +221,12 @@ object Messaging {
             CallRuntime(app, sender, messages, db.privacy, selfAci, clock, scope) {
                 storeWork { profiles.store.selfProfile()?.name }
             },
+            // MSGR-22.1-ANDROID: a group composer's typing goes out through the group send path, off the main thread.
             typingSender =
-            TypingSender(settings, clock) { peer, content ->
+            TypingSender(settings, clock, sendGroup = { id, typed -> scope.launch { groups.sendTyping(id, typed) } }) {
+                    peer,
+                    content,
+                ->
                 // Never on the caller's (main) thread: a typing send is HTTP plus protocol-store work.
                 scope.launch {
                     guarded("typing_send_failed") { protocolWork { sender.send(peer, content, content.timestamp) } }
@@ -364,7 +368,8 @@ class MessagingRuntime internal constructor(
     /** 1:1 voice and video calls (MSGR-8.2-ANDROID). */
     val calls: CallRuntime,
     private val typingSender: TypingSender,
-    private val typing: TypingState,
+    /** Who is typing where (MSGR-22.1-ANDROID): the ONE map the chat list and the conversation screen both read. */
+    val typing: TypingState,
     private val clock: () -> Long,
     private val nicknames: Nicknames,
 ) {
@@ -429,6 +434,9 @@ class MessagingRuntime internal constructor(
         conversation: ConversationRow,
         text: String,
     ) = typingSender.onTextChanged(conversation, text)
+
+    /** MSGR-22.1-ANDROID: a group composer sent (outside [send]): its `stopped` goes out, as a 1:1 send's does. */
+    fun onGroupComposerSent(conversation: ConversationRow) = typingSender.onSent(conversation)
 
     /**
      * [conversation] is on screen: its unread messages become read and, when read_receipts allows, the peer gets one
@@ -560,12 +568,6 @@ class MessagingRuntime internal constructor(
 
     /** MSGR-18.4-ANDROID: removes [peerAci]'s nickname like [saveNickname] saves one; false if none was set. */
     suspend fun removeNickname(peerAci: String): Boolean = Messaging.protocolWork { nicknames.remove(peerAci) }
-
-    /** True while [peerAci]'s last typing "started" is under 10 s old. */
-    fun isTyping(peerAci: String): Boolean = typing.isTyping(peerAci)
-
-    /** When [peerAci]'s current typing "started" arrived, or null. */
-    fun typingSince(peerAci: String): Long? = typing.typingSince(peerAci)
 
     private companion object {
         const val TAG = "msgr.messaging"

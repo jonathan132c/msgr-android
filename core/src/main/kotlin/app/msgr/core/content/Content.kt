@@ -40,10 +40,14 @@ sealed interface Content {
         val timestamps: List<Long>,
     ) : Content
 
-    /** The peer started or stopped typing. */
+    /**
+     * The peer started or stopped typing. [groupId] (MSGR-22.1-ANDROID) names the group conversation it was typed in;
+     * null is a 1:1 signal. Optional on the wire, written after `timestamp` only when present.
+     */
     data class Typing(
         val action: TypingAction,
         val timestamp: Long,
+        val groupId: String? = null,
     ) : Content
 
     /** The chat's disappearing-message timer changed to [expireTimerSeconds] (0 = off). */

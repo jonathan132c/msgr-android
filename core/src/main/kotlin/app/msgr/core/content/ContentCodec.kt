@@ -136,6 +136,8 @@ object ContentCodec {
                 put("kind", KIND_TYPING)
                 put("action", content.action.wire)
                 put("timestamp", content.timestamp)
+                // MSGR-22.1-ANDROID: optional, last; absent for a 1:1 signal so its bytes are unchanged.
+                content.groupId?.let { put("groupId", it) }
             }
             is Content.TimerUpdate -> {
                 put("kind", KIND_TIMER_UPDATE)
@@ -244,10 +246,15 @@ object ContentCodec {
         else -> null
     }
 
+    /**
+     * A typing document; its optional `groupId` (MSGR-22.1-ANDROID) follows the group documents' rule: when present
+     * it must be one safe id string, or the whole document is unreadable — never silently re-read as a 1:1 signal.
+     */
     private fun readTyping(document: JsonObject): Content? {
-        val action = TypingAction.entries.firstOrNull { it.wire == document.string("action") }
-        val timestamp = document.long("timestamp")
-        return if (action != null && timestamp != null) Content.Typing(action, timestamp) else null
+        val action = TypingAction.entries.firstOrNull { it.wire == document.string("action") } ?: return null
+        val timestamp = document.long("timestamp") ?: return null
+        val groupId = if (document.containsKey("groupId")) groupId(document) ?: return null else null
+        return Content.Typing(action, timestamp, groupId)
     }
 
     private fun readTimer(document: JsonObject): Content? {

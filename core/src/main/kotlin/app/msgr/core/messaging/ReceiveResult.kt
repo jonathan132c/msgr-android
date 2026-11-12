@@ -134,4 +134,14 @@ interface GroupInbound {
         sourceDeviceId: Int,
         document: Content.SenderKeyDistribution,
     ): ReceiveResult
+
+    /**
+     * MSGR-22.1-ANDROID: [sourceAci] sent a typing document carrying a groupId 1:1, received at [at]. Applied to that
+     * group's entry only when the group is on record and [sourceAci] is an active member; otherwise nothing changes.
+     */
+    fun onGroupTyping(
+        sourceAci: String,
+        document: Content.Typing,
+        at: Long,
+    ): ReceiveResult = ReceiveResult.Ignored
 }

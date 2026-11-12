@@ -25,7 +25,7 @@ Implementation: `core/src/main/kotlin/app/msgr/core/content/` (`Content`, `Conte
 | --- | --- |
 | `text` | `timestamp`, `body`, optional `quote: {timestamp, authorAci, text}`, optional `expireTimerSeconds`, optional `mentions`, optional `linkPreview: {url, title?, description?, image?}`, optional `profileKey` |
 | `receipt` | `type` (`"delivery"` or `"read"`), `timestamps` (array of ms) |
-| `typing` | `action` (`"started"` or `"stopped"`), `timestamp` |
+| `typing` | `action` (`"started"` or `"stopped"`), `timestamp`, optional `groupId` (as for `groupKey`) |
 | `timerUpdate` | `timestamp`, `expireTimerSeconds` (0 = off) |
 | `sentSync` | `destinationAci`, `timestamp`, `content` (the original document, verbatim, as a nested object) |
 | `attachment` | `timestamp`, `attachments` (non-empty array of pointers, below), optional `expireTimerSeconds`, optional `profileKey` |
@@ -90,6 +90,15 @@ each `sdpMid` string, `sdpMLineIndex` non-negative integer, `candidate` line), b
 why in `reason` (`timeout` after 60 s unanswered); `busy` answers an offer that arrives while a call is in progress.
 `video` is a JSON boolean on every message. A call document is never stored: a receiver hands it to its call state
 machine, and ignores it from an account it has no accepted conversation with.
+
+`typing`'s optional `groupId` (MSGR-22.1-ANDROID; iOS MSGR-22.2-IOS and desktop MSGR-22.3-DESKTOP read and write
+the same) names the group conversation the sender is typing in; a `typing` without it is a 1:1 signal, byte for byte
+the document it always was. A group typing document is sent through the group send path (sender-key encrypted, PUT
+/groups/{id}/messages) on the 1:1 composer's cadence: `started` at most once per 10 s while typing, `stopped` on send
+or when the field empties. A receiver applies it to that group's entry only when it holds the group and the sender is
+an active member — an unknown `groupId` changes nothing — and clears an entry on that member's `stopped`, on a message
+from that member in that conversation, or 15 s after the member's last `started`. A `groupId` that is present but not
+one safe id (the `groupKey` rule) makes the document Unsupported as a whole; it is never re-read as a 1:1 signal.
 
 `nicknameSync` (MSGR-18.4-ANDROID; iOS MSGR-18.5-IOS reads and writes the same) is ACCOUNT STATE: the private
 nickname this account gave the contact `peerAci`, changed at `timestamp`. Keys in exactly the order `v`, `kind`,
@@ -361,6 +370,22 @@ Typing stopped. 68 bytes of JSON, padded to 160 bytes (92 zero bytes; 320 hex ch
 
 ```json vector=typing-stopped bytes=68 padded=160
 {"v":1,"kind":"typing","action":"stopped","timestamp":1700000002000}
+```
+
+### `typing-started-group`
+
+Typing started in a group (MSGR-22.1-ANDROID): the optional `groupId` follows `timestamp`. 117 bytes of JSON, padded to 160 bytes (43 zero bytes; 320 hex characters).
+
+```json vector=typing-started-group bytes=117 padded=160
+{"v":1,"kind":"typing","action":"started","timestamp":1700000000000,"groupId":"5e1b8a3c-0d2f-4b6a-9c7e-1f2a3b4c5d6e"}
+```
+
+### `typing-stopped-group`
+
+Typing stopped in the same group. 117 bytes of JSON, padded to 160 bytes (43 zero bytes; 320 hex characters).
+
+```json vector=typing-stopped-group bytes=117 padded=160
+{"v":1,"kind":"typing","action":"stopped","timestamp":1700000002000,"groupId":"5e1b8a3c-0d2f-4b6a-9c7e-1f2a3b4c5d6e"}
 ```
 
 ### `timer-update`

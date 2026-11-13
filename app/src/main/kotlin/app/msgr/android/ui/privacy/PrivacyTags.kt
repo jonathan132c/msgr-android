@@ -18,6 +18,9 @@ object PrivacyTags {
 
     /** The In-app sounds switch (MSGR-20.4-ANDROID): the in-app message tones, not the notification's sound. */
     const val IN_APP_SOUNDS = "privacy.row.in_app_sounds"
+
+    /** The Stories switch (MSGR-23.2-ANDROID): the Stories tab, stored stories and incoming story envelopes. */
+    const val STORIES = "privacy.row.stories"
     const val DEFAULT_TIMER = "privacy.row.default_timer"
     const val APP_LOCK = "privacy.row.app_lock"
     const val BLOCK_SCREENSHOTS = "privacy.row.block_screenshots"

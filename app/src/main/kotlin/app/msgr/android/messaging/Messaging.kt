@@ -165,7 +165,9 @@ object Messaging {
         val sender = MessageSender(protocol, MsgrHttp, MsgrLogger, blockedPeers(messages), selfSync)
         val typing = TypingState(clock).also { it.onChange = { typingChanges.update { v -> v + 1 } } }
         val profiles = profileRuntime(app, db, selfAci, clock)
-        val groups = groupRuntime(app, db, protocol, messages, sender, selfAci, clock, typing)
+        // MSGR-23.2-ANDROID: one story gate for the 1:1 and group paths, reading the Stories switch live.
+        val stories = storyReceiver(db, messages, settings::stories)
+        val groups = groupRuntime(app, db, protocol, messages, sender, selfAci, clock, typing, stories)
         // MSGR-18.4-ANDROID: private nicknames over msgr.db, hopped like every store; a change syncs to own devices.
         val nicknameStore = dbHopping(NicknameStore::class.java, db.nicknames, MsgrDb.dispatcher)
         val receiver =
@@ -183,6 +185,7 @@ object Messaging {
                 profiles::onProfileKey,
                 groups.inbound,
                 nicknameStore,
+                stories,
             )
         // MSGR-3.7-ANDROID: the one idempotent door for socket and mailbox envelopes. Guids older than 30 days are
         // pruned once per runtime (each process start, or a reopened database); a failure is logged, never thrown.
@@ -235,6 +238,7 @@ object Messaging {
             typing = typing,
             clock = clock,
             nicknames = Nicknames(nicknameStore, { sender.syncNickname(it) }, clock, MsgrLogger),
+            storiesOn = settings::stories,
         )
     }
 
@@ -372,6 +376,8 @@ class MessagingRuntime internal constructor(
     val typing: TypingState,
     private val clock: () -> Long,
     private val nicknames: Nicknames,
+    /** MSGR-23.2-ANDROID: the Stories switch exactly as the story gate reads it (live), for a test to await. */
+    internal val storiesOn: () -> Boolean = { true },
 ) {
     /** The messages table's Flow side, for the conversation screen. */
     val dao: MessageDao get() = db.messages
@@ -489,6 +495,8 @@ class MessagingRuntime internal constructor(
      */
     private fun fetchAttachments(result: ReceiveResult) {
         if (result is ReceiveResult.CallSignal) calls.onSignal(result)
+        // MSGR-23.2-ANDROID: a stored story may expire before the runner's current wait ends.
+        if (result is ReceiveResult.StoryStored) StoryExpiryRunner.wake()
         if (result is ReceiveResult.Stored) {
             attachments.download(result.messageId)
             if (result.startedCountdown) ExpiryRunner.wake()

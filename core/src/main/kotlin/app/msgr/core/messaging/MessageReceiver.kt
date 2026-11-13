@@ -57,6 +57,9 @@ import java.util.UUID
  *   number waits to be accepted (MSGR-11.33-ANDROID);
  * - nicknameSync (MSGR-18.4-ANDROID, only from this account's own devices) → the nickname store's newest-wins
  *   apply, nothing stored as a message; a `sync` envelope, like `call` and `typing`, may carry either libsignal form;
+ * - story (MSGR-23.2-ANDROID, envelope type `story`, either libsignal form) → [StoryInbound]'s gate and the stories
+ *   table, never a message row; an unreadable story document, or a `story` envelope carrying another kind, is
+ *   [ReceiveResult.StoryDropped] — acknowledged, nothing stored;
  * - anything unreadable → an "Unsupported message" row; the envelope is never dropped. From an account with no
  *   conversation the row lands in a new conversation that is a message request, so content no one can read never
  *   adds a chat to the top of the main list (MSGR-11.18-ANDROID).
@@ -102,6 +105,8 @@ class MessageReceiver(
     private val groups: GroupInbound? = null,
     /** MSGR-18.4-ANDROID: where a `nicknameSync` from this account's own devices is applied; null: ignored. */
     private val nicknames: NicknameStore? = null,
+    /** MSGR-23.2-ANDROID: the acceptance gate and stories table a `story` document goes to; null: dropped. */
+    private val stories: StoryInbound? = null,
 ) : EnvelopeReceiver {
     /**
      * Decrypts [envelope] and applies its content. Every row it stores records [IncomingEnvelope.guid] as processed
@@ -127,6 +132,9 @@ class MessageReceiver(
         val now = clock()
         val content = ContentCodec.decode(plaintext)
         checkIdentity(source, address, before, wasVerified, content.sentAt(envelope.timestamp, now), now)
+        // MSGR-23.2-ANDROID: the relay's `story` tag never smuggles any other kind past the story gate.
+        val smuggled = envelope.type == EnvelopeType.STORY && content !is Content.Story
+        if (smuggled) return dropStory(StoryRefusal.Unreadable)
         return dispatch(source, address.deviceId, content, envelope, now)
     }
 
@@ -150,8 +158,41 @@ class MessageReceiver(
             // MSGR-5.6 mutations and MSGR-8.2 call signaling: content that acts on state, stored as no new row.
             is Content.Reaction, is Content.Edit, is Content.Pin, is Content.Call -> actOn(source, content)
             is Content.NicknameSync -> onNicknameSync(source, content)
-            is Content.Unsupported -> onUnsupported(source, envelope.timestamp, now, guid)
+            is Content.Story -> onStory(source, content, now)
+            is Content.Unsupported -> onUnreadable(source, content, envelope.timestamp, now, guid)
         }
+    }
+
+    /**
+     * An unreadable document: an "Unsupported message" row ([onUnsupported]) — except an unreadable `story`
+     * (MSGR-23.2-ANDROID: both text and attachment, say), which is acknowledged and dropped with nothing stored.
+     */
+    private fun onUnreadable(
+        source: String,
+        content: Content.Unsupported,
+        sentAt: Long,
+        now: Long,
+        guid: String,
+    ): ReceiveResult = if (content.kind == ContentCodec.KIND_STORY) {
+        dropStory(StoryRefusal.Unreadable)
+    } else {
+        onUnsupported(source, sentAt, now, guid)
+    }
+
+    /**
+     * MSGR-23.2-ANDROID: a story never becomes a message row. A readable one goes to [stories]' acceptance gate; an
+     * unreadable story document is dropped by [onUnreadable], and a `story` envelope carrying any other kind by
+     * [process] — each acknowledged with nothing stored, never an "Unsupported message" row.
+     */
+    private fun onStory(
+        source: String,
+        story: Content.Story,
+        now: Long,
+    ): ReceiveResult = stories?.onStory(source, story, now) ?: dropStory(StoryRefusal.Unwired)
+
+    private fun dropStory(reason: StoryRefusal): ReceiveResult {
+        logger?.info(TAG, reason.event)
+        return ReceiveResult.StoryDropped(reason)
     }
 
     /**
@@ -623,7 +664,7 @@ class MessageReceiver(
         bytes: ByteArray,
     ): PreKeySignalMessage? = when (type) {
         EnvelopeType.PREKEY -> PreKeySignalMessage(bytes)
-        EnvelopeType.CALL, EnvelopeType.TYPING, EnvelopeType.SYNC -> preKeyMessageOrNull(bytes)
+        EnvelopeType.CALL, EnvelopeType.TYPING, EnvelopeType.SYNC, EnvelopeType.STORY -> preKeyMessageOrNull(bytes)
         else -> null
     }
 
@@ -688,6 +729,7 @@ private fun Content.sentAt(
     is Content.TimerUpdate -> timestamp
     is Content.SentSync -> timestamp
     is Content.Attachment -> timestamp
+    is Content.Story -> timestamp
     is Content.Unsupported -> envelopeTimestamp
     // Typing, receipts, the group documents, reactions, edits, pins, call signaling and account state
     // (MSGR-18.4-ANDROID's nicknameSync) carry no sent time of their own.

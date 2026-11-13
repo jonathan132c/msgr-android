@@ -309,6 +309,8 @@ class MessageSender(
         is Content.Call -> EnvelopeType.CALL
         is Content.Typing -> EnvelopeType.TYPING
         is Content.NicknameSync -> EnvelopeType.SYNC
+        // MSGR-23.2-ANDROID: a story always travels as `story` (the spec's envelope rule); the compose tickets send it.
+        is Content.Story -> EnvelopeType.STORY
         else -> null
     }
 

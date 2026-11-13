@@ -194,6 +194,32 @@ sealed interface Content {
     }
 
     /**
+     * A story (MSGR-23.2-ANDROID; field order is docs/content-schema.md's `story` kind): posted at [timestamp] (ms),
+     * which with the author's aci identifies it. Exactly one of [text] or [attachment] is set — a document carrying
+     * both, or neither, is unreadable ([StoryJson]). [caption], [linkUrl] (https only) and [groupId] (a group story)
+     * are optional. Sent under envelope type `story`; a viewer deletes it at min(timestamp, received) + 24 h.
+     *
+     * toString prints flags only: a story's text, caption, link and pointer are content and never reach a log line.
+     */
+    data class Story(
+        val timestamp: Long,
+        val text: StoryText? = null,
+        val attachment: AttachmentPointer? = null,
+        val caption: String? = null,
+        val linkUrl: String? = null,
+        val groupId: String? = null,
+    ) : Content {
+        init {
+            require((text == null) != (attachment == null)) { "a story carries exactly one of text or attachment" }
+        }
+
+        override fun toString(): String {
+            val parts = "text=${text != null}, attachment=${attachment != null}, group=${groupId != null}"
+            return "Story(timestamp=$timestamp, $parts)"
+        }
+    }
+
+    /**
      * A document this build cannot read: an unknown [kind] (null when the document had none), another version, or
      * malformed JSON. Stored as an "Unsupported message" row — never dropped, never an exception.
      */
@@ -250,6 +276,37 @@ data class LinkPreview(
         /** True when [url] starts with `https://` in any case: the only scheme a preview describes. */
         fun isHttps(url: String): Boolean = url.startsWith("https://", ignoreCase = true)
     }
+}
+
+/**
+ * A text story's face (MSGR-23.2-ANDROID; docs/content-schema.md `story`): [body] drawn on [background] (one of
+ * [BACKGROUNDS]) in [font]. toString prints the style only: the body is content.
+ */
+data class StoryText(
+    val body: String,
+    val background: String,
+    val font: StoryFont,
+) {
+    init {
+        require(background in BACKGROUNDS) { "background is not one of the six story colours" }
+    }
+
+    override fun toString(): String = "StoryText(background=$background, font=${font.wire})"
+
+    /** The spec table's closed background enum. */
+    companion object {
+        /** The six background colours a text story may name, exactly as written on the wire. */
+        val BACKGROUNDS: List<String> = listOf("#3E6B14", "#1F5F8B", "#6B3FA0", "#B4532A", "#1C2226", "#A8325E")
+    }
+}
+
+/** A text story's three typefaces, with their wire names. */
+enum class StoryFont(
+    val wire: String,
+) {
+    Display("display"),
+    Body("body"),
+    Mono("mono"),
 }
 
 /** The two receipt types, with their wire names. */

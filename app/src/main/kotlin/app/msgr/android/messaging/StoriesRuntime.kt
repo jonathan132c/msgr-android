@@ -1,0 +1,145 @@
+package app.msgr.android.messaging
+
+import android.content.Context
+import app.msgr.android.db.MsgrDb
+import app.msgr.android.device.DeviceCredentialStore
+import app.msgr.android.keys.dbHopping
+import app.msgr.android.log.MsgrLogger
+import app.msgr.core.groups.GroupStore
+import app.msgr.core.messaging.MessageStore
+import app.msgr.core.stories.StoredStory
+import app.msgr.core.stories.StoryExpiry
+import app.msgr.core.stories.StoryReceiver
+import app.msgr.core.stories.StoryStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+
+/**
+ * MSGR-23.2-ANDROID: the story gate wired to msgr.db — the stories table and the groups behind the single-writer hop,
+ * and [storiesOn], the LIVE Stories switch (the runtime's followed privacy settings, read on every story, never a
+ * cached first read) — so an incoming story while the switch is off is acknowledged and dropped before storing.
+ */
+internal fun storyReceiver(
+    db: MsgrDb,
+    messages: MessageStore,
+    storiesOn: () -> Boolean,
+): StoryReceiver = StoryReceiver(
+    store = dbHopping(StoryStore::class.java, db.stories, MsgrDb.dispatcher),
+    messages = messages,
+    groups = dbHopping(GroupStore::class.java, db.groups, MsgrDb.dispatcher),
+    enabled = storiesOn,
+    logger = MsgrLogger,
+)
+
+/**
+ * Where a story's downloaded attachment lives once the viewer (MSGR-23.5-ANDROID) fetches it: one file per story under
+ * filesDir/stories, named by (author, timestamp). This ticket stores pointers only, so nothing writes here yet; expiry
+ * and the Stories switch still delete the file, so the viewer inherits the deletion rule.
+ */
+object StoryFiles {
+    /** The directory every story file lives in. */
+    fun dir(context: Context): File = File(context.applicationContext.filesDir, "stories")
+
+    /** [story]'s file (which may not exist). */
+    fun fileFor(
+        context: Context,
+        story: StoredStory,
+    ): File = File(dir(context), "${story.authorAci}_${story.timestamp}")
+
+    /** Deletes every one of [stories]' files that exists. */
+    fun delete(
+        context: Context,
+        stories: List<StoredStory>,
+    ) {
+        stories.forEach { fileFor(context, it).delete() }
+    }
+}
+
+/**
+ * Story expiry on the device (MSGR-23.2-ANDROID), shaped like [ExpiryRunner]: one coroutine runs :core's
+ * [StoryExpiry] over msgr.db's stories table — deleting every story at its expires_at and its file — then waits until
+ * the next expires_at, or until [wake] (the Stories tab opened, a story arrived). Started at process start (MsgrApp)
+ * and by the Stories tab; ends while the device has no credential. [clear] is the Stories switch's explicit deletion.
+ */
+object StoryExpiryRunner {
+    /** After an unexpected failure (msgr.db, Keystore), the runner tries again this much later. */
+    private const val ERROR_RETRY_MS = 30_000L
+
+    // detekt InjectDispatcher: a process-lifetime background loop; its store work hops onto MsgrDb.dispatcher.
+    @Suppress("InjectDispatcher")
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val wakeUps = Channel<Unit>(Channel.CONFLATED)
+    private var job: Job? = null
+
+    /** The clock expiry reads; tests pin it. */
+    @Volatile
+    var clock: () -> Long = System::currentTimeMillis
+
+    /** Runs the loop when it is not running, and wakes it so it deletes what is due and re-reads the next due time. */
+    fun start(context: Context) {
+        val app = context.applicationContext
+        synchronized(this) {
+            if (job?.isActive != true) job = scope.launch { loop(app) }
+        }
+        wake()
+    }
+
+    /** Something may be due earlier: a running loop runs a pass at once. */
+    fun wake() {
+        wakeUps.trySend(Unit)
+    }
+
+    /**
+     * Deletes every expired story now, on the caller's coroutine (the Stories tab's open), so an expired story never
+     * renders even for one frame; returns the next due time.
+     */
+    // detekt InjectDispatcher: the expiry's store calls hop onto MsgrDb.dispatcher; the blocking leg belongs on IO.
+    @Suppress("InjectDispatcher")
+    suspend fun expireNow(context: Context): Long? {
+        val expiry = expiry(context) ?: return null
+        return withContext(Dispatchers.IO) { expiry.runOnce() }
+    }
+
+    /** Deletes EVERY stored story and its file (Privacy's Stories switch turned off). */
+    @Suppress("InjectDispatcher")
+    suspend fun clear(context: Context) {
+        expiry(context)?.let { withContext(Dispatchers.IO) { it.clear() } }
+    }
+
+    @Suppress("InjectDispatcher")
+    private suspend fun loop(context: Context) {
+        while (true) {
+            val runner = Messaging.guarded("story_expiry_open_failed") { expiry(context) } ?: return
+            val next =
+                Messaging.guarded("story_expiry_failed") { withContext(Dispatchers.IO) { Due(runner.runOnce()) } }
+            val wait = if (next == null) ERROR_RETRY_MS else next.at?.let { it - clock() }
+            when {
+                wait == null -> wakeUps.receive()
+                wait > 0 -> withTimeoutOrNull(wait) { wakeUps.receive() }
+            }
+        }
+    }
+
+    /** :core's expiry over msgr.db, or null while the device has no credential (nothing is stored then). */
+    // detekt InjectDispatcher: the credential read is Keystore IPC plus disk, which belongs on IO, as in Messaging.get.
+    @Suppress("InjectDispatcher")
+    private suspend fun expiry(context: Context): StoryExpiry? {
+        val app = context.applicationContext
+        withContext(Dispatchers.IO) { DeviceCredentialStore.get(app).load() } ?: return null
+        val db = withContext(MsgrDb.dispatcher) { MsgrDb.get(app) }
+        val store = dbHopping(StoryStore::class.java, db.stories, MsgrDb.dispatcher)
+        return StoryExpiry(store, clock, { StoryFiles.delete(app, it) }, MsgrLogger)
+    }
+
+    /** The next due time a pass found (null: nothing stored). */
+    private class Due(
+        val at: Long?,
+    )
+}

@@ -287,6 +287,25 @@ object MsgrMigrations {
             )
         }
 
+    /**
+     * 0018 (MSGR-23.2-ANDROID): `stories` — one row per received story, keyed by (author_aci, timestamp) so a repeated
+     * story is refused, with a text story's body/background/font or an attachment story's pointer (attachment_json:
+     * the pointer only, its key inside SQLCipher; the viewer downloads it), caption, link_url, the document's
+     * group_id, received_at, expires_at = min(timestamp, received_at) + 24 h, and viewed. stories_by_expiry serves the
+     * expiry job's earliest-due probe. Numbered after 0017 (MSGR-18.4), which shipped first; no shipped table changes.
+     */
+    val STORIES =
+        Migration(18) { db ->
+            db.execSQL(
+                """CREATE TABLE stories (
+                    author_aci TEXT NOT NULL, timestamp INTEGER NOT NULL, group_id TEXT, body TEXT, background TEXT,
+                    font TEXT, attachment_json TEXT, caption TEXT, link_url TEXT, received_at INTEGER NOT NULL,
+                    expires_at INTEGER NOT NULL, viewed INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (author_aci, timestamp))""",
+            )
+            db.execSQL("CREATE INDEX stories_by_expiry ON stories (expires_at)")
+        }
+
     /** Every migration, in order; what the app's database opens with. */
     val ALL: List<Migration> =
         listOf(
@@ -307,5 +326,6 @@ object MsgrMigrations {
             CONTACT_NAME,
             MESSAGE_KIND_INDEX,
             NICKNAMES,
+            STORIES,
         )
 }

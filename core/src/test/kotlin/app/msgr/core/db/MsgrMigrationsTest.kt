@@ -40,10 +40,10 @@ class MsgrMigrationsTest {
     }
 
     @Test
-    fun `0003 settings through 0017 the nicknames table, contiguous`() {
+    fun `0003 settings through 0018 the stories table, contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals((1..17).toList(), versions, "shipped versions $versions")
+        assertEquals((1..18).toList(), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
         val fifth = MsgrMigrations.ALL[4]
@@ -72,8 +72,45 @@ class MsgrMigrationsTest {
         assertEquals(MsgrMigrations.CONTACT_NAME, fifteenth, "fifteenth migration $fifteenth")
         val sixteenth = MsgrMigrations.ALL[15]
         assertEquals(MsgrMigrations.MESSAGE_KIND_INDEX, sixteenth, "sixteenth migration $sixteenth")
-        assertEquals(MsgrMigrations.NICKNAMES, last, "last migration $last")
-        assertEquals(17, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        val seventeenth = MsgrMigrations.ALL[16]
+        assertEquals(MsgrMigrations.NICKNAMES, seventeenth, "seventeenth migration $seventeenth")
+        assertEquals(MsgrMigrations.STORIES, last, "last migration $last")
+        assertEquals(18, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+    }
+
+    /**
+     * MSGR-23.2-ANDROID: received stories as a NEW table keyed by (author_aci, timestamp) — the duplicate rule — with
+     * the spec's columns and an expiry index; nothing seeded, no shipped migration edited.
+     */
+    @Test
+    fun `0018 creates stories keyed by author and timestamp with an expiry index without touching an older one`() {
+        val statements = RecordingSql().also { MsgrMigrations.STORIES.apply(it) }.statements
+        val ddl = statements.first().replace(Regex("\\s+"), " ")
+
+        assertTrue(ddl.startsWith("CREATE TABLE stories ("), "0018 ran $statements")
+        listOf(
+            "author_aci TEXT NOT NULL",
+            "timestamp INTEGER NOT NULL",
+            "group_id TEXT",
+            "body TEXT",
+            "background TEXT",
+            "font TEXT",
+            "attachment_json TEXT",
+            "caption TEXT",
+            "link_url TEXT",
+            "received_at INTEGER NOT NULL",
+            "expires_at INTEGER NOT NULL",
+            "viewed INTEGER NOT NULL DEFAULT 0",
+            "PRIMARY KEY (author_aci, timestamp)",
+        ).forEach { assertTrue(it in ddl, "0018 lacks '$it': $ddl") }
+        assertEquals(
+            listOf("CREATE INDEX stories_by_expiry ON stories (expires_at)"),
+            statements.drop(1),
+            "0018's index",
+        )
+        assertTrue(statements.none { it.startsWith("INSERT") }, "0018 seeds rows: $statements")
+        assertEquals(18, MsgrMigrations.STORIES.version, "0018's version")
+        assertTrue(statementsBefore(18).none { "stories" in it }, "an older migration was edited")
     }
 
     /**

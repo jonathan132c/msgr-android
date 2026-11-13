@@ -56,6 +56,9 @@ object ContentCodec {
     /** MSGR-18.4-ANDROID: the account-state kind a private nickname travels to this account's own devices in. */
     const val KIND_NICKNAME_SYNC = "nicknameSync"
 
+    /** MSGR-23.2-ANDROID: a story, sent under envelope type `story` and kept 24 h ([StoryJson]). */
+    const val KIND_STORY = "story"
+
     /** A group key is exactly this many bytes (AES-256). */
     const val GROUP_KEY_BYTES = 32
 
@@ -158,20 +161,18 @@ object ContentCodec {
                 content.profileKey?.let { put(PROFILE_KEY, it.toBase64()) }
             }
             is Content.GroupKey, is Content.SenderKeyDistribution -> putGroupDocument(content)
-            is Content.NicknameSync -> {
-                put("kind", KIND_NICKNAME_SYNC)
-                with(NicknameSyncJson) { putNicknameSync(content) }
-            }
-            // The MSGR-5.6-ANDROID kinds, MSGR-8.2-ANDROID's call, and Unsupported (which throws), in one helper to
-            // keep this dispatch flat.
-            is Content.Reaction, is Content.Edit, is Content.Pin, is Content.Call, is Content.Unsupported ->
-                putTargeted(content)
+            // MSGR-5.6's kinds, 8.2's call, 18.4's nicknameSync, 23.2's story and Unsupported (throws): one helper
+            // keeps this dispatch flat.
+            is Content.Reaction, is Content.Edit, is Content.Pin, is Content.Call, is Content.Story,
+            is Content.NicknameSync, is Content.Unsupported,
+            -> putTargeted(content)
         }
     }
 
     /**
      * The MSGR-5.6-ANDROID kinds, each naming its target message by `targetTimestamp` first, and (MSGR-8.2-ANDROID)
-     * call signaling, written by CallJson in the spec table's order. Throws IllegalArgumentException for
+     * call signaling, written by CallJson in the spec table's order, and (MSGR-23.2-ANDROID) a story by StoryJson.
+     * Throws IllegalArgumentException for
      * [Content.Unsupported], which has no byte form.
      */
     private fun JsonObjectBuilder.putTargeted(content: Content) {
@@ -179,6 +180,14 @@ object ContentCodec {
             is Content.Call -> {
                 put("kind", KIND_CALL)
                 with(CallJson) { putCall(content) }
+            }
+            is Content.Story -> {
+                put("kind", KIND_STORY)
+                with(StoryJson) { putStory(content) }
+            }
+            is Content.NicknameSync -> {
+                put("kind", KIND_NICKNAME_SYNC)
+                with(NicknameSyncJson) { putNicknameSync(content) }
             }
             is Content.Reaction -> {
                 put("kind", KIND_REACTION)
@@ -243,6 +252,7 @@ object ContentCodec {
         KIND_PIN -> readPin(document)
         KIND_CALL -> CallJson.read(document)
         KIND_NICKNAME_SYNC -> NicknameSyncJson.read(document)
+        KIND_STORY -> StoryJson.read(document)
         else -> null
     }
 

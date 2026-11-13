@@ -12,6 +12,7 @@ import androidx.compose.ui.res.stringResource
 import app.msgr.android.R
 import app.msgr.android.log.MsgrLogger
 import app.msgr.android.messaging.LinkedDevices
+import app.msgr.android.messaging.StoryExpiryRunner
 import app.msgr.android.net.MsgrHttp
 import app.msgr.android.notify.MessageNotifier
 import app.msgr.android.privacy.AppLockController
@@ -127,6 +128,13 @@ fun PrivacyRoute(
 
             // MSGR-20.4-ANDROID: the write's flow emission is what the in-app tones follow (MessageSounds.follow).
             override fun onInAppSounds(on: Boolean) = write(settings, scope) { setInAppSounds(on) }
+
+            // MSGR-23.2-ANDROID: the write first — so the receive gate drops a story arriving meanwhile — then, when
+            // off, every stored story and its file is deleted (the explicit path, not the 24 h timer).
+            override fun onStories(on: Boolean) = write(settings, scope) {
+                setStories(on)
+                if (!on) StoryExpiryRunner.clear(context.applicationContext)
+            }
 
             override fun onBlockScreenshots(on: Boolean) = write(settings, scope) { setBlockScreenshots(on) }
 

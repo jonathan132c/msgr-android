@@ -36,6 +36,18 @@ Implementation: `core/src/main/kotlin/app/msgr/core/content/` (`Content`, `Conte
 | `pin` | `targetTimestamp`, `targetAuthorAci`, `unpin` (always written, `true` or `false`) |
 | `call` | `callId`, `type` (`"offer"`, `"answer"`, `"ice"`, `"hangup"` or `"busy"`), optional `sdp`, optional `candidates: [{sdpMid, sdpMLineIndex, candidate}]`, `video` (always written), optional `reason` (`"normal"`, `"timeout"`, `"declined"` or `"failed"`) |
 | `nicknameSync` | `timestamp`, `peerAci` (lowercase UUID), `nickname` (`""` = removed) — all three required, none nullable |
+| `story` | `timestamp`, exactly one of `text: {body, background, font}` or `attachment` (one pointer, below), optional `caption`, optional `link: {url}` (https only), optional `groupId` (as for `groupKey`) |
+
+`story` (MSGR-23.2-ANDROID; iOS MSGR-23.3-IOS and desktop MSGR-23.4-DESKTOP read the same bytes) is sent under envelope
+type **`story`** whatever libsignal's message type (a receiver reads either form by its bytes, as for `call`).
+`timestamp` with the author's aci identifies the story. `text.background` is one of `#3E6B14`, `#1F5F8B`, `#6B3FA0`,
+`#B4532A`, `#1C2226`, `#A8325E` (exactly these strings) and `text.font` one of `display`, `body`, `mono`; `attachment` is
+ONE pointer object shaped like an `attachment` kind's list entry, kept as the pointer only (the viewer downloads it).
+A document with both `text` and `attachment`, neither, a background or font outside its set, a non-https `link.url`, an
+unsafe `groupId` or a mistyped present field is rejected as a whole — and, unlike other kinds, a receiver stores
+NOTHING for it (no "Unsupported message" row): the envelope is acknowledged and dropped. A receiver keeps a story only
+from an account with an accepted, unblocked direct conversation, or, when `groupId` is present, from an active member
+of that group on record; it deletes it at `min(timestamp, received) + 24 h`. Nothing about a story is ever logged.
 
 `profileKey` (MSGR-2.8-ANDROID; iOS MSGR-2.9-IOS reads and writes the same) is the sender's 32-byte profile key as
 **standard padded base64** (44 characters), written **last**. A sender puts it in the first `text` or `attachment`
@@ -302,7 +314,7 @@ of a vector is simply its UTF-8 bytes followed by the zero bytes, so its length 
 
 A reader ignores keys it does not know. A document it cannot read — an unknown `kind`, a `v` other than 1,
 malformed JSON, or a missing or mistyped required field — becomes an **"Unsupported message"** row; the envelope is
-never dropped and reading never fails.
+never dropped and reading never fails. The one exception is `story` (above): an unreadable story stores nothing.
 
 ## Vectors
 
@@ -592,6 +604,25 @@ The same contact's nickname removed a minute later (the ticket's `remove` vector
 {"v":1,"kind":"nicknameSync","timestamp":1767225660000,"peerAci":"0f8c2a4e-6b1d-4f3a-9c7e-2d5b8a1e4f60","nickname":""}
 ```
 
+### `story-text`
+
+A text story (MSGR-23.2-ANDROID; iOS MSGR-23.3-IOS and desktop MSGR-23.4-DESKTOP commit the same bytes) with a
+caption and a link, no group. 189 bytes of JSON, padded to 320 bytes (131 zero bytes; 640 hex characters).
+
+```json vector=story-text bytes=189 padded=320
+{"v":1,"kind":"story","timestamp":1767225600000,"text":{"body":"Rally at noon","background":"#3E6B14","font":"display"},"caption":"See you there","link":{"url":"https://example.org/rally"}}
+```
+
+### `story-photo-group`
+
+A group photo story: the `attachment` object is one pointer, exactly as an `attachment` kind's list entry (filler key,
+nonce and digest as in `attachment-photo`), then `caption`, then `groupId`. 406 bytes of JSON, padded to 480 bytes
+(74 zero bytes; 960 hex characters).
+
+```json vector=story-photo-group bytes=406 padded=480
+{"v":1,"kind":"story","timestamp":1767225600000,"attachment":{"attachmentId":"5b0e4c1a-2f3d-4e6a-9b8c-7d1e0f2a3b4c","key":"ERERERERERERERERERERERERERERERERERERERERERE=","nonce":"IiIiIiIiIiIiIiIi","digest":"MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM=","size":48213,"contentType":"image/jpeg","viewOnce":false,"width":1080,"height":1920},"caption":"Tonight","groupId":"5e1b8a3c-0d2f-4b6a-9c7e-1f2a3b4c5d6e"}
+```
+
 ## Decode-only vectors
 
 These must read as **Unsupported** (with the `kind` shown, or none), never as an error.
@@ -644,6 +675,23 @@ removal.
 
 ```json vector=nickname-sync-without-nickname decode=unsupported kind=nicknameSync
 {"v":1,"kind":"nicknameSync","timestamp":1767225600000,"peerAci":"0f8c2a4e-6b1d-4f3a-9c7e-2d5b8a1e4f60"}
+```
+
+### `story-text-and-attachment`
+
+A story carrying BOTH `text` and `attachment` (MSGR-23.2-ANDROID): the spec says exactly one, so it is rejected as a
+whole — and a receiver stores nothing for it (no story, no "Unsupported message" row).
+
+```json vector=story-text-and-attachment decode=unsupported kind=story
+{"v":1,"kind":"story","timestamp":1767225600000,"text":{"body":"x","background":"#3E6B14","font":"body"},"attachment":{"attachmentId":"5b0e4c1a-2f3d-4e6a-9b8c-7d1e0f2a3b4c","key":"ERERERERERERERERERERERERERERERERERERERERERE=","nonce":"IiIiIiIiIiIiIiIi","digest":"MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM=","size":48213,"contentType":"image/jpeg","viewOnce":false}}
+```
+
+### `story-http-link`
+
+A story whose `link.url` is not https (MSGR-23.2-ANDROID): rejected as a whole, never stored without its link.
+
+```json vector=story-http-link decode=unsupported kind=story
+{"v":1,"kind":"story","timestamp":1767225600000,"text":{"body":"x","background":"#3E6B14","font":"body"},"link":{"url":"http://example.org"}}
 ```
 
 ## Decode-to-text vectors

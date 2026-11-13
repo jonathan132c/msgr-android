@@ -88,6 +88,12 @@ object SettingKeys {
     const val IN_APP_SOUNDS = "in_app_sounds"
 
     /**
+     * Stories (MSGR-23.2-ANDROID): on shows the Stories tab and accepts incoming stories; off hides the tab, deletes
+     * every stored story and acknowledges-and-drops incoming story envelopes. Missing or unparseable reads on.
+     */
+    const val STORIES = "stories"
+
+    /**
      * The aci whose Note to Self the user deleted from the chat list (MSGR-11.88-ANDROID); "" or absent while none is.
      * Not a privacy setting and never shown: while set, the runtime's seed recreates nothing, so a deletion sticks
      * across launches; an explicit open of the own account, or a sentSync naming it, recreates the row and clears it.
@@ -163,6 +169,8 @@ data class PrivacySettings(
     val linkPreviews: Boolean = true,
     /** The in-app message tones (MSGR-20.4-ANDROID); on by default, which is MSGR-20.1's behavior before the switch. */
     val inAppSounds: Boolean = true,
+    /** Stories (MSGR-23.2-ANDROID): the tab, the stored stories and incoming story envelopes; on by default. */
+    val stories: Boolean = true,
 ) {
     /** True while secure backups are on. */
     val backupsOn: Boolean get() = backupTier != null
@@ -197,6 +205,7 @@ data class PrivacySettings(
             notificationPreviews = rows.bool(SettingKeys.NOTIFICATION_PREVIEWS, DEFAULTS.notificationPreviews),
             linkPreviews = rows.bool(SettingKeys.LINK_PREVIEWS, DEFAULTS.linkPreviews),
             inAppSounds = rows.bool(SettingKeys.IN_APP_SOUNDS, DEFAULTS.inAppSounds),
+            stories = rows.bool(SettingKeys.STORIES, DEFAULTS.stories),
         )
 
         /** The stored backup tiers; anything else (including "") reads as off. */
@@ -267,6 +276,9 @@ class Settings(
     /** in_app_sounds (default on, MSGR-20.4-ANDROID): whether the in-app message tones play. */
     val inAppSounds: Flow<Boolean> = field { it.inAppSounds }
 
+    /** stories (default on, MSGR-23.2-ANDROID): the Stories tab and incoming stories. */
+    val stories: Flow<Boolean> = field { it.stories }
+
     /** find_by_number_synced: the value the server last accepted, or null before the first sync (MSGR-2.8-ANDROID). */
     val findByNumberSynced: Flow<FindByNumber?> =
         storage.values.map { FindByNumber.fromStored(it[SettingKeys.FIND_BY_NUMBER_SYNCED]) }.distinctUntilChanged()
@@ -311,6 +323,9 @@ class Settings(
 
     /** Sets in_app_sounds (MSGR-20.4-ANDROID). */
     suspend fun setInAppSounds(on: Boolean) = storage.putBoolean(SettingKeys.IN_APP_SOUNDS, on)
+
+    /** Sets stories (MSGR-23.2-ANDROID); the caller also clears the stories table when it turns off. */
+    suspend fun setStories(on: Boolean) = storage.putBoolean(SettingKeys.STORIES, on)
 
     /** Records the server's registration lock state after a successful PUT (true) or DELETE (false). */
     suspend fun setRegistrationLock(on: Boolean) = storage.putBoolean(SettingKeys.REGISTRATION_LOCK, on)

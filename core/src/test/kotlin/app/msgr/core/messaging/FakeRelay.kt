@@ -1,6 +1,7 @@
 package app.msgr.core.messaging
 
 import app.msgr.core.attachments.BlobTransport
+import app.msgr.core.groups.InMemoryGroupStore
 import app.msgr.core.keys.KeyCountResponse
 import app.msgr.core.keys.KeysJson
 import app.msgr.core.keys.OneTimeKeyBody
@@ -17,6 +18,8 @@ import app.msgr.core.registration.HttpRequest
 import app.msgr.core.registration.HttpResponse
 import app.msgr.core.registration.HttpTransport
 import app.msgr.core.store.TofuInMemorySignalProtocolStore
+import app.msgr.core.stories.InMemoryStoryStore
+import app.msgr.core.stories.StoryReceiver
 import org.signal.libsignal.protocol.IdentityKeyPair
 import java.io.IOException
 import java.io.InputStream
@@ -488,6 +491,11 @@ class Party(
 
     /** MSGR-18.4-ANDROID: this device's private nicknames, where an own-aci nicknameSync is applied. */
     val nicknames = InMemoryNicknameStore()
+
+    /** MSGR-23.2-ANDROID: this device's stories table, the groups a story may name, and the Stories switch. */
+    val stories = InMemoryStoryStore()
+    val storyGroups = InMemoryGroupStore(messages)
+    var storiesOn = true
     val receiver =
         MessageReceiver(
             protocol,
@@ -502,6 +510,7 @@ class Party(
             logger,
             onProfileKey,
             nicknames = nicknames,
+            stories = StoryReceiver(stories, messages, storyGroups, { storiesOn }, logger),
         )
     val outbox = Outbox(messages, sender, aci, clock, profileKeys = profileKeys)
 

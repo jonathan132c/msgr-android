@@ -35,6 +35,7 @@ import app.msgr.android.ui.chatlist.rememberConversationDao
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.core.chatlist.ContactTitles
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.groups.GroupComposerMode
@@ -207,10 +208,6 @@ internal suspend fun markOnScreen(
 internal fun rememberContactTitles(): Map<String, String> {
     val dao = rememberConversationDao()
     val rows by remember(dao) { dao?.conversations ?: emptyFlow() }.collectAsState(initial = null)
-    return remember(rows) {
-        rows.orEmpty()
-            .filter { it.kind == ConversationKind.Direct }
-            .mapNotNull { row -> row.peerAci?.let { aci -> row.title?.let { aci to it } } }
-            .toMap()
-    }
+    // MSGR-11.150-ANDROID: :core's one mapping, shared with the chat list's group typing copy.
+    return remember(rows) { ContactTitles.of(rows.orEmpty()) }
 }

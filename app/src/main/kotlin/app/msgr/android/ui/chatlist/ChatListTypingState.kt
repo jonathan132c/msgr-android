@@ -14,7 +14,7 @@ import app.msgr.android.db.MsgrDb
 import app.msgr.android.messaging.Messaging
 import app.msgr.android.messaging.MessagingRuntime
 import app.msgr.core.chatlist.ChatListTyping
-import app.msgr.core.chatlist.ConversationKind
+import app.msgr.core.chatlist.ContactTitles
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.chatlist.TypingLabel
 import app.msgr.core.messaging.TypingScope
@@ -84,11 +84,8 @@ internal fun rememberChatListTyping(
     val indicatorsOn = rememberTypingIndicatorsOn()
     return remember(snapshot, indicatorsOn, rows) {
         val all = rows.orEmpty()
-        val titles =
-            all
-                .filter { it.kind == ConversationKind.Direct }
-                .mapNotNull { row -> row.peerAci?.let { aci -> row.title?.let { aci to it } } }
-                .toMap()
+        // MSGR-11.150-ANDROID: the same mapping rememberContactTitles uses, so the two group-name surfaces agree.
+        val titles = ContactTitles.of(all)
         ChatListTyping.labels(all, snapshot, indicatorsOn, titles::get)
     }
 }

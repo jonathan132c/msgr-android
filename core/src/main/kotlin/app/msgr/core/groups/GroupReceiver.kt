@@ -73,8 +73,26 @@ class GroupReceiver(
         val groupId = document.groupId?.lowercase() ?: return ReceiveResult.Ignored
         val record = store.group(groupId)
         val member = record != null && record.status != GroupStatus.Left && record.roleOf(sourceAci)?.isActive == true
+        if (!member) {
+            logger?.info(TAG, "group_typing_ignored")
+            return ReceiveResult.Ignored
+        }
+        return applyGroupTyping(groupId, sourceAci, document, at)
+    }
+
+    /**
+     * MSGR-11.150-ANDROID: files a typing document under group [groupId] for [sourceAci], whom the caller has ALREADY
+     * found to be an active member of that group on record — so the group envelope path, which validated the record
+     * in [memberRecord], does not read the store a second time.
+     */
+    private fun applyGroupTyping(
+        groupId: String,
+        sourceAci: String,
+        document: Content.Typing,
+        at: Long,
+    ): ReceiveResult {
         val state = typing
-        if (!member || state == null) {
+        if (state == null) {
             logger?.info(TAG, "group_typing_ignored")
             return ReceiveResult.Ignored
         }
@@ -163,7 +181,8 @@ class GroupReceiver(
 
     /**
      * MSGR-22.1-ANDROID: a typing document inside group [groupId]'s own envelope — state, never a row — counts only
-     * when it names that same group; one naming another group or none is ignored.
+     * when it names that same group; one naming another group or none is ignored. [source] was already found an
+     * active member of the group on record by [memberRecord], so the record is not read again (MSGR-11.150-ANDROID).
      */
     private fun onEnvelopeTyping(
         groupId: String,
@@ -171,7 +190,7 @@ class GroupReceiver(
         content: Content.Typing,
         now: Long,
     ): ReceiveResult = if (content.groupId?.lowercase() == groupId) {
-        onGroupTyping(source, content, now)
+        applyGroupTyping(groupId, source, content, now)
     } else {
         ReceiveResult.Ignored
     }

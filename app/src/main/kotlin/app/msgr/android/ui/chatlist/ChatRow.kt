@@ -39,7 +39,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import app.msgr.android.R
 import app.msgr.android.ui.conversation.ConversationIcons
-import app.msgr.android.ui.conversation.rememberMotionEnabled
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
@@ -56,9 +55,13 @@ import app.msgr.core.chatlist.TypingLabel
  * While [typing] is set (MSGR-22.1-ANDROID; already gated by :core's ChatListTyping) the preview text is replaced by
  * the typing preview; the time and the badges stay, and the row's description ends with the typing text — no live
  * region, so the list is not announced on every change.
+ *
+ * [motionEnabled] is the system's animation setting, read ONCE by the list that composes the rows (ChatListScreen's
+ * rememberMotionEnabled, MSGR-11.150-ANDROID) — required, so no row registers its own animator-scale observer.
  */
 // combinedClickable: the long-press menu is the ticket's interaction, and foundation still marks it experimental.
-// LongParameterList: the row's data, its folder list, formatter, actions and two optional overlays (photo, typing).
+// LongParameterList: the row's data, its folder list, formatter, actions, the list's motion setting and two optional
+// overlays (photo, typing).
 @Suppress("LongParameterList")
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -67,6 +70,7 @@ internal fun ChatRow(
     folders: List<String>,
     formatter: ChatTimeFormatter,
     actions: ChatRowActions,
+    motionEnabled: Boolean,
     photo: ImageBitmap? = null,
     typing: TypingLabel? = null,
 ) {
@@ -91,7 +95,7 @@ internal fun ChatRow(
                 verticalArrangement = Arrangement.spacedBy(MsgrDimens.chatRowLineGap),
             ) {
                 TitleLine(row, formatter)
-                PreviewLine(row, typing)
+                PreviewLine(row, typing, motionEnabled)
             }
         }
         RowMenu(row = row, folders = folders, expanded = menuOpen, onClose = { menuOpen = false }, actions = actions)
@@ -189,9 +193,9 @@ private fun TitleLine(
 private fun PreviewLine(
     row: ConversationRow,
     typing: TypingLabel?,
+    motion: Boolean,
 ) {
     val preview = ChatListFormat.preview(row)
-    val motion = rememberMotionEnabled()
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(MsgrDimens.chatRowColumnGap),

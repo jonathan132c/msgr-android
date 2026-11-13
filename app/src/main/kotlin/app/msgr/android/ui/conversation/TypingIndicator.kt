@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -188,10 +189,14 @@ private fun State<Float>.elapsedMs(): Long = value.roundToLong()
 /**
  * Whether the system lets apps animate: false when Settings > Accessibility "Remove animations" (or developer
  * options) set the animator duration scale to 0. Re-read when that setting changes while the row is shown.
+ *
+ * Each call registers one ContentObserver for as long as it is composed, so a list reads it ONCE and passes the value
+ * down (the chat list does, MSGR-11.150-ANDROID) rather than once per row.
  */
 @Composable
 internal fun rememberMotionEnabled(): Boolean {
     val resolver = LocalContext.current.contentResolver
+    val probe = LocalMotionObserverProbe.current
     var enabled by remember(resolver) { mutableStateOf(motionEnabled(resolver)) }
     DisposableEffect(resolver) {
         val observer =
@@ -205,10 +210,28 @@ internal fun rememberMotionEnabled(): Boolean {
             false,
             observer,
         )
-        onDispose { resolver.unregisterContentObserver(observer) }
+        probe?.registered()
+        onDispose {
+            resolver.unregisterContentObserver(observer)
+            probe?.unregistered()
+        }
     }
     return enabled
 }
+
+/**
+ * Test-only seam (MSGR-11.150-ANDROID): told of every animator-scale observer [rememberMotionEnabled] registers and
+ * unregisters, so a test can count them (ContentResolver.registerContentObserver is final, so a counting resolver
+ * cannot). Null in production: nothing is reported.
+ */
+internal interface MotionObserverProbe {
+    fun registered()
+
+    fun unregistered()
+}
+
+/** Provides the [MotionObserverProbe] [rememberMotionEnabled] reports to; null (no probe) in production. */
+internal val LocalMotionObserverProbe = staticCompositionLocalOf<MotionObserverProbe?> { null }
 
 private fun motionEnabled(resolver: ContentResolver): Boolean {
     val scale = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)

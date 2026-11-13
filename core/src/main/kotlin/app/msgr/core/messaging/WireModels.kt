@@ -76,6 +76,12 @@ object EnvelopeType {
     const val TYPING = "typing"
     const val SYNC = "sync"
     const val CALL = "call"
+
+    /**
+     * MSGR-23.2-ANDROID (relay enum since MSGR-23.1-SERVER): a story, either libsignal form by its bytes like [CALL];
+     * the relay keeps one at most 24 h and wakes for it in the background only, never with an alert.
+     */
+    const val STORY = "story"
 }
 
 /**

@@ -12,6 +12,8 @@ import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.MessageStatus
 import app.msgr.core.messaging.MessageStore
 import app.msgr.core.messaging.ReceiveResult
+import app.msgr.core.messaging.StoryInbound
+import app.msgr.core.messaging.StoryRefusal
 import app.msgr.core.messaging.TypingScope
 import app.msgr.core.messaging.TypingState
 import org.signal.libsignal.protocol.DuplicateMessageException
@@ -41,7 +43,8 @@ import java.util.UUID
  *   still not a member, the envelope is ignored. A text that lists this account in `mentions` is stored with
  *   [MessageRow.mentionsSelf], which puts the "@" badge and "@you" on the chat-list row;
  * - a typing document naming the group (MSGR-22.1-ANDROID) updates that group's entry in the shared [TypingState] —
- *   never a row — and a stored message from a member clears that member's entry.
+ *   never a row — and a stored message from a member clears that member's entry;
+ * - a story (MSGR-23.2-ANDROID) goes to the same [StoryInbound] gate as a 1:1 one, never a row.
  *
  * Group messages send no delivery receipts (each would be one 1:1 send per member). Blocking and NOT thread-safe.
  */
@@ -59,6 +62,8 @@ class GroupReceiver(
     private val logger: Logger? = null,
     /** MSGR-22.1-ANDROID: the shared typing map group typing documents land in; null: they are ignored. */
     private val typing: TypingState? = null,
+    /** MSGR-23.2-ANDROID: where a story inside a group envelope goes; null: dropped. */
+    private val stories: StoryInbound? = null,
 ) : GroupInbound {
     /**
      * MSGR-22.1-ANDROID: a typing document naming a group, 1:1 or inside that group's own envelope. It changes the
@@ -158,7 +163,7 @@ class GroupReceiver(
             }
         val now = clock()
         val content = ContentCodec.decode(plaintext)
-        if (content is Content.Typing) return onEnvelopeTyping(groupId, source, content, now)
+        stateOutcome(groupId, source, content, now)?.let { return it }
         val conversation = store.groupConversation(groupId, record.title, record.state?.timerSeconds ?: 0, now)
         val row =
             when (content) {
@@ -193,6 +198,26 @@ class GroupReceiver(
         applyGroupTyping(groupId, source, content, now)
     } else {
         ReceiveResult.Ignored
+    }
+
+    /**
+     * Content inside a group's own envelope that is never a message row: a typing document (MSGR-22.1-ANDROID,
+     * [onEnvelopeTyping]); and (MSGR-23.2-ANDROID) a story, through the SAME gate as a 1:1 one ([stories], which checks
+     * the document's groupId against the roster), or an unreadable story document, acknowledged and dropped. Null for
+     * any other content.
+     */
+    private fun stateOutcome(
+        groupId: String,
+        source: String,
+        content: Content,
+        now: Long,
+    ): ReceiveResult? = when {
+        content is Content.Typing -> onEnvelopeTyping(groupId, source, content, now)
+        content is Content.Story ->
+            stories?.onStory(source, content, now) ?: ReceiveResult.StoryDropped(StoryRefusal.Unwired)
+        content is Content.Unsupported && content.kind == ContentCodec.KIND_STORY ->
+            ReceiveResult.StoryDropped(StoryRefusal.Unreadable)
+        else -> null
     }
 
     /** Group [groupId] when [source] is an active member of it, re-reading the roster once when it is not. */

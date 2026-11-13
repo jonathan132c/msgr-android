@@ -84,6 +84,9 @@ class MsgrDb private constructor(
      */
     val nicknames: SqlNicknameStore = SqlNicknameStore(sql, profiles)
 
+    /** The received stories (MSGR-23.2-ANDROID): the stories table's only writer, on [dispatcher] like the rest. */
+    val stories: StoryDao = StoryDao(sql)
+
     /** The single instance, the single-writer dispatcher, and the encrypted-open recipe tests reuse. */
     companion object {
         /** File name under the app's databases/ directory. */

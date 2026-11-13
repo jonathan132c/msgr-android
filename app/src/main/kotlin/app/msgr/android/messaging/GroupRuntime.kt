@@ -20,6 +20,7 @@ import app.msgr.core.groups.PermissionLevel
 import app.msgr.core.messaging.ContentSender
 import app.msgr.core.messaging.GroupInbound
 import app.msgr.core.messaging.MessageStore
+import app.msgr.core.messaging.StoryInbound
 import app.msgr.core.messaging.TypingState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -161,13 +162,14 @@ internal suspend fun groupRuntime(
     selfAci: String,
     clock: () -> Long,
     typing: TypingState,
+    stories: StoryInbound? = null,
 ): GroupRuntime {
     val deviceId = withContext(Dispatchers.IO) { DeviceCredentialStore.get(app).load()?.deviceId } ?: PRIMARY_DEVICE_ID
     val store = dbHopping(GroupStore::class.java, db.groups, MsgrDb.dispatcher)
     val client = GroupClient(MsgrHttp, MsgrLogger)
     val sender = GroupSender(protocol, store, client, oneToOne, selfAci, deviceId, MsgrLogger)
     val manager = GroupManager(store, messages, client, sender, oneToOne, selfAci, clock, logger = MsgrLogger)
-    val inbound = GroupReceiver(protocol, store, messages, manager, client, selfAci, clock, MsgrLogger, typing)
+    val inbound = GroupReceiver(protocol, store, messages, manager, client, selfAci, clock, MsgrLogger, typing, stories)
     return GroupRuntime(db.groups, manager, inbound, sender)
 }
 

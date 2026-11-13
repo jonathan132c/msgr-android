@@ -18,6 +18,9 @@ class SettingsMessagingPrefs private constructor(
 
     override fun typingIndicators(): Boolean = current.value.typingIndicators
 
+    /** MSGR-23.2-ANDROID: the Stories switch as last stored — the story gate's live read. */
+    fun stories(): Boolean = current.value.stories
+
     /** Construction: waits for the stored values first, so a fresh read never falls back to a default. */
     companion object {
         /** Follows [settings] in [scope] until it is cancelled; returns once the first stored values are read. */

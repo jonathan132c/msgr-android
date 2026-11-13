@@ -88,6 +88,9 @@ interface PrivacyActions {
 
     /** In-app sounds switched to [on] (MSGR-20.4-ANDROID): whether the in-app message tones play. */
     fun onInAppSounds(on: Boolean) = Unit
+
+    /** Stories switched to [on] (MSGR-23.2-ANDROID): off also deletes every stored story. */
+    fun onStories(on: Boolean) = Unit
 }
 
 /** The live data the Privacy screen shows besides the settings themselves. */
@@ -263,6 +266,7 @@ private fun MessagesSection(
         enabled = extras.ready,
         modifier = Modifier.testTag(PrivacyTags.IN_APP_SOUNDS),
     )
+    StoriesSwitch(state, extras, actions)
     ValueRow(
         label = stringResource(R.string.privacy_default_timer),
         value = defaultTimerLabel(state.defaultTimerSeconds),
@@ -278,6 +282,23 @@ private fun MessagesSection(
         chevron = true,
         onClick = actions::onBlockedUsers,
         modifier = Modifier.testTag(PrivacyTags.BLOCKED_USERS),
+    )
+}
+
+/** MSGR-23.2-ANDROID: the Stories switch; off hides the tab, deletes stored stories and drops incoming ones. */
+@Composable
+private fun StoriesSwitch(
+    state: PrivacySettings,
+    extras: PrivacyExtras,
+    actions: PrivacyActions,
+) {
+    SwitchRow(
+        label = stringResource(R.string.privacy_stories),
+        caption = stringResource(R.string.privacy_stories_caption),
+        checked = state.stories,
+        onCheckedChange = actions::onStories,
+        enabled = extras.ready,
+        modifier = Modifier.testTag(PrivacyTags.STORIES),
     )
 }
 

@@ -328,10 +328,11 @@ private fun NavHostController.goTo(step: RegistrationStep) {
 }
 
 /**
- * The chat shell: the bottom tab bar from the Main artboard around a NavHost of the four tabs (Stories still a stub;
- * Calls the call history, MSGR-8.7-ANDROID), the "New message" FAB above the bar on the Chats tab, Settings → Privacy,
- * the return-to-call banner on top while a call rings or lasts (MSGR-8.7-ANDROID), and FLAG_SECURE on every shell
- * screen whenever the block_screenshots setting is on (read live from msgr.db, MSGR-3.8-ANDROID).
+ * The chat shell: the bottom tab bar from the Main artboard around a NavHost of the four tabs (Stories, dropped from
+ * the bar while Privacy's Stories switch is off, MSGR-23.2-ANDROID; Calls the call history, MSGR-8.7-ANDROID), the
+ * "New message" FAB above the bar on the Chats tab, Settings → Privacy, the return-to-call banner on top while a call
+ * rings or lasts (MSGR-8.7-ANDROID), and FLAG_SECURE on every shell screen whenever the block_screenshots setting is
+ * on (read live from msgr.db, MSGR-3.8-ANDROID).
  */
 @Composable
 fun MsgrShell(navController: NavHostController = rememberNavController()) {
@@ -340,6 +341,9 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
     var composing by rememberSaveable { mutableStateOf(false) }
     // MSGR-11.53-ANDROID: the chat list's open folder menu (its dismiss), so it stays modal past the screen's edge.
     var folderMenuDismiss by remember { mutableStateOf<(() -> Unit)?>(null) }
+    // MSGR-23.2-ANDROID: Privacy's Stories switch, followed live — off drops the tab and leaves it if it is open.
+    val tabs = visibleTabs(storiesOn = rememberStoriesOn())
+    StoriesOffEffect(navController, backStackEntry?.destination, tabs)
     Scaffold(
         containerColor = MsgrColors.background,
         contentColor = MsgrColors.text,
@@ -353,7 +357,7 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
         },
         // MSGR-8.7-ANDROID: while a call rings or lasts, every shell screen but the call itself offers a way back.
         topBar = { ReturnToCallBanner(route = backStackEntry?.destination?.route) },
-        bottomBar = { ShellTabBar(navController, backStackEntry?.destination, folderMenuDismiss) },
+        bottomBar = { ShellTabBar(navController, backStackEntry?.destination, folderMenuDismiss, tabs) },
         floatingActionButton = {
             // Not composed under an open folder menu: the screen's scrim already dims its place.
             if (backStackEntry?.destination?.route == MsgrRoutes.CHATS && folderMenuDismiss == null) {
@@ -375,7 +379,8 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
                 )
             }
             chatFoldersDestinations(navController)
-            composable(TopLevelTab.Stories.route) { TabTitleScreen(TopLevelTab.Stories.label) }
+            // MSGR-23.2-ANDROID: the Stories tab (New / Viewed over msgr.db's stories table).
+            storiesDestinations()
             // MSGR-8.7-ANDROID: the Calls tab's history.
             callsDestinations(navController)
             settingsDestinations(navController)
@@ -399,6 +404,7 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
 internal fun MsgrTabBar(
     currentDestination: NavDestination?,
     onSelect: (TopLevelTab) -> Unit,
+    tabs: List<TopLevelTab> = TopLevelTab.entries,
 ) {
     Column {
         HorizontalDivider(thickness = MsgrDimens.tabBarBorder, color = MsgrColors.surface2)
@@ -406,7 +412,7 @@ internal fun MsgrTabBar(
             containerColor = MsgrColors.background,
             contentColor = MsgrColors.muted,
         ) {
-            TopLevelTab.entries.forEach { tab ->
+            tabs.forEach { tab ->
                 val selected = currentDestination.isIn(tab)
                 NavigationBarItem(
                     selected = selected,
@@ -461,7 +467,7 @@ internal fun TabTitleScreen(
 }
 
 /** True when this destination is [tab] itself or one of its nested routes (e.g. chats/{conversationId}). */
-private fun NavDestination?.isIn(tab: TopLevelTab): Boolean {
+internal fun NavDestination?.isIn(tab: TopLevelTab): Boolean {
     val route = this?.route ?: return false
     return route == tab.route || route.startsWith("${tab.route}/")
 }

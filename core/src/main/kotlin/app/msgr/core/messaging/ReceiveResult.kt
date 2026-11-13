@@ -80,6 +80,23 @@ sealed interface ReceiveResult {
         override fun toString(): String = "CallSignal(call=$call)"
     }
 
+    /**
+     * A story (MSGR-23.2-ANDROID) from [authorAci] posted at [timestamp] was stored in the stories table — never as a
+     * message row. Carries ids only, no content.
+     */
+    data class StoryStored(
+        val authorAci: String,
+        val timestamp: Long,
+    ) : ReceiveResult
+
+    /**
+     * A story envelope (MSGR-23.2-ANDROID) acknowledged and dropped before anything was stored, for [reason]: the
+     * [EnvelopeProcessor] records its guid like any handled envelope, so it is acknowledged and never redelivered.
+     */
+    data class StoryDropped(
+        val reason: StoryRefusal,
+    ) : ReceiveResult
+
     /** libsignal could not decrypt it; nothing is stored here ([EnvelopeProcessor] records the guid quarantined). */
     data class DecryptFailed(
         val reason: DecryptFailure,
@@ -111,6 +128,45 @@ enum class DecryptFailure {
 
     /** Any other libsignal refusal (bad MAC, unknown pre-key id, invalid key). */
     Invalid,
+}
+
+/** Why a story envelope was acknowledged and dropped (MSGR-23.2-ANDROID); each logs as its [event] name only. */
+enum class StoryRefusal(
+    val event: String,
+) {
+    /** Privacy's Stories switch is off: incoming stories are acknowledged and dropped. */
+    SettingOff("story_dropped_setting_off"),
+
+    /** No accepted (not a request), unblocked direct conversation with the author, and no group named. */
+    NotAccepted("story_dropped_not_accepted"),
+
+    /** The document names a group this device does not hold, has left, or the author is not an active member of. */
+    NotGroupMember("story_dropped_not_group_member"),
+
+    /** A story with the same (author_aci, timestamp) is already stored. */
+    Duplicate("story_dropped_duplicate"),
+
+    /** The document is not a readable story — e.g. both text and attachment — or a story envelope held another kind. */
+    Unreadable("story_dropped_unreadable"),
+
+    /** Its 24 h were already over when it arrived, so it would never render. */
+    Expired("story_dropped_expired"),
+
+    /** No story store is wired into this receiver. */
+    Unwired("story_dropped_unwired"),
+}
+
+/**
+ * The story half of receiving (MSGR-23.2-ANDROID), implemented by app.msgr.core.stories.StoryReceiver: the acceptance
+ * gate and the stories table. A seam so the 1:1 receiver stays the one dispatch, as [GroupInbound] is.
+ */
+fun interface StoryInbound {
+    /** [sourceAci] sent [story], decrypted at [now]: stored as [ReceiveResult.StoryStored] or dropped. */
+    fun onStory(
+        sourceAci: String,
+        story: Content.Story,
+        now: Long,
+    ): ReceiveResult
 }
 
 /**

@@ -1,0 +1,18 @@
+package app.msgr.android.ui.stories
+
+/** Test tags of the Stories tab (MSGR-23.2-ANDROID). */
+object StoriesTags {
+    const val ROOT = "stories.root"
+    const val NEW_TEXT = "stories.new_text"
+    const val NEW_PHOTO = "stories.new_photo"
+    const val MY_STORY = "stories.my_story"
+    const val SECTION_NEW = "stories.section.new"
+    const val SECTION_VIEWED = "stories.section.viewed"
+    const val EMPTY = "stories.empty"
+    const val FOOTER = "stories.footer"
+    const val FAILED = "stories.failed"
+    const val RETRY = "stories.retry"
+
+    /** The row of story owner [key] (a person's aci or a group's id). */
+    fun row(key: String): String = "stories.row.$key"
+}

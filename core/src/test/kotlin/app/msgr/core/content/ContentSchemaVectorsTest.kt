@@ -154,6 +154,33 @@ class ContentSchemaVectorsTest {
             "nickname-sync-set" to Content.NicknameSync(1_767_225_600_000, PEER, "Mars"),
             "nickname-sync-remove" to Content.NicknameSync(1_767_225_660_000, PEER, ""),
             "nickname-sync-without-nickname" to Content.Unsupported("nicknameSync"),
+            // MSGR-23.2-ANDROID: a text story and a group photo story, byte-exact, and two rejections.
+            "story-text" to
+                Content.Story(
+                    1_767_225_600_000,
+                    text = StoryText("Rally at noon", "#3E6B14", StoryFont.Display),
+                    caption = "See you there",
+                    linkUrl = "https://example.org/rally",
+                ),
+            "story-photo-group" to
+                Content.Story(
+                    1_767_225_600_000,
+                    attachment =
+                    AttachmentPointer(
+                        attachmentId = "5b0e4c1a-2f3d-4e6a-9b8c-7d1e0f2a3b4c",
+                        key = filler(0x11, 32),
+                        nonce = filler(0x22, 12),
+                        digest = filler(0x33, 32),
+                        size = 48_213,
+                        contentType = "image/jpeg",
+                        width = 1080,
+                        height = 1920,
+                    ),
+                    caption = "Tonight",
+                    groupId = GROUP,
+                ),
+            "story-text-and-attachment" to Content.Unsupported("story"),
+            "story-http-link" to Content.Unsupported("story"),
             "call-offer-without-sdp" to Content.Unsupported("call"),
             "unknown-kind" to Content.Unsupported("hologram"),
             "future-version" to Content.Unsupported("text"),
@@ -197,7 +224,7 @@ class ContentSchemaVectorsTest {
     fun `decode-only vectors read as Unsupported with their kind`() {
         val decodeOnly = vectors.filter { it.attributes["decode"] == "unsupported" }
 
-        assertEquals(6, decodeOnly.size, "decode-only vectors: ${decodeOnly.map { it.name }}")
+        assertEquals(8, decodeOnly.size, "decode-only vectors: ${decodeOnly.map { it.name }}")
         decodeOnly.forEach { vector ->
             val decoded = ContentCodec.decode(ContentCodec.pad(vector.json.toByteArray(Charsets.UTF_8)))
             assertEquals(Content.Unsupported(vector.attributes["kind"]), decoded, "${vector.name} decoded as $decoded")
@@ -248,6 +275,28 @@ class ContentSchemaVectorsTest {
             assertTrue("\"video\":" in vector.json, "${vector.name} lacks video: ${vector.json}")
             assertEquals(vector.name == "call-offer", "\"sdp\":" in vector.json, "${vector.name} sdp: ${vector.json}")
         }
+    }
+
+    /**
+     * MSGR-23.2-ANDROID AC4: the story vectors decode to the row the receiver would store — exactly one face, the
+     * pointer only for a photo — and the both-faces document is refused, so a receiver stores nothing for it.
+     */
+    @Test
+    fun `story vectors carry exactly one face, and the both-faces one is refused`() {
+        val stories = vectors.filter { it.name.startsWith("story-") }
+
+        assertEquals(
+            listOf("story-http-link", "story-photo-group", "story-text", "story-text-and-attachment"),
+            stories.map { it.name }.sorted(),
+            "story vectors",
+        )
+        stories.filter { it.attributes["decode"] == null }.forEach { vector ->
+            val story = ContentCodec.decodeJson(vector.json) as Content.Story
+            assertTrue((story.text == null) != (story.attachment == null), "${vector.name} faces: $story")
+        }
+        val both = vectors.single { it.name == "story-text-and-attachment" }
+        assertTrue("\"text\":" in both.json && "\"attachment\":" in both.json, "both faces: ${both.json}")
+        assertEquals(Content.Unsupported("story"), ContentCodec.decodeJson(both.json), "both faces decoded")
     }
 
     /** MSGR-5.6-ANDROID: the three new kinds name their target by `targetTimestamp`, and never write `timestamp`. */

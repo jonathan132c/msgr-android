@@ -112,20 +112,30 @@ class StoryDao internal constructor(
         if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null
     }
 
-    /** Reads then deletes the rows matching [where] in ONE transaction with one [version] bump, returning them. */
+    /**
+     * Reads then deletes the rows matching [where] in ONE transaction with one [version] bump, returning the ones that
+     * decode (what the file sweep can name). MSGR-11.157-ANDROID: the DELETE runs by its WHERE clause whether or not
+     * the rows decode, so a due row this build never wrote cannot stay behind and keep [nextExpiry] in the past.
+     */
     private fun deleteWhere(
         where: String,
         args: Array<Any?>,
     ): List<StoredStory> {
         sql.beginTransaction()
         try {
+            // Every row is visited: a row that does not decode is skipped, never the end of the read, so a decodable
+            // due story after it still reaches the file sweep.
             val gone =
                 sql.query("SELECT $COLUMNS FROM stories WHERE $where", args).use {
-                    generateSequence { if (it.moveToNext()) read(it) else null }.filterNotNull().toList()
+                    buildList { while (it.moveToNext()) read(it)?.let(::add) }
                 }
-            if (gone.isNotEmpty()) sql.execSQL("DELETE FROM stories WHERE $where", args)
+            val removed =
+                sql.compileStatement("DELETE FROM stories WHERE $where").use { statement ->
+                    args.forEachIndexed { index, value -> bind(statement, index + 1, value) }
+                    statement.executeUpdateDelete()
+                }
             sql.setTransactionSuccessful()
-            if (gone.isNotEmpty()) changed()
+            if (removed > 0) changed()
             return gone
         } finally {
             sql.endTransaction()

@@ -193,14 +193,32 @@ object StoryExpiryRunner {
     private suspend fun loop(context: Context) {
         while (true) {
             val runner = Messaging.guarded("story_expiry_open_failed") { expiry(context) } ?: return
+            val passStartedAt = clock()
             val next =
                 Messaging.guarded("story_expiry_failed") { withContext(Dispatchers.IO) { Due(runner.runOnce()) } }
-            val wait = if (next == null) ERROR_RETRY_MS else next.at?.let { it - clock() }
-            when {
-                wait == null -> wakeUps.receive()
-                wait > 0 -> withTimeoutOrNull(wait) { wakeUps.receive() }
+            when (val wait = waitAfter(passFailed = next == null, nextAt = next?.at, passStartedAt = passStartedAt)) {
+                Wait.ForWake -> wakeUps.receive()
+                is Wait.For -> withTimeoutOrNull(wait.ms) { wakeUps.receive() }
             }
         }
+    }
+
+    /**
+     * What the loop waits after a pass that started at [passStartedAt] (MSGR-11.157-ANDROID), pure so a JVM test pins
+     * it: [ERROR_RETRY_MS] after a failed pass; a wake-up alone when nothing is stored ([nextAt] null); until [nextAt]
+     * when it is later. A [nextAt] at or before the pass's start was due for that pass, so it is a row the pass could
+     * not delete (or a clock that moved back): the loop backs off [ERROR_RETRY_MS] rather than passing again at once,
+     * so it never spins on Keystore loads and SQLCipher queries. Never a wait of 0 or less.
+     */
+    internal fun waitAfter(
+        passFailed: Boolean,
+        nextAt: Long?,
+        passStartedAt: Long,
+    ): Wait = when {
+        passFailed -> Wait.For(ERROR_RETRY_MS)
+        nextAt == null -> Wait.ForWake
+        nextAt > passStartedAt -> Wait.For(nextAt - passStartedAt)
+        else -> Wait.For(ERROR_RETRY_MS)
     }
 
     /** :core's expiry over msgr.db, or null while the device has no credential (nothing is stored then). */
@@ -218,4 +236,15 @@ object StoryExpiryRunner {
     private class Due(
         val at: Long?,
     )
+
+    /** What the loop does after a pass. */
+    internal sealed interface Wait {
+        /** Nothing stored: wait for a wake-up alone. */
+        data object ForWake : Wait
+
+        /** Wait [ms] (always more than 0), or until a wake-up. */
+        data class For(
+            val ms: Long,
+        ) : Wait
+    }
 }

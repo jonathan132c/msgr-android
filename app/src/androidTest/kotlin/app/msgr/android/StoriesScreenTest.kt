@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.db.MsgrDb
@@ -41,7 +42,7 @@ import org.junit.runner.RunWith
  * people and group titled by their conversations. Asserted: the MEASURED vertical order of the rows and section headers,
  * each row's exact meta, the artboard's label as one node's content description, the screen's named nodes, and the two
  * compose buttons measured at least 44dp in both dimensions (disabled until MSGR-23.8). The empty table shows
- * "No stories yet" and no row.
+ * "No stories yet" and no row. MSGR-23.11-ANDROID: each row is now clickable and reports its key to the viewer.
  */
 @RunWith(AndroidJUnit4::class)
 class StoriesScreenTest {
@@ -67,7 +68,12 @@ class StoriesScreenTest {
         StoryExpiryRunner.clock = System::currentTimeMillis
     }
 
-    private fun show() = compose.setContent { MsgrTheme { StoriesRoute(clock = { now }) } }
+    /** The rows the tab asked the viewer to open (MSGR-23.11-ANDROID registered them). */
+    private val openedRows = mutableListOf<String>()
+
+    private fun show() = compose.setContent {
+        MsgrTheme { StoriesRoute(clock = { now }, onOpenRow = { openedRows += it }) }
+    }
 
     @Test
     fun theSeededStoriesRenderInSectionsNewestFirstWithTheArtboardMetaAndLabel() {
@@ -95,10 +101,14 @@ class StoriesScreenTest {
         val measured = tops.map { top(it) }
         assertEquals("rows and headers top to bottom: ${tops.zip(measured)}", measured.sorted(), measured)
         assertEquals("every top is distinct: $measured", measured.size, measured.toSet().size)
-        // Rows open nothing until the viewer (MSGR-23.5) registers its route.
+        // MSGR-23.11-ANDROID flipped this pin on purpose: the viewer registered the rows, so each one is a button that
+        // opens the viewer at its own key (23.2 pinned them unclickable until then).
         expected.forEach { (key, _) ->
-            compose.onNode(hasTestTag(StoriesTags.row(key)) and hasClick).assertDoesNotExist()
+            compose.onNode(hasTestTag(StoriesTags.row(key)) and hasClick).assertExists()
         }
+        compose.onNode(hasTestTag(StoriesTags.row(MARA))).performClick()
+        compose.waitForIdle()
+        assertEquals("rows opened", listOf(MARA), openedRows)
     }
 
     @Test

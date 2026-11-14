@@ -411,6 +411,9 @@ dependencies {
     // specs only (never a key) and, like every app file, is excluded by allowBackup=false and the extraction rules.
     // Nothing it adds reads user data; the backup it runs is sealed under the user's recovery key.
     implementation(libs.androidx.work.runtime.ktx)
+    // Story viewer video (MSGR-23.11-ANDROID): Media3 ExoPlayer (Apache-2.0). Security: merges no permission and no
+    // component; it only plays bytes the viewer already decrypted into memory, so it opens no network or file itself.
+    implementation(libs.media3.exoplayer)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     testImplementation(libs.junit.jupiter)

@@ -60,12 +60,14 @@ import kotlin.math.absoluteValue
  * story already past its 24 h ([StoryExpiryRunner.expireNow]) before the first rows draw, and starts the timer that
  * deletes the next one when it is due; the sections are cut again at [clock] every minute, so a story that expires
  * while the tab is open never renders. [clock] and [openDb] are test seams (the pinned clock of the instrumented test).
+ * [onOpenRow] (MSGR-23.11-ANDROID) opens the story viewer at a row's key; while null the rows open nothing.
  */
 @Composable
 fun StoriesRoute(
     modifier: Modifier = Modifier,
     clock: () -> Long = System::currentTimeMillis,
     openDb: suspend (Context) -> MsgrDb? = ::openStoriesDb,
+    onOpenRow: ((key: String) -> Unit)? = null,
 ) {
     val context = LocalContext.current.applicationContext
     var attempt by remember { mutableIntStateOf(0) }
@@ -85,7 +87,7 @@ fun StoriesRoute(
     when (val state = load) {
         Load.Opening -> StoriesScreen(ui = null, modifier = modifier)
         Load.Failed -> StoriesFailed(modifier) { attempt += 1 }
-        is Load.Open -> OpenStories(state, clock, modifier)
+        is Load.Open -> OpenStories(state, clock, modifier, StoriesActions(onOpen = onOpenRow))
     }
 }
 
@@ -94,6 +96,7 @@ private fun OpenStories(
     open: Load.Open,
     clock: () -> Long,
     modifier: Modifier,
+    actions: StoriesActions,
 ) {
     val source by remember(open) {
         open.db.stories.observe.combine(open.db.conversations.conversations) { stories, rows -> stories to rows }
@@ -106,7 +109,7 @@ private fun OpenStories(
         }
     }
     val ui = source?.let { (stories, rows) -> storiesUi(stories, rows, now, open.selfInitials) }
-    StoriesScreen(ui = ui, modifier = modifier)
+    StoriesScreen(ui = ui, modifier = modifier, actions = actions)
 }
 
 /**
@@ -206,7 +209,8 @@ private sealed interface Load {
     ) : Load
 }
 
-private suspend fun openStoriesDb(context: Context): MsgrDb? = try {
+/** msgr.db, or null when it cannot be opened (logged as an event); shared with the story viewer. */
+internal suspend fun openStoriesDb(context: Context): MsgrDb? = try {
     withContext(MsgrDb.dispatcher) { MsgrDb.get(context) }
 } catch (e: CancellationException) {
     throw e

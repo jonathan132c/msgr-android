@@ -39,9 +39,9 @@ internal fun storyReceiver(
 )
 
 /**
- * Where a story's downloaded attachment lives once the viewer (MSGR-23.5-ANDROID) fetches it: one file per story under
- * filesDir/stories, named by (author, timestamp). This ticket stores pointers only, so nothing writes here yet; expiry
- * and the Stories switch still delete the file, so the viewer inherits the deletion rule.
+ * Where a story's downloaded attachment lives once the viewer (MSGR-23.11-ANDROID) fetches it: one file per story under
+ * filesDir/stories, named by (author, timestamp) — an EncryptedFile (ui/stories/StoryMediaStore), never plaintext.
+ * Expiry and the Stories switch delete the file, so the viewer inherits the deletion rule.
  */
 object StoryFiles {
     /** The directory every story file lives in. */

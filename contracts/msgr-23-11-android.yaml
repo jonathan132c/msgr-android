@@ -1,0 +1,43 @@
+# MSGR-23.11-ANDROID — the story viewer. NO new or changed wire format: the viewer sends nothing (no receipt, no
+# envelope of any kind; it holds no transport — StoryViewerViewedTest records zero requests), and the storyContext /
+# story-reaction vectors belong to the reply/react piece. It reads the `story` document only as MSGR-23.2 stored it.
+#
+# What this ticket's task names as a stored format it touches is the LOCAL viewed state: msgr.db `stories.viewed`
+# (migration 0018, MSGR-23.2-ANDROID — unchanged here; no migration is added). Declared so its producer and consumers
+# are on record:
+#   producer:  app/.../db/StoryDao.markViewed (+ markViewedAsync), called ONLY by ui/stories/StoryViewerRoute through
+#              StoryViewerSession when a story is shown (local UPDATE inside SQLCipher; nothing leaves the device)
+#   consumers: core/.../stories/StoryFormat.sections (New = any unviewed, Viewed = all viewed — the Stories tab),
+#              app/.../ui/stories/StoryViewerRules.start (a row opens at its first unviewed story, else its first)
+#   wire:      none — the flag never appears in any document, envelope or request
+# Story attachments the viewer downloads live as EncryptedFiles at StoryFiles' path (filesDir/stories/<aci>_<ts>),
+# never plaintext, deleted by StoryExpiry with the story (privacy boundary unchanged: MSGR-5.4's path, digest first).
+#
+# Compatibility + production-path tests: core InMemoryStoryStoreContractTest and app SqlStoryStoreContractTest (the
+# shared StoryStoreContractTest incl. markViewed), core MsgrMigrationsTest (0018 unchanged), core StoryFormatTest
+# (sections by viewed), app StoryViewerViewedTest (AC3) and instrumented StoryViewerScreenTest (the route marks the
+# shown story in msgr.db).
+key: MSGR-23.11-ANDROID
+exposes:
+- name: local-story-viewed-state
+  type: mock
+  spec:
+    fields:
+    - author_aci
+    - timestamp
+    - viewed
+    wire:
+      viewed:
+        name: viewed
+        nullable: false
+        optional: false
+dependsOn:
+- name: content-document-story
+  requires:
+    fields:
+    - timestamp
+    - text
+    - attachment
+    - caption
+    - link
+    - groupId

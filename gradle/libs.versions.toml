@@ -80,6 +80,11 @@ streamWebrtc = "1.3.10"
 # work-testing (androidTest only) is the WorkManagerTestInitHelper the instrumented work test runs on. 2.10.x is the
 # line that builds against compileSdk 35 with Kotlin 2.1.
 work = "2.10.1"
+# Story viewer video (MSGR-23.11-ANDROID): androidx.media3 ExoPlayer (Apache-2.0, Google Maven), :app only. Plays a
+# story video from decrypted bytes held in memory (ByteArrayDataSource), so no plaintext file is ever written. 1.5.x is
+# the line that builds against compileSdk 35; exoplayer pulls media3-common/-datasource/-decoder/-extractor/-container/
+# -database, no native code, and merges no permission (INTERNET is already declared) and no component.
+media3 = "1.5.1"
 androidxTestExtJunit = "1.2.1"
 androidxTestRunner = "1.6.2"
 # Static analysis in the gate. detekt 1.23.x embeds its own Kotlin compiler; ktlint is the engine version the
@@ -103,7 +108,8 @@ firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging
 androidx-exifinterface = { group = "androidx.exifinterface", name = "exifinterface", version.ref = "exifinterface" }
 androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
 androidx-work-testing = { group = "androidx.work", name = "work-testing", version.ref = "work" }
-zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
+media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", version.ref = "media3" }
+zxing-core ={ group = "com.google.zxing", name = "core", version.ref = "zxing" }
 stream-webrtc-android = { group = "io.getstream", name = "stream-webrtc-android", version.ref = "streamWebrtc" }
 androidx-camera-core = { group = "androidx.camera", name = "camera-core", version.ref = "cameraX" }
 androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "cameraX" }

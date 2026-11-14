@@ -1,5 +1,6 @@
 package app.msgr.android.ui.nav
 
+import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -10,13 +11,35 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import app.msgr.android.ui.stories.StoriesRoute
+import app.msgr.android.ui.stories.StoryViewerRoute
 import kotlinx.coroutines.flow.flowOf
 
-// Shell pieces added by MSGR-23.2-ANDROID: the Stories tab, and the Stories switch's hold on the tab bar.
+// Shell pieces added by MSGR-23.2-ANDROID: the Stories tab, and the Stories switch's hold on the tab bar;
+// MSGR-23.11-ANDROID adds the story viewer.
 
-/** The Stories tab ([StoriesRoute]); its rows open nothing until the viewer (MSGR-23.5-ANDROID) registers a route. */
-internal fun NavGraphBuilder.storiesDestinations() {
-    composable(MsgrRoutes.STORIES) { StoriesRoute() }
+/**
+ * The Stories tab ([StoriesRoute]) and the story viewer (MSGR-23.11-ANDROID, [StoryViewerRoute] at
+ * stories/view/{rowId}, full screen): a row opens the viewer at its key; Close, a swipe down or the last row
+ * finishing pops back to the tab, and "Go to chat" opens the conversation.
+ */
+internal fun NavGraphBuilder.storiesDestinations(navController: NavHostController) {
+    composable(MsgrRoutes.STORIES) { StoriesRoute(onOpenRow = { key -> navController.openStoryViewer(key) }) }
+    composable(MsgrRoutes.STORY_VIEWER) { entry ->
+        StoryViewerRoute(
+            rowId = entry.arguments?.getString(MsgrRoutes.STORY_VIEWER_ARG).orEmpty(),
+            onClose = {
+                if (!navController.popBackStack(MsgrRoutes.STORIES, inclusive = false)) navController.popBackStack()
+            },
+            onOpenConversation = { id -> navController.openConversation(id) },
+        )
+    }
+}
+
+/** Opens the story viewer at Stories-tab row [rowKey] (a person's aci or a group id). */
+internal fun NavHostController.openStoryViewer(rowKey: String) {
+    navigate(MsgrRoutes.STORY_VIEWER.replace("{${MsgrRoutes.STORY_VIEWER_ARG}}", Uri.encode(rowKey))) {
+        launchSingleTop = true
+    }
 }
 
 /** The bottom bar's tabs: every one, less Stories while the Stories switch is off. Pure, so the rule tests alone. */

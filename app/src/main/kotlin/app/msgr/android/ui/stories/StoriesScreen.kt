@@ -99,8 +99,8 @@ data class StoryRowUi(
 
 /**
  * The tab's actions. Each is null until the ticket that owns it registers its route — the compose buttons and the
- * card by MSGR-23.8-ANDROID, the rows by the viewer (MSGR-23.5-ANDROID) — and a null action draws its control disabled
- * (buttons, card) or not clickable (rows).
+ * card by MSGR-23.8-ANDROID; the rows are registered by the story viewer (MSGR-23.11-ANDROID, [onOpen] with the row's
+ * key) — and a null action draws its control disabled (buttons, card) or not clickable (rows).
  */
 data class StoriesActions(
     val onNewTextStory: (() -> Unit)? = null,

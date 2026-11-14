@@ -1215,3 +1215,26 @@ desktop builds. Three phones: A (this build, on the chat list), B and C (members
    size, spacing and bounce match.
 8. Cross-repo: an iOS (MSGR-22.2) or desktop (MSGR-22.3) member typing in the group shows on A, and A's typing shows on
    them — the `typing-started-group` vector bytes are the shared contract.
+
+## MSGR-23.11-ANDROID — Story viewer on a real phone (pending)
+
+Local tests drive the viewer over msgr.db on a held compose clock (text stories, a seam-loaded photo, a relay serving a
+tampered photo) and read its semantics; they play no video, judge no gesture feel and listen to no TalkBack. Two
+phones: A (this build) and B (a contact of A who can post stories once MSGR-23.6..23.8 ship, or a seeded debug build).
+Not yet run; nothing here is claimed by local checks.
+1. B posts a text, a photo and a short video story. On A open Stories, tap B's row: the viewer opens full screen,
+   black, at the first unviewed story, the tab bar hidden; a screenshot is refused (FLAG_SECURE).
+2. The text story fills over 5 s, then the photo (fit-centre, caption below at 70 %), then the video plays WITH SOUND
+   and its bar fills over the video's own length; after B's last story the next row opens, after the last row the
+   Stories tab returns.
+3. Tap the left third: back one story; the right two thirds: on. Press and hold: the bar and the video stop until
+   released. Pause shows Play and stops both. A firm swipe down closes; a short drag does not.
+4. More options → Go to chat opens B's chat; Back returns to the viewer. A story with a link: tap the chip, "Open
+   <host>?" → Open opens the browser; Cancel opens nothing.
+5. Settings > Accessibility > Remove animations: the current bar sits half full and nothing advances on its own.
+6. TalkBack: the stage reads the story's text (or "Photo"/"Video" and the caption), its actions offer "Previous story"
+   and "Next story", and the bars are never focused.
+7. Put the Story viewer artboard (design/msgr/StoryViewer.dc.html) beside A's screen: bar position and colours,
+   header sizes, the 96 dp band and 24 dp stage corners match. The reply bar band is empty here by design (the
+   reply/react ticket owns it).
+8. B's own phone shows no sign A viewed anything (no receipt is sent; only A's local Viewed section changes).

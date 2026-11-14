@@ -91,6 +91,12 @@ class StoryDao internal constructor(
     /** [deleteAll] from any thread (Privacy's Stories switch turned off). */
     suspend fun deleteAllAsync(): List<StoredStory> = withContext(MsgrDb.dispatcher) { deleteAll() }
 
+    /** [markViewed] from any thread (the story viewer, MSGR-23.11-ANDROID: local only, nothing is sent). */
+    suspend fun markViewedAsync(
+        authorAci: String,
+        timestamp: Long,
+    ) = withContext(MsgrDb.dispatcher) { markViewed(authorAci, timestamp) }
+
     /** [nextExpiry] from any thread. */
     suspend fun nextExpiryAsync(): Long? = withContext(MsgrDb.dispatcher) { nextExpiry() }
 

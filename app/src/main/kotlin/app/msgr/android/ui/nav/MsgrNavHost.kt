@@ -71,8 +71,8 @@ import kotlinx.coroutines.launch
  * Destinations drawn without the tab bar: a conversation, its contact profile (MSGR-18.1-ANDROID), its safety-number
  * screen and its Timer screen, the group
  * screens (MSGR-6.2-ANDROID: New group, Group info and the group's timer), the link-a-device scanner / confirm flow
- * (MSGR-7.2-ANDROID), a call (MSGR-8.2-ANDROID), and Chat folders (MSGR-3.14-ANDROID: the Folders artboard has no tab
- * bar).
+ * (MSGR-7.2-ANDROID), a call (MSGR-8.2-ANDROID), Chat folders (MSGR-3.14-ANDROID: the Folders artboard has no tab
+ * bar), and the story viewer (MSGR-23.11-ANDROID).
  */
 internal val FULL_SCREEN_ROUTES =
     setOf(
@@ -87,7 +87,11 @@ internal val FULL_SCREEN_ROUTES =
         MsgrRoutes.ADD_MEMBERS,
         MsgrRoutes.SETTINGS_LINK_DEVICE,
         MsgrRoutes.CALL,
+        MsgrRoutes.STORY_VIEWER,
     )
+
+/** Destinations that draw under the system bars and pad them themselves (no Scaffold insets). */
+private val EDGE_TO_EDGE_ROUTES = setOf(MsgrRoutes.CALL, MsgrRoutes.STORY_VIEWER)
 
 /** Route strings for every destination; later tickets fill the stubs without touching [MsgrNavHost]. */
 object MsgrRoutes {
@@ -95,6 +99,10 @@ object MsgrRoutes {
     const val CALLS = "calls"
     const val STORIES = "stories"
     const val SETTINGS = "settings"
+
+    /** The story viewer (MSGR-23.11-ANDROID) at a Stories-tab row's key; under "stories/" so the tab stays selected. */
+    const val STORY_VIEWER = "stories/view/{rowId}"
+    const val STORY_VIEWER_ARG = "rowId"
 
     /** A single conversation (MSGR-3.6-ANDROID's ConversationRoute). */
     const val CONVERSATION = "chats/{conversationId}"
@@ -348,9 +356,10 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
         containerColor = MsgrColors.background,
         contentColor = MsgrColors.text,
         // The call screen draws edge to edge and pads both system bars itself (MSGR-11.33-ANDROID): with the default
-        // insets here its background stopped short of the bars and the navigation bar was padded twice.
+        // insets here its background stopped short of the bars and the navigation bar was padded twice. The story
+        // viewer (MSGR-23.11-ANDROID) is the artboard's full-bleed black canvas the same way.
         contentWindowInsets =
-        if (backStackEntry?.destination?.route == MsgrRoutes.CALL) {
+        if (backStackEntry?.destination?.route in EDGE_TO_EDGE_ROUTES) {
             WindowInsets(0, 0, 0, 0)
         } else {
             ScaffoldDefaults.contentWindowInsets
@@ -379,8 +388,8 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
                 )
             }
             chatFoldersDestinations(navController)
-            // MSGR-23.2-ANDROID: the Stories tab (New / Viewed over msgr.db's stories table).
-            storiesDestinations()
+            // MSGR-23.2-ANDROID: the Stories tab (New / Viewed over msgr.db's stories table); MSGR-23.11 its viewer.
+            storiesDestinations(navController)
             // MSGR-8.7-ANDROID: the Calls tab's history.
             callsDestinations(navController)
             settingsDestinations(navController)

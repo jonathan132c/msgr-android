@@ -99,6 +99,8 @@ class ChatListMenuModalityTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             compose.awaitNode(heading("Chats"))
             chips.forEach { compose.awaitNode(chip(it)) }
+            // MSGR-11.154-ANDROID: the bar draws no tab until msgr.db's Stories switch is read.
+            TABS.forEach { compose.awaitNode(tab(it)) }
             block()
         }
     }

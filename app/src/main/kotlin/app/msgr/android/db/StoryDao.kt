@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
  * Blocking like the other DAOs: every [StoryStore] call runs on [MsgrDb.dispatcher]. Every write that changed a row
  * bumps [version], so [observe] — the Stories tab — re-reads.
  */
-// detekt TooManyFunctions: the StoryStore seam's six methods, their from-any-thread twins and the row codec — one DAO
+// detekt TooManyFunctions: the StoryStore seam's seven methods, their from-any-thread twins and the row codec — one DAO
 // per table is the module's shape. ReturnCount: read() is a guard-clause row decoder, each unreadable column a null.
 @Suppress("TooManyFunctions", "ReturnCount")
 class StoryDao internal constructor(
@@ -84,6 +84,20 @@ class StoryDao internal constructor(
     override fun deleteExpired(now: Long): List<StoredStory> = deleteWhere("expires_at <= ?", arrayOf<Any?>(now))
 
     override fun deleteAll(): List<StoredStory> = deleteWhere("1 = 1", emptyArray())
+
+    override fun delete(
+        authorAci: String,
+        timestamp: Long,
+    ): Boolean {
+        val count =
+            sql.compileStatement("DELETE FROM stories WHERE author_aci = ? AND timestamp = ?").use { statement ->
+                statement.bindString(1, authorAci)
+                statement.bindLong(2, timestamp)
+                statement.executeUpdateDelete()
+            }
+        if (count > 0) changed()
+        return count > 0
+    }
 
     /** [deleteExpired] from any thread (the tab's open and the expiry timer). */
     suspend fun deleteExpiredAsync(now: Long): List<StoredStory> = withContext(MsgrDb.dispatcher) { deleteExpired(now) }

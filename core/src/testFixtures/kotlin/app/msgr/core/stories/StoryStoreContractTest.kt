@@ -75,6 +75,21 @@ abstract class StoryStoreContractTest {
         check(store.nextExpiry() == null) { "next expiry of an empty store ${store.nextExpiry()}" }
     }
 
+    /** MSGR-11.156-ANDROID: the receive gate's take-back removes exactly the one (author_aci, timestamp) row. */
+    @Test
+    open fun deleteRemovesOnlyThatStory() {
+        val store = newStore().also { it.insert(TEXT_STORY) }.also { it.insert(PHOTO_STORY) }
+        store.insert(TEXT_STORY.copy(authorAci = OTHER))
+
+        val deleted = store.delete(AUTHOR, T)
+        val again = store.delete(AUTHOR, T)
+
+        check(deleted) { "the stored story was not deleted" }
+        check(!again) { "a second delete of the same story reported a row" }
+        val left = store.all().map { it.authorAci to it.timestamp }
+        check(left == listOf(AUTHOR to T + 60_000, OTHER to T)) { "left $left" }
+    }
+
     /** Fixtures shared with the :app subclass. */
     companion object {
         const val AUTHOR = "0f8c2a4e-6b1d-4f3a-9c7e-2d5b8a1e4f60"

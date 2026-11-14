@@ -91,6 +91,15 @@ interface StoryStore {
     /** Deletes every story (Privacy's Stories switch turned off), returning them. */
     fun deleteAll(): List<StoredStory>
 
+    /**
+     * Deletes the one story ([authorAci], [timestamp]); false when none is stored. MSGR-11.156-ANDROID: the receive
+     * gate takes back a story it stored just as the Stories switch turned off.
+     */
+    fun delete(
+        authorAci: String,
+        timestamp: Long,
+    ): Boolean
+
     /** The soonest expiresAt of any stored story, or null when none is stored. */
     fun nextExpiry(): Long?
 }
@@ -132,6 +141,12 @@ class InMemoryStoryStore : StoryStore {
         rows.clear()
         return gone
     }
+
+    @Synchronized
+    override fun delete(
+        authorAci: String,
+        timestamp: Long,
+    ): Boolean = rows.remove(authorAci to timestamp) != null
 
     @Synchronized
     override fun nextExpiry(): Long? = rows.values.minOfOrNull { it.expiresAt }

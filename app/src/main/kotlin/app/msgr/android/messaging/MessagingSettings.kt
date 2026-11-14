@@ -4,6 +4,7 @@ import app.msgr.android.notify.MessageSounds
 import app.msgr.core.messaging.SettingsMessagingPrefs
 import app.msgr.core.settings.Settings
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 
 /**
@@ -18,7 +19,9 @@ internal suspend fun followMessagingSettings(
     settings: Settings,
     scope: CoroutineScope,
 ): SettingsMessagingPrefs {
-    val privacy = settings.privacy.stateIn(scope)
+    // MSGR-11.156-ANDROID: StoriesRaceProbe.beforeFollow (null in production) lets a test hold the follower behind a
+    // write, the window the story gate reads stale in.
+    val privacy = settings.privacy.onEach { StoriesRaceProbe.beforeFollow?.invoke(it.stories) }.stateIn(scope)
     MessageSounds.follow(privacy, scope)
     return SettingsMessagingPrefs.of(privacy)
 }

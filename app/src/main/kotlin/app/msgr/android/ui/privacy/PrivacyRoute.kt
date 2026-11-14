@@ -129,11 +129,18 @@ fun PrivacyRoute(
             // MSGR-20.4-ANDROID: the write's flow emission is what the in-app tones follow (MessageSounds.follow).
             override fun onInAppSounds(on: Boolean) = write(settings, scope) { setInAppSounds(on) }
 
-            // MSGR-23.2-ANDROID: the write first — so the receive gate drops a story arriving meanwhile — then, when
-            // off, every stored story and its file is deleted (the explicit path, not the 24 h timer).
-            override fun onStories(on: Boolean) = write(settings, scope) {
-                setStories(on)
-                if (!on) StoryExpiryRunner.clear(context.applicationContext)
+            // MSGR-23.2-ANDROID: the write first, then, when off, every stored story and its file is deleted (the
+            // explicit path, not the 24 h timer). MSGR-11.156-ANDROID: the receive gate reads a FOLLOWER of this write
+            // that catches up later, so a story drained after this clear but before the follower reads off — or one
+            // that passed the gate just before the flip — could still be stored. [StoryExpiryRunner.switched] clears
+            // once more after the follower reads off (and a newer tap supersedes it); StoryReceiver re-checks the
+            // switch after each insert for whatever lands after that second clear.
+            override fun onStories(on: Boolean) {
+                if (settings != null) StoryExpiryRunner.switched(context.applicationContext, on)
+                write(settings, scope) {
+                    setStories(on)
+                    if (!on) StoryExpiryRunner.clear(context.applicationContext)
+                }
             }
 
             override fun onBlockScreenshots(on: Boolean) = write(settings, scope) { setBlockScreenshots(on) }

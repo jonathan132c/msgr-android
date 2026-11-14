@@ -239,6 +239,7 @@ object Messaging {
             clock = clock,
             nicknames = Nicknames(nicknameStore, { sender.syncNickname(it) }, clock, MsgrLogger),
             storiesOn = settings::stories,
+            awaitStories = settings::awaitStories,
         )
     }
 
@@ -378,6 +379,8 @@ class MessagingRuntime internal constructor(
     private val nicknames: Nicknames,
     /** MSGR-23.2-ANDROID: the Stories switch exactly as the story gate reads it (live), for a test to await. */
     internal val storiesOn: () -> Boolean = { true },
+    /** MSGR-11.156-ANDROID: suspends until [storiesOn] reads the given value (Privacy's second clear waits on it). */
+    internal val awaitStories: suspend (Boolean) -> Unit = {},
 ) {
     /** The messages table's Flow side, for the conversation screen. */
     val dao: MessageDao get() = db.messages

@@ -10,6 +10,7 @@ import app.msgr.core.groups.GroupMember
 import app.msgr.core.groups.GroupRecord
 import app.msgr.core.groups.GroupRole
 import app.msgr.core.groups.GroupStatus
+import app.msgr.core.stories.StoryReceiver
 import app.msgr.core.stories.StoryRules
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -183,6 +184,47 @@ class StoryReceiveTest {
         assertEquals(dropped(StoryRefusal.SettingOff), off, "while off")
         assertEquals(listOf(EnvelopeOutcome.Ack(ReceiveResult.StoryStored(MARA, T + 1))), on, "back on")
         assertEquals(listOf(T + 1), me.stories.all().map { it.timestamp }, "stories")
+    }
+
+    /**
+     * MSGR-11.156-ANDROID: the switch flips between the gate's check and the insert (a story that passed enabled()
+     * just before the flip and stores after Privacy's clear). The receiver re-reads the switch once the row is in and
+     * takes it back out, so nothing outlives the off. Pre-fix this was StoryStored with the row kept for 24 h.
+     */
+    @Test
+    fun `a story stored after the switch turned off between the gate and the insert is removed again`() {
+        accepted()
+        val reads = mutableListOf<Boolean>()
+        val enabled = {
+            // On at the gate's check, off by the time anything reads it again: the flip landed during the insert.
+            val on = reads.isEmpty()
+            reads += on
+            on
+        }
+        val receiver = StoryReceiver(me.stories, me.messages, me.storyGroups, enabled, me.logger)
+
+        val result = receiver.onStory(MARA, TEXT_STORY, now)
+
+        assertEquals(ReceiveResult.StoryDropped(StoryRefusal.SettingOff), result, "result (switch reads $reads)")
+        assertEquals(emptyList<Any>(), me.stories.all(), "stories left after the off")
+        assertTrue("msgr.stories ${StoryRefusal.SettingOff.event}" in me.logger.lines, "events ${me.logger.lines}")
+    }
+
+    @Test
+    fun `a story stored while the switch stays on is kept after the re-check`() {
+        accepted()
+        var reads = 0
+        val enabled = {
+            reads += 1
+            true
+        }
+        val receiver = StoryReceiver(me.stories, me.messages, me.storyGroups, enabled, me.logger)
+
+        val result = receiver.onStory(MARA, TEXT_STORY, now)
+
+        assertEquals(ReceiveResult.StoryStored(MARA, T), result, "result")
+        assertEquals(listOf(T), me.stories.all().map { it.timestamp }, "stories")
+        assertEquals(2, reads, "the switch is read at the gate and once more after the insert")
     }
 
     @Test

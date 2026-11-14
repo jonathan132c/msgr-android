@@ -59,9 +59,44 @@ The full-screen story viewer per design/msgr/StoryViewer.dc.html (the "Story vie
   DownloadFailed), StoryViewerViewedTest 2/2 (zero relay requests).
 - Instrumented (`mediumPhoneApi35DebugAndroidTest`): StoryViewerScreenTest (AC1, AC4, AC7, AC9 route half),
   StoryViewerFlowTest (AC2, AC9, AC10 over MainActivity), StoryViewerExpiryTest (AC6), StoryViewerMediaFailureTest (AC5
-  on device: middle ciphertext byte flipped, no file under filesDir/stories holds the plaintext), StoriesScreenTest —
-  compiled here; their device runs and the full gate `./gradlew build check` are the lane's gate receipts, not claimed
-  by this document.
+  on device: middle ciphertext byte flipped, no file under filesDir/stories holds the plaintext), StoriesScreenTest.
+  The full gate `./gradlew build check` stays the lane's gate receipt.
+
+## The instrumented phase's red (repair, PR #116)
+
+- **What was red.** gantry/local-ci's `instrumented` phase exited 1 on 1e3c10ab (the ticket commit, before the base
+  merge): "Starting 0 tests on mediumPhoneApi35_0 … Finished 0 tests", then "Test run failed to complete.
+  Instrumentation run failed due to Process crashed." and `:app:mediumPhoneApi35DebugAndroidTest FAILED`. No test
+  class ran, so no test of this ticket failed. The `:app:forceStopRelaunch` proofs that finalized that same Gradle run
+  used the same two APKs (`assembleDebug` UP-TO-DATE, `assembleDebugAndroidTest` from that build) on a different
+  emulator (its own `--avd Medium_Phone_API_35`, not the managed `mediumPhoneApi35_0`), and each `verify` half started
+  MsgrApp and MsgrTestRunner from those APKs and passed ("OK (1 test)", three times). So those APKs' startup path does
+  not crash every time; the red is tied to that one managed-device launch. That run kept no logcat, so the crash's
+  stack, and so its cause, is NOT established — it is recorded here as unproven, not as a flake.
+- **Reruns on the current head (2a89bd40, the base merge).** The lane's own `instrumented` phase, the focused selection
+  of 35 classes including all five above: "Starting 191 tests … Finished 191 tests", 0 failed, 0 skipped, the three
+  force-stop-relaunch proofs green, BUILD SUCCESSFUL in 5m 39s (exit 0). This repair's device run of the five
+  story classes alone, through the lifecycle wrapper:
+  `./gradlew mediumPhoneApi35DebugAndroidTest --console=plain
+  -Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.StoryViewerScreenTest,app.msgr.android.StoryViewerFlowTest,app.msgr.android.StoryViewerExpiryTest,app.msgr.android.StoryViewerMediaFailureTest,app.msgr.android.StoriesScreenTest`
+  → "Starting 18 tests … Finished 18 tests", tests=18 failures=0 errors=0 skipped=0 (StoryViewerScreenTest 9,
+  StoryViewerFlowTest 3, StoryViewerExpiryTest 1, StoryViewerMediaFailureTest 1, StoriesScreenTest 4), then the
+  finalizing `:app:forceStopRelaunch` green for all three proofs, BUILD SUCCESSFUL in 5m 1s (exit 0).
+- **Third repair's attempt to reproduce it (still 2a89bd40).** The red run's exact command, every one of its 35
+  `-Pandroid.testInstrumentationRunnerArguments.class=` classes and its `--no-parallel --max-workers=4
+  -Pandroid.experimental.androidTest.numManagedDeviceShards=1` flags, through the lifecycle wrapper on the device queue:
+  "Starting 191 tests … Finished 191 tests", 0 failed, 0 skipped, the three force-stop-relaunch proofs green, BUILD
+  SUCCESSFUL in 6m 29s (exit 0). The red is still not reproduced.
+- **What the remaining record narrows it to.** "Starting 0 tests" means the process died before AndroidJUnitRunner
+  reported a test count. So it died in MsgrApp.onCreate, in MsgrTestRunner.onCreate, or while the runner scanned the
+  35 classes, before any test body ran. None of those three is code this ticket changed: the ticket adds no startup
+  work, no Application or runner change, and no static initializer in a test class. The red run's own logcat was not
+  kept. The only one left on disk (`adb.021.logcat.aborted.txt`, from the second repair's green five-class run at 03:01) shows lowmemorykiller
+  "low watermark is breached" kills while the instrumentation process was starting, so this emulator image does start
+  under memory pressure. It is not the red run's log and does not prove the cause.
+- No source change answers the red: no failing assertion, crash stack or reproducing run exists to fix against, and a
+  change made without one would be a guess. Should the startup crash come back, keep that run's logcat; its
+  "FATAL EXCEPTION" or lowmemorykiller line names the cause.
 
 ## Pending on a real phone
 

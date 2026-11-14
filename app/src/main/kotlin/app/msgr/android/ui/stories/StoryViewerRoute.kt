@@ -94,7 +94,10 @@ private fun OpenViewer(
     val session = remember(db) { StoryViewerSession { aci, ts -> markViewed(db, aci, ts) } }
     var state by remember { mutableStateOf(session.state) }
     var opened by remember { mutableStateOf(false) }
-    var overlay by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var dialogOpen by remember { mutableStateOf(false) }
+    // The menu and the link dialog pause on separate flags: closing one never restarts the story under the other.
+    val overlay = menuOpen || dialogOpen
     LaunchedEffect(rows) {
         val current = rows ?: return@LaunchedEffect
         state = if (opened) session.recut(current) else session.open(current, rowId)
@@ -131,16 +134,17 @@ private fun OpenViewer(
     StoryViewerScreen(
         ui = viewerUi(state, current, now, media, StoryViewerRules.fill(state, duration, motionEnabled), overlay),
         modifier = modifier,
-        menuOpen = overlay,
+        menuOpen = menuOpen,
         actions =
         StoryViewerActions(
             onPrevious = { state = session.previous(current) },
             onNext = { state = session.next(current) },
             onHold = { held -> state = session.hold(held) },
             onTogglePause = { state = session.togglePause() },
-            onMenu = { open -> overlay = open },
+            onMenu = { open -> menuOpen = open },
+            onDialog = { open -> dialogOpen = open },
             onGoToChat = {
-                overlay = false
+                menuOpen = false
                 row?.let { conversationFor(it.owner, source?.second.orEmpty()) }?.let(onOpenConversation)
             },
             onClose = { state = session.close() },

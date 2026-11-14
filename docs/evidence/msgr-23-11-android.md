@@ -98,6 +98,25 @@ The full-screen story viewer per design/msgr/StoryViewer.dc.html (the "Story vie
   change made without one would be a guess. Should the startup crash come back, keep that run's logcat; its
   "FATAL EXCEPTION" or lowmemorykiller line names the cause.
 
+## Fifth repair: the link dialog pauses on its own flag (review thread PRRT_kwDOU_Np6c63eCvG)
+
+- **Cause.** One `overlay` flag in StoryViewerRoute fed both the More options menu (`menuOpen = overlay`) and the
+  pause, and StoryViewerScreen wired the link chip's `onDialog` to `actions.onMenu`. A chip tap therefore opened the
+  "Go to chat" menu together with the "Open <host>?" dialog, and dismissing the menu cleared the pause while the dialog
+  still showed, so the story played (and could advance) under it.
+- **Fix.** `StoryViewerActions.onDialog` is the dialog's own callback; the route holds `menuOpen` and `dialogOpen`
+  apart, passes only `menuOpen` to the menu, and pauses on `menuOpen || dialogOpen`. StoryLinkChip reports the dialog
+  closed if it leaves composition while asking, so a story that moves on never stays paused.
+- **Pre-fix red.** New StoryViewerFlowTest case `theLinkChipOpensOnlyItsDialogWhichHoldsTheStoryUntilCancelled` (a
+  link on Mara's second story; tap the chip, assert the dialog and no GO_TO_CHAT node, hold across 5 s, Cancel, resume),
+  alone through the lifecycle wrapper on mediumPhoneApi35 before the source change: failures=1, "Did not expect any
+  node but found '1' node that satisfies: (TestTag = 'story-viewer.go-to-chat')" at StoryViewerFlowTest.kt:128.
+- **Post-fix.** `./gradlew :app:mediumPhoneApi35DebugAndroidTest
+  -Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.StoryViewerFlowTest,app.msgr.android.StoryViewerScreenTest`
+  through the lifecycle wrapper: tests=13 failures=0 errors=0 skipped=0 (StoryViewerFlowTest 4 incl. the new case,
+  StoryViewerScreenTest 9), the finalizing `:app:forceStopRelaunch` green. Then `:app:compileDebugUnitTestKotlin
+  :app:compileDebugAndroidTestKotlin :app:detekt` exit 0.
+
 ## Pending on a real phone
 
 Video with sound, gesture feel, TalkBack and the artboard comparison: docs/manual-tests.md, "MSGR-23.11-ANDROID".

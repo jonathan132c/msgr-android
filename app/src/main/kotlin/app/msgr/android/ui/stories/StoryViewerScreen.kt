@@ -82,8 +82,10 @@ data class StoryViewerActions(
     val onNext: () -> Unit = {},
     val onHold: (Boolean) -> Unit = {},
     val onTogglePause: () -> Unit = {},
-    /** An overlay (the More options menu, the link's confirm dialog) opened (true) or closed (false). */
+    /** The More options menu opened (true) or closed (false); it alone drives the menu's expanded state. */
     val onMenu: (Boolean) -> Unit = {},
+    /** The link's "Open <host>?" dialog opened (true) or closed (false); its own pause flag, never the menu's. */
+    val onDialog: (Boolean) -> Unit = {},
     val onGoToChat: () -> Unit = {},
     val onClose: () -> Unit = {},
     val onVideoDuration: (Long) -> Unit = {},
@@ -128,7 +130,7 @@ fun StoryViewerScreen(
             ProgressBars(ui.index, ui.count, ui.fill)
             StoryHeader(ui, actions, menuOpen)
             ui.linkUrl?.let { url ->
-                StoryLinkChip(url, Modifier.align(Alignment.BottomCenter), onDialog = actions.onMenu)
+                StoryLinkChip(url, Modifier.align(Alignment.BottomCenter), onDialog = actions.onDialog)
             }
         }
     }

@@ -33,19 +33,20 @@ fun seedViewerConversations() = seedConversations(
 /**
  * Mara's three text stories two hours apart at [now] (4 h, 2 h and 0 h ago; the middle one is [MARA_SECOND]), the
  * first marked viewed when [firstViewed], all three when [allViewed]; plus Tenants Union's one (posted by Jonas, 1 h ago)
- * when [withGroup]. Seeded through the app's own StoryDao.
+ * when [withGroup]; the middle one carries [secondLink] as its link when given. Seeded through the app's own StoryDao.
  */
 fun seedMaraStories(
     now: Long,
     firstViewed: Boolean = true,
     allViewed: Boolean = false,
     withGroup: Boolean = false,
+    secondLink: String? = null,
 ): List<StoredStory> {
     val group = textStory(VIEWER_JONAS, now - HOUR_MS, "Meeting moved to Thursday.", VIEWER_TENANTS)
     val stories =
         listOf(
             textStory(VIEWER_MARA, now - 4 * HOUR_MS, "Seedlings are up."),
-            textStory(VIEWER_MARA, now - 2 * HOUR_MS, MARA_SECOND),
+            textStory(VIEWER_MARA, now - 2 * HOUR_MS, MARA_SECOND).copy(linkUrl = secondLink),
             textStory(VIEWER_MARA, now, "Plot 14 is ready."),
         ) + listOfNotNull(group.takeIf { withGroup })
     runBlocking {

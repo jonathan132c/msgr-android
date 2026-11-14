@@ -11,9 +11,11 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,6 +75,9 @@ internal fun StoryLinkChip(
 ) {
     val host = remember(url) { runCatching { URI(url).host }.getOrNull() } ?: return
     var asking by remember { mutableStateOf(false) }
+    val report by rememberUpdatedState(onDialog)
+    // A chip that leaves with its dialog open (the story moved on or expired) must not leave the story paused.
+    DisposableEffect(Unit) { onDispose { if (asking) report(false) } }
     val uriHandler = LocalUriHandler.current
     Text(
         text = host,

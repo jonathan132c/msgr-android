@@ -5,6 +5,7 @@ import android.view.WindowManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -107,6 +108,32 @@ class StoryViewerFlowTest {
             compose.onNode(hasTestTag(StoryViewerTags.CLOSE)).performClick()
             compose.awaitHeld(hasTestTag(StoriesTags.ROOT))
             compose.awaitHeldGone(hasTestTag(StoryViewerTags.ROOT))
+        }
+    }
+
+    /**
+     * The review's thread PRRT_kwDOU_Np6c63eCvG: a link chip's "Open <host>?" dialog pauses the story on its OWN flag.
+     * Its tap opens the dialog and NOT the More options menu (one shared flag opened both, and dismissing the menu
+     * restarted the story under the dialog); the story holds while it shows and plays on once Cancel closes it.
+     */
+    @Test
+    fun theLinkChipOpensOnlyItsDialogWhichHoldsTheStoryUntilCancelled() {
+        seedViewerConversations()
+        seedMaraStories(now, secondLink = "https://garden.example.org/plots")
+        launchOnStories {
+            openRow(VIEWER_MARA)
+            compose.awaitHeld(viewerSubtitle("2 h ago · 2 of 3"))
+            compose.onNode(hasTestTag(StoryViewerTags.LINK)).performClick()
+            compose.awaitHeld(hasText("Open garden.example.org?"))
+            compose.onAllNodes(hasTestTag(StoryViewerTags.GO_TO_CHAT)).assertCountEquals(0)
+
+            compose.mainClock.advanceTimeBy(STORY_PLUS_FRAMES)
+            compose.onNode(viewerSubtitle("2 h ago · 2 of 3")).assertExists()
+
+            compose.onNode(hasText("Cancel")).performClick()
+            compose.awaitHeldGone(hasText("Open garden.example.org?"))
+            compose.mainClock.advanceTimeBy(STORY_PLUS_FRAMES)
+            compose.awaitHeld(viewerSubtitle("0 min ago · 3 of 3"))
         }
     }
 

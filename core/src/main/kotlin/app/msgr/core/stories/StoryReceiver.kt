@@ -19,7 +19,9 @@ import app.msgr.core.messaging.StoryRefusal
  *    unblocked direct conversation with the author — or it names a group ([Content.Story.groupId], the DOCUMENT's,
  *    not the envelope's fan-out tag) that [groups] holds, has not left, and lists the author as an active member;
  * 3. it has not already expired (min(timestamp, received) + 24 h at or before [now]);
- * 4. no story with the same (author_aci, timestamp) is stored.
+ * 4. no story with the same (author_aci, timestamp) is stored;
+ * 5. the switch still reads on once the row is in (MSGR-11.156-ANDROID): a flip during the insert deletes that one
+ *    row again and refuses it as [StoryRefusal.SettingOff], so a story never outlives the explicit clear.
  *
  * Anything else is [ReceiveResult.StoryDropped]: the EnvelopeProcessor acknowledges it, nothing is stored, and only
  * the refusal's event name is logged — never content. A blocked author never reaches here: MessageReceiver drops its
@@ -48,9 +50,14 @@ class StoryReceiver(
                 !store.insert(stored) -> StoryRefusal.Duplicate
                 else -> null
             }
-        if (refusal != null) {
-            logger?.info(TAG, refusal.event)
-            return ReceiveResult.StoryDropped(refusal)
+        // MSGR-11.156-ANDROID: the switch may have turned off between the check above and the insert (Privacy's
+        // clear then ran before this row existed), so it is read once more now the row is in, and an off takes it
+        // back out. Together with Privacy's second clear once the followed value reads off, no story outlives the off.
+        val settled = refusal ?: StoryRefusal.SettingOff.takeIf { !enabled() }
+        if (settled != null) {
+            if (refusal == null) store.delete(stored.authorAci, stored.timestamp)
+            logger?.info(TAG, settled.event)
+            return ReceiveResult.StoryDropped(settled)
         }
         logger?.info(TAG, "story_stored")
         return ReceiveResult.StoryStored(sourceAci, story.timestamp)

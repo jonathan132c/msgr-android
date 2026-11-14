@@ -31,12 +31,52 @@ internal fun storyReceiver(
     messages: MessageStore,
     storiesOn: () -> Boolean,
 ): StoryReceiver = StoryReceiver(
-    store = dbHopping(StoryStore::class.java, db.stories, MsgrDb.dispatcher),
+    store = probed(dbHopping(StoryStore::class.java, db.stories, MsgrDb.dispatcher)),
     messages = messages,
     groups = dbHopping(GroupStore::class.java, db.groups, MsgrDb.dispatcher),
     enabled = storiesOn,
     logger = MsgrLogger,
 )
+
+/**
+ * MSGR-11.156-ANDROID test-only seams (both null in production): StoriesOffRaceTest holds each race window open on
+ * its own signal — the settings follower before it adopts a value, a gate-passed story before its insert — so the test
+ * proves a story lands IN the window instead of hoping a drain's timing puts it there.
+ */
+internal object StoriesRaceProbe {
+    /** Called with each Stories value the runtime's settings follower is about to adopt; may suspend to hold it. */
+    @Volatile
+    var beforeFollow: (suspend (stories: Boolean) -> Unit)? = null
+
+    /** Called on the receiving thread (never msgr.db's dispatcher) before a gate-passed story is inserted. */
+    @Volatile
+    var beforeInsert: ((StoredStory) -> Unit)? = null
+}
+
+/** [store] with [StoriesRaceProbe.beforeInsert] run first on the caller's thread; a plain pass-through when null. */
+private fun probed(store: StoryStore): StoryStore = object : StoryStore by store {
+    override fun insert(story: StoredStory): Boolean {
+        StoriesRaceProbe.beforeInsert?.invoke(story)
+        return store.insert(story)
+    }
+}
+
+/**
+ * MSGR-11.156-ANDROID, the second clear's rule, pure so it unit-tests on the JVM: wait until the story gate's followed
+ * value reads off ([awaitOff]), then — only if [storiesOn] still reads off, since a newer on may have landed
+ * meanwhile — [clear] once more. Every story whose gate check read on was inserted on msgr.db's single writer before
+ * this clear runs, or re-checks the switch after its insert (StoryReceiver) and finds it off. True when it cleared.
+ */
+internal suspend fun clearOnceOff(
+    awaitOff: suspend () -> Unit,
+    storiesOn: () -> Boolean,
+    clear: suspend () -> Unit,
+): Boolean {
+    awaitOff()
+    if (storiesOn()) return false
+    clear()
+    return true
+}
 
 /**
  * Where a story's downloaded attachment lives once the viewer (MSGR-23.5-ANDROID) fetches it: one file per story under
@@ -66,17 +106,22 @@ object StoryFiles {
  * Story expiry on the device (MSGR-23.2-ANDROID), shaped like [ExpiryRunner]: one coroutine runs :core's
  * [StoryExpiry] over msgr.db's stories table — deleting every story at its expires_at and its file — then waits until
  * the next expires_at, or until [wake] (the Stories tab opened, a story arrived). Started at process start (MsgrApp)
- * and by the Stories tab; ends while the device has no credential. [clear] is the Stories switch's explicit deletion.
+ * and by the Stories tab; ends while the device has no credential. [clear] is the Stories switch's explicit deletion,
+ * and [switched] runs it once more after the receive gate has seen the off (MSGR-11.156-ANDROID).
  */
 object StoryExpiryRunner {
     /** After an unexpected failure (msgr.db, Keystore), the runner tries again this much later. */
     private const val ERROR_RETRY_MS = 30_000L
+
+    /** How long the second clear waits for the follower to read off before giving up (the runtime was replaced). */
+    private const val SETTLE_TIMEOUT_MS = 60_000L
 
     // detekt InjectDispatcher: a process-lifetime background loop; its store work hops onto MsgrDb.dispatcher.
     @Suppress("InjectDispatcher")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val wakeUps = Channel<Unit>(Channel.CONFLATED)
     private var job: Job? = null
+    private var pendingClear: Job? = null
 
     /** The clock expiry reads; tests pin it. */
     @Volatile
@@ -111,6 +156,37 @@ object StoryExpiryRunner {
     @Suppress("InjectDispatcher")
     suspend fun clear(context: Context) {
         expiry(context)?.let { withContext(Dispatchers.IO) { it.clear() } }
+    }
+
+    /**
+     * MSGR-11.156-ANDROID: Privacy's Stories switch was set [on], in tap order (called on the main thread). Off
+     * launches the SECOND clear on this process-lifetime scope — leaving Privacy never cancels it — which waits until
+     * the runtime's followed settings value (the one the story gate reads) reads off, then clears again
+     * ([clearOnceOff]): a story that passed the gate before the follower caught up is deleted with the rest. Any newer
+     * tap supersedes a pending one, so a quick off → on never clears after the user turned Stories back on.
+     */
+    fun switched(
+        context: Context,
+        on: Boolean,
+    ) {
+        val app = context.applicationContext
+        synchronized(this) {
+            pendingClear?.cancel()
+            pendingClear = if (on) null else scope.launch { clearWhenSettled(app) }
+        }
+    }
+
+    private suspend fun clearWhenSettled(app: Context) {
+        Messaging.guarded("stories_clear_failed") {
+            val runtime = Messaging.get(app)
+            if (runtime != null) {
+                clearOnceOff(
+                    awaitOff = { withTimeoutOrNull(SETTLE_TIMEOUT_MS) { runtime.awaitStories(false) } },
+                    storiesOn = runtime.storiesOn,
+                    clear = { clear(app) },
+                )
+            }
+        }
     }
 
     @Suppress("InjectDispatcher")

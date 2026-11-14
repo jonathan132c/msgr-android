@@ -53,6 +53,9 @@ class SqlStoryStoreContractTest : StoryStoreContractTest() {
     @Test
     override fun deleteAllEmptiesTheTableAndReturnsEveryRow() = super.deleteAllEmptiesTheTableAndReturnsEveryRow()
 
+    @Test
+    override fun deleteRemovesOnlyThatStory() = super.deleteRemovesOnlyThatStory()
+
     private companion object {
         const val KEY_BYTES = 32
     }

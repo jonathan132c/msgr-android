@@ -196,7 +196,14 @@ object StoryExpiryRunner {
             val passStartedAt = clock()
             val next =
                 Messaging.guarded("story_expiry_failed") { withContext(Dispatchers.IO) { Due(runner.runOnce()) } }
-            when (val wait = waitAfter(passFailed = next == null, nextAt = next?.at, passStartedAt = passStartedAt)) {
+            val nowAfterPass = clock()
+            val wait = waitAfter(
+                passFailed = next == null,
+                nextAt = next?.at,
+                passStartedAt = passStartedAt,
+                nowAfterPass = nowAfterPass,
+            )
+            when (wait) {
                 Wait.ForWake -> wakeUps.receive()
                 is Wait.For -> withTimeoutOrNull(wait.ms) { wakeUps.receive() }
             }
@@ -205,19 +212,22 @@ object StoryExpiryRunner {
 
     /**
      * What the loop waits after a pass that started at [passStartedAt] (MSGR-11.157-ANDROID), pure so a JVM test pins
-     * it: [ERROR_RETRY_MS] after a failed pass; a wake-up alone when nothing is stored ([nextAt] null); until [nextAt]
-     * when it is later. A [nextAt] at or before the pass's start was due for that pass, so it is a row the pass could
-     * not delete (or a clock that moved back): the loop backs off [ERROR_RETRY_MS] rather than passing again at once,
-     * so it never spins on Keystore loads and SQLCipher queries. Never a wait of 0 or less.
+     * it: [ERROR_RETRY_MS] after a failed pass; a wake-up alone when nothing is stored ([nextAt] null). A [nextAt] at
+     * or before the pass's start was due for that pass, so it is a row the pass could not delete (or a clock that moved
+     * back): the loop backs off [ERROR_RETRY_MS] rather than passing again at once, so it never spins on Keystore
+     * loads and SQLCipher queries. Otherwise the wait is measured from [nowAfterPass], read after the pass completes
+     * (MSGR-11.158-ANDROID), so its duration does not extend the deadline. A deadline reached or crossed during the
+     * pass waits 1 ms. Never a wait of 0 or less.
      */
     internal fun waitAfter(
         passFailed: Boolean,
         nextAt: Long?,
         passStartedAt: Long,
+        nowAfterPass: Long,
     ): Wait = when {
         passFailed -> Wait.For(ERROR_RETRY_MS)
         nextAt == null -> Wait.ForWake
-        nextAt > passStartedAt -> Wait.For(nextAt - passStartedAt)
+        nextAt > passStartedAt -> Wait.For((nextAt - nowAfterPass).coerceAtLeast(1L))
         else -> Wait.For(ERROR_RETRY_MS)
     }
 

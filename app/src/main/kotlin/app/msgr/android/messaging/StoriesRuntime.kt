@@ -1,6 +1,7 @@
 package app.msgr.android.messaging
 
 import android.content.Context
+import app.msgr.android.BuildConfig
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.device.DeviceCredentialStore
 import app.msgr.android.keys.dbHopping
@@ -39,25 +40,29 @@ internal fun storyReceiver(
 )
 
 /**
- * MSGR-11.156-ANDROID test-only seams (both null in production): StoriesOffRaceTest holds each race window open on
+ * MSGR-11.156-ANDROID debug-only seams (both null by default): StoriesOffRaceTest holds each race window open on
  * its own signal — the settings follower before it adopts a value, a gate-passed story before its insert — so the test
- * proves a story lands IN the window instead of hoping a drain's timing puts it there.
+ * proves a story lands IN the window instead of hoping a drain's timing puts it there. Release skips both callbacks
+ * regardless of their values (MSGR-11.159-ANDROID), so a test hook cannot stall its privacy gate or story inserts.
  */
 internal object StoriesRaceProbe {
-    /** Called with each Stories value the runtime's settings follower is about to adopt; may suspend to hold it. */
+    /** Debug only: called with each Stories value the follower is about to adopt; may suspend to hold it. */
     @Volatile
     var beforeFollow: (suspend (stories: Boolean) -> Unit)? = null
 
-    /** Called on the receiving thread (never msgr.db's dispatcher) before a gate-passed story is inserted. */
+    /** Debug only: called on the receiving thread (never msgr.db's dispatcher) before a story is inserted. */
     @Volatile
     var beforeInsert: ((StoredStory) -> Unit)? = null
 }
 
-/** [store] with [StoriesRaceProbe.beforeInsert] run first on the caller's thread; a plain pass-through when null. */
-private fun probed(store: StoryStore): StoryStore = object : StoryStore by store {
-    override fun insert(story: StoredStory): Boolean {
-        StoriesRaceProbe.beforeInsert?.invoke(story)
-        return store.insert(story)
+/** Debug runs the probe on the caller's thread before [store]'s database hop; release returns [store] untouched. */
+private fun probed(store: StoryStore): StoryStore {
+    if (!BuildConfig.DEBUG) return store
+    return object : StoryStore by store {
+        override fun insert(story: StoredStory): Boolean {
+            StoriesRaceProbe.beforeInsert?.invoke(story)
+            return store.insert(story)
+        }
     }
 }
 

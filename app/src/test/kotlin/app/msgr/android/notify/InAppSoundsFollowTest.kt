@@ -7,7 +7,7 @@ import app.msgr.core.settings.SettingsStorage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -64,7 +64,9 @@ class InAppSoundsFollowTest {
         }
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val followerJob = SupervisorJob()
+    private val scope = CoroutineScope(followerJob + Dispatchers.Default)
+    private val previousSoundsOn = MessageSounds.inAppSoundsOn()
     private val output = RecordingOutput()
     private var now = 10_000L
     private val player =
@@ -72,9 +74,17 @@ class InAppSoundsFollowTest {
 
     @AfterEach
     fun stopFollowing() {
-        // Leave the process-wide switch on (its default) for any later test in this JVM, then stop the follower.
-        runBlocking { MessageSounds.follow(Settings(MapStorage()), scope) }
-        scope.cancel()
+        runBlocking {
+            try {
+                // Restore the process-wide switch, then wait until every owned follower has stopped.
+                withTimeout(FOLLOW_TIMEOUT_MS) {
+                    val storage = MapStorage(mapOf(SettingKeys.IN_APP_SOUNDS to previousSoundsOn.toString()))
+                    MessageSounds.follow(Settings(storage), scope)
+                }
+            } finally {
+                withTimeout(STOP_FOLLOWERS_TIMEOUT_MS) { followerJob.cancelAndJoin() }
+            }
+        }
     }
 
     private fun arrival() = player.incoming(muted = false, isGroup = false, mentionsSelf = false, locked = false)
@@ -127,22 +137,46 @@ class InAppSoundsFollowTest {
     fun `the runtime settings followers share one subscription to the settings table`() {
         // MSGR-11.137-ANDROID (MSGR-20.4 review nit): Messaging.build's wiring opened storage.values twice — once for
         // SettingsMessagingPrefs, once for MessageSounds — and awaited a second first read. Red against that wiring.
-        val storage = MapStorage(mapOf(SettingKeys.IN_APP_SOUNDS to "false", SettingKeys.READ_RECEIPTS to "false"))
+        // MSGR-11.159-ANDROID: the same subscription must still supply Stories' initial value and later writes.
+        val storage =
+            MapStorage(
+                mapOf(
+                    SettingKeys.IN_APP_SOUNDS to "false",
+                    SettingKeys.READ_RECEIPTS to "false",
+                    SettingKeys.TYPING_INDICATORS to "false",
+                    SettingKeys.STORIES to "false",
+                ),
+            )
         val settings = Settings(storage)
 
-        val prefs = runBlocking { followMessagingSettings(settings, scope) }
+        val prefs = runBlocking { withTimeout(FOLLOW_TIMEOUT_MS) { followMessagingSettings(settings, scope) } }
 
         assertEquals(1, storage.collections.get(), "collections of the settings table")
         assertEquals(false, prefs.readReceipts(), "read_receipts right after the followers returned")
+        assertEquals(false, prefs.typingIndicators(), "typing_indicators right after the followers returned")
+        assertEquals(false, prefs.stories(), "Stories right after the followers returned")
         assertEquals(false, MessageSounds.inAppSoundsOn(), "the switch right after the followers returned")
         assertEquals(false, arrival(), "the first arrival")
 
         val followed = checkNotNull(MessageSounds.followedInAppSounds) { "nothing followed" }
-        runBlocking { settings.setInAppSounds(true) }
-        followed.await(true)
-        now += WINDOW_PASSED_MS
-        assertEquals(true, arrival(), "an arrival after the switch was turned back on")
-        assertEquals(1, storage.collections.get(), "collections after a write")
+        for (on in listOf(true, false, true)) {
+            runBlocking {
+                settings.setReadReceipts(on)
+                settings.setTypingIndicators(on)
+                settings.setInAppSounds(on)
+                // Write Stories last: seeing it change proves the shared snapshot contains the earlier writes.
+                settings.setStories(on)
+                withTimeout(FOLLOW_TIMEOUT_MS) { prefs.awaitStories(on) }
+            }
+            followed.await(on)
+            now += WINDOW_PASSED_MS
+            assertEquals(on, prefs.readReceipts(), "read_receipts after writing $on")
+            assertEquals(on, prefs.typingIndicators(), "typing_indicators after writing $on")
+            assertEquals(on, prefs.stories(), "Stories after writing $on")
+            assertEquals(on, MessageSounds.inAppSoundsOn(), "sounds after writing $on")
+            assertEquals(on, arrival(), "an arrival after writing $on")
+            assertEquals(1, storage.collections.get(), "collections after writing $on")
+        }
     }
 
     @Test
@@ -156,6 +190,9 @@ class InAppSoundsFollowTest {
     private companion object {
         /** A generous bound on the follower seeing a write; a failure names the step rather than hanging. */
         const val FOLLOW_TIMEOUT_MS = 5_000L
+
+        /** Bound cleanup too, so a failed test cannot leave a live settings follower for the next case. */
+        const val STOP_FOLLOWERS_TIMEOUT_MS = 5_000L
 
         /** Past the 1,000 ms incoming window, so coalescing never explains a silent step. */
         const val WINDOW_PASSED_MS = 5_000L

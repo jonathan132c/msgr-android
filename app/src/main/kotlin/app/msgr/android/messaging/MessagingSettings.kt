@@ -1,5 +1,6 @@
 package app.msgr.android.messaging
 
+import app.msgr.android.BuildConfig
 import app.msgr.android.notify.MessageSounds
 import app.msgr.core.messaging.SettingsMessagingPrefs
 import app.msgr.core.settings.Settings
@@ -19,9 +20,15 @@ internal suspend fun followMessagingSettings(
     settings: Settings,
     scope: CoroutineScope,
 ): SettingsMessagingPrefs {
-    // MSGR-11.156-ANDROID: StoriesRaceProbe.beforeFollow (null in production) lets a test hold the follower behind a
-    // write, the window the story gate reads stale in.
-    val privacy = settings.privacy.onEach { StoriesRaceProbe.beforeFollow?.invoke(it.stories) }.stateIn(scope)
+    // MSGR-11.156-ANDROID: debug tests can hold the follower behind a write, the window the story gate reads stale
+    // in. MSGR-11.159-ANDROID: release never reads or invokes the probe, even if a callback has been installed.
+    val updates =
+        if (BuildConfig.DEBUG) {
+            settings.privacy.onEach { StoriesRaceProbe.beforeFollow?.invoke(it.stories) }
+        } else {
+            settings.privacy
+        }
+    val privacy = updates.stateIn(scope)
     MessageSounds.follow(privacy, scope)
     return SettingsMessagingPrefs.of(privacy)
 }

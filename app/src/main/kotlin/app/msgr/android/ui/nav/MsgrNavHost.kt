@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -342,7 +343,8 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
     // MSGR-11.53-ANDROID: the chat list's open folder menu (its dismiss), so it stays modal past the screen's edge.
     var folderMenuDismiss by remember { mutableStateOf<(() -> Unit)?>(null) }
     // MSGR-23.2-ANDROID: Privacy's Stories switch, followed live — off drops the tab and leaves it if it is open.
-    val tabs = visibleTabs(storiesOn = rememberStoriesOn())
+    // MSGR-11.154-ANDROID: null until msgr.db has answered, so neither bar is drawn before the stored value.
+    val tabs = rememberShellTabs()
     StoriesOffEffect(navController, backStackEntry?.destination, tabs)
     Scaffold(
         containerColor = MsgrColors.background,
@@ -400,19 +402,20 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
     CallLaunchEffect(navController)
 }
 
+/** The tab bar; null [tabs] (MSGR-11.154-ANDROID: Stories not read yet) draws its chrome at full height, no items. */
 @Composable
 internal fun MsgrTabBar(
     currentDestination: NavDestination?,
     onSelect: (TopLevelTab) -> Unit,
-    tabs: List<TopLevelTab> = TopLevelTab.entries,
+    tabs: List<TopLevelTab>? = TopLevelTab.entries,
 ) {
-    Column {
+    Column(modifier = Modifier.testTag(ShellTags.TAB_BAR)) {
         HorizontalDivider(thickness = MsgrDimens.tabBarBorder, color = MsgrColors.surface2)
         NavigationBar(
             containerColor = MsgrColors.background,
             contentColor = MsgrColors.muted,
         ) {
-            tabs.forEach { tab ->
+            tabs?.forEach { tab ->
                 val selected = currentDestination.isIn(tab)
                 NavigationBarItem(
                     selected = selected,

@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -31,6 +32,11 @@ class NavShellTest {
     private fun tab(label: String): SemanticsMatcher = hasText(label) and hasClickAction()
 
     private fun title(label: String): SemanticsMatcher = hasText(label) and isHeading()
+
+    // MSGR-11.154-ANDROID: the bar draws no tab until msgr.db's Stories switch is read (off the main thread), so each
+    // test first waits, bounded, for the settled four-tab bar.
+    @Before
+    fun awaitTabs() = tabs.forEach { compose.awaitNode(tab(it)) }
 
     @Test
     fun allFourTabsExistAndChatsIsTheStartScreen() {

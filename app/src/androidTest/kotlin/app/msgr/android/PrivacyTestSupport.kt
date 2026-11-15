@@ -57,6 +57,8 @@ fun tabNode(label: String): SemanticsMatcher = hasText(label) and hasClickAction
  */
 fun ComposeTestRule.openPrivacy() {
     awaitNode(heading("Chats"))
+    // MSGR-11.154-ANDROID: the bar draws no tab until msgr.db's Stories switch is read, so await the tab itself.
+    awaitNode(tabNode("Settings"))
     onNode(tabNode("Settings")).performClick()
     val privacy = heading("Privacy")
     val row = hasTestTag(PrivacyTags.SETTINGS_PRIVACY_ROW)
@@ -71,6 +73,7 @@ private fun ComposeTestRule.exists(matcher: SemanticsMatcher): Boolean = onAllNo
 
 /** Taps the Chats tab and waits for the chat list's heading. */
 fun ComposeTestRule.openChats() {
+    awaitNode(tabNode("Chats"))
     onNode(tabNode("Chats")).performClick()
     awaitNode(heading("Chats"))
 }

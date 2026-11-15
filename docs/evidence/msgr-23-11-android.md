@@ -117,6 +117,30 @@ The full-screen story viewer per design/msgr/StoryViewer.dc.html (the "Story vie
   StoryViewerScreenTest 9), the finalizing `:app:forceStopRelaunch` green. Then `:app:compileDebugUnitTestKotlin
   :app:compileDebugAndroidTestKotlin :app:detekt` exit 0.
 
+## Current repair: the force-stop finalizer (2026-11-14)
+
+The feedback's latest `instrumented` failure is different from the older zero-test startup crash above. The stored
+PR #116 receipt `3fafa0217a1a464d80905206897de577` is for `89f3f56b`, after the link-dialog fix. Its lifecycle log
+`4b5ae471d1ff4877989dde506e184512/stdout.log` reports "Starting 192 tests" and "Finished 192 tests", with 0 failed,
+then `:app:forceStopRelaunch FAILED`: the stage ended before publishing its pid, inside Compose measure/layout.
+The next receipt, `f66811dd3ffe407aae12a1500d383f24`, reused those managed-device test results but ran the finalizer
+again. Its lifecycle log `2cdd794cf70d4b8b9c26a55b9ef62ea0/stdout.log:171` records NoteToSelfForceStopTest's verify
+process crashing at activity destruction with `ArrayIndexOutOfBoundsException: length=640; index=-41` in
+`SlotWriter.moveSlotGapTo`, then exits 1 at `:app:forceStopRelaunch`. These are stored logs, not runs of this repair.
+
+Both OnboardingForceStopTest and NoteToSelfForceStopTest used `createEmptyComposeRule()` (pre-edit lines 47 and 50).
+They now queue effect resumptions with `StandardTestDispatcher`, following PrivacyFlagSecureTest's existing
+main-test-clock confinement pattern. This targets background state resumptions overlapping main-thread layout or
+composition disposal; that causal explanation remains **unproven**. Onboarding's footer scrolls now use bounded
+gesture/clock steps until the button's measured bounds are inside the viewport, since Compose 1.8.3's
+`performScrollTo` can loop before queued scroll effects run. The force-stop, stored-state and zero-resend assertions
+are retained. No viewer behavior, gate selection or success criteria changed.
+
+No setup, build, lint, test compilation or device test ran in this model step: the controller owns those checks.
+The targeted finalizer command for the controller is `./gradlew :app:forceStopRelaunch --console=plain`; the touched
+module also needs `:app:compileDebugUnitTestKotlin :app:compileDebugAndroidTestKotlin :app:ktlintCheck :app:detekt`,
+followed by the controller's instrumented gate. No local red or green is claimed for this repair.
+
 ## Pending on a real phone
 
 Video with sound, gesture feel, TalkBack and the artboard comparison: docs/manual-tests.md, "MSGR-23.11-ANDROID".

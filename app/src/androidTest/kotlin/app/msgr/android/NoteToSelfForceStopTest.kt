@@ -1,6 +1,7 @@
 package app.msgr.android
 
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
@@ -23,6 +24,7 @@ import app.msgr.core.messaging.MessageStatus
 import app.msgr.core.registration.DeviceCredentials
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -46,8 +48,10 @@ import org.junit.runner.RunWith
  * are local TLS servers answering 404, so no real host is reached; every wait is on a node or stored row, bounded.
  */
 @RunWith(AndroidJUnit4::class)
+@OptIn(ExperimentalTestApi::class)
 class NoteToSelfForceStopTest {
-    private val compose = createEmptyComposeRule()
+    // Queue background state resumptions; the main test clock drains composition before activity teardown.
+    private val compose = createEmptyComposeRule(effectContext = StandardTestDispatcher())
     private val stageRelay = TlsRegistrationServer(emptyMap())
     private val verifyRelay = TlsRegistrationServer(emptyMap())
 

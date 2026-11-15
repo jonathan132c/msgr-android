@@ -2,20 +2,26 @@ package app.msgr.android
 
 import android.os.Process
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.ui.onboarding.OnboardingTags
 import app.msgr.core.registration.DeviceCredentials
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -43,8 +49,10 @@ import org.junit.runner.RunWith
  * cleanup and relay rules are shared with NoteToSelfForceStopTest (ForceStopSupport.kt).
  */
 @RunWith(AndroidJUnit4::class)
+@OptIn(ExperimentalTestApi::class)
 class OnboardingForceStopTest {
-    private val compose = createEmptyComposeRule()
+    // Queue background state resumptions; the main test clock drains composition before layout and teardown.
+    private val compose = createEmptyComposeRule(effectContext = StandardTestDispatcher())
     private val relay = OnboardingRelayRule()
     private val quietRelay = TlsRegistrationServer(emptyMap())
 
@@ -79,6 +87,34 @@ class OnboardingForceStopTest {
         assertTrue("$what is composed (${nodes.size} nodes)", nodes.isEmpty())
     }
 
+    /** Scrolls on the queued effect dispatcher, awaiting the footer's measured bounds before tapping it. */
+    private fun tapFooter(
+        stepTag: String,
+        buttonTag: String,
+    ) {
+        val step = compose.onNodeWithTag(stepTag)
+        val button = compose.onNodeWithTag(buttonTag)
+        try {
+            compose.waitUntil(ASYNC_TIMEOUT_MS) {
+                val bounds = button.getUnclippedBoundsInRoot()
+                val viewport = step.getUnclippedBoundsInRoot()
+                val visible = bounds.top >= viewport.top && bounds.bottom <= viewport.bottom
+                if (!visible) {
+                    // performScrollTo loops before queued ScrollBy work starts (Compose 1.8.3).
+                    step.performTouchInput {
+                        if (bounds.bottom > viewport.bottom) swipeUp() else swipeDown()
+                    }
+                    compose.mainClock.advanceTimeByFrame()
+                    compose.waitForIdle()
+                }
+                visible
+            }
+        } catch (timeout: ComposeTimeoutException) {
+            throw AssertionError("footer $buttonTag in $stepTag not displayed within $ASYNC_TIMEOUT_MS ms", timeout)
+        }
+        button.assertIsDisplayed().performClick()
+    }
+
     @Test
     fun stage() {
         credentialStore().clear()
@@ -93,11 +129,11 @@ class OnboardingForceStopTest {
             await("username step", usernameStep)
             compose.onNodeWithTag(OnboardingTags.USERNAME_FIELD).performTextReplacement("rowan")
             await("rowan available", hasTestTag(OnboardingTags.USERNAME_STATUS) and hasText("rowan.42 is available"))
-            compose.onNodeWithTag(OnboardingTags.NEXT).performScrollTo().performClick()
+            tapFooter(OnboardingTags.USERNAME_STEP, OnboardingTags.NEXT)
             await("profile step", hasTestTag(OnboardingTags.PROFILE_STEP))
-            compose.onNodeWithTag(OnboardingTags.SKIP).performScrollTo().performClick()
+            tapFooter(OnboardingTags.PROFILE_STEP, OnboardingTags.SKIP)
             await("contacts step", hasTestTag(OnboardingTags.CONTACTS_STEP))
-            compose.onNodeWithTag(OnboardingTags.SKIP).performScrollTo().performClick()
+            tapFooter(OnboardingTags.CONTACTS_STEP, OnboardingTags.SKIP)
             await("main screen after onboarding", chats)
             assertTrue("onboarding not recorded complete before the force-stop", credentialStore().onboardingComplete())
             // The host reads this pid, checks `pidof` lists it, and force-stops the app while Chats is still showing.

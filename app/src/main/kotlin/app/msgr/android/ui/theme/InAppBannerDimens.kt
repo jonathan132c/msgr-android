@@ -9,7 +9,10 @@ import androidx.compose.ui.unit.dp
 // cap, so this block lives beside it as extension properties of the same MsgrDimens object (MessageMotionDimens.kt's
 // pattern): callers read MsgrDimens.<name>, and this file is the only place the values live.
 
-/** Inside the safe area: 10dp from each side, 54dp from the top; 22dp corners, 1dp border, 16dp shadow. */
+/**
+ * 10dp inside each safe side; 54dp from the frame's top edge (below the artboard's status band), a taller safe top
+ * only raising that minimum; 22dp corners, 1dp border, 16dp shadow.
+ */
 val MsgrDimens.bannerSideMargin: Dp get() = SIDE_MARGIN
 val MsgrDimens.bannerTop: Dp get() = TOP
 val MsgrDimens.bannerCorner: Dp get() = CORNER

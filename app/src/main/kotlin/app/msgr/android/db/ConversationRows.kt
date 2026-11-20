@@ -9,7 +9,8 @@ import app.msgr.core.chatlist.ConversationRow
  * file-size cap (same package, same columns, same mapping).
  */
 internal object ConversationRows {
-    private fun Cursor.stringOrNull(index: Int): String? = if (isNull(index)) null else getString(index)
+    /** The one nullable-text read shared with [ConversationDao]. */
+    fun Cursor.stringOrNull(index: Int): String? = if (isNull(index)) null else getString(index)
 
     fun Cursor.toRow(): ConversationRow = ConversationRow(
         id = getString(Col.ID),

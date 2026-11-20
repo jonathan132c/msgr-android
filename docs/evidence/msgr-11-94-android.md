@@ -12,14 +12,18 @@ supersedes the earlier gate's pending status and receipts for acceptance of the 
 
 | Nit | Implementation |
 | --- | --- |
-| Edge-to-edge clearance | `InAppBannerHost` pads `safeDrawing` on Top and Horizontal once, outside its existing 54dp top and 10dp side spacing. The internal `windowInsets` input defaults to the platform value and allows deterministic geometry tests. `MsgrDimens` documents that spacing relative to the safe area, without adding lines or changing token values. |
+| Edge-to-edge clearance | `InAppBannerHost` pads `safeDrawing`'s Horizontal sides once, outside the 10dp side margin. The 54dp top offset is measured from the frame's edge, as the artboard's (below its 56px status band); the safe top is only a minimum clearance, `max(54dp, safe top)`, never added to it (PR #120 review round 1). The internal `windowInsets` input defaults to the platform value and allows deterministic geometry tests. `InAppBannerDimens.kt` documents that spacing without changing token values. |
 | Accessible content | `OpenArea` keeps merged title, localized “now” and body text. The localized “Open <name>” string labels its click action instead of overriding the text with a content description. The polite live region, separate Dismiss button and decorative avatar semantics are retained. |
 | Artboard typography | Both title-row texts align by baseline. The banner uses a new Hanken regular `MsgrTypography.bannerBody` at 14sp/18.9sp (1.35), leaving shared `note` typography unchanged. |
 
 The original phone export at `subprojects/boards/MSGR/design/msgr/InAppNotification.dc.html:71` specifies baseline
 alignment; line 72 specifies 14px body text, 1.35 line height and a two-line clamp. There is no new design reference.
-The changes are confined to the host/card presentation, the banner typography token and dimension documentation,
-focused regression tests, and this evidence document. The controller/state, feed, notifier, delivery and suppression
+The behavioral changes are confined to the host/card presentation, the banner typography token and dimension
+documentation, focused regression tests, and this evidence document. The diff also carries file-size splits along
+existing sections, with callers unchanged: `InAppBannerDimens.kt` and `ContactProfileDimens.kt` out of `MsgrDimens.kt`
+(the contact-profile files only gain the matching imports), `ConversationRows.kt` out of `ConversationDao.kt`,
+`MessageSql.kt` out of `MessageDao.kt`, `ReceiveParsing.kt` out of `MessageReceiver.kt`, and
+`MessageStoreCallContractTest.kt` out of `MessageStoreContractTest.kt`. The controller/state, feed, notifier, delivery and suppression
 rules, grouping, navigation, hold/swipe gestures, lifetime, animation and preview selection code are unmodified.
 
 ## Added regression coverage (unrun during implementation)
@@ -131,7 +135,7 @@ the later completed `./gradlew build check` execution evidence.
 | Reviewed tree before this documentation repair | `6850e13213e66f37ad260000fd5fd86ca6bb38af` (the dependency output's source-readiness tree) |
 | Gate phase argv | `["./gradlew", "build", "check", "--console=plain"]` |
 | Effective lifecycle command | `./gradlew build check --console=plain --no-daemon --max-workers=4` |
-| Working directory | `/Users/jonathan/Github/ocm_mobileapps_ecom_forge/subprojects/repos/.worktrees/android-msgr-11-94-android` |
+| Working directory | `.` |
 | Terminal result | `executionStarted: true`, `complete: true`, `outcome: completed`, `exitCode: 0` |
 | Lifecycle run | `c2dfee63239a4d28a1ac767f51bf6b38` |
 | Gate execution | `a2ddf801b88a4789b13e26da3de38657` |
@@ -205,9 +209,12 @@ None ran here; no new red reproduction or passing result is claimed. Only this e
 ## AC repair — current tree gate receipts
 
 The remaining AC2 mismatch is missing command and tree-binding evidence in the acceptance handoff. The controller
-completed all five gate phases for the final implementation tree supplied to this round,
-`a682b4e61318db8536736cf193484746dc68a0f0`. Its current receipts contain the argv omitted from that handoff.
-The older `check.receipt.json` above remains historical; the following proof and receipts are the current evidence.
+completed all five gate phases on tree `a682b4e61318db8536736cf193484746dc68a0f0`, the tree supplied to that round.
+Its receipts contain the argv omitted from that handoff. They are historical for the merged change set: the
+instrumented receipt's `uiSelection.changedPaths` lists only the eight banner/typography/doc paths, not the
+file-size splits named under **Changes**, and the PR #120 review round 1 repair below changed the host after it. They
+do not show that tree's successors gated; the controller's gate on the final tree is the binding evidence.
+The older `check.receipt.json` above remains historical too.
 
 The controller's [tree proof](msgr-11-94-android-receipts/gate-a682b4e6/proof.json) records that exact `tree`, ticket,
 the five required phase commands, and the content-addressed artifacts containing their completed results. Its
@@ -220,7 +227,7 @@ result paths under `/tmp/codex-repo-gate-4z4dp2hv/`. Each receipt records `execu
 
 | Completed phase / receipt | Recorded `gateScope.argv` | Lifecycle run |
 | --- | --- | --- |
-| [file-size](msgr-11-94-android-receipts/gate-a682b4e6/file-size.receipt.json) | `python3 /Users/jonathan/Github/ocm_mobileapps_ecom_forge/.claude/templates/quality/source_size.py --root .` | `27dffe25160a4e40aa5d808534a314f3` |
+| [file-size](msgr-11-94-android-receipts/gate-a682b4e6/file-size.receipt.json) | `python3 <kit>/.claude/templates/quality/source_size.py --root .` | `27dffe25160a4e40aa5d808534a314f3` |
 | [check](msgr-11-94-android-receipts/gate-a682b4e6/check.receipt.json) | `./gradlew build check --console=plain` | `5f2181525356465fac2271ba42855f7f` |
 | [r8-store-proxies](msgr-11-94-android-receipts/gate-a682b4e6/r8-store-proxies.receipt.json) | `python3 scripts/gate/r8-store-proxies.py` | `3571a14e27db4855bc669f4c7f347446` |
 | [detekt-fixture](msgr-11-94-android-receipts/gate-a682b4e6/detekt-fixture.receipt.json) | `bash scripts/gate/detekt-fixture.sh` | `0f53986fa6124167823d2690afc274db` |
@@ -251,6 +258,23 @@ empty, confirming the tracked index and working files matched the proof's tree. 
 document and preserved controller evidence. Application behavior and all test assertions remain as reviewed.
 No behavioral test is added for this evidence-only gap. No setup, build, test or lifecycle command ran in this
 model step. The controller owns the next gate and its binding to the tree containing these evidence additions.
+
+## Review repair — PR #120 round 1
+
+- **Banner top offset (important).** Pre-fix red, with only `assertPlacement` changed to expect
+  `root.top + max(54dp, safe top)`: `./gradlew :app:mediumPhoneApi35DebugAndroidTest
+  -Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.InAppBannerPresentationTest` failed
+  `edgeToEdgeDefaultInsetsClearTheBanner` (`expected:<142.0> but was:<205.0>`: the 63px status bar added on top of
+  54dp) and `syntheticInsetsAreAppliedOnce` (`expected:<180.0> but was:<322.0>` for a 180px safe top). The host now
+  pads only the horizontal safe sides and gives the card `max(MsgrDimens.bannerTop, safe top)` as its top padding.
+- **Duplicate `Cursor.stringOrNull`.** `ConversationDao`'s private companion copy is removed; it imports
+  `ConversationRows.stringOrNull`, now the only copy.
+- **Stale receipts.** The **AC repair — current tree gate receipts** claim is narrowed above; the receipts are not
+  regenerated by this repair.
+- **Absolute host paths.** In the receipts and this document, the worktree is written repo-relative (`.`, or the path
+  below it), the kit checkout as `<kit>`, the lifecycle log directory as `<test-lifecycle>` and the interpreter as
+  `python3`. The receipts' other values are unchanged; the proof's SHA-256 values still name the original controller
+  bytes, which these redacted copies no longer reproduce.
 
 ## Still pending
 

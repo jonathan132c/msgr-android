@@ -6,8 +6,8 @@
   "inputFingerprint": "1e9dbc56761bb4d095a3dddb1041374959f2ee06b85556fef469e8213408c7d2",
   "inputProfile": "full-dependencies",
   "logs": {
-    "stderr": "/Users/jonathan/.claude/test-lifecycle/58cf94cf3a2d41f7882e2d43535d2423/stderr.log",
-    "stdout": "/Users/jonathan/.claude/test-lifecycle/58cf94cf3a2d41f7882e2d43535d2423/stdout.log"
+    "stderr": "<test-lifecycle>/58cf94cf3a2d41f7882e2d43535d2423/stderr.log",
+    "stdout": "<test-lifecycle>/58cf94cf3a2d41f7882e2d43535d2423/stdout.log"
   },
   "managedHelpers": [],
   "mode": "read",
@@ -32,28 +32,28 @@
       "device": "android-managed-global",
       "kind": "android-managed",
       "paths": [
-        "/Users/jonathan/Github/ocm_mobileapps_ecom_forge/subprojects/repos/.worktrees/android-msgr-11-94-android"
+        "."
       ],
       "scope": "workspace",
       "version": 2,
-      "workspace": "/Users/jonathan/Github/ocm_mobileapps_ecom_forge/subprojects/repos/.worktrees/android-msgr-11-94-android"
+      "workspace": "."
     },
     "paths": [
-      "/Users/jonathan/Github/ocm_mobileapps_ecom_forge/subprojects/repos/.worktrees/android-msgr-11-94-android"
+      "."
     ],
     "scope": "workspace",
     "version": 3,
-    "workspace": "/Users/jonathan/Github/ocm_mobileapps_ecom_forge/subprojects/repos/.worktrees/android-msgr-11-94-android",
+    "workspace": ".",
     "wrapper": {
       "helpers": {
-        "/Users/jonathan/Github/ocm_mobileapps_ecom_forge/subprojects/repos/.worktrees/android-msgr-11-94-android/scripts/ci/native_fail_fast.py": "77f1c190160f1fcc2202ec3bb880a5741f5854170ad075cb7a4c2a6263c01f3c",
-        "/Users/jonathan/Github/ocm_mobileapps_ecom_forge/subprojects/repos/.worktrees/android-msgr-11-94-android/scripts/ci/process_scope.py": "033d56a7f0ec12dc171822cca228f07070536fa6591bc030fe310d1c219717d6"
+        "scripts/ci/native_fail_fast.py": "77f1c190160f1fcc2202ec3bb880a5741f5854170ad075cb7a4c2a6263c01f3c",
+        "scripts/ci/process_scope.py": "033d56a7f0ec12dc171822cca228f07070536fa6591bc030fe310d1c219717d6"
       },
-      "policy": "/Users/jonathan/Github/ocm_mobileapps_ecom_forge/subprojects/repos/.worktrees/android-msgr-11-94-android/scripts/ci/ui-policy.json",
+      "policy": "scripts/ci/ui-policy.json",
       "policy_sha256": "45f1dc1ae3e7345fe99b602d43545ac22a366fdbe91a65c7d4e7e7a6006f3848",
-      "python": "/opt/homebrew/Cellar/python@3.14/3.14.10/Frameworks/Python.framework/Versions/3.14/bin/python3.14",
-      "receipt": "/Users/jonathan/Github/ocm_mobileapps_ecom_forge/subprojects/repos/.worktrees/android-msgr-11-94-android/build/ui-selection.json",
-      "script": "/Users/jonathan/Github/ocm_mobileapps_ecom_forge/subprojects/repos/.worktrees/android-msgr-11-94-android/scripts/ci/ui-tests.py",
+      "python": "python3",
+      "receipt": "build/ui-selection.json",
+      "script": "scripts/ci/ui-tests.py",
       "script_sha256": "3db06cebb97aac9842e6846807a937c1fb4bdf988fb7fcc69816e9a9f327de3f"
     }
   },
@@ -98,7 +98,7 @@
     "cleanupComplete": true,
     "cleanupCompletedAt": 1794183233.2490911,
     "command": [
-      "/Users/jonathan/Github/ocm_mobileapps_ecom_forge/subprojects/repos/.worktrees/android-msgr-11-94-android/gradlew",
+      "gradlew",
       "mediumPhoneApi35DebugAndroidTest",
       "--console=plain",
       "--no-daemon",
@@ -261,7 +261,7 @@
     "workflowAttempt": null,
     "workflowRun": null
   },
-  "workspace": "/Users/jonathan/Github/ocm_mobileapps_ecom_forge/subprojects/repos/.worktrees/android-msgr-11-94-android",
+  "workspace": ".",
   "gateReport": null,
   "gateManifestId": "53886fe02e89a1e4078c522612a882d5246bb1c215cd33dc153de4d996ce143a",
   "gateScope": {

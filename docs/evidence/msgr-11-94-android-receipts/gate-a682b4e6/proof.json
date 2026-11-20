@@ -1,23 +1,23 @@
 {
   "artifacts": [
     {
-      "path": "/Users/jonathan/Github/ocm_mobileapps_ecom_forge/subprojects/boards/MSGR/impl/local-ci/artifacts/3e9da5aa461c0f01adfa397b46f9e4e81db0bef9ed5afeaee643d5c52997579a.json",
+      "path": "<kit>/subprojects/boards/MSGR/impl/local-ci/artifacts/3e9da5aa461c0f01adfa397b46f9e4e81db0bef9ed5afeaee643d5c52997579a.json",
       "sha256": "3e9da5aa461c0f01adfa397b46f9e4e81db0bef9ed5afeaee643d5c52997579a"
     },
     {
-      "path": "/Users/jonathan/Github/ocm_mobileapps_ecom_forge/subprojects/boards/MSGR/impl/local-ci/artifacts/61d4e8ed8fa72b20c8375ac3ecb770e504e5ee6a59cde5199fb26fd55ef334a0.json",
+      "path": "<kit>/subprojects/boards/MSGR/impl/local-ci/artifacts/61d4e8ed8fa72b20c8375ac3ecb770e504e5ee6a59cde5199fb26fd55ef334a0.json",
       "sha256": "61d4e8ed8fa72b20c8375ac3ecb770e504e5ee6a59cde5199fb26fd55ef334a0"
     },
     {
-      "path": "/Users/jonathan/Github/ocm_mobileapps_ecom_forge/subprojects/boards/MSGR/impl/local-ci/artifacts/e10c1e4c69d19b7f3bbb246848fbceff34de37640f71d8f28fdbd5a6d1e0059b.json",
+      "path": "<kit>/subprojects/boards/MSGR/impl/local-ci/artifacts/e10c1e4c69d19b7f3bbb246848fbceff34de37640f71d8f28fdbd5a6d1e0059b.json",
       "sha256": "e10c1e4c69d19b7f3bbb246848fbceff34de37640f71d8f28fdbd5a6d1e0059b"
     },
     {
-      "path": "/Users/jonathan/Github/ocm_mobileapps_ecom_forge/subprojects/boards/MSGR/impl/local-ci/artifacts/b6c5c61da15ddb263eaddc68816b2736e1393531f8af1e060e07a172a35193d4.json",
+      "path": "<kit>/subprojects/boards/MSGR/impl/local-ci/artifacts/b6c5c61da15ddb263eaddc68816b2736e1393531f8af1e060e07a172a35193d4.json",
       "sha256": "b6c5c61da15ddb263eaddc68816b2736e1393531f8af1e060e07a172a35193d4"
     },
     {
-      "path": "/Users/jonathan/Github/ocm_mobileapps_ecom_forge/subprojects/boards/MSGR/impl/local-ci/artifacts/445048cbde34024e18ecbc2fc5df613c07d4666fe55f42e0be953011a04faf8f.json",
+      "path": "<kit>/subprojects/boards/MSGR/impl/local-ci/artifacts/445048cbde34024e18ecbc2fc5df613c07d4666fe55f42e0be953011a04faf8f.json",
       "sha256": "445048cbde34024e18ecbc2fc5df613c07d4666fe55f42e0be953011a04faf8f"
     }
   ],
@@ -26,8 +26,8 @@
     "deferred": [],
     "execution": {
       "id": "8fd3cdc25bc7431faeea2d5f03406302",
-      "path": "/Users/jonathan/Github/ocm_mobileapps_ecom_forge/subprojects/repos/.worktrees/android-msgr-11-94-android.gate-execution.json",
-      "workspace": "/Users/jonathan/Github/ocm_mobileapps_ecom_forge/subprojects/repos/.worktrees/android-msgr-11-94-android"
+      "path": "<kit>/subprojects/repos/.worktrees/android-msgr-11-94-android.gate-execution.json",
+      "workspace": "."
     },
     "failing_checks": [],
     "id": "53886fe02e89a1e4078c522612a882d5246bb1c215cd33dc153de4d996ce143a",
@@ -35,7 +35,7 @@
       {
         "argv": [
           "python3",
-          "/Users/jonathan/Github/ocm_mobileapps_ecom_forge/.claude/templates/quality/source_size.py",
+          "<kit>/.claude/templates/quality/source_size.py",
           "--root",
           "."
         ],
@@ -99,7 +99,7 @@
     ],
     "readiness": {
       "identity": "34c2c841510f1954365ba54bbeffa3a81d20510cdc06d2637eceace846f6b81a",
-      "path": "/Users/jonathan/Github/ocm_mobileapps_ecom_forge/subprojects/boards/MSGR/impl/readiness/proofs/8bd540a7f99ff7c944dd2253b584fcce832a16e5e7453c9bceb770c1a4998c68/result.json"
+      "path": "<kit>/subprojects/boards/MSGR/impl/readiness/proofs/8bd540a7f99ff7c944dd2253b584fcce832a16e5e7453c9bceb770c1a4998c68/result.json"
     },
     "skillHash": "54a11543ea41d21452bae016880aa36c8e7abea6ee557b53e0aa7457882b11f1",
     "undeferred": [],

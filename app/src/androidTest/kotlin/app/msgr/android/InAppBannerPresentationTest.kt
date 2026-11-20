@@ -153,10 +153,11 @@ class InAppBannerPresentationTest {
     private fun assertPlacement(safe: WindowInsets) {
         val root = compose.onNodeWithTag(ROOT).fetchSemanticsNode().boundsInRoot
         val card = compose.onNodeWithTag(InAppBannerTags.BANNER).fetchSemanticsNode().boundsInRoot
-        // Artboard spacing inside the safe area, specified independently of the implementation's tokens.
-        val top = with(density) { 54.dp.roundToPx() }
+        // Artboard spacing, specified independently of the implementation's tokens: 54dp from the frame's top edge
+        // (the artboard's status band sits above it), the safe top only a minimum clearance; 10dp inside the safe sides.
+        val top = maxOf(with(density) { 54.dp.roundToPx() }, safe.getTop(density))
         val side = with(density) { 10.dp.roundToPx() }
-        assertEquals("top: card=$card, root=$root", root.top + safe.getTop(density) + top, card.top, PIXEL)
+        assertEquals("top: card=$card, root=$root", root.top + top, card.top, PIXEL)
         assertEquals(
             "left: card=$card, root=$root, direction=$direction",
             root.left + safe.getLeft(density, direction) + side,

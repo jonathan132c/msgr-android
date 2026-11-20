@@ -6,8 +6,8 @@
   "inputFingerprint": "1e9dbc56761bb4d095a3dddb1041374959f2ee06b85556fef469e8213408c7d2",
   "inputProfile": "full-dependencies",
   "logs": {
-    "stderr": "/Users/jonathan/.claude/test-lifecycle/27dffe25160a4e40aa5d808534a314f3/stderr.log",
-    "stdout": "/Users/jonathan/.claude/test-lifecycle/27dffe25160a4e40aa5d808534a314f3/stdout.log"
+    "stderr": "<test-lifecycle>/27dffe25160a4e40aa5d808534a314f3/stderr.log",
+    "stdout": "<test-lifecycle>/27dffe25160a4e40aa5d808534a314f3/stdout.log"
   },
   "managedHelpers": [],
   "mode": "read",
@@ -26,14 +26,14 @@
   "ui": null,
   "uiProducer": null,
   "uiSelection": null,
-  "workspace": "/Users/jonathan/Github/ocm_mobileapps_ecom_forge/subprojects/repos/.worktrees/android-msgr-11-94-android",
+  "workspace": ".",
   "gateReport": null,
   "gateManifestId": "53886fe02e89a1e4078c522612a882d5246bb1c215cd33dc153de4d996ce143a",
   "gateScope": {
     "name": "file-size",
     "argv": [
       "python3",
-      "/Users/jonathan/Github/ocm_mobileapps_ecom_forge/.claude/templates/quality/source_size.py",
+      "<kit>/.claude/templates/quality/source_size.py",
       "--root",
       "."
     ],

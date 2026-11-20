@@ -1,7 +1,7 @@
 package app.msgr.android.db
 
-import android.database.Cursor
 import androidx.sqlite.db.SupportSQLiteDatabase
+import app.msgr.android.db.ConversationRows.stringOrNull
 import app.msgr.android.db.ConversationRows.toRow
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
@@ -667,7 +667,5 @@ class ConversationDao internal constructor(
         }
 
         fun Boolean.asInt(): Int = if (this) 1 else 0
-
-        fun Cursor.stringOrNull(index: Int): String? = if (isNull(index)) null else getString(index)
     }
 }

@@ -1,6 +1,5 @@
 package app.msgr.android.ui.theme
 
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.ui.unit.dp
 
 // Split from Tokens.kt for the 800-line cap (same package): the theme and touch-target floor stay in Tokens.kt,
@@ -676,117 +675,6 @@ object MsgrDimens {
     val onboardingFooterGap = 8.dp
     val onboardingBottomPadding = 24.dp
 
-    // Contact profile (MSGR-18.1-ANDROID, the Contact info artboard). Its own row floor: the ticket asks 48dp for every
-    // row and button, above the house MinTouchTarget (44dp), which stays as it is for every other screen.
-
-    /** Every row and button on the contact profile is at least this tall. */
-    val contactProfileRowMinHeight = 48.dp
-
-    /** The header: the 48dp back control's height, 8dp side inset like Group info's. */
-    val contactHeaderHeight = contactProfileRowMinHeight
-    val contactHeaderPadding = 8.dp
-
-    /** The large rounded-square avatar: 96dp, 30dp corners; 12dp to the title, 20dp above the action buttons. */
-    val contactAvatarSize = 96.dp
-    val contactAvatarCorner = 30.dp
-    val contactIdentityGap = 12.dp
-    val contactTitleGap = 6.dp
-    val contactActionsTop = 20.dp
-
-    /** Message / Voice / Video: three equal 64dp buttons, 8dp apart, 16dp corners, 4dp glyph-to-label. */
-    val contactActionHeight = 64.dp
-    val contactActionGap = 8.dp
-    val contactActionCorner = 16.dp
-    val contactActionInnerGap = 4.dp
-
-    /** The two cards: 16dp corners, 14dp row inset, 12dp label-to-value, 1dp rules; 12dp between blocks. */
-    val contactCardCorner = 16.dp
-    val contactRowPadding = 14.dp
-    val contactRowGap = 12.dp
-    val contactRowDivider = 1.dp
-    val contactSectionGap = 12.dp
-
-    /** The full-width destructive Block button: 52dp, 16dp corners; 24dp under the screen's end. */
-    val contactBlockHeight = 52.dp
-    val contactBlockCorner = 16.dp
-    val contactBottomPadding = 24.dp
-
-    // Nickname (MSGR-18.4-ANDROID): the profile's Nickname row and its sheet. The claude.ai artboard is the visual
-    // reference; these are the only places its values live, so a design-system token can replace each one.
-
-    /** The Nickname row: 2dp between its line and "Only you see this". */
-    val nicknameRowLineGap = 2.dp
-
-    /** The sheet: 20dp inset, 16dp between blocks, 24dp under the last button, 24dp corners on top. */
-    val nicknameSheetPadding = 20.dp
-    val nicknameSheetGap = 16.dp
-    val nicknameSheetBottomPadding = 24.dp
-    val nicknameSheetCorner = 24.dp
-
-    /** The field: 52dp tall, 14dp corners, 1dp border (2dp in the accent while focused), 14dp text inset. */
-    val nicknameFieldHeight = 52.dp
-    val nicknameFieldCorner = 14.dp
-    val nicknameFieldBorder = 1.dp
-    val nicknameFieldFocusedBorder = 2.dp
-    val nicknameFieldPadding = 14.dp
-
-    /** The NICKNAME label and the n/32 counter: 6dp from the field. */
-    val nicknameLabelGap = 6.dp
-
-    /** The "Preview in your chat list" card: 14dp corners and inset, a 40dp initials tile, 12dp tile-to-name. */
-    val nicknamePreviewCorner = 14.dp
-    val nicknamePreviewPadding = 14.dp
-    val nicknamePreviewTile = 40.dp
-    val nicknamePreviewGap = 12.dp
-
-    /** The sheet's buttons: at least the contact profile's 48dp row floor, the house 52dp primary height. */
-    val nicknameButtonHeight = 52.dp
-    val nicknameButtonCorner = 16.dp
-    val nicknameButtonGap = 8.dp
-
-    // In-app banner (MSGR-19.1-ANDROID, InAppNotification artboard's phone pane): the only place its values live.
-
-    /** The card: 10dp from each side, 54dp from the top, 22dp corners, 1dp border, a 16dp drop shadow. */
-    val bannerSideMargin = 10.dp
-    val bannerTop = 54.dp
-    val bannerCorner = 22.dp
-    val bannerBorder = 1.dp
-    val bannerElevation = 16.dp
-
-    /** Inside: 12dp top/start, 14dp bottom, 44dp end (clear of Dismiss); 12dp tile-to-text, 8dp name-to-"now". */
-    val bannerPaddingTop = 12.dp
-    val bannerPaddingStart = 12.dp
-    val bannerPaddingBottom = 14.dp
-    val bannerPaddingEnd = 44.dp
-    val bannerGap = 12.dp
-    val bannerTitleGap = 8.dp
-    val bannerLineGap = 2.dp
-
-    /** The 40dp initials tile with 13dp corners; every target at least 48dp. */
-    val bannerTile = 40.dp
-    val bannerTileCorner = 13.dp
-    val bannerMinTarget = 48.dp
-
-    /** Dismiss: a 36dp button (12dp corners, 14dp glyph) 6dp from the top end, inside its 48dp touch target. */
-    val bannerDismissSize = 36.dp
-    val bannerDismissCorner = 12.dp
-    val bannerDismissGlyph = 14.dp
-
-    /** The 36 x 4dp grab handle 5dp above the bottom, and the 2dp accent timer line along it. */
-    val bannerHandleWidth = 36.dp
-    val bannerHandleHeight = 4.dp
-    val bannerHandleBottom = 5.dp
-    val bannerTimerHeight = 2.dp
-
-    /**
-     * Slides in from above (from -120 % of its height, fading in) over 320ms on the artboard's
-     * cubic-bezier(.2,.9,.3,1.2); the body clamps to two lines.
-     */
-    const val BANNER_SLIDE_MS = 320
-    const val BANNER_SLIDE_FROM = -1.2f
-    val bannerSlideEasing = CubicBezierEasing(0.2f, 0.9f, 0.3f, 1.2f)
-    const val BANNER_BODY_LINES = 2
-
-    /** A swipe up this far dismisses it. */
-    val bannerSwipeDismiss = 24.dp
+    // Contact profile (MSGR-18.1-ANDROID) and Nickname (MSGR-18.4-ANDROID): ContactProfileDimens.kt, and the in-app
+    // banner (MSGR-19.1-ANDROID): InAppBannerDimens.kt, both as MsgrDimens extensions (this file is at the cap).
 }

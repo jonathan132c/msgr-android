@@ -26,6 +26,9 @@ import app.msgr.android.ui.backups.LoadingSpinner
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.contactBlockCorner
+import app.msgr.android.ui.theme.contactProfileRowMinHeight
+import app.msgr.android.ui.theme.contactSectionGap
 
 /**
  * The contact profile's two not-ready states (MSGR-11.90-ANDROID), composed by ContactProfileRoute INSTEAD of

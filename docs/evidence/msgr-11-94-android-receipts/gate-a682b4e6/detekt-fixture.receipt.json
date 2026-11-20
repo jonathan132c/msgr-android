@@ -1,0 +1,43 @@
+{
+  "commandKey": "0cd5657322774a098751e8b3b1399a5eb385ae5de929b7fc00d803d537c92367",
+  "complete": true,
+  "executionStarted": true,
+  "exitCode": 0,
+  "inputFingerprint": "1e9dbc56761bb4d095a3dddb1041374959f2ee06b85556fef469e8213408c7d2",
+  "inputProfile": "full-dependencies",
+  "logs": {
+    "stderr": "/Users/jonathan/.claude/test-lifecycle/0f53986fa6124167823d2690afc274db/stderr.log",
+    "stdout": "/Users/jonathan/.claude/test-lifecycle/0f53986fa6124167823d2690afc274db/stdout.log"
+  },
+  "managedHelpers": [],
+  "mode": "read",
+  "outcome": "completed",
+  "phase": "detekt-fixture",
+  "reason": "",
+  "reasonCode": null,
+  "resource": "build",
+  "runId": "0f53986fa6124167823d2690afc274db",
+  "timings": {
+    "cleanup": 0.0345402080565691,
+    "execution": 24.81031729094684,
+    "queue": 0.1250005830079317,
+    "total": 25.034275042358786
+  },
+  "ui": null,
+  "uiProducer": null,
+  "uiSelection": null,
+  "workspace": "/Users/jonathan/Github/ocm_mobileapps_ecom_forge/subprojects/repos/.worktrees/android-msgr-11-94-android",
+  "gateReport": null,
+  "gateManifestId": "53886fe02e89a1e4078c522612a882d5246bb1c215cd33dc153de4d996ce143a",
+  "gateScope": {
+    "name": "detekt-fixture",
+    "argv": [
+      "bash",
+      "scripts/gate/detekt-fixture.sh"
+    ],
+    "cwd": ".",
+    "kind": "check"
+  },
+  "gateRuntime": "2b9c8904f4261c2702cc21d01b99e50e7365830d0a49ed1c4ff63144b53e889a",
+  "gateExecutionId": "8fd3cdc25bc7431faeea2d5f03406302"
+}

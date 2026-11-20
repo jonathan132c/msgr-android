@@ -3,8 +3,13 @@ package app.msgr.android.ui.notify
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -28,6 +33,11 @@ import app.msgr.android.profile.AvatarBitmaps
 import app.msgr.android.ui.conversation.rememberMotionEnabled
 import app.msgr.android.ui.nav.MsgrRoutes
 import app.msgr.android.ui.theme.MsgrDimens
+import app.msgr.android.ui.theme.bannerSideMargin
+import app.msgr.android.ui.theme.bannerSlideEasing
+import app.msgr.android.ui.theme.bannerSlideFrom
+import app.msgr.android.ui.theme.bannerSlideMs
+import app.msgr.android.ui.theme.bannerTop
 import kotlinx.coroutines.delay
 
 /**
@@ -37,12 +47,14 @@ import kotlinx.coroutines.delay
  * the one banner [state] holds, runs its 4 s life on [state]'s clock (polled, so a test moves the pinned clock instead
  * of sleeping) and wires its gestures: a tap asks [PendingOpen] for the conversation — the same destination a tapped
  * notification gets — and removes the banner. It slides in from above unless the system's "Remove animations" is on,
- * which also hides the timer line.
+ * which also hides the timer line. The artboard's spacing starts inside [windowInsets]'s safe top and sides because
+ * this host sits outside the shell's inset-handling Scaffold.
  */
 @Composable
 internal fun InAppBannerHost(
     shellNav: NavHostController,
     state: InAppBannerState = InAppBannerController.state,
+    windowInsets: WindowInsets = WindowInsets.safeDrawing,
 ) {
     val entry by shellNav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
@@ -59,7 +71,12 @@ internal fun InAppBannerHost(
     val banner by state.banner.collectAsState()
     val shown = banner ?: return
     val actions = remember(state) { HostActions(state) }
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier =
+        Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(windowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+    ) {
         key(shown.conversationId) {
             Banner(shown, state, actions, Modifier.align(Alignment.TopCenter))
         }
@@ -78,7 +95,7 @@ private fun Banner(
     val appear = remember { Animatable(if (motion) 0f else 1f) }
     LaunchedEffect(motion) {
         if (motion) {
-            appear.animateTo(1f, tween(MsgrDimens.BANNER_SLIDE_MS, easing = MsgrDimens.bannerSlideEasing))
+            appear.animateTo(1f, tween(MsgrDimens.bannerSlideMs, easing = MsgrDimens.bannerSlideEasing))
         } else {
             appear.snapTo(1f)
         }
@@ -106,7 +123,7 @@ private fun Banner(
                 top = MsgrDimens.bannerTop,
             ).graphicsLayer {
                 val progress = appear.value
-                translationY = (1f - progress) * MsgrDimens.BANNER_SLIDE_FROM * size.height
+                translationY = (1f - progress) * MsgrDimens.bannerSlideFrom * size.height
                 alpha = progress.coerceIn(0f, 1f)
             },
     )

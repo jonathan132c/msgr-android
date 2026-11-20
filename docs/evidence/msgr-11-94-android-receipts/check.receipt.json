@@ -1,0 +1,40 @@
+{
+  "commandKey": "957e9414642abab56b181d69415680bcb724d2b3b84bea02799515e69fa29661",
+  "complete": true,
+  "executionStarted": true,
+  "exitCode": 0,
+  "inputFingerprint": "b5cd66e0f3cd0c4e264e3c5a60657c7a89b3b2d3b382433741751954b2437a16",
+  "inputProfile": "full-dependencies",
+  "logs": {
+    "stderr": "/Users/jonathan/.claude/test-lifecycle/c2dfee63239a4d28a1ac767f51bf6b38/stderr.log",
+    "stdout": "/Users/jonathan/.claude/test-lifecycle/c2dfee63239a4d28a1ac767f51bf6b38/stdout.log"
+  },
+  "managedHelpers": [],
+  "mode": "read",
+  "outcome": "completed",
+  "phase": "check",
+  "reason": "",
+  "reasonCode": null,
+  "resource": "build",
+  "runId": "c2dfee63239a4d28a1ac767f51bf6b38",
+  "timings": {
+    "cleanup": 1.3664760421961546,
+    "execution": 89.7388551668264,
+    "queue": 0.32608066592365503,
+    "total": 91.6236762907356
+  },
+  "ui": null,
+  "uiProducer": null,
+  "uiSelection": null,
+  "workspace": "/Users/jonathan/Github/ocm_mobileapps_ecom_forge/subprojects/repos/.worktrees/android-msgr-11-94-android",
+  "gateReport": null,
+  "gateManifestId": "f4acac102482e97e45ff3884166e4deb90a2f7ca6658b943229d0455a7f8ca5d",
+  "gateScope": {
+    "name": "check",
+    "argv": ["./gradlew", "build", "check", "--console=plain"],
+    "cwd": ".",
+    "kind": "check"
+  },
+  "gateRuntime": "6780606ec93fd6d505278b4ce792af1e4e9804b2529517618871f98f3a9d966b",
+  "gateExecutionId": "a2ddf801b88a4789b13e26da3de38657"
+}

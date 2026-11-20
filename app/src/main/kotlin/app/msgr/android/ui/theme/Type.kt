@@ -179,6 +179,15 @@ object MsgrTypography {
             lineHeight = 19.6.sp,
         )
 
+    /** The in-app banner's body: Hanken 400, 14sp, the InAppNotification artboard's 1.35 line height. */
+    val bannerBody =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.Normal,
+            fontSize = 14.sp,
+            lineHeight = 18.9.sp,
+        )
+
     /** The explanation card's "For you" / "For them" / "Backups" labels: Hanken 600, 14sp, 1.4 line height. */
     val noteLabel =
         TextStyle(

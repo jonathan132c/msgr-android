@@ -1,0 +1,286 @@
+{
+  "commandKey": "9d902f4d13e5f4b19777311b63ca3e704bb973a373533165d2394552caf07d54",
+  "complete": true,
+  "executionStarted": true,
+  "exitCode": 0,
+  "inputFingerprint": "1e9dbc56761bb4d095a3dddb1041374959f2ee06b85556fef469e8213408c7d2",
+  "inputProfile": "full-dependencies",
+  "logs": {
+    "stderr": "<test-lifecycle>/58cf94cf3a2d41f7882e2d43535d2423/stderr.log",
+    "stdout": "<test-lifecycle>/58cf94cf3a2d41f7882e2d43535d2423/stdout.log"
+  },
+  "managedHelpers": [],
+  "mode": "read",
+  "outcome": "completed",
+  "phase": "instrumented",
+  "reason": "",
+  "reasonCode": null,
+  "resource": "device",
+  "runId": "58cf94cf3a2d41f7882e2d43535d2423",
+  "timings": {
+    "cleanup": 0.06765045784413815,
+    "execution": 141.37913449993357,
+    "queue": 0.1439693751744926,
+    "total": 141.65582862496376
+  },
+  "ui": {
+    "device": "android-managed-global",
+    "kind": "canonical-ui-runner",
+    "native": {
+      "argv_sha256": "0eedeb913b72028735b369e7f156733669ebafeeba6eea268a841003330f7c14",
+      "config_sha256": "d7379ca5745565f8d0409930519552ced609b0039acee8b75152d2a1795c537a",
+      "device": "android-managed-global",
+      "kind": "android-managed",
+      "paths": [
+        "."
+      ],
+      "scope": "workspace",
+      "version": 2,
+      "workspace": "."
+    },
+    "paths": [
+      "."
+    ],
+    "scope": "workspace",
+    "version": 3,
+    "workspace": ".",
+    "wrapper": {
+      "helpers": {
+        "scripts/ci/native_fail_fast.py": "77f1c190160f1fcc2202ec3bb880a5741f5854170ad075cb7a4c2a6263c01f3c",
+        "scripts/ci/process_scope.py": "033d56a7f0ec12dc171822cca228f07070536fa6591bc030fe310d1c219717d6"
+      },
+      "policy": "scripts/ci/ui-policy.json",
+      "policy_sha256": "45f1dc1ae3e7345fe99b602d43545ac22a366fdbe91a65c7d4e7e7a6006f3848",
+      "python": "python3",
+      "receipt": "build/ui-selection.json",
+      "script": "scripts/ci/ui-tests.py",
+      "script_sha256": "3db06cebb97aac9842e6846807a937c1fb4bdf988fb7fcc69816e9a9f327de3f"
+    }
+  },
+  "uiProducer": null,
+  "uiSelection": {
+    "actualExitCode": 0,
+    "base": "4125ee99762ab250903aa862c9b79c25350252dc",
+    "changedPaths": [
+      [
+        "A",
+        "app/src/androidTest/kotlin/app/msgr/android/InAppBannerPresentationTest.kt"
+      ],
+      [
+        "M",
+        "app/src/main/kotlin/app/msgr/android/ui/notify/InAppBannerCard.kt"
+      ],
+      [
+        "M",
+        "app/src/main/kotlin/app/msgr/android/ui/notify/InAppBannerHost.kt"
+      ],
+      [
+        "M",
+        "app/src/main/kotlin/app/msgr/android/ui/theme/MsgrDimens.kt"
+      ],
+      [
+        "M",
+        "app/src/main/kotlin/app/msgr/android/ui/theme/Type.kt"
+      ],
+      [
+        "A",
+        "docs/evidence/msgr-11-94-android-receipts/check.receipt.json"
+      ],
+      [
+        "A",
+        "docs/evidence/msgr-11-94-android-receipts/check.run.json"
+      ],
+      [
+        "A",
+        "docs/evidence/msgr-11-94-android.md"
+      ]
+    ],
+    "cleanupComplete": true,
+    "cleanupCompletedAt": 1794183233.2490911,
+    "command": [
+      "gradlew",
+      "mediumPhoneApi35DebugAndroidTest",
+      "--console=plain",
+      "--no-daemon",
+      "--no-parallel",
+      "--max-workers=4",
+      "-Pandroid.experimental.androidTest.numManagedDeviceShards=1",
+      "-Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.AppLockAvailabilityTest,app.msgr.android.AppLockGateTest,app.msgr.android.AttachmentExifStripTest,app.msgr.android.BackupWorkTest,app.msgr.android.BlockScreenshotsTest,app.msgr.android.CleartextBlockedTest,app.msgr.android.ConversationReferenceGeometryTest,app.msgr.android.ConversationScreenTest,app.msgr.android.DbKeyKeystoreTest,app.msgr.android.EncryptedAttachmentStoreTest,app.msgr.android.FlagSecureRegisteredTest,app.msgr.android.FlagSecureTest,app.msgr.android.InAppBannerFlowTest,app.msgr.android.InAppBannerMuteTest,app.msgr.android.InAppBannerPresentationTest,app.msgr.android.InAppBannerPrivacyTest,app.msgr.android.InAppBannerTimerTest,app.msgr.android.MsgrDbEncryptionTest,app.msgr.android.NavShellTest,app.msgr.android.NotificationPreviewTest,app.msgr.android.NotificationRedactionTest,app.msgr.android.PrivacyFlagSecureTest,app.msgr.android.ProfileDaoTest,app.msgr.android.ProtocolStoreRestartTest,app.msgr.android.RegistrationUiTest,app.msgr.android.SeededNetworkIsolationTest,app.msgr.android.SettingsDaoTest,app.msgr.android.SqlBackupRowStoreContractTest,app.msgr.android.SqlCipherIdentityRowTest,app.msgr.android.SqlCipherProtocolStoreContractTest,app.msgr.android.SqlFolderStoreContractTest,app.msgr.android.SqlGroupStoreContractTest,app.msgr.android.SqlLinkPreviewStoreContractTest,app.msgr.android.SqlMessageActionStoreContractTest,app.msgr.android.SqlMessageExpiryContractTest,app.msgr.android.SqlMessageStoreContractTest"
+    ],
+    "complete": true,
+    "coverageGaps": [
+      {
+        "path": null,
+        "reason": "test-inventory-needs-policy-update"
+      },
+      {
+        "path": "app/src/main/kotlin/app/msgr/android/ui/theme/MsgrDimens.kt",
+        "reason": "unmapped-or-shared"
+      },
+      {
+        "path": "app/src/main/kotlin/app/msgr/android/ui/theme/Type.kt",
+        "reason": "unmapped-or-shared"
+      }
+    ],
+    "diagnostics": {
+      "alwaysSelectors": 27,
+      "executedTests": null,
+      "fallbackReasons": [
+        "test-inventory-needs-policy-update",
+        "unmapped-or-shared:app/src/main/kotlin/app/msgr/android/ui/theme/MsgrDimens.kt",
+        "unmapped-or-shared:app/src/main/kotlin/app/msgr/android/ui/theme/Type.kt"
+      ],
+      "featureSelectors": 7,
+      "mandatorySmokeSelectors": 3,
+      "paths": [
+        {
+          "classification": "changed-test",
+          "matchingRules": [],
+          "path": "app/src/androidTest/kotlin/app/msgr/android/InAppBannerPresentationTest.kt",
+          "selectedRule": null
+        },
+        {
+          "classification": "feature",
+          "matchingRules": [
+            18
+          ],
+          "path": "app/src/main/kotlin/app/msgr/android/ui/notify/InAppBannerCard.kt",
+          "selectedRule": 18
+        },
+        {
+          "classification": "feature",
+          "matchingRules": [
+            18
+          ],
+          "path": "app/src/main/kotlin/app/msgr/android/ui/notify/InAppBannerHost.kt",
+          "selectedRule": 18
+        },
+        {
+          "classification": "unmapped-or-shared",
+          "matchingRules": [],
+          "path": "app/src/main/kotlin/app/msgr/android/ui/theme/MsgrDimens.kt",
+          "selectedRule": null
+        },
+        {
+          "classification": "unmapped-or-shared",
+          "matchingRules": [],
+          "path": "app/src/main/kotlin/app/msgr/android/ui/theme/Type.kt",
+          "selectedRule": null
+        },
+        {
+          "classification": "safe-path",
+          "matchingRules": [],
+          "path": "docs/evidence/msgr-11-94-android-receipts/check.receipt.json",
+          "selectedRule": null
+        },
+        {
+          "classification": "safe-path",
+          "matchingRules": [],
+          "path": "docs/evidence/msgr-11-94-android-receipts/check.run.json",
+          "selectedRule": null
+        },
+        {
+          "classification": "safe-path",
+          "matchingRules": [],
+          "path": "docs/evidence/msgr-11-94-android.md",
+          "selectedRule": null
+        }
+      ],
+      "selectedSelectors": {
+        "class": 36,
+        "method": 0,
+        "target": 0
+      },
+      "status": "available"
+    },
+    "dirty": true,
+    "environment": {},
+    "events": [],
+    "executionState": "completed",
+    "exitCode": 0,
+    "failureInventoryComplete": true,
+    "firstFailure": null,
+    "fullSuitePending": true,
+    "head": "4125ee99762ab250903aa862c9b79c25350252dc",
+    "helperSha256": {
+      "native_fail_fast.py": "77f1c190160f1fcc2202ec3bb880a5741f5854170ad075cb7a4c2a6263c01f3c",
+      "process_scope.py": "033d56a7f0ec12dc171822cca228f07070536fa6591bc030fe310d1c219717d6"
+    },
+    "inventoryCount": 121,
+    "job": null,
+    "lifecycleRunId": "58cf94cf3a2d41f7882e2d43535d2423",
+    "mode": "focused",
+    "policySha256": "45f1dc1ae3e7345fe99b602d43545ac22a366fdbe91a65c7d4e7e7a6006f3848",
+    "reason": "test-inventory-needs-policy-update",
+    "runId": "8d1cdc13734a414fac27c6f52c9e9770",
+    "runnerSha256": "3db06cebb97aac9842e6846807a937c1fb4bdf988fb7fcc69816e9a9f327de3f",
+    "selected": [
+      "app.msgr.android.AppLockAvailabilityTest",
+      "app.msgr.android.AppLockGateTest",
+      "app.msgr.android.AttachmentExifStripTest",
+      "app.msgr.android.BackupWorkTest",
+      "app.msgr.android.BlockScreenshotsTest",
+      "app.msgr.android.CleartextBlockedTest",
+      "app.msgr.android.ConversationReferenceGeometryTest",
+      "app.msgr.android.ConversationScreenTest",
+      "app.msgr.android.DbKeyKeystoreTest",
+      "app.msgr.android.EncryptedAttachmentStoreTest",
+      "app.msgr.android.FlagSecureRegisteredTest",
+      "app.msgr.android.FlagSecureTest",
+      "app.msgr.android.InAppBannerFlowTest",
+      "app.msgr.android.InAppBannerMuteTest",
+      "app.msgr.android.InAppBannerPresentationTest",
+      "app.msgr.android.InAppBannerPrivacyTest",
+      "app.msgr.android.InAppBannerTimerTest",
+      "app.msgr.android.MsgrDbEncryptionTest",
+      "app.msgr.android.NavShellTest",
+      "app.msgr.android.NotificationPreviewTest",
+      "app.msgr.android.NotificationRedactionTest",
+      "app.msgr.android.PrivacyFlagSecureTest",
+      "app.msgr.android.ProfileDaoTest",
+      "app.msgr.android.ProtocolStoreRestartTest",
+      "app.msgr.android.RegistrationUiTest",
+      "app.msgr.android.SeededNetworkIsolationTest",
+      "app.msgr.android.SettingsDaoTest",
+      "app.msgr.android.SqlBackupRowStoreContractTest",
+      "app.msgr.android.SqlCipherIdentityRowTest",
+      "app.msgr.android.SqlCipherProtocolStoreContractTest",
+      "app.msgr.android.SqlFolderStoreContractTest",
+      "app.msgr.android.SqlGroupStoreContractTest",
+      "app.msgr.android.SqlLinkPreviewStoreContractTest",
+      "app.msgr.android.SqlMessageActionStoreContractTest",
+      "app.msgr.android.SqlMessageExpiryContractTest",
+      "app.msgr.android.SqlMessageStoreContractTest"
+    ],
+    "timings": {
+      "execution": 140.329051125329,
+      "runner": 140.45697449985892,
+      "selection": 0.12724054185673594
+    },
+    "version": 1,
+    "workflowAttempt": null,
+    "workflowRun": null
+  },
+  "workspace": ".",
+  "gateReport": null,
+  "gateManifestId": "53886fe02e89a1e4078c522612a882d5246bb1c215cd33dc153de4d996ce143a",
+  "gateScope": {
+    "name": "instrumented",
+    "argv": [
+      "python3",
+      "scripts/ci/ui-tests.py",
+      "--mode",
+      "focused",
+      "--receipt",
+      "build/ui-selection.json",
+      "--",
+      "./gradlew",
+      "mediumPhoneApi35DebugAndroidTest",
+      "--console=plain"
+    ],
+    "cwd": ".",
+    "kind": "test"
+  },
+  "gateRuntime": "2b9c8904f4261c2702cc21d01b99e50e7365830d0a49ed1c4ff63144b53e889a",
+  "gateExecutionId": "8fd3cdc25bc7431faeea2d5f03406302"
+}

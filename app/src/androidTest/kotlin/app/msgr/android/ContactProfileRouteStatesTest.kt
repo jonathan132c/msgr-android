@@ -22,6 +22,7 @@ import app.msgr.android.ui.contact.ContactProfileTags
 import app.msgr.android.ui.contact.openConversations
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTheme
+import app.msgr.android.ui.theme.contactProfileRowMinHeight
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals

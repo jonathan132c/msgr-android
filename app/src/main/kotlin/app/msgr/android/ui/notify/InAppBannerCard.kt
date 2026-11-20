@@ -61,6 +61,28 @@ import app.msgr.android.notify.InAppBannerModel
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.bannerBodyLines
+import app.msgr.android.ui.theme.bannerBorder
+import app.msgr.android.ui.theme.bannerCorner
+import app.msgr.android.ui.theme.bannerDismissCorner
+import app.msgr.android.ui.theme.bannerDismissGlyph
+import app.msgr.android.ui.theme.bannerDismissSize
+import app.msgr.android.ui.theme.bannerElevation
+import app.msgr.android.ui.theme.bannerGap
+import app.msgr.android.ui.theme.bannerHandleBottom
+import app.msgr.android.ui.theme.bannerHandleHeight
+import app.msgr.android.ui.theme.bannerHandleWidth
+import app.msgr.android.ui.theme.bannerLineGap
+import app.msgr.android.ui.theme.bannerMinTarget
+import app.msgr.android.ui.theme.bannerPaddingBottom
+import app.msgr.android.ui.theme.bannerPaddingEnd
+import app.msgr.android.ui.theme.bannerPaddingStart
+import app.msgr.android.ui.theme.bannerPaddingTop
+import app.msgr.android.ui.theme.bannerSwipeDismiss
+import app.msgr.android.ui.theme.bannerTile
+import app.msgr.android.ui.theme.bannerTileCorner
+import app.msgr.android.ui.theme.bannerTimerHeight
+import app.msgr.android.ui.theme.bannerTitleGap
 import app.msgr.core.chatlist.ChatListFormat
 
 /**
@@ -184,7 +206,7 @@ private fun OpenArea(
     photo: ImageBitmap?,
     onOpen: () -> Unit,
 ) {
-    val description = stringResource(R.string.in_app_banner_open, model.title)
+    val openLabel = stringResource(R.string.in_app_banner_open, model.title)
     val open by rememberUpdatedState(onOpen)
     Row(
         modifier =
@@ -194,8 +216,8 @@ private fun OpenArea(
             .pointerInput(Unit) { detectTapGestures(onLongPress = {}, onTap = { open() }) }
             .semantics(mergeDescendants = true) {
                 role = Role.Button
-                contentDescription = description
-                onClick {
+                // Keep title, "now" and body as the button's text; name its action without overriding them.
+                onClick(label = openLabel) {
                     open()
                     true
                 }
@@ -216,7 +238,6 @@ private fun OpenArea(
         ) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(MsgrDimens.bannerTitleGap),
-                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = model.title,
@@ -224,19 +245,20 @@ private fun OpenArea(
                     color = MsgrColors.text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
                 )
                 Text(
                     text = stringResource(R.string.in_app_banner_now),
                     style = MsgrTypography.meta,
                     color = MsgrColors.muted,
+                    modifier = Modifier.alignByBaseline(),
                 )
             }
             Text(
                 text = bodyText(model.body),
-                style = MsgrTypography.note,
+                style = MsgrTypography.bannerBody,
                 color = MsgrColors.muted,
-                maxLines = MsgrDimens.BANNER_BODY_LINES,
+                maxLines = MsgrDimens.bannerBodyLines,
                 overflow = TextOverflow.Ellipsis,
             )
         }

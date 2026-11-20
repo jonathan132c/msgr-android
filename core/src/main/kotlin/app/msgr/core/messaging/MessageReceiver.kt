@@ -655,20 +655,6 @@ class MessageReceiver(
     }
 
     /**
-     * The PreKeySignalMessage an envelope of [type] carries, or null for a SignalMessage. A `call` envelope
-     * (MSGR-8.2-ANDROID) or a `typing` envelope (MSGR-3.19-ANDROID) may carry either: the first one to a peer opens
-     * the session, so it is a PreKeySignalMessage exactly when its bytes parse as one.
-     */
-    private fun preKeyMessage(
-        type: String,
-        bytes: ByteArray,
-    ): PreKeySignalMessage? = when (type) {
-        EnvelopeType.PREKEY -> PreKeySignalMessage(bytes)
-        EnvelopeType.CALL, EnvelopeType.TYPING, EnvelopeType.SYNC, EnvelopeType.STORY -> preKeyMessageOrNull(bytes)
-        else -> null
-    }
-
-    /**
      * MSGR-7.2-ANDROID: every linked device shares this account's identity key, so an own-aci PreKeySignalMessage
      * (prekey, call or typing envelope) under any other key is a forged sibling — refused before libsignal stores a
      * session or identity.
@@ -677,32 +663,6 @@ class MessageReceiver(
         address: SignalProtocolAddress,
         preKey: PreKeySignalMessage,
     ): Boolean = address.name == selfAci && preKey.identityKey != protocol.identityKeyPair.publicKey
-
-    /**
-     * [bytes] as a PreKeySignalMessage, or null when they are not one (then they are read as a SignalMessage, whose
-     * protobuf the PreKeySignalMessage parser refuses: field 1 differs in wire type). Parsing changes no state.
-     */
-    private fun preKeyMessageOrNull(bytes: ByteArray): PreKeySignalMessage? = try {
-        PreKeySignalMessage(bytes)
-    } catch (_: InvalidMessageException) {
-        null
-    } catch (_: InvalidVersionException) {
-        null
-    } catch (_: LegacyMessageException) {
-        null
-    } catch (_: InvalidKeyException) {
-        null
-    }
-
-    /** One view-once image is a ViewOnce row, one voice note a Voice row; anything else is an Attachment row. */
-    private fun attachmentKind(document: Content.Attachment): MessageKind {
-        val single = document.attachments.singleOrNull()
-        return when {
-            single != null && single.viewOnce && single.isImage -> MessageKind.ViewOnce
-            single != null && single.isVoice -> MessageKind.Voice
-            else -> MessageKind.Attachment
-        }
-    }
 
     private sealed interface Decrypted {
         class Bytes(
@@ -718,20 +678,4 @@ class MessageReceiver(
         const val TAG = "msgr.receive"
         const val PRIMARY_DEVICE_ID = 1
     }
-}
-
-/** When the content says it was sent, so a change notice sorts with it; else [envelopeTimestamp] or [now]. */
-private fun Content.sentAt(
-    envelopeTimestamp: Long,
-    now: Long,
-): Long = when (this) {
-    is Content.Text -> timestamp
-    is Content.TimerUpdate -> timestamp
-    is Content.SentSync -> timestamp
-    is Content.Attachment -> timestamp
-    is Content.Story -> timestamp
-    is Content.Unsupported -> envelopeTimestamp
-    // Typing, receipts, the group documents, reactions, edits, pins, call signaling and account state
-    // (MSGR-18.4-ANDROID's nicknameSync) carry no sent time of their own.
-    else -> now
 }

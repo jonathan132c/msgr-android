@@ -190,6 +190,30 @@ class ProfileDaoTest {
         assertEquals("no number", null, contacts[OTHER]?.e164)
     }
 
+    /**
+     * MSGR-11.65-ANDROID nit 2: contactsAsync reads only the columns the Add members picker uses (aci, name, username,
+     * e164, contact_name, nickname). A contact's profile key, about text, avatar and fetch time stay in msgr.db, while
+     * [ProfileDao.contact] still reads them.
+     */
+    @Test
+    fun contactsReadsOnlyThePickersColumns() = runBlocking {
+        val avatar = StoredAvatar(PEER, "https://objects.test/avatars/$PEER/AAAAAAAAAAAAAAAAAAAAAA", 3L)
+        onDb {
+            it.profiles.setContactProfileKey(PEER, ProfileKey.generate())
+            it.profiles.setContactProfile(PEER, "Ada Lovelace", "About Ada", avatar, 4L)
+            it.profiles.recordUsername(PEER, "ada.07")
+        }
+
+        val read = db().profiles.contactsAsync().single { it.aci == PEER }
+        val full = onDb { it.profiles.contact(PEER) }
+
+        assertEquals("picker fields", listOf("Ada Lovelace", "ada.07"), listOf(read.name, read.username))
+        val unread = listOf(read.profileKey, read.about, read.avatarFile, read.fetchedAt)
+        assertEquals("unread columns left out", listOf(null, null, null, null), unread)
+        assertNotNull("contact() still reads the profile key", full?.profileKey)
+        assertEquals("contact() still reads about", "About Ada", full?.about)
+    }
+
     @Test
     fun anEmptyDiscoveryRunWritesNothing() = runBlocking {
         val before = db().profiles.writes.value

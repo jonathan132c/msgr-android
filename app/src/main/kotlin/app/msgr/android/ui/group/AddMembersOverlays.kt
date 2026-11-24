@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,7 +35,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import app.msgr.android.R
-import app.msgr.android.ui.backups.LoadingSpinner
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
@@ -45,8 +46,10 @@ import app.msgr.core.groups.AddMembersRules
 /**
  * A full-width button: [primary] is the accent fill with onAccent text, otherwise [MsgrColors.surface2] with text; a
  * disabled one is [MsgrColors.surface2] with muted text. 52dp ([MsgrDimens.primaryButtonHeight]) unless [height].
+ * While [busy] (MSGR-11.65-ANDROID) a small spinner sits before the label, inside the button: the button keeps its
+ * height, and the spinner has no semantics of its own, so screen readers hear only the label.
  */
-// detekt LongParameterList: a button's label, look, tag, state, size and action, each distinct.
+// detekt LongParameterList: a button's label, look, tag, state, progress, size and action, each distinct.
 @Suppress("LongParameterList")
 @Composable
 internal fun AddMembersButton(
@@ -54,6 +57,7 @@ internal fun AddMembersButton(
     primary: Boolean,
     tag: String,
     enabled: Boolean = true,
+    busy: Boolean = false,
     height: Dp = MsgrDimens.primaryButtonHeight,
     filled: Boolean = true,
     onClick: () -> Unit,
@@ -81,15 +85,31 @@ internal fun AddMembersButton(
             .testTag(tag),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = MsgrTypography.rowTitle, color = ink)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(MsgrDimens.addMembersBusyGap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (busy) {
+                CircularProgressIndicator(
+                    color = MsgrColors.accent,
+                    strokeWidth = MsgrDimens.addMembersBusyStroke,
+                    modifier =
+                    Modifier
+                        .size(MsgrDimens.addMembersBusySpinner)
+                        .testTag(AddMembersTags.PROGRESS)
+                        .clearAndSetSemantics {},
+                )
+            }
+            Text(label, style = MsgrTypography.rowTitle, color = ink)
+        }
     }
 }
 
 /**
  * "Add Mara and Jonas to Tenants Union?" with "Everyone in the group will see that you added them.", "Add to group"
  * and "Cancel", on the dimmed screen; a tap on the dim cancels. While the add runs ([AddMembersUi.busy],
- * MSGR-11.65-ANDROID) the sheet shows a spinner and "Adding…", and neither Cancel nor the dim can close it — the add
- * cannot be called back, so the sheet stays until its outcome is known.
+ * MSGR-11.65-ANDROID) the confirm button shows a spinner and "Adding…", and neither Cancel nor the dim can close
+ * it — the add cannot be called back, so the sheet stays until its outcome is known.
  */
 @Composable
 internal fun ConfirmSheet(
@@ -138,12 +158,12 @@ internal fun ConfirmSheet(
                 style = MsgrTypography.backupsIntro,
                 color = MsgrColors.muted,
             )
-            if (ui.busy) LoadingSpinner(description = adding, tag = AddMembersTags.PROGRESS)
             AddMembersButton(
                 label = if (ui.busy) adding else stringResource(R.string.add_members_confirm),
                 primary = true,
                 tag = AddMembersTags.CONFIRM,
                 enabled = !ui.busy,
+                busy = ui.busy,
                 onClick = actions::onConfirm,
             )
             AddMembersButton(

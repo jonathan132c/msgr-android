@@ -638,6 +638,11 @@ object MsgrDimens {
     val addMembersDoneTextWidth = 280.dp
     val addMembersMoreHeight = 48.dp
 
+    /** The running add's spinner in the confirm button (MSGR-11.65-ANDROID): 18dp, 2dp stroke, 8dp gap. */
+    val addMembersBusySpinner = 18.dp
+    val addMembersBusyStroke = 2.dp
+    val addMembersBusyGap = 8.dp
+
     // Typing indicator (MSGR-3.16-ANDROID, the Conversation artboard's typing row and its CSS keyframes).
 
     /** The row: at least 18dp tall, 3dp text-to-dots; 4dp dots 3dp apart, 1dp start inset, rising 4dp at the peak. */

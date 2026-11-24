@@ -304,14 +304,28 @@ class ProfileDao internal constructor(
     suspend fun contactsAsync(): List<ContactProfile> = withContext(MsgrDb.dispatcher) { contactsNow() }
 
     /**
-     * [contactsAsync]'s query; call on [MsgrDb.dispatcher]. The same columns as [contact]'s, in [Col]'s order: the
-     * shared cursor mapping reads contact_name at [Col.CONTACT_NAME], which this query once left out, so every row
-     * came back without its address-book name (MSGR-11.65-ANDROID).
+     * [contactsAsync]'s query; call on [MsgrDb.dispatcher]. It reads only the columns the picker uses
+     * (MSGR-11.65-ANDROID nit 2): aci, name, username, e164, contact_name and the nickname. The profile key, about
+     * text, avatar and fetch times stay in msgr.db and are left at [ContactProfile]'s defaults. [contact] still reads
+     * every column.
      */
     internal fun contactsNow(): List<ContactProfile> = sql
-        .query(CONTACT_QUERY)
+        .query(PICKER_QUERY)
         .use { cursor ->
-            buildList { while (cursor.moveToNext()) add(cursor.toContact()) }
+            buildList {
+                while (cursor.moveToNext()) {
+                    add(
+                        ContactProfile(
+                            aci = cursor.getString(Pick.ACI),
+                            name = cursor.text(Pick.NAME),
+                            username = cursor.text(Pick.USERNAME),
+                            e164 = cursor.text(Pick.E164),
+                            contactName = cursor.text(Pick.CONTACT_NAME),
+                            nickname = cursor.text(Pick.NICKNAME),
+                        ),
+                    )
+                }
+            }
         }
 
     private fun ensureRow(aci: String) {
@@ -345,6 +359,11 @@ class ProfileDao internal constructor(
         const val CONTACT_QUERY =
             "SELECT c.aci, c.profile_key, c.name, c.about, c.avatar_file, c.username, c.e164, c.key_shared, " +
                 "c.fetched_at, c.avatar_id, c.avatar_at, c.contact_name, NULLIF(n.nickname, '') " +
+                "FROM contacts c LEFT JOIN nicknames n ON n.peer_aci = c.aci"
+
+        /** [contactsNow]'s narrower read (MSGR-11.65-ANDROID): only the columns the Add members picker uses. */
+        const val PICKER_QUERY =
+            "SELECT c.aci, c.name, c.username, c.e164, c.contact_name, NULLIF(n.nickname, '') " +
                 "FROM contacts c LEFT JOIN nicknames n ON n.peer_aci = c.aci"
 
         fun Cursor.text(index: Int): String? = if (isNull(index)) null else getString(index)
@@ -396,5 +415,15 @@ class ProfileDao internal constructor(
         const val AVATAR_AT = 10
         const val CONTACT_NAME = 11
         const val NICKNAME = 12
+    }
+
+    /** Column positions of [contactsNow]'s picker query (MSGR-11.65-ANDROID). */
+    private object Pick {
+        const val ACI = 0
+        const val NAME = 1
+        const val USERNAME = 2
+        const val E164 = 3
+        const val CONTACT_NAME = 4
+        const val NICKNAME = 5
     }
 }

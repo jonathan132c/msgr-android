@@ -2,9 +2,11 @@ package app.msgr.android
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -97,8 +99,18 @@ class AddMembersFlowTest {
         compose.setContent {
             MsgrTheme { AddMembersFixture.Content(calls, roster = { AddMembersFixture.groupWithBoth }, gate = gate) }
         }
-        selectMaraAndJonasAndConfirm()
+        compose.onNodeWithTag(AddMembersTags.row(MARA)).performClick()
+        compose.onNodeWithTag(AddMembersTags.row(JONAS)).performClick()
+        compose.onNodeWithTag(AddMembersTags.ADD).performClick()
+        val idleSheet = compose.onNodeWithTag(AddMembersTags.SHEET).fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithTag(AddMembersTags.CONFIRM).performClick()
         compose.waitUntil(WAIT_MS) { calls.adds.size == 1 }
+        compose.waitForIdle()
+
+        // The progress sits inside the confirm button: the sheet keeps its size, and "Adding…" is announced once.
+        val busySheet = compose.onNodeWithTag(AddMembersTags.SHEET).fetchSemanticsNode().boundsInRoot
+        assertEquals("sheet bounds while the add runs", idleSheet, busySheet)
+        compose.onAllNodes(hasText("Adding…") or hasContentDescription("Adding…")).assertCountEquals(1)
 
         compose.onNodeWithTag(AddMembersTags.CANCEL).performClick()
         compose.waitForIdle()
@@ -109,7 +121,7 @@ class AddMembersFlowTest {
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
         compose.onNodeWithTag(AddMembersTags.SHEET).assertExists()
-        compose.onNodeWithTag(AddMembersTags.PROGRESS).assertExists()
+        compose.onNodeWithTag(AddMembersTags.PROGRESS, useUnmergedTree = true).assertExists()
         compose.onNode(hasTestTag(AddMembersTags.CONFIRM) and hasText("Adding…")).assertIsNotEnabled()
         compose.onNodeWithTag(AddMembersTags.CANCEL).assertIsNotEnabled()
 
@@ -117,7 +129,7 @@ class AddMembersFlowTest {
         awaitTag(AddMembersTags.DONE)
 
         compose.onNodeWithTag(AddMembersTags.SHEET).assertDoesNotExist()
-        compose.onNodeWithTag(AddMembersTags.PROGRESS).assertDoesNotExist()
+        compose.onNodeWithTag(AddMembersTags.PROGRESS, useUnmergedTree = true).assertDoesNotExist()
         assertEquals("add calls", 1, calls.adds.size)
     }
 
@@ -128,7 +140,7 @@ class AddMembersFlowTest {
         compose.onNodeWithTag(AddMembersTags.row(MARA)).performClick()
         compose.onNodeWithTag(AddMembersTags.ADD).performClick()
         compose.onNodeWithTag(AddMembersTags.SHEET).assertExists()
-        compose.onNodeWithTag(AddMembersTags.PROGRESS).assertDoesNotExist()
+        compose.onNodeWithTag(AddMembersTags.PROGRESS, useUnmergedTree = true).assertDoesNotExist()
 
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()

@@ -25,7 +25,7 @@ Implementation: `core/src/main/kotlin/app/msgr/core/content/` (`Content`, `Conte
 | --- | --- |
 | `text` | `timestamp`, `body`, optional `quote: {timestamp, authorAci, text}`, optional `expireTimerSeconds`, optional `mentions`, optional `linkPreview: {url, title?, description?, image?}`, optional `profileKey` |
 | `receipt` | `type` (`"delivery"` or `"read"`), `timestamps` (array of ms) |
-| `typing` | `action` (`"started"` or `"stopped"`), `timestamp` |
+| `typing` | `action` (`"started"` or `"stopped"`), `timestamp`, optional `groupId` (as for `groupKey`) |
 | `timerUpdate` | `timestamp`, `expireTimerSeconds` (0 = off) |
 | `sentSync` | `destinationAci`, `timestamp`, `content` (the original document, verbatim, as a nested object) |
 | `attachment` | `timestamp`, `attachments` (non-empty array of pointers, below), optional `expireTimerSeconds`, optional `profileKey` |
@@ -35,6 +35,19 @@ Implementation: `core/src/main/kotlin/app/msgr/core/content/` (`Content`, `Conte
 | `edit` | `targetTimestamp`, `body` |
 | `pin` | `targetTimestamp`, `targetAuthorAci`, `unpin` (always written, `true` or `false`) |
 | `call` | `callId`, `type` (`"offer"`, `"answer"`, `"ice"`, `"hangup"` or `"busy"`), optional `sdp`, optional `candidates: [{sdpMid, sdpMLineIndex, candidate}]`, `video` (always written), optional `reason` (`"normal"`, `"timeout"`, `"declined"` or `"failed"`) |
+| `nicknameSync` | `timestamp`, `peerAci` (lowercase UUID), `nickname` (`""` = removed) — all three required, none nullable |
+| `story` | `timestamp`, exactly one of `text: {body, background, font}` or `attachment` (one pointer, below), optional `caption`, optional `link: {url}` (https only), optional `groupId` (as for `groupKey`) |
+
+`story` (MSGR-23.2-ANDROID; iOS MSGR-23.3-IOS and desktop MSGR-23.4-DESKTOP read the same bytes) is sent under envelope
+type **`story`** whatever libsignal's message type (a receiver reads either form by its bytes, as for `call`).
+`timestamp` with the author's aci identifies the story. `text.background` is one of `#3E6B14`, `#1F5F8B`, `#6B3FA0`,
+`#B4532A`, `#1C2226`, `#A8325E` (exactly these strings) and `text.font` one of `display`, `body`, `mono`; `attachment` is
+ONE pointer object shaped like an `attachment` kind's list entry, kept as the pointer only (the viewer downloads it).
+A document with both `text` and `attachment`, neither, a background or font outside its set, a non-https `link.url`, an
+unsafe `groupId` or a mistyped present field is rejected as a whole — and, unlike other kinds, a receiver stores
+NOTHING for it (no "Unsupported message" row): the envelope is acknowledged and dropped. A receiver keeps a story only
+from an account with an accepted, unblocked direct conversation, or, when `groupId` is present, from an active member
+of that group on record; it deletes it at `min(timestamp, received) + 24 h`. Nothing about a story is ever logged.
 
 `profileKey` (MSGR-2.8-ANDROID; iOS MSGR-2.9-IOS reads and writes the same) is the sender's 32-byte profile key as
 **standard padded base64** (44 characters), written **last**. A sender puts it in the first `text` or `attachment`
@@ -89,6 +102,28 @@ each `sdpMid` string, `sdpMLineIndex` non-negative integer, `candidate` line), b
 why in `reason` (`timeout` after 60 s unanswered); `busy` answers an offer that arrives while a call is in progress.
 `video` is a JSON boolean on every message. A call document is never stored: a receiver hands it to its call state
 machine, and ignores it from an account it has no accepted conversation with.
+
+`typing`'s optional `groupId` (MSGR-22.1-ANDROID; iOS MSGR-22.2-IOS and desktop MSGR-22.3-DESKTOP read and write
+the same) names the group conversation the sender is typing in; a `typing` without it is a 1:1 signal, byte for byte
+the document it always was. A group typing document is sent through the group send path (sender-key encrypted, PUT
+/groups/{id}/messages) on the 1:1 composer's cadence: `started` at most once per 10 s while typing, `stopped` on send
+or when the field empties. A receiver applies it to that group's entry only when it holds the group and the sender is
+an active member — an unknown `groupId` changes nothing — and clears an entry on that member's `stopped`, on a message
+from that member in that conversation, or 15 s after the member's last `started`. A `groupId` that is present but not
+one safe id (the `groupKey` rule) makes the document Unsupported as a whole; it is never re-read as a 1:1 signal.
+
+`nicknameSync` (MSGR-18.4-ANDROID; iOS MSGR-18.5-IOS reads and writes the same) is ACCOUNT STATE: the private
+nickname this account gave the contact `peerAci`, changed at `timestamp`. Keys in exactly the order `v`, `kind`,
+`timestamp`, `peerAci`, `nickname`; every field is required and none may be `null`. `peerAci` is a lowercase canonical
+UUID. `nickname` is `""` when the nickname was removed, otherwise 1–32 user-perceived characters (extended grapheme
+clusters, UAX #29) after trimming leading and trailing whitespace — a writer trims before writing, so a stored or synced
+value never starts or ends with whitespace. A document missing a field, with a field of the wrong type or out of these
+rules, is **Unsupported** as a whole. It travels ONLY as the top-level document (never inside a `sentSync`) of
+envelopes of type **`sync`**, in one batch addressed to the account's own aci for every own device except the sender's
+(a receiver decrypts a `sync` envelope as a PreKeySignalMessage when its bytes parse as one, else as a SignalMessage);
+it is never sent to the peer. A receiver applies it only when the envelope's source is its own aci, and keeps the change
+with the newest `timestamp` per `peerAci` — an equal or older one is ignored. A client that predates the kind reads it
+as Unsupported, like any unknown kind. Nothing about it is ever logged.
 
 An attachment pointer (MSGR-5.4-ANDROID; iOS MSGR-5.5-IOS reads and writes the same) is an object with, in order:
 `attachmentId` (the server-minted id), `key`, `nonce`, `digest`, `size`, `contentType`, optional `fileName`, optional
@@ -279,7 +314,7 @@ of a vector is simply its UTF-8 bytes followed by the zero bytes, so its length 
 
 A reader ignores keys it does not know. A document it cannot read — an unknown `kind`, a `v` other than 1,
 malformed JSON, or a missing or mistyped required field — becomes an **"Unsupported message"** row; the envelope is
-never dropped and reading never fails.
+never dropped and reading never fails. The one exception is `story` (above): an unreadable story stores nothing.
 
 ## Vectors
 
@@ -347,6 +382,22 @@ Typing stopped. 68 bytes of JSON, padded to 160 bytes (92 zero bytes; 320 hex ch
 
 ```json vector=typing-stopped bytes=68 padded=160
 {"v":1,"kind":"typing","action":"stopped","timestamp":1700000002000}
+```
+
+### `typing-started-group`
+
+Typing started in a group (MSGR-22.1-ANDROID): the optional `groupId` follows `timestamp`. 117 bytes of JSON, padded to 160 bytes (43 zero bytes; 320 hex characters).
+
+```json vector=typing-started-group bytes=117 padded=160
+{"v":1,"kind":"typing","action":"started","timestamp":1700000000000,"groupId":"5e1b8a3c-0d2f-4b6a-9c7e-1f2a3b4c5d6e"}
+```
+
+### `typing-stopped-group`
+
+Typing stopped in the same group. 117 bytes of JSON, padded to 160 bytes (43 zero bytes; 320 hex characters).
+
+```json vector=typing-stopped-group bytes=117 padded=160
+{"v":1,"kind":"typing","action":"stopped","timestamp":1700000002000,"groupId":"5e1b8a3c-0d2f-4b6a-9c7e-1f2a3b4c5d6e"}
 ```
 
 ### `timer-update`
@@ -535,6 +586,43 @@ The caller gives up after 60 s unanswered (`reason` last). 118 bytes of JSON, pa
 {"v":1,"kind":"call","callId":"9b1c2d3e-4f50-4a61-8b72-c3d4e5f60718","type":"hangup","video":false,"reason":"timeout"}
 ```
 
+### `nickname-sync-set`
+
+The nickname "Mars" set for a contact (MSGR-18.4-ANDROID; the ticket's `set` vector). 122 bytes of JSON, padded to
+160 bytes (38 zero bytes; 320 hex characters).
+
+```json vector=nickname-sync-set bytes=122 padded=160
+{"v":1,"kind":"nicknameSync","timestamp":1767225600000,"peerAci":"0f8c2a4e-6b1d-4f3a-9c7e-2d5b8a1e4f60","nickname":"Mars"}
+```
+
+### `nickname-sync-remove`
+
+The same contact's nickname removed a minute later (the ticket's `remove` vector): `nickname` is `""`, never omitted.
+118 bytes of JSON, padded to 160 bytes (42 zero bytes; 320 hex characters).
+
+```json vector=nickname-sync-remove bytes=118 padded=160
+{"v":1,"kind":"nicknameSync","timestamp":1767225660000,"peerAci":"0f8c2a4e-6b1d-4f3a-9c7e-2d5b8a1e4f60","nickname":""}
+```
+
+### `story-text`
+
+A text story (MSGR-23.2-ANDROID; iOS MSGR-23.3-IOS and desktop MSGR-23.4-DESKTOP commit the same bytes) with a
+caption and a link, no group. 189 bytes of JSON, padded to 320 bytes (131 zero bytes; 640 hex characters).
+
+```json vector=story-text bytes=189 padded=320
+{"v":1,"kind":"story","timestamp":1767225600000,"text":{"body":"Rally at noon","background":"#3E6B14","font":"display"},"caption":"See you there","link":{"url":"https://example.org/rally"}}
+```
+
+### `story-photo-group`
+
+A group photo story: the `attachment` object is one pointer, exactly as an `attachment` kind's list entry (filler key,
+nonce and digest as in `attachment-photo`), then `caption`, then `groupId`. 406 bytes of JSON, padded to 480 bytes
+(74 zero bytes; 960 hex characters).
+
+```json vector=story-photo-group bytes=406 padded=480
+{"v":1,"kind":"story","timestamp":1767225600000,"attachment":{"attachmentId":"5b0e4c1a-2f3d-4e6a-9b8c-7d1e0f2a3b4c","key":"ERERERERERERERERERERERERERERERERERERERERERE=","nonce":"IiIiIiIiIiIiIiIi","digest":"MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM=","size":48213,"contentType":"image/jpeg","viewOnce":false,"width":1080,"height":1920},"caption":"Tonight","groupId":"5e1b8a3c-0d2f-4b6a-9c7e-1f2a3b4c5d6e"}
+```
+
 ## Decode-only vectors
 
 These must read as **Unsupported** (with the `kind` shown, or none), never as an error.
@@ -578,6 +666,32 @@ An offer with no session description (MSGR-8.2-ANDROID): nothing a callee could 
 
 ```json vector=call-offer-without-sdp decode=unsupported kind=call
 {"v":1,"kind":"call","callId":"9b1c2d3e-4f50-4a61-8b72-c3d4e5f60718","type":"offer","video":true}
+```
+
+### `nickname-sync-without-nickname`
+
+A nicknameSync with no `nickname` (MSGR-18.4-ANDROID): every field is required, so it is rejected — never read as a
+removal.
+
+```json vector=nickname-sync-without-nickname decode=unsupported kind=nicknameSync
+{"v":1,"kind":"nicknameSync","timestamp":1767225600000,"peerAci":"0f8c2a4e-6b1d-4f3a-9c7e-2d5b8a1e4f60"}
+```
+
+### `story-text-and-attachment`
+
+A story carrying BOTH `text` and `attachment` (MSGR-23.2-ANDROID): the spec says exactly one, so it is rejected as a
+whole — and a receiver stores nothing for it (no story, no "Unsupported message" row).
+
+```json vector=story-text-and-attachment decode=unsupported kind=story
+{"v":1,"kind":"story","timestamp":1767225600000,"text":{"body":"x","background":"#3E6B14","font":"body"},"attachment":{"attachmentId":"5b0e4c1a-2f3d-4e6a-9b8c-7d1e0f2a3b4c","key":"ERERERERERERERERERERERERERERERERERERERERERE=","nonce":"IiIiIiIiIiIiIiIi","digest":"MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM=","size":48213,"contentType":"image/jpeg","viewOnce":false}}
+```
+
+### `story-http-link`
+
+A story whose `link.url` is not https (MSGR-23.2-ANDROID): rejected as a whole, never stored without its link.
+
+```json vector=story-http-link decode=unsupported kind=story
+{"v":1,"kind":"story","timestamp":1767225600000,"text":{"body":"x","background":"#3E6B14","font":"body"},"link":{"url":"http://example.org"}}
 ```
 
 ## Decode-to-text vectors

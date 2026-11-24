@@ -86,7 +86,8 @@ class SelfSync(
  *   SessionBuilder.process each served bundle (PQXDH: signed pre-key, one-time pre-key when served, Kyber pre-key).
  * - Each device gets SessionCipher.encrypt of the padded document ([ContentCodec]); the envelope type is
  *   [EnvelopeType.PREKEY] for a PreKeySignalMessage and [EnvelopeType.CIPHERTEXT] for a SignalMessage — except a
- *   [Content.Call], which is always [EnvelopeType.CALL] (MSGR-8.2-ANDROID).
+ *   [Content.Call], which is always [EnvelopeType.CALL] (MSGR-8.2-ANDROID), and a [Content.Typing], which is always
+ *   [EnvelopeType.TYPING] (MSGR-3.19-ANDROID: the relay's push wake reads the tag, and wakes no one for typing).
  * - PUT /messages/{aci} {timestamp, messages}. A 409 fetches bundles for missingDevices and archives the sessions of
  *   extraDevices; a 410 archives the sessions of staleDevices and fetches theirs again. Either is retried ONCE; a
  *   second failure of any kind is a [SendFailure].
@@ -102,6 +103,12 @@ class SelfSync(
  * no session is built and the sync fails as [SendFailure.UntrustedIdentity]. Receipts,
  * typing and sentSyncs themselves are never synced; neither is anything when the account has no other device. A failed
  * sync is logged and does not change the peer's [SendResult]: the message did reach the peer.
+ *
+ * Note to Self (MSGR-3.20-ANDROID, with [selfSync]): a document to the own aci is [SendResult.Sent] with no request
+ * when there is no sibling, else it is only the sentSync batch to the siblings ([sendToSelf]).
+ *
+ * Account state (MSGR-18.4-ANDROID, [syncNickname]): a `nicknameSync` document goes ONLY to the own siblings,
+ * unwrapped, in `sync`-tagged envelopes — whatever peer [send] is handed, it is never addressed to anyone else.
  *
  * All cryptography is libsignal's. Blocking and NOT thread-safe — callers serialize every use of [store] (:app holds
  * one protocol mutex). Logs event names only, never content.
@@ -132,13 +139,17 @@ class MessageSender(
         content: Content,
         timestamp: Long,
     ): SendResult {
+        // MSGR-18.4-ANDROID: account state goes to this account's own devices only, whatever peer it names.
+        if (content is Content.NicknameSync) return syncNickname(content)
         if (isBlocked(peerAci)) {
             logger?.warn(TAG, "send_refused_blocked")
             return SendResult.Blocked
         }
+        val sync = selfSync
+        if (sync != null && peerAci == sync.ownAci) return sendToSelf(sync, content, timestamp)
         val plaintext = ContentCodec.encode(content)
         if (devices(peerAci).isEmpty()) fetchBundles(peerAci, ALL_DEVICES)?.let { return fail(it) }
-        val result = deliver(peerAci, plaintext, timestamp, call = content is Content.Call)
+        val result = deliver(peerAci, plaintext, timestamp, tag = fixedTag(content))
         if (result != SendResult.Sent) return fail(result)
         logger?.info(TAG, "send_ok")
         syncToOwnDevices(peerAci, content, timestamp)
@@ -146,18 +157,19 @@ class MessageSender(
     }
 
     /**
-     * Encrypts [plaintext] for every sessioned device of [aci] and posts it, with the one 409/410 retry. [call] tags
-     * every envelope [EnvelopeType.CALL] (MSGR-8.2-ANDROID); a sentSync batch never is one.
+     * Encrypts [plaintext] for every sessioned device of [aci] and posts it, with the one 409/410 retry. A non-null
+     * [tag] is every envelope's type ([fixedTag]: call MSGR-8.2-ANDROID, typing MSGR-3.19-ANDROID); null tags each by
+     * libsignal's message type. A sentSync batch is never tagged.
      */
     private fun deliver(
         aci: String,
         plaintext: ByteArray,
         timestamp: Long,
-        call: Boolean = false,
+        tag: String? = null,
     ): SendResult {
         var result: SendResult = SendFailure.InvalidResponse
         for (attempt in 0..MAX_RETRIES) {
-            val outcome = attempt(aci, plaintext, timestamp, call)
+            val outcome = attempt(aci, plaintext, timestamp, tag)
             result = outcome.result
             if (outcome.retry == null || attempt == MAX_RETRIES) break
             outcome.retry.invoke()?.let { return it }
@@ -166,8 +178,28 @@ class MessageSender(
     }
 
     /**
+     * Note to Self (MSGR-3.20-ANDROID): a document addressed to this account's own aci. The stored outgoing row on
+     * this device IS the message, so it is [SendResult.Sent] without any request when the account has no other
+     * device — before this, the blind GET /keys/{ownAci}/(every device) built at most a session with this very device,
+     * which [devices] excludes, so every attempt ended as [SendFailure.InvalidResponse] from the empty batch and the
+     * row failed. With linked siblings, a synced kind reaches them as the ordinary sentSync batch naming the own aci
+     * (their MessageReceiver files it under Note to Self); a failed sync is logged and does not fail the message, as
+     * for any other sentSync. Receipts and typing to oneself send nothing.
+     */
+    private fun sendToSelf(
+        sync: SelfSync,
+        content: Content,
+        timestamp: Long,
+    ): SendResult {
+        logger?.info(TAG, "send_self_local")
+        if (isSynced(content)) syncToSiblings(sync, sync.ownAci, content, timestamp)
+        return SendResult.Sent
+    }
+
+    /**
      * The sentSync batch (MSGR-7.2-ANDROID): [content], just delivered to [peerAci], wrapped for every own device
      * except this one. Does nothing without [selfSync], for a kind that is not synced, or with no other own device.
+     * A Note to Self send never gets here ([sendToSelf] syncs it itself), so nothing is synced twice.
      */
     private fun syncToOwnDevices(
         peerAci: String,
@@ -176,23 +208,62 @@ class MessageSender(
     ) {
         val sync = selfSync ?: return
         if (!isSynced(content) || peerAci == sync.ownAci) return
+        syncToSiblings(sync, peerAci, content, timestamp)
+    }
+
+    /** [content] for [peerAci], wrapped as a sentSync, to every own device except this one (none listed: nothing). */
+    private fun syncToSiblings(
+        sync: SelfSync,
+        peerAci: String,
+        content: Content,
+        timestamp: Long,
+    ) {
+        val wrapped = Content.SentSync(peerAci, timestamp, ContentCodec.encodeJson(content))
+        fanOutToSiblings(sync, ContentCodec.encode(wrapped), timestamp, tag = null, event = "self_sync")
+    }
+
+    /**
+     * An account-state document (MSGR-18.4-ANDROID: a [Content.NicknameSync]) to this account's own other devices:
+     * the document itself, NEVER wrapped in a sentSync, in ONE batch PUT /messages/{ownAci} whose every envelope is
+     * tagged [EnvelopeType.SYNC], over the same sibling sessions, bundle fetches and 409/410 repair as the sentSync
+     * fan-out. It names a peer but is never addressed to one: nothing here sends to [Content.NicknameSync.peerAci].
+     * [SendResult.Sent] with no request when there is no [selfSync] or no sibling — the local store write is the save.
+     */
+    fun syncNickname(document: Content.NicknameSync): SendResult {
+        val sync = selfSync ?: return SendResult.Sent
+        val plaintext = ContentCodec.encode(document)
+        return fanOutToSiblings(sync, plaintext, document.timestamp, EnvelopeType.SYNC, "nickname_sync")
+    }
+
+    /**
+     * [plaintext] to every own device except this one (none listed: [SendResult.Sent], nothing sent), under the PUT
+     * timestamp [timestamp] and envelope [tag] (null: by libsignal's message type). Logs `<event>_ok` only when every
+     * listed sibling got it, else `<event>_failed`.
+     */
+    private fun fanOutToSiblings(
+        sync: SelfSync,
+        plaintext: ByteArray,
+        timestamp: Long,
+        tag: String?,
+        event: String,
+    ): SendResult {
         val listed = sync.ownDevices()
         val siblings = listed?.filter { it != sync.ownDeviceId }?.distinct().orEmpty()
-        if (siblings.isEmpty()) return
+        if (siblings.isEmpty()) return SendResult.Sent
         val failures = sessionSiblings(sync.ownAci, listed to sync.listGeneration(), siblings)
-        val wrapped = Content.SentSync(peerAci, timestamp, ContentCodec.encodeJson(content))
         val result =
             if (devices(sync.ownAci).isEmpty()) {
                 failures.firstOrNull() ?: SendFailure.InvalidResponse
             } else {
-                deliver(sync.ownAci, ContentCodec.encode(wrapped), timestamp)
+                deliver(sync.ownAci, plaintext, timestamp, tag)
             }
         // A sibling skipped as unserved is still a sibling that did not get this message.
         if (result == SendResult.Sent && failures.isEmpty() && unserved.isEmpty()) {
-            logger?.info(TAG, "self_sync_ok")
+            logger?.info(TAG, "${event}_ok")
         } else {
-            logger?.warn(TAG, "self_sync_failed")
+            logger?.warn(TAG, "${event}_failed")
         }
+        return result
     }
 
     /**
@@ -230,18 +301,32 @@ class MessageSender(
     }
 
     /**
-     * One encrypt + PUT; [Attempt.retry] repairs the device list before the next one, when one is allowed. [call] tags
-     * every envelope [EnvelopeType.CALL] (MSGR-8.2-ANDROID).
+     * The envelope type every device's envelope of [content] carries whatever libsignal's message type, or null for
+     * PREKEY/CIPHERTEXT by message type: call signaling is [EnvelopeType.CALL] (MSGR-8.2-ANDROID) and a typing
+     * indicator [EnvelopeType.TYPING] (MSGR-3.19-ANDROID) — the relay's push decisions read only this tag.
+     */
+    private fun fixedTag(content: Content): String? = when (content) {
+        is Content.Call -> EnvelopeType.CALL
+        is Content.Typing -> EnvelopeType.TYPING
+        is Content.NicknameSync -> EnvelopeType.SYNC
+        // MSGR-23.2-ANDROID: a story always travels as `story` (the spec's envelope rule); the compose tickets send it.
+        is Content.Story -> EnvelopeType.STORY
+        else -> null
+    }
+
+    /**
+     * One encrypt + PUT; [Attempt.retry] repairs the device list before the next one, when one is allowed. A non-null
+     * [tag] is every envelope's type ([fixedTag]).
      */
     private fun attempt(
         peerAci: String,
         plaintext: ByteArray,
         timestamp: Long,
-        call: Boolean,
+        tag: String?,
     ): Attempt {
         val envelopes =
             try {
-                devices(peerAci).map { encrypt(SignalProtocolAddress(peerAci, it), plaintext, call) }
+                devices(peerAci).map { encrypt(SignalProtocolAddress(peerAci, it), plaintext, tag) }
             } catch (_: UntrustedIdentityException) {
                 return Attempt(SendFailure.UntrustedIdentity)
             } catch (_: NoSessionException) {
@@ -288,15 +373,16 @@ class MessageSender(
     private fun encrypt(
         address: SignalProtocolAddress,
         plaintext: ByteArray,
-        call: Boolean,
+        tag: String?,
     ): OutgoingEnvelope {
         val cipher = SessionCipher(store, address)
         val message = cipher.encrypt(plaintext)
         val type =
             when {
-                // MSGR-8.2-ANDROID: call signaling is tagged `call` whatever libsignal's message type (the server's
-                // push decisions read the tag); the receiver tells a PreKeySignalMessage from a SignalMessage itself.
-                call -> EnvelopeType.CALL
+                // MSGR-8.2 / MSGR-3.19-ANDROID: call signaling and typing are tagged `call` / `typing` whatever
+                // libsignal's message type (the server's push decisions read the tag); the receiver tells a
+                // PreKeySignalMessage from a SignalMessage itself.
+                tag != null -> tag
                 message.type == CiphertextMessage.PREKEY_TYPE -> EnvelopeType.PREKEY
                 else -> EnvelopeType.CIPHERTEXT
             }

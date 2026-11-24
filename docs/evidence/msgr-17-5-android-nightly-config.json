@@ -1,0 +1,23 @@
+{
+  "readback": "gh api repos/jonathan132c/msgr-android/actions/workflows (default branch), 2026-10-30, re-read 2026-11-03 — a recorded observation, not a live pass",
+  "id": 394864425,
+  "name": "Full UI regression (nightly)",
+  "path": ".github/workflows/ui-regression-nightly.yml",
+  "state": "active",
+  "html_url": "https://github.com/jonathan132c/msgr-android/blob/main/.github/workflows/ui-regression-nightly.yml",
+  "schedulePresent": true,
+  "cron": "17 7 * * *",
+  "lastScheduledRuns": [
+    {"id": 41595921954, "event": "schedule", "headSha": "d42875dd1b69b74ecb0feda54199f665cf7f2917", "conclusion": null, "status": "in_progress", "createdAt": "2026-11-03T07:22:46Z"},
+    {"id": 41406071740, "event": "schedule", "headSha": "254087b7422c63ad0d2c2ad9d357c89ecec6775d", "conclusion": "failure", "createdAt": "2026-11-02T07:24:13Z", "note": "a different red: LinkPreviewRoundTripTest (see msgr-17-5-android.md, Later nightly runs)"},
+    {"id": 41284482323, "event": "schedule", "headSha": "50a2594a999d96af9ac3ee5a36ab122374918965", "conclusion": "failure", "createdAt": "2026-11-01T07:21:46Z", "note": "a different red: PrivacySettingsLoadTest (see msgr-17-5-android.md, Later nightly runs)"},
+    {"id": 41180307427, "event": "schedule", "headSha": "c917ef3f6670e27c369e6912cd97f0d745ca2702", "conclusion": "failure", "createdAt": "2026-10-31T07:21:49Z"},
+    {"id": 41019905554, "event": "schedule", "headSha": "c917ef3f6670e27c369e6912cd97f0d745ca2702", "conclusion": "failure", "createdAt": "2026-10-30T07:24:32Z", "note": "incident 18fc7ff0: AddMembersScreenTest's one red"},
+    {"id": 40835324215, "event": "schedule", "headSha": "36d6c9235d6097547d9c1e624271c2f6456136ec", "conclusion": "success", "createdAt": "2026-10-29T07:25:23Z"}
+  ],
+  "workflows": [
+    {"id": 378129927, "name": "Android Release", "path": ".github/workflows/android-release.yml", "state": "active", "cron": "0 9 * * *"},
+    {"id": 394864425, "name": "Full UI regression (nightly)", "path": ".github/workflows/ui-regression-nightly.yml", "state": "active", "cron": "17 7 * * *"},
+    {"id": 377245846, "name": "Quality Gate (gantry)", "path": ".github/workflows/claude-quality-gate.yml", "state": "disabled_manually", "note": "reached through workflow_call by both scheduled workflows; the nightly runs above executed its jobs"}
+  ]
+}

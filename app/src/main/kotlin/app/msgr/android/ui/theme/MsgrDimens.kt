@@ -219,6 +219,14 @@ object MsgrDimens {
     /** Above/below a multi-line draft (MSGR-3.12-ANDROID); one line still measures the 44dp control height. */
     val composerFieldVerticalPadding = composerTopPadding
 
+    /**
+     * New messages pill (MSGR-21.4-ANDROID; the MessageMotion artboard names it but draws none): MinTouchTarget tall,
+     * fully rounded, a chip's 16dp side inset, the list's own 12dp bottom inset above the composer.
+     */
+    val newMessagesPillCorner = MinTouchTarget / 2
+    val newMessagesPillPadding = chipHorizontalPadding
+    val newMessagesPillBottom = messageListBottomPadding
+
     /** The reply chip above the composer while quoting. */
     val replyChipPadding = 10.dp
 
@@ -657,6 +665,8 @@ object MsgrDimens {
     const val TYPING_DOT_MIN_ALPHA = 0.5f
     const val TYPING_STATIC_DOT_ALPHA = 0.8f
 
+    // Message motion (MSGR-21.1-ANDROID): MessageMotionDimens.kt, as MsgrDimens extensions (this file is at the cap).
+
     // Onboarding (MSGR-3.17-ANDROID). Field, buttons and type reuse the username field and primaryButton* tokens.
 
     /** A step: 32dp above the step counter, 16dp between blocks, 8dp from the content to the Next / Skip footer. */
@@ -664,4 +674,7 @@ object MsgrDimens {
     val onboardingGap = formSpacing
     val onboardingFooterGap = 8.dp
     val onboardingBottomPadding = 24.dp
+
+    // Contact profile (MSGR-18.1-ANDROID) and Nickname (MSGR-18.4-ANDROID): ContactProfileDimens.kt, and the in-app
+    // banner (MSGR-19.1-ANDROID): InAppBannerDimens.kt, both as MsgrDimens extensions (this file is at the cap).
 }

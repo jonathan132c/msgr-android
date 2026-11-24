@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -52,6 +53,7 @@ import app.msgr.android.registration.defaultRegistrationDependencies
 import app.msgr.android.ui.chatlist.ChatListRoute
 import app.msgr.android.ui.chatlist.MessageRequestsRoute
 import app.msgr.android.ui.chatlist.NewMessageFab
+import app.msgr.android.ui.notify.InAppBannerHost
 import app.msgr.android.ui.onboarding.OnboardingGate
 import app.msgr.android.ui.privacy.AppLockGate
 import app.msgr.android.ui.registration.CodeScreen
@@ -67,7 +69,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * Destinations drawn without the tab bar: a conversation, its safety-number screen and its Timer screen, the group
+ * Destinations drawn without the tab bar: a conversation, its contact profile (MSGR-18.1-ANDROID), its safety-number
+ * screen and its Timer screen, the group
  * screens (MSGR-6.2-ANDROID: New group, Group info and the group's timer), the link-a-device scanner / confirm flow
  * (MSGR-7.2-ANDROID), a call (MSGR-8.2-ANDROID), and Chat folders (MSGR-3.14-ANDROID: the Folders artboard has no tab
  * bar).
@@ -76,6 +79,7 @@ internal val FULL_SCREEN_ROUTES =
     setOf(
         MsgrRoutes.CHAT_FOLDERS,
         MsgrRoutes.CONVERSATION,
+        MsgrRoutes.CONTACT_PROFILE,
         MsgrRoutes.SAFETY_NUMBER,
         MsgrRoutes.TIMER,
         MsgrRoutes.CREATE_GROUP,
@@ -97,7 +101,16 @@ object MsgrRoutes {
     const val CONVERSATION = "chats/{conversationId}"
     const val CONVERSATION_ARG = "conversationId"
 
-    /** "Verify safety number" for a conversation's peer (MSGR-2.6-ANDROID), opened from the conversation header. */
+    /**
+     * The contact profile of a direct conversation's peer (MSGR-18.1-ANDROID), opened from the conversation header's
+     * avatar and name block.
+     */
+    const val CONTACT_PROFILE = "chats/{conversationId}/contact"
+
+    /**
+     * "Verify safety number" for a conversation's peer (MSGR-2.6-ANDROID), opened from the contact profile's row
+     * (MSGR-18.1-ANDROID) and from the changed-identity banner's link.
+     */
     const val SAFETY_NUMBER = "chats/{conversationId}/safety-number"
 
     /** "Disappearing messages" for a conversation (MSGR-5.2-ANDROID), opened from the header's timer subtitle. */
@@ -242,7 +255,14 @@ fun MsgrNavHost(
             OpenProtocolDatabase()
             // MSGR-3.17-ANDROID: an account with no username that has not finished onboarding gets the onboarding flow
             // INSTEAD of the shell (inside the app lock, after msgr.db's settings opened); everyone else the shell.
-            AppLockGate { OnboardingGate { MsgrShell(shellNav) } }
+            // MSGR-19.1-ANDROID: the in-app message banner, once, above the whole shell and inside the app lock — the
+            // gate composes the lock view INSTEAD of this content, so the banner never draws over the lock screen.
+            AppLockGate {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    OnboardingGate { MsgrShell(shellNav) }
+                    InAppBannerHost(shellNav)
+                }
+            }
         }
     }
 }
@@ -309,10 +329,11 @@ private fun NavHostController.goTo(step: RegistrationStep) {
 }
 
 /**
- * The chat shell: the bottom tab bar from the Main artboard around a NavHost of the four tabs (Stories still a stub;
- * Calls the call history, MSGR-8.7-ANDROID), the "New message" FAB above the bar on the Chats tab, Settings → Privacy,
- * the return-to-call banner on top while a call rings or lasts (MSGR-8.7-ANDROID), and FLAG_SECURE on every shell
- * screen whenever the block_screenshots setting is on (read live from msgr.db, MSGR-3.8-ANDROID).
+ * The chat shell: the bottom tab bar from the Main artboard around a NavHost of the four tabs (Stories, dropped from
+ * the bar while Privacy's Stories switch is off, MSGR-23.2-ANDROID; Calls the call history, MSGR-8.7-ANDROID), the
+ * "New message" FAB above the bar on the Chats tab, Settings → Privacy, the return-to-call banner on top while a call
+ * rings or lasts (MSGR-8.7-ANDROID), and FLAG_SECURE on every shell screen whenever the block_screenshots setting is
+ * on (read live from msgr.db, MSGR-3.8-ANDROID).
  */
 @Composable
 fun MsgrShell(navController: NavHostController = rememberNavController()) {
@@ -321,6 +342,10 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
     var composing by rememberSaveable { mutableStateOf(false) }
     // MSGR-11.53-ANDROID: the chat list's open folder menu (its dismiss), so it stays modal past the screen's edge.
     var folderMenuDismiss by remember { mutableStateOf<(() -> Unit)?>(null) }
+    // MSGR-23.2-ANDROID: Privacy's Stories switch, followed live — off drops the tab and leaves it if it is open.
+    // MSGR-11.154-ANDROID: null until msgr.db has answered, so neither bar is drawn before the stored value.
+    val tabs = rememberShellTabs()
+    StoriesOffEffect(navController, backStackEntry?.destination, tabs)
     Scaffold(
         containerColor = MsgrColors.background,
         contentColor = MsgrColors.text,
@@ -334,7 +359,7 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
         },
         // MSGR-8.7-ANDROID: while a call rings or lasts, every shell screen but the call itself offers a way back.
         topBar = { ReturnToCallBanner(route = backStackEntry?.destination?.route) },
-        bottomBar = { ShellTabBar(navController, backStackEntry?.destination, folderMenuDismiss) },
+        bottomBar = { ShellTabBar(navController, backStackEntry?.destination, folderMenuDismiss, tabs) },
         floatingActionButton = {
             // Not composed under an open folder menu: the screen's scrim already dims its place.
             if (backStackEntry?.destination?.route == MsgrRoutes.CHATS && folderMenuDismiss == null) {
@@ -356,7 +381,8 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
                 )
             }
             chatFoldersDestinations(navController)
-            composable(TopLevelTab.Stories.route) { TabTitleScreen(TopLevelTab.Stories.label) }
+            // MSGR-23.2-ANDROID: the Stories tab (New / Viewed over msgr.db's stories table).
+            storiesDestinations()
             // MSGR-8.7-ANDROID: the Calls tab's history.
             callsDestinations(navController)
             settingsDestinations(navController)
@@ -376,18 +402,20 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
     CallLaunchEffect(navController)
 }
 
+/** The tab bar; null [tabs] (MSGR-11.154-ANDROID: Stories not read yet) draws its chrome at full height, no items. */
 @Composable
 internal fun MsgrTabBar(
     currentDestination: NavDestination?,
     onSelect: (TopLevelTab) -> Unit,
+    tabs: List<TopLevelTab>? = TopLevelTab.entries,
 ) {
-    Column {
+    Column(modifier = Modifier.testTag(ShellTags.TAB_BAR)) {
         HorizontalDivider(thickness = MsgrDimens.tabBarBorder, color = MsgrColors.surface2)
         NavigationBar(
             containerColor = MsgrColors.background,
             contentColor = MsgrColors.muted,
         ) {
-            TopLevelTab.entries.forEach { tab ->
+            tabs?.forEach { tab ->
                 val selected = currentDestination.isIn(tab)
                 NavigationBarItem(
                     selected = selected,
@@ -442,7 +470,7 @@ internal fun TabTitleScreen(
 }
 
 /** True when this destination is [tab] itself or one of its nested routes (e.g. chats/{conversationId}). */
-private fun NavDestination?.isIn(tab: TopLevelTab): Boolean {
+internal fun NavDestination?.isIn(tab: TopLevelTab): Boolean {
     val route = this?.route ?: return false
     return route == tab.route || route.startsWith("${tab.route}/")
 }

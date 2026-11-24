@@ -20,10 +20,10 @@ import java.util.Base64
 /**
  * The content document's ONE byte form (MSGR-3.6-ANDROID; the rules and test vectors are docs/content-schema.md,
  * which iOS reproduces byte for byte; `reaction`, `edit` and `pin` since MSGR-5.6-ANDROID; `call` since
- * MSGR-8.2-ANDROID): UTF-8 JSON with `v` first, then `kind`, then the fields in the spec table's order, absent
- * optional fields omitted, no whitespace, non-ASCII as raw UTF-8 and `/` unescaped; zero-padded to the next
- * multiple of [PADDING_BLOCK] bytes before SessionCipher.encrypt (a document that is already a multiple gets no
- * padding).
+ * MSGR-8.2-ANDROID; the account-state `nicknameSync` since MSGR-18.4-ANDROID): UTF-8 JSON with `v` first, then
+ * `kind`, then the fields in the spec table's order, absent optional fields omitted, no whitespace, non-ASCII as raw
+ * UTF-8 and `/` unescaped; zero-padded to the next multiple of [PADDING_BLOCK] bytes before SessionCipher.encrypt (a
+ * document that is already a multiple gets no padding).
  *
  * [decode] never throws: whatever it cannot read becomes [Content.Unsupported], so an envelope is never dropped.
  * Nothing here logs — a body never leaves this object except as the value it returns.
@@ -52,6 +52,12 @@ object ContentCodec {
     const val KIND_EDIT = "edit"
     const val KIND_PIN = "pin"
     const val KIND_CALL = "call"
+
+    /** MSGR-18.4-ANDROID: the account-state kind a private nickname travels to this account's own devices in. */
+    const val KIND_NICKNAME_SYNC = "nicknameSync"
+
+    /** MSGR-23.2-ANDROID: a story, sent under envelope type `story` and kept 24 h ([StoryJson]). */
+    const val KIND_STORY = "story"
 
     /** A group key is exactly this many bytes (AES-256). */
     const val GROUP_KEY_BYTES = 32
@@ -133,6 +139,8 @@ object ContentCodec {
                 put("kind", KIND_TYPING)
                 put("action", content.action.wire)
                 put("timestamp", content.timestamp)
+                // MSGR-22.1-ANDROID: optional, last; absent for a 1:1 signal so its bytes are unchanged.
+                content.groupId?.let { put("groupId", it) }
             }
             is Content.TimerUpdate -> {
                 put("kind", KIND_TIMER_UPDATE)
@@ -153,16 +161,18 @@ object ContentCodec {
                 content.profileKey?.let { put(PROFILE_KEY, it.toBase64()) }
             }
             is Content.GroupKey, is Content.SenderKeyDistribution -> putGroupDocument(content)
-            // The MSGR-5.6-ANDROID kinds, MSGR-8.2-ANDROID's call, and Unsupported (which throws), in one helper to
-            // keep this dispatch flat.
-            is Content.Reaction, is Content.Edit, is Content.Pin, is Content.Call, is Content.Unsupported ->
-                putTargeted(content)
+            // MSGR-5.6's kinds, 8.2's call, 18.4's nicknameSync, 23.2's story and Unsupported (throws): one helper
+            // keeps this dispatch flat.
+            is Content.Reaction, is Content.Edit, is Content.Pin, is Content.Call, is Content.Story,
+            is Content.NicknameSync, is Content.Unsupported,
+            -> putTargeted(content)
         }
     }
 
     /**
      * The MSGR-5.6-ANDROID kinds, each naming its target message by `targetTimestamp` first, and (MSGR-8.2-ANDROID)
-     * call signaling, written by CallJson in the spec table's order. Throws IllegalArgumentException for
+     * call signaling, written by CallJson in the spec table's order, and (MSGR-23.2-ANDROID) a story by StoryJson.
+     * Throws IllegalArgumentException for
      * [Content.Unsupported], which has no byte form.
      */
     private fun JsonObjectBuilder.putTargeted(content: Content) {
@@ -170,6 +180,14 @@ object ContentCodec {
             is Content.Call -> {
                 put("kind", KIND_CALL)
                 with(CallJson) { putCall(content) }
+            }
+            is Content.Story -> {
+                put("kind", KIND_STORY)
+                with(StoryJson) { putStory(content) }
+            }
+            is Content.NicknameSync -> {
+                put("kind", KIND_NICKNAME_SYNC)
+                with(NicknameSyncJson) { putNicknameSync(content) }
             }
             is Content.Reaction -> {
                 put("kind", KIND_REACTION)
@@ -233,13 +251,20 @@ object ContentCodec {
         KIND_EDIT -> readEdit(document)
         KIND_PIN -> readPin(document)
         KIND_CALL -> CallJson.read(document)
+        KIND_NICKNAME_SYNC -> NicknameSyncJson.read(document)
+        KIND_STORY -> StoryJson.read(document)
         else -> null
     }
 
+    /**
+     * A typing document; its optional `groupId` (MSGR-22.1-ANDROID) follows the group documents' rule: when present
+     * it must be one safe id string, or the whole document is unreadable — never silently re-read as a 1:1 signal.
+     */
     private fun readTyping(document: JsonObject): Content? {
-        val action = TypingAction.entries.firstOrNull { it.wire == document.string("action") }
-        val timestamp = document.long("timestamp")
-        return if (action != null && timestamp != null) Content.Typing(action, timestamp) else null
+        val action = TypingAction.entries.firstOrNull { it.wire == document.string("action") } ?: return null
+        val timestamp = document.long("timestamp") ?: return null
+        val groupId = if (document.containsKey("groupId")) groupId(document) ?: return null else null
+        return Content.Typing(action, timestamp, groupId)
     }
 
     private fun readTimer(document: JsonObject): Content? {

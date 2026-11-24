@@ -1,13 +1,15 @@
 package app.msgr.android.db
 
-import android.database.Cursor
 import androidx.sqlite.db.SupportSQLiteDatabase
+import app.msgr.android.db.ConversationRows.stringOrNull
+import app.msgr.android.db.ConversationRows.toRow
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.chatlist.DeletedFolder
 import app.msgr.core.chatlist.FolderRecord
 import app.msgr.core.chatlist.MessagePreviewLine
 import app.msgr.core.messaging.ConversationScanRow
+import app.msgr.core.profile.ContactTitle
 import app.msgr.core.settings.SettingKeys
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,7 +42,8 @@ class ConversationDao internal constructor(
 
     /**
      * The title a NEW direct conversation with an account starts with (MSGR-2.8-ANDROID: ProfileDao's ContactTitle
-     * result when the account is already known), else its aci. MsgrDb sets it once, right after construction.
+     * result when the account is already known), else "Unknown" (MSGR-18.4-ANDROID: never its aci). MsgrDb sets it
+     * once, right after construction.
      */
     internal var titleFor: (peerAci: String) -> String? = { null }
 
@@ -50,6 +53,15 @@ class ConversationDao internal constructor(
      * — then the stored title, which cannot be an address-book name, is archived. MsgrDb sets it once.
      */
     internal var archiveTitleFor: (peerAci: String) -> String? = { null }
+
+    /**
+     * Writes one settings row on the caller's thread, inside its write (MSGR-11.88-ANDROID: the Note to Self deletion
+     * marker). MsgrDb sets it once to SettingsDao.putNow, so SettingsDao stays that table's only writer and its Flow
+     * re-reads; the default writes the same row directly, for a DAO built without one.
+     */
+    internal var putSetting: (key: String, value: String) -> Unit = { key, value ->
+        sql.execSQL("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", arrayOf<Any?>(key, value))
+    }
 
     /** Every conversation, pinned first and then most recent first; re-emitted after every write. */
     val conversations: Flow<List<ConversationRow>> = version.map { onDb { sql.queryConversations() } }
@@ -114,12 +126,28 @@ class ConversationDao internal constructor(
         folder: String?,
     ) = write { sql.execSQL("UPDATE conversations SET folder = ? WHERE id = ?", arrayOf<Any?>(folder, id)) }
 
-    /** Deletes [id] from this device only; nothing is sent to anyone. */
-    suspend fun delete(id: String) = write { sql.execSQL("DELETE FROM conversations WHERE id = ?", arrayOf<Any?>(id)) }
+    /**
+     * Deletes [id] from this device only; nothing is sent to anyone. Deleting Note to Self also records its aci under
+     * [SettingKeys.NOTE_TO_SELF_DELETED] in the same transaction (MSGR-11.88-ANDROID), so the runtime's seed
+     * ([seedSelfConversationNow]) no longer brings it back on the next launch.
+     */
+    suspend fun delete(id: String) = write {
+        sql.beginTransaction()
+        try {
+            val deletedSelf = conversationNow(id)?.takeIf { it.kind == ConversationKind.Self }
+            sql.execSQL("DELETE FROM conversations WHERE id = ?", arrayOf<Any?>(id))
+            if (deletedSelf != null) {
+                putSetting(SettingKeys.NOTE_TO_SELF_DELETED, deletedSelf.peerAci ?: PEERLESS_SELF_DELETED)
+            }
+            sql.setTransactionSuccessful()
+        } finally {
+            sql.endTransaction()
+        }
+    }
 
     /**
-     * The id of the direct conversation with [peerAci], creating it (titled by [titleFor], else the aci, until a
-     * profile name exists) when there is none. One direct conversation per peer: a second call opens the first.
+     * The id of the direct conversation with [peerAci], creating it (titled by [titleFor], else "Unknown", until
+     * a name exists) when there is none. One direct conversation per peer: a second call opens the first.
      */
     suspend fun createOrOpenDirect(peerAci: String): String = write { directConversationNow(peerAci, clock()).id }
 
@@ -132,24 +160,109 @@ class ConversationDao internal constructor(
         .query("$SELECT_CONVERSATIONS WHERE id = ?", arrayOf<Any?>(id))
         .use { if (it.moveToFirst()) it.toRow() else null }
 
-    /** The direct conversation with [peerAci], or null; never creates one. Call on [MsgrDb.dispatcher]. */
+    /**
+     * Each of [ids] that exists, by id, in as few queries as SQLite's bound-variable cap allows (MSGR-11.45-ANDROID:
+     * the Calls tab's history resolves its rows' conversations here at once, not one [conversationNow] per row). Call
+     * on [MsgrDb.dispatcher].
+     */
+    internal fun conversationsNow(ids: Collection<String>): Map<String, ConversationRow> = buildMap {
+        ids.distinct().chunked(MAX_IDS_PER_QUERY).forEach { chunk ->
+            val placeholders = chunk.joinToString(", ") { "?" }
+            sql
+                .query("$SELECT_CONVERSATIONS WHERE id IN ($placeholders)", chunk.toTypedArray<Any?>())
+                .use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val row = cursor.toRow()
+                        put(row.id, row)
+                    }
+                }
+        }
+    }
+
+    /**
+     * The direct conversation with [peerAci], or null; never creates one. For this account's own aci that is the Note
+     * to Self row ([selfConversationNow], MSGR-3.20-ANDROID), so a sentSync naming the own aci, or opening the own
+     * account from New message, lands in it rather than in a second, direct row. Call on [MsgrDb.dispatcher].
+     */
     internal fun findDirectNow(peerAci: String): ConversationRow? = sql
         .query(
-            "$SELECT_CONVERSATIONS WHERE kind = ? AND peer_aci = ? LIMIT 1",
-            arrayOf<Any?>(ConversationKind.Direct.sql, peerAci),
+            "$SELECT_CONVERSATIONS WHERE kind IN (?, ?) AND peer_aci = ? ORDER BY kind = ? DESC LIMIT 1",
+            arrayOf<Any?>(ConversationKind.Direct.sql, ConversationKind.Self.sql, peerAci, ConversationKind.Self.sql),
         ).use { if (it.moveToFirst()) it.toRow() else null }
 
     /**
-     * The direct conversation with [peerAci], created at [now] when there is none — as a message request when
-     * [request] is set (MSGR-11.18-ANDROID), with default_timer_s as its timer (MSGR-5.2-ANDROID). Call on
+     * The Note to Self conversation of [selfAci] (MSGR-3.20-ANDROID). msgr.db belongs to one account, so any kind-self
+     * row is it (a restored one with no peer gets [selfAci] as its peer, so sends reach the own aci); with none, one is
+     * created: kind 'self', peer = the own aci, pinned, never a request, no stored title (:core's ChatListFormat titles
+     * every kind-self row "Note to Self"), no last_message_at until its first message (so it sorts below pinned chats
+     * with messages), default_timer_s as its timer. A second call returns the first. Before MSGR-3.20 nothing ever
+     * created the row, so a registered account had no Note to Self in its chat list. This is the explicit-intent
+     * creator (MSGR-11.88-ANDROID): creating the row clears [SettingKeys.NOTE_TO_SELF_DELETED]; the runtime's seed goes
+     * through [seedSelfConversationNow] instead, which respects a deletion. Call on [MsgrDb.dispatcher].
+     */
+    internal fun selfConversationNow(selfAci: String): ConversationRow {
+        val existing =
+            sql
+                .query(
+                    "$SELECT_CONVERSATIONS WHERE kind = ? ORDER BY peer_aci = ? DESC, rowid LIMIT 1",
+                    arrayOf<Any?>(ConversationKind.Self.sql, selfAci),
+                ).use { if (it.moveToFirst()) it.toRow() else null }
+        if (existing != null && existing.peerAci == selfAci) return existing
+        val id = existing?.id ?: UUID.randomUUID().toString()
+        if (existing != null) {
+            sql.execSQL("UPDATE conversations SET peer_aci = ? WHERE id = ?", arrayOf<Any?>(selfAci, id))
+        } else {
+            sql.execSQL(
+                """INSERT INTO conversations (id, kind, peer_aci, title, pinned, request, expire_timer_seconds)
+                    VALUES (?, ?, ?, NULL, 1, 0, ?)""",
+                arrayOf<Any?>(id, ConversationKind.Self.sql, selfAci, defaultTimerNow()),
+            )
+            if (deletedSelfAciNow() != null) putSetting(SettingKeys.NOTE_TO_SELF_DELETED, "")
+        }
+        changed()
+        return checkNotNull(conversationNow(id)) { "self conversation vanished after write" }
+    }
+
+    /**
+     * The runtime's Note to Self seed (MSGR-11.88-ANDROID; Messaging calls it on every runtime build): an existing
+     * kind-self row is returned exactly as [selfConversationNow] returns it (a peerless one is still adopted), and
+     * with none it is created, unless the user deleted it from the chat list ([SettingKeys.NOTE_TO_SELF_DELETED] set):
+     * then nothing is written and the answer is null, so a deletion sticks across launches. Call on
      * [MsgrDb.dispatcher].
+     */
+    internal fun seedSelfConversationNow(selfAci: String): ConversationRow? {
+        val hasSelfRow =
+            sql
+                .query(
+                    "SELECT 1 FROM conversations WHERE kind = ? LIMIT 1",
+                    arrayOf<Any?>(ConversationKind.Self.sql),
+                ).use { it.moveToFirst() }
+        return if (!hasSelfRow && deletedSelfAciNow() != null) null else selfConversationNow(selfAci)
+    }
+
+    /**
+     * The aci whose Note to Self the user deleted ([SettingKeys.NOTE_TO_SELF_DELETED]), or null while none is: read on
+     * the same writer, like [defaultTimerNow]. A deleted peerless row reads as [PEERLESS_SELF_DELETED].
+     */
+    private fun deletedSelfAciNow(): String? = sql
+        .query("SELECT value FROM settings WHERE key = ?", arrayOf<Any?>(SettingKeys.NOTE_TO_SELF_DELETED))
+        .use { if (it.moveToFirst()) it.stringOrNull(0) else null }
+        ?.takeIf { it.isNotEmpty() }
+
+    /**
+     * The direct conversation with [peerAci], created at [now] when there is none — as a message request when
+     * [request] is set (MSGR-11.18-ANDROID), with default_timer_s as its timer (MSGR-5.2-ANDROID). For the aci whose
+     * Note to Self the user deleted (MSGR-11.88-ANDROID), that is an explicit return to it — a sentSync naming the own
+     * aci, or opening the own account from New message — so the kind-self row is recreated ([selfConversationNow]),
+     * never a direct row with the own aci as its peer. Call on [MsgrDb.dispatcher].
      */
     internal fun directConversationNow(
         peerAci: String,
         now: Long,
         request: Boolean = false,
     ): ConversationRow {
-        val existing = findDirectNow(peerAci)
+        val existing =
+            findDirectNow(peerAci) ?: if (peerAci == deletedSelfAciNow()) selfConversationNow(peerAci) else null
         if (existing != null) return existing
         val id = UUID.randomUUID().toString()
         sql.execSQL(
@@ -159,7 +272,8 @@ class ConversationDao internal constructor(
                 id,
                 ConversationKind.Direct.sql,
                 peerAci,
-                titleFor(peerAci) ?: peerAci,
+                // MSGR-18.4-ANDROID: an account nothing is known about is "Unknown" — never its aci.
+                titleFor(peerAci) ?: ContactTitle.UNKNOWN,
                 now,
                 request.asInt(),
                 defaultTimerNow(),
@@ -382,8 +496,14 @@ class ConversationDao internal constructor(
         return if (safe != null) row.copy(title = safe) else row
     }
 
-    /** True when there is no conversation at all: the only store a restore writes into. */
-    internal fun isEmptyNow(): Boolean = sql.query("SELECT 1 FROM conversations LIMIT 1").use { !it.moveToFirst() }
+    /**
+     * True when there is no conversation at all: the only store a restore writes into. The Note to Self row
+     * [selfConversationNow] seeds, still without a message, does not count (MSGR-3.20-ANDROID), so a runtime built
+     * before the restore offer never refuses the restore.
+     */
+    internal fun isEmptyNow(): Boolean = sql
+        .query("SELECT 1 FROM conversations WHERE NOT ($UNTOUCHED_SELF) LIMIT 1")
+        .use { !it.moveToFirst() }
 
     /**
      * Inserts every restored conversation of [rows] exactly as given (MSGR-9.2-ANDROID: archived id, kind, peer,
@@ -394,6 +514,10 @@ class ConversationDao internal constructor(
      */
     internal fun importNow(rows: List<ConversationRow>) {
         rows.map(::withLocalTitle).forEach { row ->
+            if (row.kind == ConversationKind.Self) {
+                // MSGR-3.20-ANDROID: the archive's Note to Self replaces the empty one seeded here, so there is one.
+                sql.execSQL("DELETE FROM conversations WHERE $UNTOUCHED_SELF AND id <> ?", arrayOf<Any?>(row.id))
+            }
             if (conversationNow(row.id) != null) {
                 val values = android.content.ContentValues().apply {
                     put("kind", row.kind.sql)
@@ -524,6 +648,18 @@ class ConversationDao internal constructor(
             }
         }
 
+        /** A Note to Self row that has never held a message: what [selfConversationNow] seeds (MSGR-3.20-ANDROID). */
+        const val UNTOUCHED_SELF = "kind = 'self' AND last_message_at IS NULL AND preview_kind IS NULL"
+
+        /**
+         * [SettingKeys.NOTE_TO_SELF_DELETED]'s value when the deleted row had no peer yet (MSGR-11.88-ANDROID): still
+         * "deleted" to the seed, but never equal to an aci, so no direct lookup is redirected by it.
+         */
+        const val PEERLESS_SELF_DELETED = "-"
+
+        /** Ids bound per [conversationsNow] query: well under SQLite's 999 bound-variable floor on older platforms. */
+        const val MAX_IDS_PER_QUERY = 500
+
         const val FOLDERS_SQL = "SELECT name FROM folders ORDER BY position, name"
 
         fun SupportSQLiteDatabase.queryFolders(): List<String> = query(FOLDERS_SQL).use {
@@ -531,48 +667,5 @@ class ConversationDao internal constructor(
         }
 
         fun Boolean.asInt(): Int = if (this) 1 else 0
-
-        fun Cursor.stringOrNull(index: Int): String? = if (isNull(index)) null else getString(index)
-
-        fun Cursor.toRow(): ConversationRow = ConversationRow(
-            id = getString(Col.ID),
-            kind = ConversationKind.fromSql(stringOrNull(Col.KIND)),
-            peerAci = stringOrNull(Col.PEER_ACI),
-            title = stringOrNull(Col.TITLE),
-            pinned = getInt(Col.PINNED) != 0,
-            folder = stringOrNull(Col.FOLDER),
-            muted = getInt(Col.MUTED) != 0,
-            request = getInt(Col.REQUEST) != 0,
-            unreadCount = getInt(Col.UNREAD),
-            previewKind = stringOrNull(Col.PREVIEW_KIND),
-            previewText = stringOrNull(Col.PREVIEW_TEXT),
-            previewMeta = stringOrNull(Col.PREVIEW_META),
-            lastMessageAt = if (isNull(Col.LAST_MESSAGE_AT)) null else getLong(Col.LAST_MESSAGE_AT),
-            draft = stringOrNull(Col.DRAFT),
-            expireTimerSeconds = getInt(Col.EXPIRE_TIMER),
-            verified = getInt(Col.VERIFIED) != 0,
-            blocked = getInt(Col.BLOCKED) != 0,
-        )
-    }
-
-    /** Column positions of the conversations query's SELECT list. */
-    private object Col {
-        const val ID = 0
-        const val KIND = 1
-        const val PEER_ACI = 2
-        const val TITLE = 3
-        const val PINNED = 4
-        const val FOLDER = 5
-        const val MUTED = 6
-        const val REQUEST = 7
-        const val UNREAD = 8
-        const val PREVIEW_KIND = 9
-        const val PREVIEW_TEXT = 10
-        const val PREVIEW_META = 11
-        const val LAST_MESSAGE_AT = 12
-        const val DRAFT = 13
-        const val EXPIRE_TIMER = 14
-        const val BLOCKED = 15
-        const val VERIFIED = 16
     }
 }

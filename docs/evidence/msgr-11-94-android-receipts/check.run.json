@@ -1,0 +1,44 @@
+{
+  "ancestors": [],
+  "child": {
+    "pid": 87508,
+    "start": "darwin:1794178242:768859"
+  },
+  "command": "./gradlew build check --console=plain --no-daemon --max-workers=4",
+  "commandKey": "957e9414642abab56b181d69415680bcb724d2b3b84bea02799515e69fa29661",
+  "created": 1794178241.9346912,
+  "creator": {
+    "pid": 87465,
+    "start": "darwin:1794178241:648031"
+  },
+  "descendants": [
+    {
+      "pid": 87508,
+      "start": "darwin:1794178242:768859"
+    },
+    {
+      "pid": 87602,
+      "start": "darwin:1794178244:181014"
+    }
+  ],
+  "inputFingerprint": "b5cd66e0f3cd0c4e264e3c5a60657c7a89b3b2d3b382433741751954b2437a16",
+  "inputProfile": "full-dependencies",
+  "inputsInherited": false,
+  "joinable": true,
+  "lastProgressAt": 1794178304.254559,
+  "logicalOrder": 213147,
+  "mode": "read",
+  "ownershipDigest": "6f546adf235de46b7bb244d2eb2bef2b5bdf0e8d67e94db7de31d06e24d11ec9",
+  "phase": "check",
+  "processGroup": 87508,
+  "resource": "build",
+  "runId": "c2dfee63239a4d28a1ac767f51bf6b38",
+  "stage": "running",
+  "supervisor": {
+    "pid": 87491,
+    "start": "darwin:1794178242:301788"
+  },
+  "ui": null,
+  "uiProducer": null,
+  "workspace": "."
+}

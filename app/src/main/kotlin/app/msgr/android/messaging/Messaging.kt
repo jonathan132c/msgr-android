@@ -36,11 +36,12 @@ import app.msgr.core.messaging.Outbox
 import app.msgr.core.messaging.ReceiveResult
 import app.msgr.core.messaging.SelfSync
 import app.msgr.core.messaging.SendResult
-import app.msgr.core.messaging.SettingsMessagingPrefs
 import app.msgr.core.messaging.TypingSender
 import app.msgr.core.messaging.TypingState
 import app.msgr.core.previews.PreviewDraft
 import app.msgr.core.profile.DefaultProfileClient
+import app.msgr.core.profile.NicknameStore
+import app.msgr.core.profile.Nicknames
 import app.msgr.core.profile.ProfileStore
 import app.msgr.core.profile.StoreProfileKeyShare
 import app.msgr.core.safety.SafetyNumbers
@@ -142,12 +143,20 @@ object Messaging {
         // MSGR-2.6-ANDROID: the per-account verified/flagged view of the same store, hopped the same way.
         val identities = dbHopping(IdentityVerificationStore::class.java, protocolStore, MsgrDb.dispatcher)
         val messages = dbHopping(MessageStore::class.java, db.messages, MsgrDb.dispatcher)
+        // MSGR-3.20-ANDROID: the account's pinned Note to Self row exists whenever a runtime does (idempotent),
+        // until the user deletes it from the chat list, which this seed then respects (MSGR-11.88-ANDROID).
+        // A failed seed is logged, and the next runtime build tries again; it never keeps messaging from starting.
+        guarded("note_to_self_seed_failed") {
+            withContext(MsgrDb.dispatcher) { db.conversations.seedSelfConversationNow(selfAci) }
+        }
         // read_receipts / typing_indicators live in msgr.db's settings table (MSGR-3.8-ANDROID), written by the
         // Privacy screen; followed in a scope this runtime owns, so a replaced runtime stops following its database.
         // A failed re-query (msgr.db closed under the follower) is logged, never thrown at the process: the follower
         // stops and the last read values stay. A failed FIRST read still throws out of follow(), to the guarded caller.
         val settingsScope = settingsScope()
-        val settings = SettingsMessagingPrefs.follow(db.privacy, settingsScope)
+        // MSGR-20.4-ANDROID: Privacy's In-app sounds switch is followed in the same scope, read by every in-app tone;
+        // MSGR-11.137-ANDROID: both followers share ONE subscription to the settings table.
+        val settings = followMessagingSettings(db.privacy, settingsScope)
         val clock: () -> Long = System::currentTimeMillis
         // MSGR-7.2-ANDROID: own linked devices get a sentSync copy of each sent message (LinkedDevices' list); a
         // sibling serving no keys is asked again once per GET /devices, not on every send (MSGR-11.31).
@@ -156,7 +165,11 @@ object Messaging {
         val sender = MessageSender(protocol, MsgrHttp, MsgrLogger, blockedPeers(messages), selfSync)
         val typing = TypingState(clock).also { it.onChange = { typingChanges.update { v -> v + 1 } } }
         val profiles = profileRuntime(app, db, selfAci, clock)
-        val groups = groupRuntime(app, db, protocol, messages, sender, selfAci, clock)
+        // MSGR-23.2-ANDROID: one story gate for the 1:1 and group paths, reading the Stories switch live.
+        val stories = storyReceiver(db, messages, settings::stories)
+        val groups = groupRuntime(app, db, protocol, messages, sender, selfAci, clock, typing, stories)
+        // MSGR-18.4-ANDROID: private nicknames over msgr.db, hopped like every store; a change syncs to own devices.
+        val nicknameStore = dbHopping(NicknameStore::class.java, db.nicknames, MsgrDb.dispatcher)
         val receiver =
             MessageReceiver(
                 protocol,
@@ -171,6 +184,8 @@ object Messaging {
                 MsgrLogger,
                 profiles::onProfileKey,
                 groups.inbound,
+                nicknameStore,
+                stories,
             )
         // MSGR-3.7-ANDROID: the one idempotent door for socket and mailbox envelopes. Guids older than 30 days are
         // pruned once per runtime (each process start, or a reopened database); a failure is logged, never thrown.
@@ -209,8 +224,12 @@ object Messaging {
             CallRuntime(app, sender, messages, db.privacy, selfAci, clock, scope) {
                 storeWork { profiles.store.selfProfile()?.name }
             },
+            // MSGR-22.1-ANDROID: a group composer's typing goes out through the group send path, off the main thread.
             typingSender =
-            TypingSender(settings, clock) { peer, content ->
+            TypingSender(settings, clock, sendGroup = { id, typed -> scope.launch { groups.sendTyping(id, typed) } }) {
+                    peer,
+                    content,
+                ->
                 // Never on the caller's (main) thread: a typing send is HTTP plus protocol-store work.
                 scope.launch {
                     guarded("typing_send_failed") { protocolWork { sender.send(peer, content, content.timestamp) } }
@@ -218,6 +237,9 @@ object Messaging {
             },
             typing = typing,
             clock = clock,
+            nicknames = Nicknames(nicknameStore, { sender.syncNickname(it) }, clock, MsgrLogger),
+            storiesOn = settings::stories,
+            awaitStories = settings::awaitStories,
         )
     }
 
@@ -351,8 +373,14 @@ class MessagingRuntime internal constructor(
     /** 1:1 voice and video calls (MSGR-8.2-ANDROID). */
     val calls: CallRuntime,
     private val typingSender: TypingSender,
-    private val typing: TypingState,
+    /** Who is typing where (MSGR-22.1-ANDROID): the ONE map the chat list and the conversation screen both read. */
+    val typing: TypingState,
     private val clock: () -> Long,
+    private val nicknames: Nicknames,
+    /** MSGR-23.2-ANDROID: the Stories switch exactly as the story gate reads it (live), for a test to await. */
+    internal val storiesOn: () -> Boolean = { true },
+    /** MSGR-11.156-ANDROID: suspends until [storiesOn] reads the given value (Privacy's second clear waits on it). */
+    internal val awaitStories: suspend (Boolean) -> Unit = {},
 ) {
     /** The messages table's Flow side, for the conversation screen. */
     val dao: MessageDao get() = db.messages
@@ -416,6 +444,9 @@ class MessagingRuntime internal constructor(
         text: String,
     ) = typingSender.onTextChanged(conversation, text)
 
+    /** MSGR-22.1-ANDROID: a group composer sent (outside [send]): its `stopped` goes out, as a 1:1 send's does. */
+    fun onGroupComposerSent(conversation: ConversationRow) = typingSender.onSent(conversation)
+
     /**
      * [conversation] is on screen: its unread messages become read and, when read_receipts allows, the peer gets one
      * read receipt naming them.
@@ -467,6 +498,8 @@ class MessagingRuntime internal constructor(
      */
     private fun fetchAttachments(result: ReceiveResult) {
         if (result is ReceiveResult.CallSignal) calls.onSignal(result)
+        // MSGR-23.2-ANDROID: a stored story may expire before the runner's current wait ends.
+        if (result is ReceiveResult.StoryStored) StoryExpiryRunner.wake()
         if (result is ReceiveResult.Stored) {
             attachments.download(result.messageId)
             if (result.startedCountdown) ExpiryRunner.wake()
@@ -534,11 +567,18 @@ class MessagingRuntime internal constructor(
     ): Boolean = Messaging.storeWork { identities.acceptIdentity(peerAci, identityKey) }
         .also { conversations.notifyChanged() }
 
-    /** True while [peerAci]'s last typing "started" is under 10 s old. */
-    fun isTyping(peerAci: String): Boolean = typing.isTyping(peerAci)
+    /**
+     * MSGR-18.4-ANDROID: saves [input] (trimmed) as [peerAci]'s private nickname — stored in msgr.db, which retitles
+     * their chat, then synced to this account's own other devices, never to [peerAci] — under the protocol lock, as
+     * the sync is a send. False when nothing changed (blank, too long, or the nickname already set).
+     */
+    suspend fun saveNickname(
+        peerAci: String,
+        input: String,
+    ): Boolean = Messaging.protocolWork { nicknames.save(peerAci, input) }
 
-    /** When [peerAci]'s current typing "started" arrived, or null. */
-    fun typingSince(peerAci: String): Long? = typing.typingSince(peerAci)
+    /** MSGR-18.4-ANDROID: removes [peerAci]'s nickname like [saveNickname] saves one; false if none was set. */
+    suspend fun removeNickname(peerAci: String): Boolean = Messaging.protocolWork { nicknames.remove(peerAci) }
 
     private companion object {
         const val TAG = "msgr.messaging"

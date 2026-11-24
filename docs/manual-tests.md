@@ -956,3 +956,262 @@ Readback before merge, from the default branch at 2026-10-28:
   scheduled workflows still reach it through `workflow_call`; runs 40662032990 and 40649904284 executed its jobs
   on 2026-10-28.
 - See `docs/evidence/msgr-17-3-android-nightly-config.json`.
+
+## MSGR-3.20-ANDROID — Note to Self across a real process restart, and a linked sibling (PENDING)
+
+Protects: a registered account's pinned Note to Self opens from the chat list, a text sent there shows "Sent", and
+both survive a real process kill. A linked sibling files the synced copy under its own Note to Self, not in a second
+chat. NoteToSelfFlowTest relaunches the activity over a reopened msgr.db inside one instrumentation process. Part A's
+real kill is now automated against a local relay: NoteToSelfForceStopTest's `stage`/`verify` halves, driven by
+scripts/device/force_stop_relaunch.py (`:app:forceStopRelaunch`, or `make force-stop-relaunch`; `--only
+MSGR-3.20-ANDROID` for this proof alone) with `am force-stop` between two `am instrument` processes — see
+docs/evidence/msgr-3-20-android.md. Part A below remains the same observation against a real relay; part B is still
+pending.
+
+Preconditions: a debug build registered against a reachable relay. For part B, a second device linked to the same
+account (MSGR-7.2).
+
+Actions (A, one device):
+
+1. Open Chats. Expected: a pinned row titled exactly "Note to Self".
+2. Open it, type `note to self check`, tap Send. Expected: the bubble's meta line reads `HH:mm · Sent` within a few
+   seconds. It must never read "Not sent · tap to retry".
+3. `adb shell am force-stop app.msgr.android`, check that `adb shell pidof app.msgr.android` prints nothing, then
+   relaunch.
+4. Expected: Chats shows one "Note to Self" row whose preview is `note to self check`. Opening it shows the same
+   bubble, still `· Sent`.
+
+Actions (B, linked sibling): send `sibling check` to Note to Self on device 1. Expected: device 2's own Note to Self
+shows `sibling check`. No new chat titled with the account's own name or aci appears.
+
+## MSGR-18.1-ANDROID — contact profile with TalkBack, and against the design of record (PENDING)
+
+Protects: the contact profile's rows and buttons read as one labelled control each under TalkBack, and the screen
+matches the Contact info artboard (https://claude.ai/artifact/JFYEPyG36XYffcSr2oavRU). ContactProfileScreenTest and
+ContactProfileRouteTest prove the content, order, 48dp floor, labels and every row's flow on the emulator, but not
+how TalkBack speaks them or how close the drawn values are to the artboard: the artboard was not opened while this
+was built (it needs a signed-in browser), so the layout follows the ticket text and its values live in
+MsgrDimens' "Contact profile" block for adjustment. Not yet run.
+
+Preconditions: a debug build on a real phone, registered, with a direct conversation whose peer shared a profile
+name and has a username.
+
+Actions:
+
+1. Open the conversation and tap the avatar or the name in the header. Expected: the contact profile, not Verify
+   safety number.
+2. Turn on TalkBack and swipe through the screen. Expected, in order: "Back to conversation", the name (a heading)
+   and "Verified" when verified, "Message <first name>", "Voice call <first name>", "Video call <first name>",
+   "Profile name …", "Username …", "Disappearing messages …", "Verify safety number …", "Mute notifications …"
+   (a switch, on or off), "Block <first name>". No row is read in pieces.
+3. Compare the screen with the Contact info artboard. Expected: same structure, copy and states; note any spacing or
+   size that differs for a follow-up to the MsgrDimens tokens.
+
+## MSGR-18.4-ANDROID — a private nickname synced to a real linked device, and the sheet against the artboard (PENDING)
+
+Protects: a nickname saved on the phone reaches a linked device of the same account through the deployed relay (one
+`sync`-tagged batch to the own aci, nothing to the peer) and retitles the chat there, and the nickname sheet matches
+the design of record (https://claude.ai/artifact/JFYEPyG36XYffcSr2oavRU). The JVM tests prove the bytes, the single
+own-aci batch and the receiver's rules over a fake relay, and the emulator tests prove the three surfaces and the sheet;
+none of that is the live relay, a real second device, or the artboard (not opened while this was built — its values
+live in MsgrDimens' "Nickname" block). Not yet run; nothing here is claimed by local checks.
+
+Preconditions: two debug installs of the same account (phone + a linked device, MSGR-7.2), both online against the
+deployed relay, sharing a direct conversation with a contact whose profile name is known (e.g. "Mara Okafor").
+
+Actions:
+
+1. On the phone: conversation header → contact profile → "Add nickname" → type "Mars" → Save nickname. Expected: the
+   profile title, header and chat-list row read "Mars"; under the title "Nickname · profile name Mara Okafor".
+2. On the linked device, within a few seconds. Expected: its chat-list row and header for the same contact read "Mars".
+3. On the contact's own phone. Expected: nothing changes and no message, notification or request appears.
+4. On the phone: Remove nickname. Expected: "Mara Okafor" again on both own devices.
+5. Capture `adb logcat` on both own devices during 1-4. Expected: "Mars" never appears.
+6. Compare the nickname sheet with the artboard (title, copy, NICKNAME label, focused border, n/32 counter, preview card,
+   buttons). Expected: same structure, copy and states; note any value that differs for the MsgrDimens tokens.
+
+## MSGR-19.1-ANDROID — the in-app message banner on a real device (PENDING)
+
+Protects: the banner's feel and the parts no emulator test observes — the 320 ms slide-in and its absence under a real
+"Remove animations", the held-press pause under a real finger, the banner never appearing on a real lock screen, and
+the card against the design of record (https://claude.ai/artifact/JFYEPyG36XYffcSr2oavRU, board export
+design/msgr/InAppNotification.dc.html, phone pane). The instrumented tests (InAppBannerFlowTest, InAppBannerMuteTest,
+InAppBannerTimerTest, InAppBannerPrivacyTest) prove the rules over a fake relay on a pinned clock; none of that is a
+real finger, a real animator scale, a real lock, or a real sender-key group message (InAppBannerMuteTest stores the
+group rows itself). Not yet run; nothing here is claimed by local checks.
+
+Preconditions: a debug install with a direct chat ("Mara Okafor") and a muted group, and other phones that can message
+them, all online against the deployed relay.
+
+Actions:
+
+1. On the chat list, have Mara send a message. Expected: within half a second the card slides in from above (about a
+   third of a second, slight overshoot), 10dp from each side, below the status bar; no system notification, no sound.
+2. Hold a finger on the card for ten seconds. Expected: it stays and the accent line along its bottom stops shrinking;
+   lifting the finger lets it run out, and the release opens nothing.
+3. Swipe the next card up. Expected: it leaves at once. Tap the next one. Expected: Mara's chat opens, card gone.
+4. Settings → Accessibility → Remove animations on; have Mara send again. Expected: the card appears without sliding
+   and has no timer line; it still leaves after 4 s.
+5. In the muted group, have a member send a plain message, then one that @mentions you. Expected: no card, then a card
+   titled with the group's name.
+6. Turn App lock on, background the app past the lock timeout, return to the app's lock view and have Mara send.
+   Expected: no card over the lock view and no notification; after unlocking, the next message shows the card.
+7. With TalkBack on, have Mara send. Expected: the card is announced politely once; "Open Mara Okafor" and "Dismiss"
+   are its two buttons.
+8. Compare the card with the artboard (tile, name line with "now", two-line body, Dismiss, grab handle, timer line,
+   shadow). Expected: same structure and copy; note any value that differs for MsgrDimens' "In-app banner" block.
+
+## MSGR-17.5-ANDROID — pending publication obligations
+
+The step below is **pending**: it needs the pushed repair commit and GitHub Actions, so only an executed run records a
+pass. A procedure, a fixture, a local run, or a focused PR run does not. The behavior it checks is already covered
+before merge by automation:
+- `GroupAddMembersTabScrollTest`, in the gate's `instrumented` phase: the Add members picker laid out 320x640dp (CI's
+  default emulator) on any device. After a pick under Recent chats, the Contacts tab opens at Amir, its first row (red
+  before the repair: no Amir node, as the red nightly run 41019905554 saw), and Recent chats opens at its own top on return.
+- `AddMembersScreenTest#jonasSelectedUnderRecentChatsIsAlreadyCheckedUnderContacts` is the test that went red. As
+  repaired on main (#76, #77), it checks that Amir is displayed, without scrolling, right after the tab switch. It
+  scrolls the list to each later row before asserting on it, and it reads the Contacts order from the LazyColumn's
+  `IndexForKey`. So it holds on a screen where not all six contacts fit.
+- The committed workflow configuration, checked by `test/test_ui_schedule.py` in the gate's `check` phase
+  (`./gradlew build check` → root `uiScheduleCheck`): a five-field cron and `workflow_dispatch` on the nightly, reuse
+  of `claude-quality-gate.yml`, `full` selection off PRs, the `ui-regression-receipt-<run_attempt>` upload.
+
+Identity: `<repair-sha>` is the commit the lane ships for MSGR-17.5-ANDROID (`git rev-parse HEAD` on the pushed
+branch `<repair-branch>`). A run on any other SHA does not count. Evidence location: the PR description and
+`docs/evidence/msgr-17-5-android.md`, under "Producer proofs". Record the run URL, `headSha`, the jobs JSON and the
+receipt JSON verbatim. Keep downloaded artifacts outside the repository, in a new empty directory such as
+`/tmp/msgr-17-5-<run-id>`; never commit them.
+
+### MSGR-17.5-ANDROID — AC2 (pending)
+
+Original obligation (verbatim, pending): Given the nightly workflow, when a full-suite canary runs at the repair commit, then all required jobs pass and its producer receipt identifies that commit; the default-branch schedule is configured and enabled.
+
+Local requirement (binding, unchanged): the default-branch schedule is configured and enabled.
+
+Actions and commands:
+1. Canary: `gh workflow run ui-regression-nightly.yml --repo jonathan132c/msgr-android --ref <repair-branch>`.
+   This workflow only runs the gate. Do not dispatch `android-release.yml` for this step: it can distribute an APK.
+2. `gh run list --repo jonathan132c/msgr-android --workflow ui-regression-nightly.yml --branch <repair-branch> -L 1 --json databaseId,headSha,event,url`.
+   Then `gh run watch <run-id> --repo jonathan132c/msgr-android --exit-status`.
+3. `gh run view <run-id> --repo jonathan132c/msgr-android --json conclusion,headSha,jobs --jq '{conclusion,headSha,jobs:[.jobs[]|{name,conclusion}]}'`.
+4. `gh run download <run-id> --repo jonathan132c/msgr-android -n ui-regression-receipt-1 -n instrumented-results -D /tmp/msgr-17-5-<run-id>`.
+   Then `jq '{head,mode,reason,exitCode,complete,executionState,workflowRun}' /tmp/msgr-17-5-<run-id>/ui-regression-receipt-1/ui-selection.json`.
+   Use `-<attempt>` instead of `-1` for a re-run attempt.
+5. Schedule, after merge:
+   - `gh api repos/jonathan132c/msgr-android/actions/workflows/ui-regression-nightly.yml --jq '{state,path}'`.
+   - `git show origin/main:.github/workflows/ui-regression-nightly.yml | head -10`.
+6. First scheduled run after merge:
+   `gh run list --repo jonathan132c/msgr-android --workflow ui-regression-nightly.yml --event schedule -L 1 --json databaseId,headSha,conclusion`.
+
+Expected observations:
+- The canary's `headSha` == `<repair-sha>`, and its `conclusion` is `success`.
+- `full / checks`, `full / instrumented` and `full / build` each report `success`. None is `skipped`.
+- The receipt shows:
+  - `head` == `<repair-sha>`. The producer writes this from `git rev-parse HEAD` in its own checkout.
+  - `mode` == `full`, `reason` == `explicit-full`, `exitCode` == 0, `complete` == true,
+    `executionState` == `completed`.
+  - `workflowRun` == `<run-id>`.
+- The `instrumented` results show 0 failed. In
+  `instrumented-results/connected/debug/app.msgr.android.AddMembersScreenTest.html`,
+  `jonasSelectedUnderRecentChatsIsAlreadyCheckedUnderContacts` passes on the 320x640 emulator (the test that went red
+  in run 41019905554), and `app.msgr.android.GroupAddMembersTabScrollTest.html` passes.
+- `ui-regression-nightly.yml` reports `state` == `active`, and on main it keeps `cron: '17 7 * * *'` with
+  `workflow_dispatch`.
+- The first scheduled nightly after the merge concludes `success`.
+
+Readback before merge, from the default branch at 2026-10-30 and again at 2026-11-03 (a recorded observation, not a
+live pass):
+- `ui-regression-nightly.yml` (id 394864425) and `android-release.yml` (id 378129927) were `active`.
+  `claude-quality-gate.yml` is `disabled_manually`, which only disables its own push/PR triggers. The nightly reaches
+  it through `workflow_call`: run 41019905554 executed its jobs on 2026-10-30.
+- Later nightlies at newer commits failed on other tests: `PrivacySettingsLoadTest` in 41284482323 and
+  `LinkPreviewRoundTripTest` in 41406071740. These reds are not the Add members one, and each needs its own
+  investigation. If the canary goes red on one of them, record the run as a failure of AC2. Do not count it as a pass,
+  and do not attribute it to this repair. See "Later nightly runs" in `docs/evidence/msgr-17-5-android.md`.
+- See `docs/evidence/msgr-17-5-android-nightly-config.json`.
+
+## MSGR-21.4-ANDROID — "New messages" pill on a real phone (pending)
+
+Two phones, A (this build) and B, in one 1:1 conversation with at least 60 messages.
+1. On A, scroll far up the history and keep a message in view. From B, send a message. A's list does not move; a pill
+   reading "1 new message" shows centred above the composer. Send a second from B: "2 new messages".
+2. Tap the pill: A lands on B's newest message and the pill is gone.
+3. Scroll up again, receive one more, then scroll down by hand to the bottom: the pill goes when the bottom is reached.
+4. Scroll up and send a text from A: the list scrolls to the bottom and no pill shows.
+5. Leave and reopen the conversation, and scroll to load older history: no pill appears.
+6. Compare the pill with the MessageMotion artboard's phone pane and the composer's accent Send button (fill, ink,
+   44dp height). TalkBack reads the pill as a button with its count.
+
+## MSGR-21.1-ANDROID — Message send and receive motion on a real phone (pending)
+
+Two phones, A (this build, animations on) and B, in one 1:1 conversation; open the MessageMotion artboard
+(design/msgr/MessageMotion.dc.html) beside A at "Slow motion" for comparison.
+1. At the bottom, send a text from A. The field clears at once; the new bubble rises out of the composer area in the
+   field's dark surface with light text, turns into the accent bubble about half-way, settles with a slight overshoot
+   (~0.4 s), and the older messages glide up rather than jump.
+2. From B, start typing, then send. On A the "is typing" row fades and lifts away, then B's bubble rises from below,
+   fades in over its first third and settles with a small spring.
+3. From B, send three messages back to back: on A they come in one after another, in order.
+4. Scroll A far up and send from B: nothing moves, the "New messages" pill counts. Send from A: the list scrolls to the
+   bottom and the sent bubble plays its lift.
+5. Leave and reopen the conversation, rotate, and scroll to load older history: no row animates.
+6. Settings > Accessibility > Remove animations on: a sent and a received message only fade in (~0.15 s), nothing
+   moves, grows or changes colour; the typing row simply disappears.
+7. Watch for jank (Profile GPU rendering or `adb shell dumpsys gfxinfo app.msgr.android`) during steps 1-3.
+
+## MSGR-20.1-ANDROID — Message sounds on a real phone (pending)
+
+Local tests use a recording player in place of SoundPool and read the channel back from the system; they cannot hear
+a speaker. Two phones, A (this build, notification volume up) and B, in one 1:1 conversation.
+1. Upgrade A from a build before MSGR-20.1 (with a notification posted once): after the upgrade, Settings > Apps >
+   msgr > Notifications lists one "Messages" category; the old one is gone.
+2. Background A. From B send a text: A's notification plays the bundled notification tone (not the system default).
+   Repeat with A on its lock screen.
+3. Open A on the chat list. From B send a text: message_incoming plays once (and the banner shows). Open B's chat on A
+   and send again from B: the tone still plays once, with no banner.
+4. From B send five texts as fast as possible: A plays one incoming tone for the burst.
+5. On A send a text: message_outgoing plays once; nothing plays when B's delivery receipt arrives. Press Send on an
+   empty composer: nothing. Send a picked photo: one tone; a file over 100 MiB (refused): none. A voice note: none.
+6. Put A's ringer on vibrate, then silent: no in-app tone for an incoming or a sent message. Mute B's chat on A: no
+   incoming tone. Turn on app lock and let it lock: no tone while authentication is required.
+7. `adb logcat | grep -i msgr` across steps 2-6 shows no message text, guid or sender.
+
+## MSGR-20.4-ANDROID — In-app sounds switch on a real phone (pending)
+
+Local tests use a recording player and read the switch and the channel back from msgr.db and the system; they cannot
+hear a speaker. InAppSoundsForceStopTest implements the real `am force-stop` check, the MSGR-20.4 proof in
+scripts/device/force_stop_relaunch.py (`:app:forceStopRelaunch`, receipt build/force-stop-relaunch.json); its receipt
+on the current repair remains pending controller execution. Step 4 also checks the audible half. Two phones,
+A (this build, ringer normal, notification volume up) and B, in one
+1:1 conversation. Not yet run; nothing here is claimed by local checks.
+1. Fresh install of A: Settings > Privacy > Messages shows "In-app sounds" on, with the subtitle "Play a sound for
+   messages you send and receive while the app is open. Notifications keep their sound.", between Link previews and Default timer.
+2. Turn it off. On the chat list, have B send a text: no tone (the banner still shows). Send a text from A: no tone.
+3. Without leaving the app, turn it back on and have B send: message_incoming plays once.
+4. Turn it off again, then `adb shell am force-stop app.msgr.android`, check `adb shell pidof app.msgr.android` prints
+   nothing, relaunch: Privacy shows the switch off, and an arrival on the chat list plays nothing.
+5. With the switch still off, background A and have B send: the system notification posts and plays the bundled
+   notification tone, as before (also on the lock screen).
+
+## MSGR-22.1-ANDROID — Typing in the chat list on real phones (pending)
+
+Local tests inject typing into the production runtime's typing map, measure the dots on a held clock and read the
+row's semantics; they cannot judge the motion's feel, listen to TalkBack, or prove the group bytes match the iOS and
+desktop builds. Three phones: A (this build, on the chat list), B and C (members of one group with A; B also has a
+1:1 chat with A). Not yet run; nothing here is claimed by local checks.
+1. On B start typing to A: A's B row reads "typing" in the accent colour with three bouncing dots; the time, unread
+   badge, "@" and "Pinned" stay as they were. Stop typing on B (clear the field): the last preview returns. Type again
+   and send: the new message's preview replaces "typing". Type, then leave B idle: the row returns after about 15 s.
+2. Leave a draft in B's chat on A, go back to the list, then have B type: the row reads "typing"; when B stops, "Draft:
+   …" returns.
+3. In the group, have B type: "<B's first name> is typing"; then C too: "<B> and <C> are typing" (in that order). With a
+   fourth member (or a linked device), three typers read "3 people are typing".
+4. On A turn Privacy > typing indicators off: no row shows typing. Mute B's chat: B's row never shows typing.
+5. Settings > Accessibility > Remove animations on A: the dots sit still, slightly dimmed, and the swap does not fade.
+6. TalkBack on A while B types: focusing B's row reads "<name>, <time>, <n> unread, typing"; the list is not announced
+   on each change; the dots are not read.
+7. Put the ChatListTyping artboard (design/msgr/ChatListTyping.dc.html) beside A's list: text weight and colour, dot
+   size, spacing and bounce match.
+8. Cross-repo: an iOS (MSGR-22.2) or desktop (MSGR-22.3) member typing in the group shows on A, and A's typing shows on
+   them — the `typing-started-group` vector bytes are the shared contract.

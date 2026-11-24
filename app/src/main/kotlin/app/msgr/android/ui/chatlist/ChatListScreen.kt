@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import app.msgr.android.R
+import app.msgr.android.ui.conversation.rememberMotionEnabled
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
@@ -57,6 +58,7 @@ import app.msgr.core.chatlist.ChatFilter
 import app.msgr.core.chatlist.ChatListFilter
 import app.msgr.core.chatlist.ChatTimeFormatter
 import app.msgr.core.chatlist.ConversationRow
+import app.msgr.core.chatlist.TypingLabel
 
 /**
  * Everything the chat list renders; [rows] is null until msgr.db has answered the first query. [avatars] holds
@@ -78,6 +80,8 @@ data class ChatListUi(
     val folderMenu: String? = null,
     val confirmDelete: String? = null,
     val undoName: String? = null,
+    /** MSGR-22.1-ANDROID: the rows showing typing now, by row id, already gated (:core ChatListTyping.labels). */
+    val typing: Map<String, TypingLabel> = emptyMap(),
 )
 
 /**
@@ -195,6 +199,8 @@ fun ChatListScreen(
     photo: @Composable (peerAci: String) -> ImageBitmap? = { ui.avatars[it] },
 ) {
     val rows = ui.rows
+    // MSGR-11.150-ANDROID: the animator scale is one global value — read (and observed) once here for every row.
+    val motionEnabled = rememberMotionEnabled()
     val layout = remember { ChipLayout() }
     val menuShown = openMenuFolder(ui) != null
     // The undo bar's measured height (MSGR-11.53-ANDROID): up to two lines, so it can be taller than its 52dp minimum.
@@ -236,7 +242,9 @@ fun ChatListScreen(
                                 folders = ui.folders,
                                 formatter = formatter,
                                 actions = actions.row,
+                                motionEnabled = motionEnabled,
                                 photo = row.peerAci?.let { photo(it) },
+                                typing = ui.typing[row.id],
                             )
                         }
                     }

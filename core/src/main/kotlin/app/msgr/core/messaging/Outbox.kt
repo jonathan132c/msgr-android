@@ -199,8 +199,11 @@ class Outbox(
         // The timer the row was queued under (MSGR-5.2-ANDROID) — the chat's at enqueue — so the peer counts down by
         // the same timer as this device's own copy, even when the chat's timer changed while the row waited.
         val timer = row.expireTimerSeconds.takeIf { it > 0 }
-        // A timer change carries no profile key: the key travels with the first text or attachment.
-        val profileKey = if (row.kind == MessageKind.TimerUpdate) null else profileKeys?.keyFor(peer)
+        // A timer change carries no profile key: the key travels with the first text or attachment. Neither does a Note
+        // to Self (MSGR-3.20-ANDROID): this account holds its own key, and recording it as "shared" with itself would
+        // write a contact row for the own aci.
+        val profileKey =
+            profileKeys?.takeIf { row.kind != MessageKind.TimerUpdate && peer != selfAci }?.keyFor(peer)
         val content =
             when (row.kind) {
                 in ATTACHMENT_KINDS -> {

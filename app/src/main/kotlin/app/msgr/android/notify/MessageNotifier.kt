@@ -1,16 +1,21 @@
 package app.msgr.android.notify
 
 import android.Manifest
+import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.net.Uri
 import android.os.Build
-import androidx.core.app.NotificationChannelCompat
+import androidx.annotation.VisibleForTesting
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import app.msgr.android.MainActivity
 import app.msgr.android.R
 import app.msgr.android.db.MsgrDb
@@ -26,27 +31,97 @@ import kotlinx.coroutines.withContext
  * the app-lock setting is on, when the notification_previews setting is off (MSGR-3.11-ANDROID), or when the message
  * has no text (both settings read from msgr.db, since an FCM-started process has no UI state). The lock-screen
  * (public) version is always the generic one. Tapping opens the conversation. Turning previews off also redacts the
- * notifications already shown ([redactShown], MSGR-11.39-ANDROID). Nothing here is logged.
+ * notifications already shown ([redactShown], MSGR-11.39-ANDROID). While an activity is resumed, a message shows the
+ * in-app banner instead of a notification (MSGR-19.1-ANDROID, [InAppBannerFeed]). The channel sounds the bundled
+ * notification tone (MSGR-20.1-ANDROID; the in-app tones are [MessageSounds]'). Nothing here is logged.
  */
 object MessageNotifier {
-    /** The one channel, "Messages". */
-    const val CHANNEL_ID = "messages"
+    /**
+     * The one channel, "Messages" (MSGR-20.1-ANDROID: `messages_v2`, sounding raw/notification). A channel's sound is
+     * immutable once created, so the sound needed a new channel id; [LEGACY_CHANNEL_ID] is deleted on every start.
+     */
+    const val CHANNEL_ID = "messages_v2"
+
+    /** The soundless "Messages" channel every build before MSGR-20.1-ANDROID created; [createChannel] deletes it. */
+    const val LEGACY_CHANNEL_ID = "messages"
 
     /** The MainActivity extra naming the conversation a tapped notification opens. */
     const val EXTRA_CONVERSATION_ID = "app.msgr.android.extra.CONVERSATION_ID"
 
-    /** Creates (or updates) the "Messages" channel; idempotent, called on every app start. */
-    fun createChannel(context: Context) {
+    /**
+     * Creates (or updates) the "Messages" channel and deletes the legacy one; idempotent, called on every app start
+     * (MsgrApp.onCreate). The channel sounds the bundled raw/notification as an instant-message notification
+     * (MSGR-20.1-ANDROID).
+     *
+     * Upgrade (MSGR-11.127-ANDROID): when messages_v2 does not exist yet and the legacy channel does, the new channel
+     * is created with the legacy channel's importance (incl. a user's "off", IMPORTANCE_NONE) BEFORE the legacy one is
+     * deleted, so the user's choice survives the id change; the platform honours importance on a channel's first
+     * creation. The legacy lock-screen visibility is recorded ([CarriedLockScreen]) and applied to every posted
+     * notification ([ChannelCarryOver.notificationVisibility]), because AOSP overwrites an app-supplied channel
+     * lockscreenVisibility with "no override" on creation (seen on mediumPhoneApi35). It is recorded BEFORE messages_v2
+     * is created (MSGR-11.142-ANDROID): a crash between creation and the record would lose a SECRET choice for good,
+     * since the next start sees messages_v2 and copies nothing; a crash before creation just re-records it next start.
+     * Once messages_v2 exists nothing is copied: the system owns it, and createNotificationChannel can only update it.
+     */
+    fun createChannel(context: Context) = migrateChannel(context, CHANNEL_ID, LEGACY_CHANNEL_ID)
+
+    /**
+     * [createChannel]'s body over explicit ids. The platform un-deletes a re-created channel id with the settings it
+     * had, and an app can never raise a channel's importance again, so an instrumented upgrade check with a lowered
+     * importance runs it over ids of its own instead of leaving messages_v2 lowered for the rest of the suite.
+     */
+    @VisibleForTesting
+    internal fun migrateChannel(
+        context: Context,
+        channelId: String,
+        legacyChannelId: String,
+    ) {
+        val manager = NotificationManagerCompat.from(context)
+        val legacy =
+            if (manager.getNotificationChannel(channelId) == null) {
+                manager.getNotificationChannel(legacyChannelId)
+            } else {
+                null
+            }
+        val carry = ChannelCarryOver.from(legacy?.importance, legacy?.lockscreenVisibility)
         val channel =
-            NotificationChannelCompat
-                .Builder(CHANNEL_ID, NotificationManagerCompat.IMPORTANCE_HIGH)
-                .setName(context.getString(R.string.notification_channel_messages))
-                .build()
-        NotificationManagerCompat.from(context).createNotificationChannel(channel)
+            NotificationChannel(
+                channelId,
+                context.getString(R.string.notification_channel_messages),
+                carry.importance,
+            ).apply { setSound(soundUri(context), soundAttributes()) }
+        // Recorded BEFORE messages_v2 exists (MSGR-11.142-ANDROID): a crash after creating it would lose the choice.
+        carry.lockscreenVisibility?.let { CarriedLockScreen.record(context, it) }
+        context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
+        manager.deleteNotificationChannel(legacyChannelId)
     }
 
-    /** Posts a notification for [outcome] when [NotificationGate] says it is a text received in the background. */
-    // detekt ReturnCount: three guards (not a background text, row gone, not an incoming text) before posting.
+    /**
+     * android.resource://<package>/raw/notification, built from the resource's own names so the reference to
+     * R.raw.notification is a compiled one (no resource is kept alive by a string alone).
+     */
+    private fun soundUri(context: Context): Uri {
+        val resources = context.resources
+        val id = R.raw.notification
+        val path = "${resources.getResourceTypeName(id)}/${resources.getResourceEntryName(id)}"
+        return "${ContentResolver.SCHEME_ANDROID_RESOURCE}://${context.packageName}/$path".toUri()
+    }
+
+    // The ticket's usage for a chat message's notification; API 33 deprecated it in favour of USAGE_NOTIFICATION,
+    // which the platform maps it to anyway, so keeping the more specific value changes nothing on newer releases.
+    @Suppress("DEPRECATION")
+    private fun soundAttributes(): AudioAttributes = AudioAttributes
+        .Builder()
+        .setUsage(AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
+
+    /**
+     * Posts a notification for [outcome] when [NotificationGate] says it is a text received in the background. While
+     * an activity is resumed (MSGR-19.1-ANDROID) the message goes to the in-app banner INSTEAD ([InAppBannerFeed]) and
+     * nothing is posted; with no activity resumed this is exactly the background path it always was.
+     */
+    // detekt ReturnCount: four guards (banner instead, not a background text, row gone, not an incoming text).
     @Suppress("ReturnCount")
     suspend fun onOutcome(
         context: Context,
@@ -54,6 +129,10 @@ object MessageNotifier {
         outcome: EnvelopeOutcome,
         foreground: Boolean,
     ) {
+        if (InAppBannerController.state.activityResumed) {
+            InAppBannerFeed.offer(context, runtime, outcome)
+            return
+        }
         val id = NotificationGate.candidate(outcome, foreground) ?: return
         val row = withContext(MsgrDb.dispatcher) { runtime.dao.message(id) } ?: return
         if (!NotificationGate.notifies(row, runtime.selfAci)) return
@@ -139,9 +218,15 @@ object MessageNotifier {
                     .setStyle(NotificationCompat.BigTextStyle().bigText(notice.text))
             }
         redactedAt?.let { shown.setWhen(it).setOnlyAlertOnce(true) }
+        // Private with the generic public version, or secret when the legacy channel hid it (MSGR-11.127-ANDROID).
+        val visibility =
+            ChannelCarryOver.notificationVisibility(
+                carried = CarriedLockScreen.carried(context),
+                channelVisibility = manager.getNotificationChannel(CHANNEL_ID)?.lockscreenVisibility,
+            )
         val notification =
             shown
-                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setVisibility(visibility)
                 .setPublicVersion(lockScreen)
                 .build()
         // One notification per conversation: a newer message replaces the older one.

@@ -1,0 +1,39 @@
+{
+  "baseCommit": null,
+  "binding": {
+    "inputs": "1e9dbc56761bb4d095a3dddb1041374959f2ee06b85556fef469e8213408c7d2",
+    "manifest": "53886fe02e89a1e4078c522612a882d5246bb1c215cd33dc153de4d996ce143a",
+    "mutationGeneration": 213245,
+    "runtime": [
+      "2b9c8904f4261c2702cc21d01b99e50e7365830d0a49ed1c4ff63144b53e889a",
+      "26eed15224c3e636904ca0a1c0903f8006a6c0a060badfc5914b823560ef8411"
+    ],
+    "workspace": "."
+  },
+  "cursor": 5,
+  "executionId": "8fd3cdc25bc7431faeea2d5f03406302",
+  "prefix": [
+    {
+      "name": "file-size",
+      "resultPath": "/tmp/codex-repo-gate-4z4dp2hv/0.json"
+    },
+    {
+      "name": "check",
+      "resultPath": "/tmp/codex-repo-gate-4z4dp2hv/1.json"
+    },
+    {
+      "name": "r8-store-proxies",
+      "resultPath": "/tmp/codex-repo-gate-4z4dp2hv/2.json"
+    },
+    {
+      "name": "detekt-fixture",
+      "resultPath": "/tmp/codex-repo-gate-4z4dp2hv/3.json"
+    },
+    {
+      "name": "instrumented",
+      "resultPath": "/tmp/codex-repo-gate-4z4dp2hv/4.json"
+    }
+  ],
+  "status": "closed",
+  "version": 1
+}

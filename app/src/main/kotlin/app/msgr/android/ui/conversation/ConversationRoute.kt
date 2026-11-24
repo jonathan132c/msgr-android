@@ -7,7 +7,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -23,7 +22,9 @@ import app.msgr.android.db.MsgrDb
 import app.msgr.android.log.MsgrLogger
 import app.msgr.android.messaging.Messaging
 import app.msgr.android.messaging.MessagingRuntime
+import app.msgr.android.notify.MessageSounds
 import app.msgr.android.ui.chatlist.rememberConversationDao
+import app.msgr.android.ui.chatlist.rememberTypingSnapshot
 import app.msgr.android.ui.registration.SecureWindow
 import app.msgr.core.calls.CallPolicy
 import app.msgr.core.chatlist.ChatListFormat
@@ -34,12 +35,11 @@ import app.msgr.core.conversation.ConversationFormat
 import app.msgr.core.groups.MemberRowState
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.PinnedBannerModel
-import app.msgr.core.messaging.TYPING_WINDOW_MS
+import app.msgr.core.messaging.TypingScope
 import app.msgr.core.previews.PreviewDraft
 import app.msgr.core.previews.PreviewFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
@@ -54,7 +54,9 @@ import kotlinx.coroutines.withContext
  * [SecureWindow] — no screenshots of a conversation. While [lifecycle] is RESUMED the conversation counts as on
  * screen: what arrives is read at once, and what was unread is marked read (with a read receipt when allowed).
  *
- * Safety numbers (MSGR-2.6-ANDROID): the header's name opens [onOpenSafetyNumber]; while the peer's key changed
+ * Safety numbers (MSGR-2.6-ANDROID): a direct conversation's header avatar and name open the contact profile
+ * ([onOpenContactProfile], MSGR-18.1-ANDROID), where Verify safety number lives; the accept gate's link still opens
+ * [onOpenSafetyNumber]; while the peer's key changed
  * unaccepted the composer is replaced by the accept gate and sending is refused here as well as in the runtime. The
  * header's timer subtitle opens [onOpenTimer] (MSGR-5.2-ANDROID); the subtitle re-reads the conversation row, so a
  * timer picked there shows on return.
@@ -77,6 +79,7 @@ fun ConversationRoute(
     lifecycle: Lifecycle,
     onBack: () -> Unit,
     onOpenSafetyNumber: () -> Unit = {},
+    onOpenContactProfile: () -> Unit = {},
     onOpenTimer: () -> Unit = {},
     onOpenGroupInfo: () -> Unit = {},
     onOpenGroupTimer: () -> Unit = {},
@@ -103,11 +106,12 @@ fun ConversationRoute(
         messageDao?.let { dao -> window.flatMapLatest { dao.observeExtras(conversationId, it) } } ?: emptyFlow()
     }.collectAsState(initial = ConversationExtras())
     val resumed = rememberResumed(lifecycle, conversationId)
-    val peerTyping = rememberPeerTyping(runtime, conversation?.peerAci, clock)
+    val peerTyping = rememberPeerTyping(runtime, conversation?.peerAci)
     var composer by remember(conversationId) { mutableStateOf(ComposerState()) }
     val scope = rememberCoroutineScope()
     val back = onBack
     val openSafetyNumber = onOpenSafetyNumber
+    val openContactProfile = onOpenContactProfile
     val openTimer = onOpenTimer
     val startCall = onStartCall
     // Bumped after an accept, so the gate re-reads at once rather than on the next message.
@@ -183,6 +187,8 @@ fun ConversationRoute(
                 // MSGR-5.12-ANDROID: whatever preview is Loaded for this body goes with it; anything else sends text
                 // only — Send never waits on a preview. An edit or a group send carries none.
                 val preview = previews.takeForSend(previewBody(composer, body))
+                // MSGR-20.1-ANDROID: the outgoing tone, once per text handed to the outbox — never for an edit's save.
+                MessageSounds.get(context).sentText(body, editing = composer.editing != null)
                 composer.editing?.let { target ->
                     composer = ComposerState()
                     messageActions.saveEdit(target, body)
@@ -192,6 +198,7 @@ fun ConversationRoute(
                 composer = ComposerState()
                 // MSGR-6.2-ANDROID: a group message is a sender-key send carrying the mentions still in the text.
                 if (row.kind == ConversationKind.Group) {
+                    ready.onGroupComposerSent(row)
                     scope.sendToGroup(ready, row.id, body, group.mentions(draft, body))
                 } else {
                     val quote = draft.replyTo?.let { Quote(it.sentAt, it.senderAci, it.body.orEmpty()) }
@@ -258,6 +265,8 @@ fun ConversationRoute(
             }
 
             override fun onOpenSafetyNumber() = openSafetyNumber()
+
+            override fun onOpenContactProfile() = openContactProfile()
 
             // MSGR-5.6-ANDROID: reactions, edits, pins and message requests, all in the MessageActionsController.
             override fun onMessageMenu(message: MessageRow) = messageActions.open(message, extras)
@@ -445,26 +454,16 @@ private fun rememberResumed(
 }
 
 /**
- * "<Name> is typing": re-read on every typing change, and once more when the 10 s window of the last "started"
- * runs out, so the row disappears on time without anyone polling.
+ * "<Name> is typing": the peer's entry in the ONE typing map the chat list also reads (MSGR-22.1-ANDROID), re-read
+ * on every change and once more when its 15 s run out ([rememberTypingSnapshot]), so the row goes on time unpolled.
  */
 @Composable
 private fun rememberPeerTyping(
     runtime: MessagingRuntime?,
     peerAci: String?,
-    clock: () -> Long,
 ): Boolean {
-    val version by Messaging.typingVersion.collectAsState()
-    var expiredAt by remember { mutableLongStateOf(0L) }
-    val typing = runtime != null && peerAci != null && runtime.isTyping(peerAci)
-    LaunchedEffect(version, typing, peerAci) {
-        val since = peerAci?.let { runtime?.typingSince(it) } ?: return@LaunchedEffect
-        if (!typing) return@LaunchedEffect
-        delay((since + TYPING_WINDOW_MS - clock()).coerceAtLeast(0L))
-        expiredAt = clock()
-    }
-    // Reading expiredAt makes the expiry above recompose this.
-    return typing && expiredAt >= 0L
+    val snapshot = rememberTypingSnapshot(runtime)
+    return peerAci != null && peerAci in snapshot[TypingScope.Direct(peerAci)].orEmpty()
 }
 
 /**

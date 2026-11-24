@@ -72,10 +72,24 @@ class ProfileDao internal constructor(
     /** The title [aci]'s direct conversation should carry, or null when nothing is known about them. */
     internal fun titleNow(aci: String): String? = contact(aci)?.title
 
-    /** [titleNow] without the address-book name (MSGR-2.11-ANDROID): what a secure backup may archive, or null. */
-    internal fun archiveTitleNow(aci: String): String? = contact(aci)?.let {
-        ContactTitle.of(it.aci, it.name, it.username, null, it.e164)
-    }
+    /**
+     * [titleNow] without the address-book name (MSGR-2.11-ANDROID) or the private nickname (MSGR-18.4-ANDROID): what a
+     * secure backup may archive, or null. A nickname is local and synced only to this account's own devices, so an
+     * archive never carries it; a restore re-derives the title from this device's tables.
+     */
+    internal fun archiveTitleNow(aci: String): String? = contact(aci)?.let { ContactTitle.of(it.name, it.username) }
+
+    /**
+     * MSGR-18.4-ANDROID: [aci]'s contacts row, created empty when there is none, so a nicknamed account always has one
+     * to title it by. Only SqlNicknameStore calls it, inside its write; call on [MsgrDb.dispatcher].
+     */
+    internal fun ensureRowNow(aci: String) = ensureRow(aci)
+
+    /**
+     * MSGR-18.4-ANDROID: [aci]'s nickname changed (SqlNicknameStore wrote it): their direct conversation is retitled by
+     * [ContactTitle] and every contact flow re-reads. Call on [MsgrDb.dispatcher], inside the nickname write.
+     */
+    internal fun retitleNow(aci: String) = retitle(aci)
 
     override fun selfProfileKey(): ProfileKey {
         val bytes =
@@ -105,11 +119,8 @@ class ProfileDao internal constructor(
     }
 
     override fun contact(aci: String): ContactProfile? = sql
-        .query(
-            "SELECT aci, profile_key, name, about, avatar_file, username, e164, key_shared, fetched_at, avatar_id, " +
-                "avatar_at, contact_name FROM contacts WHERE aci = ?",
-            arrayOf<Any?>(aci),
-        ).use { if (it.moveToFirst()) it.toContact() else null }
+        .query("$CONTACT_QUERY WHERE c.aci = ?", arrayOf<Any?>(aci))
+        .use { if (it.moveToFirst()) it.toContact() else null }
 
     /**
      * Every contact with a cached avatar and its version (MSGR-2.14-ANDROID): when the avatar file was last replaced
@@ -279,6 +290,12 @@ class ProfileDao internal constructor(
     suspend fun contactAsync(aci: String): ContactProfile? = withContext(MsgrDb.dispatcher) { contact(aci) }
 
     /**
+     * What is known about [aci], re-read after every write (MSGR-18.1-ANDROID): the contact profile's Profile name and
+     * Username rows follow a profile fetch that lands while the screen is open.
+     */
+    fun contactChanges(aci: String): Flow<ContactProfile?> = version.map { contactAsync(aci) }
+
+    /**
      * Every contacts row, from any thread (MSGR-6.4-ANDROID): the Add members picker's discovered contacts (a recorded
      * e164) and the names and usernames its search matches. The numbers stay in memory for the filter only. Rows
      * without an e164 are kept on purpose (MSGR-11.65-ANDROID): Recent chats names a peer through their row (profile
@@ -292,10 +309,8 @@ class ProfileDao internal constructor(
      * came back without its address-book name (MSGR-11.65-ANDROID).
      */
     internal fun contactsNow(): List<ContactProfile> = sql
-        .query(
-            "SELECT aci, profile_key, name, about, avatar_file, username, e164, key_shared, fetched_at, avatar_id, " +
-                "avatar_at, contact_name FROM contacts",
-        ).use { cursor ->
+        .query(CONTACT_QUERY)
+        .use { cursor ->
             buildList { while (cursor.moveToNext()) add(cursor.toContact()) }
         }
 
@@ -323,6 +338,15 @@ class ProfileDao internal constructor(
     private fun changed() = version.update { it + 1 }
 
     private companion object {
+        /**
+         * Every contacts column [toContact] reads, in [Col] order, plus (MSGR-18.4-ANDROID) the shown nickname from the
+         * nicknames table — a removed one ('') reads as none. Callers append their WHERE on `c`.
+         */
+        const val CONTACT_QUERY =
+            "SELECT c.aci, c.profile_key, c.name, c.about, c.avatar_file, c.username, c.e164, c.key_shared, " +
+                "c.fetched_at, c.avatar_id, c.avatar_at, c.contact_name, NULLIF(n.nickname, '') " +
+                "FROM contacts c LEFT JOIN nicknames n ON n.peer_aci = c.aci"
+
         fun Cursor.text(index: Int): String? = if (isNull(index)) null else getString(index)
 
         fun Cursor.toSelf(): SelfProfile = SelfProfile(
@@ -345,6 +369,7 @@ class ProfileDao internal constructor(
             avatarId = text(Col.AVATAR_ID),
             avatarAt = if (isNull(Col.AVATAR_AT)) null else getLong(Col.AVATAR_AT),
             contactName = text(Col.CONTACT_NAME),
+            nickname = text(Col.NICKNAME),
         )
     }
 
@@ -370,5 +395,6 @@ class ProfileDao internal constructor(
         const val AVATAR_ID = 9
         const val AVATAR_AT = 10
         const val CONTACT_NAME = 11
+        const val NICKNAME = 12
     }
 }

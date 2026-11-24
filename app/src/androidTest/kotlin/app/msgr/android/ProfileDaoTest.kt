@@ -3,6 +3,7 @@ package app.msgr.android
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.db.DiscoveredRecord
 import app.msgr.android.db.MsgrDb
+import app.msgr.core.profile.ContactTitle
 import app.msgr.core.profile.ProfileKey
 import app.msgr.core.profile.SelfProfile
 import app.msgr.core.profile.StoredAvatar
@@ -20,8 +21,9 @@ import org.junit.runner.RunWith
 
 /**
  * msgr.db's profile tables through ProfileDao (MSGR-2.8-ANDROID): migration 0008 applies on SQLCipher, the profile key
- * is generated once at the first open and survives a reopen, and a contact's name, username or number retitles their
- * direct conversation — which is what the chat list's initials are drawn from.
+ * is generated once at the first open and survives a reopen, and a contact's name, username or address-book name
+ * retitles their direct conversation — which is what the chat list's initials are drawn from. MSGR-18.4-ANDROID: a
+ * contact known by none of them is "Unknown", never their number or aci.
  */
 @RunWith(AndroidJUnit4::class)
 class ProfileDaoTest {
@@ -47,14 +49,15 @@ class ProfileDaoTest {
         assertEquals("profile key size", ProfileKey.SIZE, first.bytes().size)
     }
 
+    /** MSGR-18.4-ANDROID: before a name or username is known the title is "Unknown" — never the aci or the number. */
     @Test
-    fun aContactsTitleFollowsNameThenUsernameThenNumberAndRetitlesTheConversation() = runBlocking {
+    fun aContactsTitleFollowsNameThenUsernameAndIsUnknownBeforeEitherAndRetitlesTheConversation() = runBlocking {
         val conversations = db().conversations
         val id = conversations.createOrOpenDirect(PEER)
-        assertEquals("title before anything is known", PEER, conversations.conversation(id).first()?.title)
+        assertEquals("title before anything is known", UNKNOWN, conversations.conversation(id).first()?.title)
 
         onDb { it.profiles.recordDiscovered(PEER, "+15555550100", null, 1L) }
-        assertEquals("title with a number", "+15555550100", conversations.conversation(id).first()?.title)
+        assertEquals("title with only a number", UNKNOWN, conversations.conversation(id).first()?.title)
         onDb { it.profiles.recordUsername(PEER, "ada.07") }
         assertEquals("title with a username", "ada.07", conversations.conversation(id).first()?.title)
         onDb { it.profiles.setContactProfile(PEER, "Ada Lovelace", null, null, 2L) }
@@ -116,7 +119,7 @@ class ProfileDaoTest {
 
         db().profiles.recordDiscoveredAsync(listOf(DiscoveredRecord(PEER, "+15555550100", "Ada (book)")))
         assertEquals("chat-list title", "Ada (book)", conversations.conversation(id).first()?.title)
-        assertEquals("archived title with only a contact name", "+15555550100", scanned())
+        assertEquals("archived title with only a contact name", UNKNOWN, scanned())
         onDb { it.profiles.recordUsername(PEER, "ada.07") }
         assertEquals("archived title with a username", "ada.07", scanned())
         onDb { it.profiles.setContactProfile(PEER, "Ada Lovelace", null, null, 2L) }
@@ -134,7 +137,7 @@ class ProfileDaoTest {
         closeMsgrDb()
 
         assertEquals("stored contact name", null, onDb { it.profiles.contact(PEER)?.contactName })
-        assertEquals("title", "+15555550100", db().conversations.conversation(id).first()?.title)
+        assertEquals("title", UNKNOWN, db().conversations.conversation(id).first()?.title)
     }
 
     @Test
@@ -162,8 +165,8 @@ class ProfileDaoTest {
 
         assertEquals("profile writes announced", profilesBefore + 1, db().profiles.writes.value)
         assertEquals("chat-list writes announced", conversationsBefore + 1, conversations.writes.value)
-        assertEquals("titles", mapOf(PEER to "+15555550100", OTHER to "ada.07"), titles)
-        assertEquals("retitled conversation", "+15555550100", conversations.conversation(id).first()?.title)
+        assertEquals("titles", mapOf(PEER to UNKNOWN, OTHER to "ada.07"), titles)
+        assertEquals("retitled conversation", UNKNOWN, conversations.conversation(id).first()?.title)
         assertEquals("stored number", "+15555550101", onDb { it.profiles.contact(OTHER)?.e164 })
     }
 
@@ -219,7 +222,7 @@ class ProfileDaoTest {
         assertEquals("titles of the run's matches", mapOf(OTHER to "Bob"), titles)
         assertEquals("deleted entry's stored contact name", null, peer?.contactName)
         assertEquals("deleted entry's stored number", "+15555550100", peer?.e164)
-        assertEquals("retitled conversation", "+15555550100", db().conversations.conversation(id).first()?.title)
+        assertEquals("retitled conversation", UNKNOWN, db().conversations.conversation(id).first()?.title)
         assertEquals("a name still in the book", "Bob", onDb { it.profiles.contact(OTHER)?.contactName })
         assertEquals("a username-only contact", "grace.01", onDb { it.profiles.contact(SELF)?.title })
     }
@@ -254,7 +257,7 @@ class ProfileDaoTest {
 
         assertEquals("titles", emptyMap<String, String>(), titles)
         assertEquals("stored contact name", null, onDb { it.profiles.contact(PEER)?.contactName })
-        assertEquals("retitled conversation", "+15555550100", conversations.conversation(id).first()?.title)
+        assertEquals("retitled conversation", UNKNOWN, conversations.conversation(id).first()?.title)
         assertEquals("profile writes announced", profilesBefore + 1, db().profiles.writes.value)
         assertEquals("chat-list writes announced", conversationsBefore + 1, conversations.writes.value)
 
@@ -326,5 +329,6 @@ class ProfileDaoTest {
         const val OTHER = "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a"
         const val SELF = "2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f"
         const val PAGE = 10
+        const val UNKNOWN = ContactTitle.UNKNOWN
     }
 }

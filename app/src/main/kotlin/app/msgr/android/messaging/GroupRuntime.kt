@@ -7,6 +7,7 @@ import app.msgr.android.device.DeviceCredentialStore
 import app.msgr.android.keys.dbHopping
 import app.msgr.android.log.MsgrLogger
 import app.msgr.android.net.MsgrHttp
+import app.msgr.core.content.Content
 import app.msgr.core.groups.GroupClient
 import app.msgr.core.groups.GroupManager
 import app.msgr.core.groups.GroupOutcome
@@ -19,6 +20,8 @@ import app.msgr.core.groups.PermissionLevel
 import app.msgr.core.messaging.ContentSender
 import app.msgr.core.messaging.GroupInbound
 import app.msgr.core.messaging.MessageStore
+import app.msgr.core.messaging.StoryInbound
+import app.msgr.core.messaging.TypingState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -37,7 +40,19 @@ class GroupRuntime internal constructor(
     private val manager: GroupManager,
     /** The group half of receiving, handed to the MessageReceiver. */
     internal val inbound: GroupInbound,
+    private val sender: GroupSender,
 ) {
+    /**
+     * MSGR-22.1-ANDROID: one typing document of [groupId]'s composer, through the same sender-key send path a group
+     * message takes ([GroupSender.send]), under the protocol lock. Main-safe; a failure is logged, never thrown.
+     */
+    suspend fun sendTyping(
+        groupId: String,
+        content: Content.Typing,
+    ) {
+        Messaging.guarded("group_typing_send_failed") { act { sender.send(groupId, content, content.timestamp) } }
+    }
+
     /** Group [groupId] as stored, re-emitted after every write. */
     fun observe(groupId: String): Flow<GroupRecord?> = dao.observe(groupId)
 
@@ -146,14 +161,16 @@ internal suspend fun groupRuntime(
     oneToOne: ContentSender,
     selfAci: String,
     clock: () -> Long,
+    typing: TypingState,
+    stories: StoryInbound? = null,
 ): GroupRuntime {
     val deviceId = withContext(Dispatchers.IO) { DeviceCredentialStore.get(app).load()?.deviceId } ?: PRIMARY_DEVICE_ID
     val store = dbHopping(GroupStore::class.java, db.groups, MsgrDb.dispatcher)
     val client = GroupClient(MsgrHttp, MsgrLogger)
     val sender = GroupSender(protocol, store, client, oneToOne, selfAci, deviceId, MsgrLogger)
     val manager = GroupManager(store, messages, client, sender, oneToOne, selfAci, clock, logger = MsgrLogger)
-    val inbound = GroupReceiver(protocol, store, messages, manager, client, selfAci, clock, MsgrLogger)
-    return GroupRuntime(db.groups, manager, inbound)
+    val inbound = GroupReceiver(protocol, store, messages, manager, client, selfAci, clock, MsgrLogger, typing, stories)
+    return GroupRuntime(db.groups, manager, inbound, sender)
 }
 
 private const val PRIMARY_DEVICE_ID = 1

@@ -53,6 +53,9 @@ android {
         // MsgrTestRunner (androidTest) grants POST_NOTIFICATIONS before any test starts (MSGR-3.7-ANDROID), so the API 33+
         // permission dialog can never cover a Compose screen under test.
         testInstrumentationRunner = "app.msgr.android.MsgrTestRunner"
+        // The hosted 2-core emulator gets a 30 s shared async bound (ASYNC_TIMEOUT_MS in RegistrationTestSupport);
+        // the lane's emulator keeps the 10 s default. The UI runner forbids passing runner arguments on its argv.
+        if (System.getenv("GITHUB_ACTIONS") == "true") testInstrumentationRunnerArguments["asyncTimeoutMs"] = "30000"
 
         buildConfigField("String", "MSGR_BASE_URL", "\"${msgrBaseUrl.get()}\"")
         buildConfigField("String", "MSGR_PUBLIC_BASE_URL", "\"${msgrPublicBaseUrl.get()}\"")
@@ -128,6 +131,8 @@ android {
     }
 
     testOptions {
+        // Robolectric's MessageNotifier unit test resolves the actual channel's bundled sound and strings.
+        unitTests.isIncludeAndroidResources = true
         unitTests.all { it.useJUnitPlatform() }
         // Gradle Managed Device: `./gradlew mediumPhoneApi35DebugAndroidTest` boots a headless emulator and runs
         // app/src/androidTest — the gate's `instrumented` phase, so the Compose-screen criteria are executed, not
@@ -309,13 +314,15 @@ androidComponents {
     }
 }
 
-// MSGR-3.17-ANDROID AC5: onboarding completed, then a real `am force-stop`, then a relaunch in a new process. An
-// instrumented test cannot kill its own process, so scripts/device/force_stop_relaunch.py drives OnboardingForceStopTest's
-// `stage` and `verify` halves from the host over adb and force-stops the app between them. It finalizes the gate's
+// MSGR-3.17-ANDROID AC5 (onboarding completed), MSGR-3.20-ANDROID AC1 (a text sent to Note to Self) and
+// MSGR-20.4-ANDROID AC1 (In-app sounds turned off), each across a real `am force-stop` and a relaunch in a new process.
+// An instrumented test cannot kill its own process, so scripts/device/force_stop_relaunch.py drives
+// OnboardingForceStopTest's, NoteToSelfForceStopTest's and then InAppSoundsForceStopTest's `stage`
+// and `verify` halves from the host over adb and force-stops the app between them. It finalizes the gate's
 // `instrumented` phase (mediumPhoneApi35DebugAndroidTest), so every gate run records it: the managed device is torn
 // down by then and the script boots its own read-only AVD (-PmsgrForceStopTarget, default `--avd
-// Medium_Phone_API_35`; `--serial <id>` for a running device), prints both instrumentation outputs ("Process
-// crashed." for stage, "OK (1 test)" for verify) and exits non-zero unless both hold. CI's connectedDebugAndroidTest
+// Medium_Phone_API_35`; `--serial <id>` for a running device), prints every half's instrumentation output ("Process
+// crashed." for stage, "OK (1 test)" for verify) and exits non-zero unless all hold. CI's connectedDebugAndroidTest
 // is not wired. No declared outputs, so it is never skipped as up to date. Receipt: build/force-stop-relaunch.json.
 val forceStopTarget: List<String> =
     providers.gradleProperty("msgrForceStopTarget").getOrElse("--avd Medium_Phone_API_35").trim().split(Regex("\\s+"))
@@ -323,7 +330,7 @@ val androidSdkDir = androidComponents.sdkComponents.sdkDirectory
 val forceStopRelaunch =
     tasks.register<Exec>("forceStopRelaunch") {
         group = "verification"
-        description = "MSGR-3.17-ANDROID AC5: onboard, am force-stop, relaunch in a new process (host-driven)."
+        description = "MSGR-3.17 AC5 + MSGR-3.20 AC1 + MSGR-20.4 AC1: stage, am force-stop, verify in a new process."
         dependsOn("assembleDebug", "assembleDebugAndroidTest")
         workingDir = rootDir
         commandLine(
@@ -407,6 +414,14 @@ dependencies {
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     testImplementation(libs.junit.jupiter)
+    // MSGR-20.4 AC3: execute MessageNotifier itself on the JVM, with Android framework shadows (Robolectric, MIT)
+    // and mocked database collaborators (Mockito, MIT; Byte Buddy + Objenesis). Test-only: no APK/manifest surface.
+    // JUnit 4 (EPL-1.0) is needed at compile time for the runner and annotations; Vintage below is runtime-only.
+    testImplementation(libs.junit4)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.mockito.core)
+    // Robolectric uses a JUnit 4 runner; Vintage (EPL-2.0) runs it alongside all existing Jupiter tests.
+    testRuntimeOnly(libs.junit.vintage.engine)
     testRuntimeOnly(libs.junit.platform.launcher)
 
     androidTestImplementation(platform(libs.androidx.compose.bom))

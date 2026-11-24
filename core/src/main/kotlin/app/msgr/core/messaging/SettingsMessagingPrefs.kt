@@ -4,6 +4,7 @@ import app.msgr.core.settings.PrivacySettings
 import app.msgr.core.settings.Settings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 
 /**
@@ -18,12 +19,30 @@ class SettingsMessagingPrefs private constructor(
 
     override fun typingIndicators(): Boolean = current.value.typingIndicators
 
+    /** MSGR-23.2-ANDROID: the Stories switch as last stored — the story gate's live read. */
+    fun stories(): Boolean = current.value.stories
+
+    /**
+     * MSGR-11.156-ANDROID: suspends until [stories] reads [expected] — the SAME follower the story gate reads, so a
+     * caller knows the gate has seen a write (Privacy's second clear once off has reached it). Never opens another
+     * subscription to the settings table.
+     */
+    suspend fun awaitStories(expected: Boolean) {
+        current.first { it.stories == expected }
+    }
+
     /** Construction: waits for the stored values first, so a fresh read never falls back to a default. */
     companion object {
         /** Follows [settings] in [scope] until it is cancelled; returns once the first stored values are read. */
         suspend fun follow(
             settings: Settings,
             scope: CoroutineScope,
-        ): SettingsMessagingPrefs = SettingsMessagingPrefs(settings.privacy.stateIn(scope))
+        ): SettingsMessagingPrefs = of(settings.privacy.stateIn(scope))
+
+        /**
+         * Over [privacy], an already-followed settings flow (MSGR-11.137-ANDROID): lets the caller share ONE
+         * subscription to the settings table with its other followers instead of opening another query chain.
+         */
+        fun of(privacy: StateFlow<PrivacySettings>): SettingsMessagingPrefs = SettingsMessagingPrefs(privacy)
     }
 }

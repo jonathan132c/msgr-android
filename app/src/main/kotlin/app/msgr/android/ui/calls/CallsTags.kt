@@ -8,6 +8,12 @@ object CallsTags {
     /** The empty state (present only when there is no history). */
     const val EMPTY = "calls.empty"
 
+    /** The failed-load state (MSGR-11.45-ANDROID: msgr.db could not be opened), present only after a failed open. */
+    const val ERROR = "calls.error"
+
+    /** The failed-load state's "Try again", which opens msgr.db again. */
+    const val RETRY = "calls.retry"
+
     /** The shell's return-to-call banner, shown while a call rings or lasts. */
     const val RETURN_BANNER = "calls.returnBanner"
 

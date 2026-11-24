@@ -19,6 +19,7 @@ import app.msgr.android.ui.safety.SafetyNumberScreen
 import app.msgr.android.ui.safety.SafetyNumberTags
 import app.msgr.android.ui.safety.SafetyNumberUiState
 import app.msgr.android.ui.theme.MsgrTheme
+import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.safety.SafetyNumbers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
@@ -37,6 +38,8 @@ import java.util.Base64
  * messaging runtime, with Mara's identity key on record. The camera is replaced through the route's scanner slot,
  * which hands payloads to the same callback ML Kit would. Mara's own code shows the match state; the same code one
  * byte off shows the mismatch state and leaves the verified flag exactly as it was, from either starting value.
+ * The route is mounted directly here; how the user reaches it — the contact profile's Verify safety number row since
+ * MSGR-18.1-ANDROID, no longer the conversation header — is driven end to end in ContactProfileRouteTest.
  */
 @RunWith(AndroidJUnit4::class)
 class SafetyNumberScreenTest {
@@ -185,12 +188,14 @@ class SafetyNumberScreenTest {
     @Test
     fun theSwitchMarksTheKeyVerifiedAndTheChatListDerivesTheBadge() {
         show()
-        assertFalse("Mara starts verified", storedConversations().single().verified)
+        // MSGR-3.20-ANDROID: the runtime also seeds the account's Note to Self row, which is never verified.
+        val mara = { storedConversations().single { it.kind != ConversationKind.Self } }
+        assertFalse("Mara starts verified", mara().verified)
 
         compose.onNodeWithTag(SafetyNumberTags.VERIFIED_SWITCH).performClick()
 
         compose.waitUntil(ASYNC_TIMEOUT_MS) { isVerified() }
-        compose.waitUntil(ASYNC_TIMEOUT_MS) { storedConversations().single().verified }
+        compose.waitUntil(ASYNC_TIMEOUT_MS) { mara().verified }
     }
 
     @Test

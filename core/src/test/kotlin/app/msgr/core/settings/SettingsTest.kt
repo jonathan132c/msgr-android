@@ -214,6 +214,57 @@ class SettingsTest {
         assertEquals("true", storage.rows.value["notification_previews"], "after on: ${storage.rows.value}")
     }
 
+    /** MSGR-20.4-ANDROID: in_app_sounds defaults on (a fresh install), persists off, and junk or a gap reads as on. */
+    @Test
+    fun `in_app_sounds defaults on, persists off across a rebuilt Settings, and falls back to on when unparseable`() {
+        val storage = MapStorage()
+        val settings = Settings(storage)
+
+        val fresh = settings.inAppSounds.now()
+        runBlocking { settings.setInAppSounds(false) }
+        val stored = storage.rows.value[SettingKeys.IN_APP_SOUNDS]
+        val reopened = Settings(MapStorage(storage.rows.value))
+        val garbage = Settings(MapStorage(mapOf(SettingKeys.IN_APP_SOUNDS to "off"))).privacy.now()
+        val missing = Settings(MapStorage(mapOf(SettingKeys.IN_APP_SOUNDS to null))).privacy.now()
+
+        assertEquals("in_app_sounds", SettingKeys.IN_APP_SOUNDS, "the stored key never changes once shipped")
+        assertEquals(true, fresh, "in_app_sounds on a fresh install: $fresh")
+        assertEquals(true, PrivacySettings.DEFAULTS.inAppSounds, "DEFAULTS ${PrivacySettings.DEFAULTS}")
+        assertEquals("false", stored, "stored rows ${storage.rows.value}")
+        assertEquals(false, settings.inAppSounds.now(), "flow after off")
+        assertEquals(false, settings.privacy.now().inAppSounds, "privacy view after off")
+        assertEquals(false, reopened.inAppSounds.now(), "a new Settings over the same rows (a relaunch)")
+        assertEquals(true, garbage.inAppSounds, "unparseable 'off' reads as the default: $garbage")
+        assertEquals(true, missing.inAppSounds, "a null row reads as the default: $missing")
+
+        runBlocking { settings.setInAppSounds(true) }
+        assertEquals("true", storage.rows.value[SettingKeys.IN_APP_SOUNDS], "after on: ${storage.rows.value}")
+        assertEquals(true, settings.inAppSounds.now(), "flow after on")
+    }
+
+    /** MSGR-23.2-ANDROID: stories defaults on (a fresh install), persists off, and junk or a gap reads as on. */
+    @Test
+    fun `stories defaults on, persists off across a rebuilt Settings, and falls back to on when unparseable`() {
+        val storage = MapStorage()
+        val settings = Settings(storage)
+
+        val fresh = settings.stories.now()
+        runBlocking { settings.setStories(false) }
+        val reopened = Settings(MapStorage(storage.rows.value))
+        val garbage = Settings(MapStorage(mapOf(SettingKeys.STORIES to "no"))).privacy.now()
+
+        assertEquals("stories", SettingKeys.STORIES, "the stored key never changes once shipped")
+        assertEquals(true, fresh, "stories on a fresh install: $fresh")
+        assertEquals(true, PrivacySettings.DEFAULTS.stories, "DEFAULTS ${PrivacySettings.DEFAULTS}")
+        assertEquals("false", storage.rows.value[SettingKeys.STORIES], "stored rows ${storage.rows.value}")
+        assertEquals(false, settings.privacy.now().stories, "privacy view after off")
+        assertEquals(false, reopened.stories.now(), "a new Settings over the same rows (a relaunch)")
+        assertEquals(true, garbage.stories, "unparseable 'no' reads as the default: $garbage")
+
+        runBlocking { settings.setStories(true) }
+        assertEquals(true, settings.stories.now(), "flow after on")
+    }
+
     @Test
     fun `a negative default timer is refused`() {
         val settings = Settings(MapStorage())

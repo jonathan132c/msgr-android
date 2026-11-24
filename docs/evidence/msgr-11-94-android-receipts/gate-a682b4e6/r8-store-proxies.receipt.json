@@ -1,0 +1,43 @@
+{
+  "commandKey": "fedf97be81d94ab1f6ea2cfa1a8b5dcaa969a21632c4e6a239ac0c440d81b49e",
+  "complete": true,
+  "executionStarted": true,
+  "exitCode": 0,
+  "inputFingerprint": "1e9dbc56761bb4d095a3dddb1041374959f2ee06b85556fef469e8213408c7d2",
+  "inputProfile": "full-dependencies",
+  "logs": {
+    "stderr": "<test-lifecycle>/3571a14e27db4855bc669f4c7f347446/stderr.log",
+    "stdout": "<test-lifecycle>/3571a14e27db4855bc669f4c7f347446/stdout.log"
+  },
+  "managedHelpers": [],
+  "mode": "read",
+  "outcome": "completed",
+  "phase": "r8-store-proxies",
+  "reason": "",
+  "reasonCode": null,
+  "resource": "build",
+  "runId": "3571a14e27db4855bc669f4c7f347446",
+  "timings": {
+    "cleanup": 0.04509879183024168,
+    "execution": 0.7171553750522435,
+    "queue": 0.13292187498882413,
+    "total": 0.960814209189266
+  },
+  "ui": null,
+  "uiProducer": null,
+  "uiSelection": null,
+  "workspace": ".",
+  "gateReport": null,
+  "gateManifestId": "53886fe02e89a1e4078c522612a882d5246bb1c215cd33dc153de4d996ce143a",
+  "gateScope": {
+    "name": "r8-store-proxies",
+    "argv": [
+      "python3",
+      "scripts/gate/r8-store-proxies.py"
+    ],
+    "cwd": ".",
+    "kind": "check"
+  },
+  "gateRuntime": "2b9c8904f4261c2702cc21d01b99e50e7365830d0a49ed1c4ff63144b53e889a",
+  "gateExecutionId": "8fd3cdc25bc7431faeea2d5f03406302"
+}

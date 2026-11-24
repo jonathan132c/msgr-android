@@ -22,9 +22,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import app.msgr.android.R
+import app.msgr.android.ui.backups.SecondaryButton
 import app.msgr.android.ui.conversation.ConversationIcons
 import app.msgr.android.ui.theme.DISABLED_CONTENT_ALPHA
 import app.msgr.android.ui.theme.MsgrColors
@@ -40,7 +44,9 @@ import app.msgr.core.chatlist.ChatTimeFormatter
  * The Calls tab's body (MSGR-8.7-ANDROID), stateless: the history newest first — peer, outcome, time, and the duration
  * of a call that connected — each row opening its conversation, with voice and video callback buttons that follow the
  * call policy (disabled for a blocked contact or a message request). [items] is null while msgr.db is still being
- * read (nothing is drawn, so the empty state never flashes before history), and empty for the empty state.
+ * read (nothing is drawn, so the empty state never flashes before history), and empty for the empty state. [failed]
+ * (MSGR-11.45-ANDROID) means msgr.db could not be opened: "Could not load your calls" and a "Try again" that goes to
+ * [CallsActions.onRetry], told apart from both the blank loading state and the empty state.
  */
 @Composable
 fun CallsScreen(
@@ -48,8 +54,10 @@ fun CallsScreen(
     formatter: ChatTimeFormatter,
     actions: CallsActions,
     modifier: Modifier = Modifier,
+    failed: Boolean = false,
 ) {
     when {
+        failed -> LoadFailed(onRetry = actions::onRetry, modifier = modifier)
         items == null -> Box(modifier)
         items.isEmpty() -> EmptyCalls(modifier)
         else ->
@@ -72,6 +80,34 @@ private fun EmptyCalls(modifier: Modifier) {
     ) {
         Text(text = stringResource(R.string.calls_empty), style = MsgrTypography.rowTitle, color = MsgrColors.text)
         Text(text = stringResource(R.string.calls_empty_hint), style = MsgrTypography.body, color = MsgrColors.muted)
+    }
+}
+
+/** msgr.db could not be opened (MSGR-11.45-ANDROID): why, announced, and a full-width "Try again" (48dp tall). */
+@Composable
+private fun LoadFailed(
+    onRetry: () -> Unit,
+    modifier: Modifier,
+) {
+    Column(
+        modifier =
+        modifier
+            .fillMaxWidth()
+            .testTag(CallsTags.ERROR)
+            .padding(horizontal = MsgrDimens.screenHorizontalPadding, vertical = MsgrDimens.emptyStateTopPadding),
+        verticalArrangement = Arrangement.spacedBy(MsgrDimens.settingsRowGap),
+    ) {
+        Text(
+            text = stringResource(R.string.calls_load_failed),
+            style = MsgrTypography.body,
+            color = MsgrColors.warn,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        SecondaryButton(
+            label = stringResource(R.string.calls_retry),
+            onClick = onRetry,
+            modifier = Modifier.fillMaxWidth().testTag(CallsTags.RETRY),
+        )
     }
 }
 

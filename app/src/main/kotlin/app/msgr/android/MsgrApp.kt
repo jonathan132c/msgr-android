@@ -11,6 +11,7 @@ import app.msgr.android.messaging.ExpiryRunner
 import app.msgr.android.messaging.LinkedDevices
 import app.msgr.android.messaging.LiveDelivery
 import app.msgr.android.messaging.OutboxRunner
+import app.msgr.android.messaging.StoryExpiryRunner
 import app.msgr.android.notify.MessageNotifier
 import app.msgr.android.push.PushSync
 
@@ -42,6 +43,8 @@ class MsgrApp : Application() {
         ProcessLifecycleOwner.get().lifecycle.addObserver(BackupCatchUp.foregroundObserver(this))
         // On every start, not only in the foreground: what expired while the process was dead goes now.
         ExpiryRunner.start(this)
+        // MSGR-23.2-ANDROID: stories past their 24 h go at app start, then on a timer set for the next expires_at.
+        StoryExpiryRunner.start(this)
         PushSync.launchSyncCurrent(this)
     }
 }

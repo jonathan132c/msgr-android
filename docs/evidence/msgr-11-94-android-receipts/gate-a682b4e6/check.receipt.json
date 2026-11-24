@@ -1,0 +1,45 @@
+{
+  "commandKey": "39379792fcb3dc6c5816e2139194124e06836f1359c59b5e68379c3651abd6be",
+  "complete": true,
+  "executionStarted": true,
+  "exitCode": 0,
+  "inputFingerprint": "1e9dbc56761bb4d095a3dddb1041374959f2ee06b85556fef469e8213408c7d2",
+  "inputProfile": "full-dependencies",
+  "logs": {
+    "stderr": "<test-lifecycle>/5f2181525356465fac2271ba42855f7f/stderr.log",
+    "stdout": "<test-lifecycle>/5f2181525356465fac2271ba42855f7f/stdout.log"
+  },
+  "managedHelpers": [],
+  "mode": "read",
+  "outcome": "completed",
+  "phase": "check",
+  "reason": "",
+  "reasonCode": null,
+  "resource": "build",
+  "runId": "5f2181525356465fac2271ba42855f7f",
+  "timings": {
+    "cleanup": 0.04211470810696483,
+    "execution": 22.893175166100264,
+    "queue": 0.12860745890066028,
+    "total": 23.126828624866903
+  },
+  "ui": null,
+  "uiProducer": null,
+  "uiSelection": null,
+  "workspace": ".",
+  "gateReport": null,
+  "gateManifestId": "53886fe02e89a1e4078c522612a882d5246bb1c215cd33dc153de4d996ce143a",
+  "gateScope": {
+    "name": "check",
+    "argv": [
+      "./gradlew",
+      "build",
+      "check",
+      "--console=plain"
+    ],
+    "cwd": ".",
+    "kind": "check"
+  },
+  "gateRuntime": "26eed15224c3e636904ca0a1c0903f8006a6c0a060badfc5914b823560ef8411",
+  "gateExecutionId": "8fd3cdc25bc7431faeea2d5f03406302"
+}

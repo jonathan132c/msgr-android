@@ -1,0 +1,47 @@
+# MSGR-18.4-ANDROID — private nicknames synced to this account's own devices: the `nicknameSync` account-state content
+# document and the envelope `type` it travels under.
+#
+# Producer truth:
+#   core/.../content/NicknameSyncJson.kt + ContentCodec.kt KIND_NICKNAME_SYNC — the document, keys in exactly the order
+#     v, kind, timestamp, peerAci, nickname; every field required, none nullable; peerAci a lowercase UUID; nickname
+#     "" (removed) or 1-32 grapheme clusters after trimming (core/.../profile/NicknameRules.kt). Anything else decodes
+#     as Unsupported. Vectors (byte-exact) in docs/content-schema.md: nickname-sync-set, nickname-sync-remove, and the
+#     decode-only nickname-sync-without-nickname.
+#   core/.../messaging/MessageSender.kt syncNickname — the document is the TOP-LEVEL plaintext (never inside a sentSync)
+#     of ONE PUT /v1/messages/{ownAci} batch, every item tagged `sync`, one item per own device except the sender; it is
+#     never addressed to the peer it names (send() routes a NicknameSync there whatever peer it is handed).
+#   core/.../messaging/MessageReceiver.kt — applied only when the envelope's sourceAci is the own aci; newest timestamp
+#     per peerAci wins, equal or older ignored (NicknameStore contract); a `sync` envelope is read in either libsignal
+#     form (PreKeySignalMessage when its bytes parse as one), like `call` and `typing`.
+#
+# Consumer side (msgr-server, read-only reference, NOT edited by this ticket): src/messages/envelope-type.ts
+#   ENVELOPE_SYNC = 'sync' (code 5) is in ENVELOPE_TYPES, so the relay accepts the tag; routes.test.ts submits a
+#   self-addressed `sync` batch. The relay never reads inside an envelope.
+# Cross-platform peer: MSGR-18.5-IOS must reproduce the same bytes and tag; that cannot be proven from this repo.
+#
+# Pinned by core/src/test/kotlin/app/msgr/core/content/NicknameSyncCodecTest.kt, ContentSchemaVectorsTest.kt,
+# messaging/NicknameSyncSendTest.kt and messaging/NicknameSyncReceiveTest.kt.
+key: MSGR-18.4-ANDROID
+
+exposes:
+  - name: content-nickname-sync
+    type: mock
+    spec:
+      fields: [v, kind, timestamp, peerAci, nickname]
+      wire:
+        v: {name: v, nullable: false, optional: false}
+        kind: {name: kind, nullable: false, optional: false, enum: [nicknameSync]}
+        timestamp: {name: timestamp, nullable: false, optional: false}
+        peerAci: {name: peerAci, nullable: false, optional: false}
+        nickname: {name: nickname, nullable: false, optional: false}
+  - name: put-messages-envelope-type-sync
+    type: mock
+    spec:
+      fields: [messages, "messages[].type"]
+      wire:
+        messages: {name: messages, nullable: false, optional: false}
+        messages[].type: {name: type, nullable: false, optional: false, enum: [prekey, ciphertext, typing, call, sync]}
+
+# msgr-server publishes no PUT /v1/messages contract record in the instance store, so nothing is declared as a
+# dependency; the consumer half is cited above by file and symbol.
+dependsOn: []

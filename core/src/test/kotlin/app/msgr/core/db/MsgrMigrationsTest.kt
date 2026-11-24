@@ -40,10 +40,10 @@ class MsgrMigrationsTest {
     }
 
     @Test
-    fun `0003 settings through 0015 contact name, contiguous`() {
+    fun `0003 settings through 0018 the stories table, contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals((1..15).toList(), versions, "shipped versions $versions")
+        assertEquals((1..18).toList(), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
         val fifth = MsgrMigrations.ALL[4]
@@ -68,8 +68,85 @@ class MsgrMigrationsTest {
         assertEquals(MsgrMigrations.LINK_PREVIEWS, thirteenth, "thirteenth migration $thirteenth")
         val fourteenth = MsgrMigrations.ALL[13]
         assertEquals(MsgrMigrations.CONTACT_AVATAR_IDENTITY, fourteenth, "fourteenth migration $fourteenth")
-        assertEquals(MsgrMigrations.CONTACT_NAME, last, "last migration $last")
-        assertEquals(15, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        val fifteenth = MsgrMigrations.ALL[14]
+        assertEquals(MsgrMigrations.CONTACT_NAME, fifteenth, "fifteenth migration $fifteenth")
+        val sixteenth = MsgrMigrations.ALL[15]
+        assertEquals(MsgrMigrations.MESSAGE_KIND_INDEX, sixteenth, "sixteenth migration $sixteenth")
+        val seventeenth = MsgrMigrations.ALL[16]
+        assertEquals(MsgrMigrations.NICKNAMES, seventeenth, "seventeenth migration $seventeenth")
+        assertEquals(MsgrMigrations.STORIES, last, "last migration $last")
+        assertEquals(18, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+    }
+
+    /**
+     * MSGR-23.2-ANDROID: received stories as a NEW table keyed by (author_aci, timestamp) — the duplicate rule — with
+     * the spec's columns and an expiry index; nothing seeded, no shipped migration edited.
+     */
+    @Test
+    fun `0018 creates stories keyed by author and timestamp with an expiry index without touching an older one`() {
+        val statements = RecordingSql().also { MsgrMigrations.STORIES.apply(it) }.statements
+        val ddl = statements.first().replace(Regex("\\s+"), " ")
+
+        assertTrue(ddl.startsWith("CREATE TABLE stories ("), "0018 ran $statements")
+        listOf(
+            "author_aci TEXT NOT NULL",
+            "timestamp INTEGER NOT NULL",
+            "group_id TEXT",
+            "body TEXT",
+            "background TEXT",
+            "font TEXT",
+            "attachment_json TEXT",
+            "caption TEXT",
+            "link_url TEXT",
+            "received_at INTEGER NOT NULL",
+            "expires_at INTEGER NOT NULL",
+            "viewed INTEGER NOT NULL DEFAULT 0",
+            "PRIMARY KEY (author_aci, timestamp)",
+        ).forEach { assertTrue(it in ddl, "0018 lacks '$it': $ddl") }
+        assertEquals(
+            listOf("CREATE INDEX stories_by_expiry ON stories (expires_at)"),
+            statements.drop(1),
+            "0018's index",
+        )
+        assertTrue(statements.none { it.startsWith("INSERT") }, "0018 seeds rows: $statements")
+        assertEquals(18, MsgrMigrations.STORIES.version, "0018's version")
+        assertTrue(statementsBefore(18).none { "stories" in it }, "an older migration was edited")
+    }
+
+    /**
+     * MSGR-18.4-ANDROID: private nicknames as a NEW table keyed by the peer's aci, with the last change's timestamp;
+     * one CREATE TABLE that seeds nothing and edits no shipped migration (0008's contacts stays as shipped).
+     */
+    @Test
+    fun `0017 creates nicknames keyed by peer aci with updated_at without touching an older migration`() {
+        val statements = RecordingSql().also { MsgrMigrations.NICKNAMES.apply(it) }.statements
+        val ddl = statements.single().replace(Regex("\\s+"), " ")
+
+        assertTrue(ddl.startsWith("CREATE TABLE nicknames ("), "0017 ran $statements")
+        listOf("peer_aci TEXT PRIMARY KEY", "nickname TEXT NOT NULL", "updated_at INTEGER NOT NULL").forEach {
+            assertTrue(it in ddl, "0017 lacks '$it': $ddl")
+        }
+        assertEquals(17, MsgrMigrations.NICKNAMES.version, "0017's version")
+        val older = statementsBefore(17)
+        assertTrue(older.none { "nicknames" in it }, "an older migration was edited")
+    }
+
+    /**
+     * MSGR-11.45-ANDROID: the Calls tab's history query (WHERE kind = ? ORDER BY sent_at DESC) re-runs on every write;
+     * 0016 gives it an index, as one CREATE INDEX that seeds nothing and edits no shipped migration.
+     */
+    @Test
+    fun `0016 creates messages_by_kind without touching an older migration`() {
+        val statements = RecordingSql().also { MsgrMigrations.MESSAGE_KIND_INDEX.apply(it) }.statements
+
+        assertEquals(
+            listOf("CREATE INDEX messages_by_kind ON messages (kind, sent_at)"),
+            statements,
+            "0016 ran $statements",
+        )
+        assertEquals(16, MsgrMigrations.MESSAGE_KIND_INDEX.version, "0016's version")
+        val older = statementsBefore(16)
+        assertTrue(older.none { "messages_by_kind" in it }, "an older migration was edited")
     }
 
     /** MSGR-2.11-ANDROID: the address-book name as a NEW nullable contacts column; 0008 and 0014 stay as shipped. */

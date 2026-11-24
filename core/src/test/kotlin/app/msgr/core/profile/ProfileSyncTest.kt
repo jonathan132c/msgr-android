@@ -51,7 +51,7 @@ class ProfileSyncTest {
     }
 
     @Test
-    fun `B without the profile key cannot decrypt and shows the username, then the number fallback`() {
+    fun `B without the profile key cannot decrypt and shows the username, then Unknown, never the number`() {
         assertEquals(PublishResult.Published, publishA(), "A's publish")
         bStore.recordUsername(A, "ada.07")
 
@@ -61,7 +61,8 @@ class ProfileSyncTest {
         assertNull(bStore.contact(A)?.name, "B stored a name it could not have read")
         assertEquals("ada.07", bStore.contact(A)?.title, "B's title with a username")
         val numberOnly = InMemoryProfileStore().also { it.recordDiscovered(A, "+15555550100", null, T0) }
-        assertEquals("+15555550100", numberOnly.contact(A)?.title, "title with only a discovered number")
+        // MSGR-18.4-ANDROID: an ACI or phone number is never shown.
+        assertEquals(ContactTitle.UNKNOWN, numberOnly.contact(A)?.title, "title with only a discovered number")
     }
 
     @Test

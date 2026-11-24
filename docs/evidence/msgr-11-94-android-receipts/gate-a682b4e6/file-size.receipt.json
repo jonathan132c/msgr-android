@@ -1,0 +1,45 @@
+{
+  "commandKey": "4bd64d7d9b5adcb25cab79203b56b937b3727bb7587607cfb2c16e79ffe0adf2",
+  "complete": true,
+  "executionStarted": true,
+  "exitCode": 0,
+  "inputFingerprint": "1e9dbc56761bb4d095a3dddb1041374959f2ee06b85556fef469e8213408c7d2",
+  "inputProfile": "full-dependencies",
+  "logs": {
+    "stderr": "<test-lifecycle>/27dffe25160a4e40aa5d808534a314f3/stderr.log",
+    "stdout": "<test-lifecycle>/27dffe25160a4e40aa5d808534a314f3/stdout.log"
+  },
+  "managedHelpers": [],
+  "mode": "read",
+  "outcome": "completed",
+  "phase": "file-size",
+  "reason": "",
+  "reasonCode": null,
+  "resource": "build",
+  "runId": "27dffe25160a4e40aa5d808534a314f3",
+  "timings": {
+    "cleanup": 0.033313958905637264,
+    "execution": 0.22134016687050462,
+    "queue": 0.1210484579205513,
+    "total": 0.4364555827341974
+  },
+  "ui": null,
+  "uiProducer": null,
+  "uiSelection": null,
+  "workspace": ".",
+  "gateReport": null,
+  "gateManifestId": "53886fe02e89a1e4078c522612a882d5246bb1c215cd33dc153de4d996ce143a",
+  "gateScope": {
+    "name": "file-size",
+    "argv": [
+      "python3",
+      "<kit>/.claude/templates/quality/source_size.py",
+      "--root",
+      "."
+    ],
+    "cwd": ".",
+    "kind": "check"
+  },
+  "gateRuntime": "2b9c8904f4261c2702cc21d01b99e50e7365830d0a49ed1c4ff63144b53e889a",
+  "gateExecutionId": "8fd3cdc25bc7431faeea2d5f03406302"
+}

@@ -1,0 +1,129 @@
+# MSGR-23.2-ANDROID — the RECEIVE side of stories: the envelope type `story` and the `story` content kind.
+#
+# Producers (not this repo): msgr-server MSGR-23.1-SERVER publishes the envelope `type` enum with `story` (the relay keeps
+# a story at most 24 h and wakes for it in the background only); the sending clients are MSGR-23.6..23.8 (compose,
+# pending). iOS MSGR-23.3-IOS and desktop MSGR-23.4-DESKTOP read the same document and are meant to commit the same
+# vectors byte for byte — that parity is a cross-repo clause this repo cannot prove locally (residual risk).
+#
+# Consumer files (this repo): core/.../messaging/WireModels.kt (EnvelopeType.STORY), MessageReceiver.kt (a `story`
+# envelope is decrypted in either libsignal form; a story document goes to the StoryInbound gate, never a message row;
+# an unreadable story document, or a `story` envelope carrying any other kind, is acknowledged and dropped),
+# core/.../content/ContentCodec.kt + StoryJson.kt (the document), core/.../stories/StoryReceiver.kt (acceptance gate:
+# accepted unblocked direct conversation, or an active member of the DOCUMENT's groupId; duplicates, expired and
+# Stories-off dropped), GroupReceiver.kt (a story inside a group envelope goes through the same gate).
+# Stored in SQLCipher msgr.db `stories` (migration 0018) with expires_at = min(timestamp, received_at) + 24 h.
+#
+# Vectors: docs/content-schema.md `story-text`, `story-photo-group` (byte-exact), `story-text-and-attachment` and
+# `story-http-link` (rejected, nothing stored). Pinned by core ContentSchemaVectorsTest, StoryCodecTest and
+# StoryReceiveTest (FakeRelay two-device harness: the sender's real MessageSender tags every item `story`).
+key: MSGR-23.2-ANDROID
+exposes:
+- name: content-document-story
+  type: mock
+  spec:
+    fields:
+    - v
+    - kind
+    - timestamp
+    - text
+    - text.body
+    - text.background
+    - text.font
+    - attachment
+    - caption
+    - link
+    - link.url
+    - groupId
+    kinds:
+      story:
+      - timestamp
+      - text
+      - attachment
+      - caption
+      - link
+      - groupId
+    vectors:
+    - story-text
+    - story-photo-group
+    - story-text-and-attachment
+    - story-http-link
+    wire:
+      v:
+        name: v
+        nullable: false
+        optional: false
+      kind:
+        name: kind
+        nullable: false
+        optional: false
+        enum:
+        - story
+      timestamp:
+        name: timestamp
+        nullable: false
+        optional: false
+      text:
+        name: text
+        nullable: false
+        optional: true
+      text.body:
+        name: body
+        nullable: false
+        optional: false
+      text.background:
+        name: background
+        nullable: false
+        optional: false
+        enum:
+        - '#3E6B14'
+        - '#1F5F8B'
+        - '#6B3FA0'
+        - '#B4532A'
+        - '#1C2226'
+        - '#A8325E'
+      text.font:
+        name: font
+        nullable: false
+        optional: false
+        enum:
+        - display
+        - body
+        - mono
+      attachment:
+        name: attachment
+        nullable: false
+        optional: true
+      caption:
+        name: caption
+        nullable: false
+        optional: true
+      link:
+        name: link
+        nullable: false
+        optional: true
+      link.url:
+        name: url
+        nullable: false
+        optional: false
+      groupId:
+        name: groupId
+        nullable: false
+        optional: true
+dependsOn:
+- name: msgr-server-envelope-type-v1
+  requires:
+    fields:
+    - type
+    wire:
+      type:
+        name: type
+        nullable: false
+        optional: false
+        enum:
+        - prekey
+        - ciphertext
+        - receipt
+        - typing
+        - sync
+        - call
+        - story

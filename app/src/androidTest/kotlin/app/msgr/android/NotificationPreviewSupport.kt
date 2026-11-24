@@ -3,6 +3,7 @@ package app.msgr.android
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
+import android.os.SystemClock
 import android.service.notification.StatusBarNotification
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.messaging.LiveDelivery
@@ -26,10 +27,16 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.rules.ExternalResource
 import org.signal.libsignal.protocol.IdentityKeyPair
+import org.signal.libsignal.protocol.InvalidKeyException
+import org.signal.libsignal.protocol.InvalidMessageException
+import org.signal.libsignal.protocol.InvalidVersionException
+import org.signal.libsignal.protocol.LegacyMessageException
 import org.signal.libsignal.protocol.SessionBuilder
 import org.signal.libsignal.protocol.SessionCipher
 import org.signal.libsignal.protocol.SignalProtocolAddress
 import org.signal.libsignal.protocol.ecc.ECKeyPair
+import org.signal.libsignal.protocol.groups.GroupCipher
+import org.signal.libsignal.protocol.groups.GroupSessionBuilder
 import org.signal.libsignal.protocol.kem.KEMKeyPair
 import org.signal.libsignal.protocol.kem.KEMKeyType
 import org.signal.libsignal.protocol.message.CiphertextMessage
@@ -41,6 +48,7 @@ import org.signal.libsignal.protocol.state.PreKeyRecord
 import org.signal.libsignal.protocol.state.SignedPreKeyRecord
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -69,6 +77,12 @@ class MailboxServer(
      * everything the app put on the wire to it.
      */
     val received = CopyOnWriteArrayList<String>()
+
+    /**
+     * When (SystemClock.elapsedRealtime) the relay first served each envelope guid on a GET /v1/messages — the
+     * moment the message arrived on the device (MSGR-19.1-ANDROID's AC1 bound is measured from it).
+     */
+    val servedAt = ConcurrentHashMap<String, Long>()
 
     /** Waits, bounded, until a request matching [predicate] has been received (never a fixed sleep); true if so. */
     fun awaitReceived(predicate: (String) -> Boolean): Boolean {
@@ -104,7 +118,10 @@ class MailboxServer(
                     received += "${request.method} $path\n${request.headers}\n${request.body.clone().readUtf8()}"
                     return when {
                         request.method == "GET" && path == "/v1/messages" -> {
-                            val body = """{"messages":[${pending.joinToString(",") { it.second }}],"more":false}"""
+                            val batch = pending.toList()
+                            val now = SystemClock.elapsedRealtime()
+                            batch.forEach { servedAt.putIfAbsent(it.first, now) }
+                            val body = """{"messages":[${batch.joinToString(",") { it.second }}],"more":false}"""
                             served += body
                             MockResponse().setBody(body)
                         }
@@ -184,14 +201,30 @@ class Peer {
             val envelope = messages.getJSONObject(index)
             val bytes = Base64.getDecoder().decode(envelope.getString("content"))
             val cipher = SessionCipher(store, device)
+            // Mirrors MessageReceiver: a `call` or `typing` envelope carries whichever libsignal message opened or
+            // continued the session (MSGR-3.19-ANDROID: a typing indicator may be the first envelope to a peer).
             val plaintext =
-                if (envelope.getString("type") == EnvelopeType.PREKEY) {
-                    cipher.decrypt(PreKeySignalMessage(bytes))
-                } else {
-                    cipher.decrypt(SignalMessage(bytes))
+                when (envelope.getString("type")) {
+                    EnvelopeType.PREKEY -> cipher.decrypt(PreKeySignalMessage(bytes))
+                    EnvelopeType.CALL, EnvelopeType.TYPING ->
+                        preKeyMessageOrNull(bytes)?.let(cipher::decrypt) ?: cipher.decrypt(SignalMessage(bytes))
+                    else -> cipher.decrypt(SignalMessage(bytes))
                 }
             ContentCodec.decode(plaintext)
         }
+    }
+
+    /** The PreKeySignalMessage [bytes] parse as, or null when they are a SignalMessage (as MessageReceiver decides). */
+    private fun preKeyMessageOrNull(bytes: ByteArray): PreKeySignalMessage? = try {
+        PreKeySignalMessage(bytes)
+    } catch (_: InvalidMessageException) {
+        null
+    } catch (_: InvalidVersionException) {
+        null
+    } catch (_: LegacyMessageException) {
+        null
+    } catch (_: InvalidKeyException) {
+        null
     }
 
     /**
@@ -202,19 +235,64 @@ class Peer {
     fun envelope(
         body: String,
         preview: LinkPreview? = null,
-    ): Pair<String, String> {
+    ): Pair<String, String> = envelopeOf(Content.Text(System.currentTimeMillis(), body, linkPreview = preview))
+
+    /**
+     * The delivered-envelope JSON of any content [document] (MSGR-19.1-ANDROID: a groupKey or senderKeyDistribution
+     * as well as a text) encrypted 1:1 to this device as a PQXDH pre-key message; returns guid to JSON.
+     */
+    @Synchronized
+    fun envelopeOf(document: Content): Pair<String, String> {
         SessionBuilder(store, device).process(deviceBundle())
         val now = System.currentTimeMillis()
-        val document = ContentCodec.encode(Content.Text(now, body, linkPreview = preview))
-        val ciphertext = SessionCipher(store, device).encrypt(document)
+        val ciphertext = SessionCipher(store, device).encrypt(ContentCodec.encode(document))
         check(ciphertext.type == CiphertextMessage.PREKEY_TYPE) { "first message type ${ciphertext.type}" }
-        val guid = UUID.randomUUID().toString()
         val content = Base64.getEncoder().encodeToString(ciphertext.serialize())
+        return delivered(EnvelopeType.PREKEY, now, content, groupId = null)
+    }
+
+    /**
+     * This peer's libsignal SenderKeyDistributionMessage for [distributionId] (MSGR-19.1-ANDROID), as GroupSender
+     * creates one: its own sender key, which the app adopts from the senderKeyDistribution document it is sent in.
+     */
+    @Synchronized
+    fun senderKeyDistribution(distributionId: UUID): ByteArray = GroupSessionBuilder(store)
+        .create(self, distributionId)
+        .serialize()
+
+    /**
+     * The delivered-envelope JSON of [document] encrypted ONCE under this peer's sender key for [distributionId] and
+     * tagged with [groupId], as the relay fans out a PUT /groups/{id}/messages item (MSGR-19.1-ANDROID): the app
+     * decrypts it with GroupCipher in GroupReceiver. Returns guid to JSON.
+     */
+    @Synchronized
+    fun groupEnvelope(
+        groupId: String,
+        distributionId: UUID,
+        document: Content,
+    ): Pair<String, String> {
+        val now = System.currentTimeMillis()
+        val ciphertext = GroupCipher(store, self).encrypt(distributionId, ContentCodec.encode(document))
+        val content = Base64.getEncoder().encodeToString(ciphertext.serialize())
+        return delivered(EnvelopeType.CIPHERTEXT, now, content, groupId)
+    }
+
+    private fun delivered(
+        type: String,
+        timestamp: Long,
+        content: String,
+        groupId: String?,
+    ): Pair<String, String> {
+        val guid = UUID.randomUUID().toString()
+        val group = groupId?.let { ""","groupId":"$it"""" }.orEmpty()
         val json =
-            """{"guid":"$guid","type":"${EnvelopeType.PREKEY}","sourceAci":"$aci","sourceDeviceId":1,""" +
-                """"timestamp":$now,"content":"$content"}"""
+            """{"guid":"$guid","type":"$type","sourceAci":"$aci","sourceDeviceId":1,""" +
+                """"timestamp":$timestamp,"content":"$content"$group}"""
         return guid to json
     }
+
+    /** This peer's own device address: the name its sender key is held under on both sides. */
+    private val self: SignalProtocolAddress get() = SignalProtocolAddress(aci, 1)
 
     private companion object {
         const val PEER_REGISTRATION_ID = 3030

@@ -36,12 +36,27 @@ data class ContactProfile(
     val avatarId: String? = null,
     /** When [avatarFile] was last replaced: [StoredAvatar.at] (contacts.avatar_at), null when unknown. */
     val avatarAt: Long? = null,
+    /**
+     * The private nickname this account gave them (MSGR-18.4-ANDROID; :app reads msgr.db's nicknames table with the
+     * row), null when none is set; local and synced only to this account's own devices, never archived or logged.
+     */
+    val nickname: String? = null,
 ) {
     /** The cached avatar as [ProfileStore.setContactProfile] takes it, or null when none is cached. */
     val storedAvatar: StoredAvatar? get() = avatarFile?.let { StoredAvatar(it, avatarId, avatarAt) }
 
-    /** The chat-list title: [ContactTitle]'s one rule. */
-    val title: String get() = ContactTitle.of(aci, name, username, contactName, e164)
+    /** The displayed name everywhere: [ContactTitle]'s one rule. */
+    val title: String get() = ContactTitle.of(name, username, contactName, nickname)
+
+    /**
+     * [title] without the nickname, including the address-book and Unknown fallbacks: the nickname sheet's empty-field
+     * preview. Identity copy uses [nicknameIdentityName]; backups separately exclude the address-book name too.
+     */
+    val titleWithoutNickname: String get() = ContactTitle.of(name, username, contactName)
+
+    /** The known profile name or username for nickname identity copy, absent when neither is known. */
+    val nicknameIdentityName: String?
+        get() = listOf(name, username).firstOrNull { !it.isNullOrBlank() }?.trim()
 
     /** Flags only: a name, number or key never reaches a log line. */
     override fun toString(): String = "ContactProfile(key=${profileKey != null}, name=${name != null})"

@@ -268,6 +268,24 @@
     <string name="privacy_notification_previews">Show message previews in notifications</string>
     <!-- MSGR-5.12-ANDROID: off means the composer never offers (or fetches) a link preview. -->
     <string name="privacy_link_previews">Link previews</string>
+    <!-- MSGR-20.4-ANDROID: off silences the in-app tones only; the messages_v2 notification keeps its own sound. -->
+    <string name="privacy_in_app_sounds">In-app sounds</string>
+    <string name="privacy_in_app_sounds_caption">Play a sound for messages you send and receive while the app is open. Notifications keep their sound.</string>
+    <!-- MSGR-23.2-ANDROID: the Stories switch; off hides the tab, deletes stored stories and drops incoming ones. -->
+    <string name="privacy_stories">Stories</string>
+    <string name="privacy_stories_caption">Share and view stories. Off hides the Stories tab.</string>
+    <!-- MSGR-23.2-ANDROID: the Stories tab, per the Stories artboard. -->
+    <string name="stories_title">Stories</string>
+    <string name="stories_new_text">New text story</string>
+    <string name="stories_new_photo">New photo story</string>
+    <string name="stories_my_story">My story</string>
+    <string name="stories_tap_to_add">Tap to add · seen by people in your chats</string>
+    <string name="stories_section_new">New</string>
+    <string name="stories_section_viewed">Viewed</string>
+    <string name="stories_footer">Stories are end-to-end encrypted and disappear after 24 hours.</string>
+    <string name="stories_empty">No stories yet</string>
+    <string name="stories_failed">Could not load stories</string>
+    <string name="stories_retry">Try again</string>
     <string name="privacy_default_timer">Default timer for new chats</string>
     <string name="privacy_app_lock">App lock</string>
     <string name="privacy_block_screenshots">Block screenshots</string>
@@ -481,7 +499,6 @@
     <string name="safety_number_title">Verify safety number</string>
     <string name="safety_number_back">Back to chat</string>
     <string name="safety_number_open">Verify safety number</string>
-    <string name="safety_number_intro">Compare these numbers with %1$s, in person or on a call, or scan their code. If they match, no one is between you.</string>
     <string name="safety_number_loading">Computing safety number</string>
     <string name="safety_number_unavailable">No safety number yet. Exchange a message with this person first, then compare.</string>
     <string name="safety_number_qr">Your safety number code</string>
@@ -661,6 +678,9 @@
          return-to-call banner while a call rings or lasts. The row's own wording ("Missed voice call") is :core's. -->
     <string name="calls_empty">No calls yet</string>
     <string name="calls_empty_hint">Calls you make or get from a chat show up here.</string>
+    <!-- MSGR-11.45-ANDROID: msgr.db could not be opened; "Try again" opens it again. -->
+    <string name="calls_load_failed">Could not load your calls</string>
+    <string name="calls_retry">Try again</string>
     <string name="calls_call_back_voice">Voice call %1$s</string>
     <string name="calls_call_back_video">Video call %1$s</string>
     <string name="calls_outgoing">Outgoing</string>
@@ -688,4 +708,81 @@
     <string name="onboarding_contacts_intro">See which of your contacts use msgr. Phone numbers are hashed on this phone before any lookup and are never uploaded.</string>
     <string name="onboarding_contacts_find">Find contacts</string>
     <string name="onboarding_contacts_denied">Contacts access was not allowed. You can find contacts later from New message.</string>
+
+    <!-- MSGR-18.1-ANDROID: the contact profile (Contact info artboard), opened from a direct conversation's header. -->
+    <string name="conversation_open_contact">Contact info</string>
+    <string name="contact_back">Back to conversation</string>
+    <string name="contact_message">Message</string>
+    <string name="contact_voice">Voice</string>
+    <string name="contact_video">Video</string>
+    <string name="contact_message_description">Message %1$s</string>
+    <string name="contact_voice_description">Voice call %1$s</string>
+    <string name="contact_video_description">Video call %1$s</string>
+    <string name="contact_profile_name">Profile name</string>
+    <string name="contact_username">Username</string>
+    <string name="contact_disappearing">Disappearing messages</string>
+    <string name="contact_off">Off</string>
+    <string name="contact_on">On</string>
+    <string name="contact_verified">Verified</string>
+    <string name="contact_not_verified">Not verified</string>
+    <string name="contact_mute">Mute notifications</string>
+    <string name="contact_block">Block %1$s</string>
+    <string name="contact_unblock">Unblock %1$s</string>
+    <string name="contact_block_title">Block %1$s?</string>
+    <string name="contact_block_body">Blocked people cannot message or call you, and you will not get their messages. They are not told.</string>
+    <string name="contact_block_confirm">Block</string>
+    <string name="contact_cancel">Cancel</string>
+    <string name="contact_action_failed">Could not reach the server. Try again.</string>
+    <!-- MSGR-11.90-ANDROID: msgr.db's row is still being read, or could not be opened; "Try again" opens it again. -->
+    <string name="contact_loading">Loading contact</string>
+    <string name="contact_load_failed">Could not load this contact</string>
+    <string name="contact_retry">Try again</string>
+
+    <!-- MSGR-18.4-ANDROID: private nicknames — the profile's Nickname row, the line under the title and the sheet. -->
+    <string name="nickname_row">Nickname: %1$s</string>
+    <string name="nickname_add">Add nickname</string>
+    <string name="nickname_only_you">Only you see this</string>
+    <string name="nickname_subtitle">Nickname · profile name %1$s</string>
+    <string name="nickname_sheet_title">Nickname for %1$s</string>
+    <string name="nickname_sheet_title_generic">Nickname</string>
+    <string name="nickname_sheet_body">Only you see this. It replaces their profile name and username everywhere in the app, on all your linked devices. %1$s is never told.</string>
+    <string name="nickname_sheet_body_generic">Only you see this. It replaces their profile name and username everywhere in the app, on all your linked devices. They are never told.</string>
+    <string name="nickname_label">NICKNAME</string>
+    <string name="nickname_counter">%1$d/%2$d</string>
+    <string name="nickname_preview">Preview in your chat list</string>
+    <string name="nickname_save">Save nickname</string>
+    <string name="nickname_cancel">Cancel</string>
+    <string name="nickname_remove">Remove nickname</string>
+    <!-- MSGR-18.4-ANDROID: Verify safety number's copy, by the displayed name. -->
+    <string name="safety_number_compare">Compare this with %1$s\'s screen, or scan their code, to confirm nobody is between you.</string>
+    <string name="safety_number_nickname_note">%1$s is your nickname for %2$s.</string>
+    <string name="safety_number_verified_footnote">A check shows next to %1$s in your chats.</string>
+
+    <!-- MSGR-19.1-ANDROID: the in-app message banner. "New message" alone reuses notification_new_message. -->
+    <string name="in_app_banner_now">now</string>
+    <string name="in_app_banner_open">Open %1$s</string>
+    <string name="in_app_banner_dismiss">Dismiss</string>
+    <plurals name="in_app_banner_count">
+        <item quantity="one">%1$d new message</item>
+        <item quantity="other">%1$d new messages</item>
+    </plurals>
+    <plurals name="in_app_banner_count_latest">
+        <item quantity="one">%1$d new message · %2$s</item>
+        <item quantity="other">%1$d new messages · %2$s</item>
+    </plurals>
+
+    <!-- MSGR-22.1-ANDROID: typing in the chat list, per the ChatListTyping artboard. The forms come from :core's
+         ChatListTyping (a group names members by first name; three or more is a count). -->
+    <string name="chat_list_typing">typing</string>
+    <string name="chat_list_typing_one">%1$s is typing</string>
+    <string name="chat_list_typing_two">%1$s and %2$s are typing</string>
+    <plurals name="chat_list_typing_many">
+        <item quantity="one">%1$d person is typing</item>
+        <item quantity="other">%1$d people are typing</item>
+    </plurals>
+    <!-- The typing row's description: "Mara Okafor, 14:06, 2 unread, typing". -->
+    <plurals name="chat_list_typing_unread">
+        <item quantity="one">%1$d unread</item>
+        <item quantity="other">%1$d unread</item>
+    </plurals>
 </resources>

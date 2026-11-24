@@ -22,7 +22,8 @@ ui-narrow:
 
 # MSGR-3.17-ANDROID AC5: onboarding completed, then a real `am force-stop`, then a relaunch in a new process — driven
 # from the host because instrumentation cannot kill its own process. The gate runs it inside its `instrumented` phase:
-# :app:forceStopRelaunch finalizes mediumPhoneApi35DebugAndroidTest (app/build.gradle.kts). This target runs it alone.
+# :app:forceStopRelaunch (MSGR-3.17 AC5 + MSGR-3.20 AC1 + MSGR-20.4 AC1) finalizes mediumPhoneApi35DebugAndroidTest
+# (app/build.gradle.kts). This target runs it alone.
 # FORCE_STOP_TARGET is `--avd <name>` (booted headless, read-only, then shut down) or `--serial <id>` for an
 # already-running device. Receipt: build/force-stop-relaunch.json.
 FORCE_STOP_TARGET ?= --avd Medium_Phone_API_35

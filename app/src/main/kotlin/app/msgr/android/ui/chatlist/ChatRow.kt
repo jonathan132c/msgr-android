@@ -35,6 +35,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import app.msgr.android.R
 import app.msgr.android.ui.conversation.ConversationIcons
@@ -45,12 +46,23 @@ import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.chatlist.ChatTimeFormatter
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
+import app.msgr.core.chatlist.TypingLabel
 
 /**
  * One conversation: initials avatar (a note for Note to Self), title with the time — or "Pinned", where the canvas
  * puts it for a pinned row — and the one-line preview with its unread or "@" badge. Long-press opens the row menu.
+ *
+ * While [typing] is set (MSGR-22.1-ANDROID; already gated by :core's ChatListTyping) the preview text is replaced by
+ * the typing preview; the time and the badges stay, and the row's description ends with the typing text — no live
+ * region, so the list is not announced on every change.
+ *
+ * [motionEnabled] is the system's animation setting, read ONCE by the list that composes the rows (ChatListScreen's
+ * rememberMotionEnabled, MSGR-11.150-ANDROID) — required, so no row registers its own animator-scale observer.
  */
 // combinedClickable: the long-press menu is the ticket's interaction, and foundation still marks it experimental.
+// LongParameterList: the row's data, its folder list, formatter, actions, the list's motion setting and two optional
+// overlays (photo, typing).
+@Suppress("LongParameterList")
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ChatRow(
@@ -58,9 +70,12 @@ internal fun ChatRow(
     folders: List<String>,
     formatter: ChatTimeFormatter,
     actions: ChatRowActions,
+    motionEnabled: Boolean,
     photo: ImageBitmap? = null,
+    typing: TypingLabel? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    val description = typing?.let { typingRowDescription(row, formatter, typingText(it)) }
     Box {
         Row(
             modifier =
@@ -69,6 +84,7 @@ internal fun ChatRow(
                 .height(MsgrDimens.chatRowHeight)
                 .testTag(ChatListTags.row(row.id))
                 .combinedClickable(onClick = { actions.open(row) }, onLongClick = { menuOpen = true })
+                .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
                 .padding(horizontal = MsgrDimens.screenHorizontalPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(MsgrDimens.chatRowGap),
@@ -79,7 +95,7 @@ internal fun ChatRow(
                 verticalArrangement = Arrangement.spacedBy(MsgrDimens.chatRowLineGap),
             ) {
                 TitleLine(row, formatter)
-                PreviewLine(row)
+                PreviewLine(row, typing, motionEnabled)
             }
         }
         RowMenu(row = row, folders = folders, expanded = menuOpen, onClose = { menuOpen = false }, actions = actions)
@@ -174,51 +190,83 @@ private fun TitleLine(
 }
 
 @Composable
-private fun PreviewLine(row: ConversationRow) {
+private fun PreviewLine(
+    row: ConversationRow,
+    typing: TypingLabel?,
+    motion: Boolean,
+) {
     val preview = ChatListFormat.preview(row)
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(MsgrDimens.chatRowColumnGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = preview.text,
-            style = MsgrTypography.body,
-            color = if (preview.isDraft) MsgrColors.warn else MsgrColors.muted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        // MSGR-22.1-ANDROID: typing replaces the preview (draft included) until the entry clears, then it returns.
+        val swap = Modifier.swapIn(key = typing != null, motionEnabled = motion)
+        if (typing != null) {
+            TypingPreview(label = typing, motionEnabled = motion, modifier = swap)
+        } else {
+            Text(
+                text = preview.text,
+                style = MsgrTypography.body,
+                color = if (preview.isDraft) MsgrColors.warn else MsgrColors.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = swap.weight(1f).testTag(ChatListTags.PREVIEW_TEXT),
+            )
+        }
+        // While typing, the row's own description already says the badge, so the badge says nothing of its own.
+        val describe = typing == null
         when {
             ChatListFormat.hasMention(row) ->
                 Badge(
                     text = stringResource(R.string.chat_list_mention_badge),
-                    description = stringResource(R.string.chat_list_mention_badge_description),
+                    description = stringResource(R.string.chat_list_mention_badge_description).takeIf { describe },
                 )
             row.unreadCount > 0 -> {
                 val count = row.unreadCount
-                Badge(
-                    text = count.toString(),
-                    description = pluralStringResource(R.plurals.chat_list_unread_badge_description, count, count),
-                )
+                val description = pluralStringResource(R.plurals.chat_list_unread_badge_description, count, count)
+                Badge(text = count.toString(), description = description.takeIf { describe })
             }
         }
     }
 }
 
 /**
+ * A typing row's description (MSGR-22.1-ANDROID): what the row shows, in order, ending with the typing text —
+ * "Mara Okafor, 14:06, 2 unread, typing".
+ */
+@Composable
+private fun typingRowDescription(
+    row: ConversationRow,
+    formatter: ChatTimeFormatter,
+    typing: String,
+): String {
+    val trailing =
+        if (row.pinned) stringResource(R.string.chat_list_pinned) else row.lastMessageAt?.let(formatter::format)
+    val unread = row.unreadCount
+    val badge =
+        when {
+            ChatListFormat.hasMention(row) -> stringResource(R.string.chat_list_mention_badge_description)
+            unread > 0 -> pluralStringResource(R.plurals.chat_list_typing_unread, unread, unread)
+            else -> null
+        }
+    return listOfNotNull(ChatListFormat.displayTitle(row), trailing, badge, typing).joinToString(", ")
+}
+
+/**
  * The accent pill on the preview line: the unread count, or "@" for a mention. TalkBack reads [description] (e.g.
- * "2 unread messages") instead of the bare number or "@".
+ * "2 unread messages") instead of the bare number or "@"; null (a typing row, MSGR-22.1-ANDROID) reads nothing.
  */
 @Composable
 private fun Badge(
     text: String,
-    description: String,
+    description: String?,
 ) {
     Box(
         modifier =
         Modifier
-            .clearAndSetSemantics { contentDescription = description }
+            .clearAndSetSemantics { description?.let { contentDescription = it } }
             .heightIn(min = MsgrDimens.badgeSize)
             .widthIn(min = MsgrDimens.badgeSize)
             .clip(RoundedCornerShape(MsgrDimens.badgeCorner))

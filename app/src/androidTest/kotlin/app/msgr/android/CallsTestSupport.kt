@@ -54,8 +54,8 @@ object CallsFixture {
         val record: CallRecord,
         val startedAt: Long,
     ) {
-        /** The id CallRecord.store gives its row. */
-        val rowId: String get() = CallRecord.rowId(record)
+        /** The id CallRecord.store gives its row (scoped to the peer since MSGR-11.45-ANDROID). */
+        val rowId: String get() = CallRecord.rowId(record, checkNotNull(conversation.peerAci))
     }
 
     /**

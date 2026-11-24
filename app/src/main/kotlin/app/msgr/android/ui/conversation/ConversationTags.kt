@@ -13,8 +13,11 @@ object ConversationTags {
     /** The composer's text field. */
     const val COMPOSER_FIELD = "conversation.composer"
 
-    /** The header's name, which opens the safety-number screen (MSGR-2.6-ANDROID). */
-    const val OPEN_SAFETY_NUMBER = "conversation.openSafetyNumber"
+    /**
+     * The header's avatar and name block: a direct conversation's opens the contact profile (MSGR-18.1-ANDROID; it
+     * opened Verify safety number before), a group's opens Group info (MSGR-6.2-ANDROID).
+     */
+    const val OPEN_PROFILE = "conversation.openProfile"
 
     /** The header tile's profile picture (MSGR-2.14-ANDROID), present only while the peer's avatar is shown. */
     const val HEADER_AVATAR_PHOTO = "conversation.headerAvatarPhoto"
@@ -73,6 +76,12 @@ object ConversationTags {
 
     /** The pinned banner. */
     const val PINNED_BANNER = "conversation.pinnedBanner"
+
+    /**
+     * The "N new messages" pill centred above the composer while messages arrive with the list scrolled away from the
+     * bottom (MSGR-21.4-ANDROID); a tap scrolls to the newest row.
+     */
+    const val NEW_MESSAGES = "conversation.newMessages"
 
     /** The "Editing message" chip above the composer. */
     const val EDITING_CHIP = "conversation.editingChip"

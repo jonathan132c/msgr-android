@@ -9,6 +9,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import app.msgr.android.calls.CallLaunch
 import app.msgr.android.device.MsgrSettingsStore
+import app.msgr.android.notify.InAppBannerController
 import app.msgr.android.notify.MessageNotifier
 import app.msgr.android.notify.PendingOpen
 import app.msgr.android.privacy.AppLockController
@@ -40,6 +41,18 @@ class MainActivity : FragmentActivity() {
                 MsgrNavHost()
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // MSGR-19.1-ANDROID: while this activity is resumed a received message shows the in-app banner, not a
+        // notification (MessageNotifier); "resumed", not the process foreground, which lags a pause by ~700 ms.
+        InAppBannerController.state.activityResumed = true
+    }
+
+    override fun onPause() {
+        InAppBannerController.state.activityResumed = false
+        super.onPause()
     }
 
     override fun onNewIntent(intent: Intent) {

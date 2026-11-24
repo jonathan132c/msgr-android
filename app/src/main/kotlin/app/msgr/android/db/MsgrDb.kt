@@ -57,7 +57,7 @@ class MsgrDb private constructor(
      * The settings table (MSGR-3.8-ANDROID), the only writer of it; same single-writer [dispatcher] as the rest.
      * Most callers want [privacy], the typed view over it.
      */
-    val settings: SettingsDao = SettingsDao(sql)
+    val settings: SettingsDao = SettingsDao(sql).also { conversations.putSetting = it::putNow }
 
     /**
      * The groups and roster tables (MSGR-6.2-ANDROID) as :core's GroupStore: blocking, on [dispatcher] like
@@ -77,6 +77,15 @@ class MsgrDb private constructor(
             conversations.titleFor = dao::titleNow
             conversations.archiveTitleFor = dao::archiveTitleNow
         }
+
+    /**
+     * The private nicknames (MSGR-18.4-ANDROID): the nicknames table's only writer; an applied change retitles the
+     * peer's direct conversation through [profiles], which reads the nickname with the contact.
+     */
+    val nicknames: SqlNicknameStore = SqlNicknameStore(sql, profiles)
+
+    /** The received stories (MSGR-23.2-ANDROID): the stories table's only writer, on [dispatcher] like the rest. */
+    val stories: StoryDao = StoryDao(sql)
 
     /** The single instance, the single-writer dispatcher, and the encrypted-open recipe tests reuse. */
     companion object {

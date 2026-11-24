@@ -208,6 +208,17 @@
     },
     {
       "paths": [
+        "app/src/main/kotlin/app/msgr/android/notify/**",
+        "app/src/main/kotlin/app/msgr/android/ui/notify/**"
+      ],
+      "tests": [
+        "app.msgr.android.InAppBanner*",
+        "app.msgr.android.NotificationPreviewTest",
+        "app.msgr.android.NotificationRedactionTest"
+      ]
+    },
+    {
+      "paths": [
         "app/src/main/kotlin/app/msgr/android/ui/restore/**"
       ],
       "tests": [
@@ -223,7 +234,6 @@
   "fullOnly": [
     "app.msgr.android.LiveDeliveryUnauthorizedTest",
     "app.msgr.android.LiveDeliveryUpgradeTest",
-    "app.msgr.android.NotificationRedactionTest",
     "app.msgr.android.NotificationStartupTest"
   ]
 }

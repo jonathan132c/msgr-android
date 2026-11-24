@@ -29,14 +29,18 @@ class GroupParty(
         GroupSender(party.protocol, groups, client, party.sender, aci, selfDeviceId = deviceId, logger = party.logger)
     val manager =
         GroupManager(groups, party.messages, client, sender, party.sender, aci, clock, logger = party.logger)
-    val inbound = GroupReceiver(party.protocol, groups, party.messages, manager, client, aci, clock, party.logger)
+
+    /** The member's shared typing map (MSGR-22.1-ANDROID): 1:1 and group typing both land here. */
+    val typing = TypingState(clock)
+    val inbound =
+        GroupReceiver(party.protocol, groups, party.messages, manager, client, aci, clock, party.logger, typing)
     private val receiver =
         MessageReceiver(
             party.protocol,
             party.protocol,
             party.messages,
             party.sender,
-            TypingState(clock),
+            typing,
             object : MessagingPrefs {},
             aci,
             clock,

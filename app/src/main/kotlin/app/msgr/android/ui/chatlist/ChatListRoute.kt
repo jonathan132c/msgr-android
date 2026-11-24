@@ -57,6 +57,10 @@ fun ChatListRoute(
     var query by remember { mutableStateOf("") }
     val formatter = remember(clock) { ChatTimeFormatter(clock = clock) }
     val scope = rememberCoroutineScope()
+    // MSGR-3.20-ANDROID: building the messaging runtime seeds the pinned Note to Self row, so the Chats tab asks for it
+    // rather than wait for a foreground trigger; no credential or a failure (logged) seeds nothing, and neither does
+    // a Note to Self the user deleted (MSGR-11.88-ANDROID). MSGR-22.1-ANDROID: it also holds the shared typing map.
+    val typing = rememberChatListTyping(rememberMessagingRuntime(context), rows)
 
     val folderNames = folders.orEmpty()
     // A remembered folder that has since gone shows All, but only once the folders have actually loaded.
@@ -117,6 +121,7 @@ fun ChatListRoute(
             folderMenu = menu.menuFor,
             confirmDelete = menu.confirming,
             undoName = menu.pending?.deleted?.name,
+            typing = typing,
         )
     ReportFolderMenu(drawn = openMenuFolder(ui) != null, menu = menu, onChange = onFolderMenuChange)
     ChatListScreen(
@@ -184,11 +189,17 @@ private class DaoRowActions(
 @Composable
 fun rememberConversationDao(): ConversationDao? {
     val context = LocalContext.current.applicationContext
-    val dao by produceState<ConversationDao?>(initialValue = null, context) { value = openDao(context) }
+    val dao by produceState<ConversationDao?>(initialValue = null, context) {
+        value = openConversationDao(context, "chat_list_db_open_failed")
+    }
     return dao
 }
 
-private suspend fun openDao(context: Context): ConversationDao? = try {
+/**
+ * The ONE opener of msgr.db's [ConversationDao] off the main thread, on the single-writer dispatcher; null when it
+ * cannot be opened, logged as [failureEvent] (MSGR-11.90-ANDROID: shared with the contact profile's load seam).
+ */
+internal suspend fun openConversationDao(context: Context, failureEvent: String): ConversationDao? = try {
     withContext(MsgrDb.dispatcher) { MsgrDb.get(context).conversations }
 } catch (e: CancellationException) {
     throw e
@@ -196,7 +207,7 @@ private suspend fun openDao(context: Context): ConversationDao? = try {
     // detekt TooGenericExceptionCaught: any open failure (SQLCipher, Keystore, I/O) is reported the same way.
     @Suppress("TooGenericExceptionCaught") e: Exception,
 ) {
-    MsgrLogger.error(LOG_TAG, "chat_list_db_open_failed", e)
+    MsgrLogger.error(LOG_TAG, failureEvent, e)
     null
 }
 

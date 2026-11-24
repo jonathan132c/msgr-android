@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.contacts.DiscoveryState
 import app.msgr.android.db.MsgrDb
+import app.msgr.android.keys.PreKeySync
 import app.msgr.android.messaging.Messaging
 import app.msgr.android.messaging.MessagingRuntime
 import app.msgr.android.ui.group.AddMembersRoute
@@ -83,9 +84,9 @@ class AddMembersRouteTest {
     ) = ConversationRow(id = "c-$aci", kind = ConversationKind.Direct, peerAci = aci, title = title, lastMessageAt = at)
 
     /**
-     * Seeds the group and three direct chats, builds the runtime and waits for its one start-up request (the
-     * discoverability reconcile a fresh msgr.db always sends), then opens the route. Returns the requests recorded so
-     * far: anything recorded after this point is the screen's doing.
+     * Seeds the group and three direct chats, builds the runtime, finishes the foreground pre-key refresh and waits
+     * for the runtime's start-up request (the discoverability reconcile a fresh msgr.db always sends), then opens the
+     * route. Returns the requests recorded so far: anything recorded after this point is the screen's doing.
      */
     private fun open(
         discovery: StateFlow<DiscoveryState> = MutableStateFlow(DiscoveryState.Idle),
@@ -105,6 +106,11 @@ class AddMembersRouteTest {
                 groups.groupConversation(group.id, "Tenants Union", 0, now)
             }
             checkNotNull(Messaging.get(targetContext())) { "no messaging runtime" }
+            // The activity's start fires the foreground pre-key refresh, which on this fresh msgr.db generates the
+            // whole initial key set while holding the ONE protocol lock — the lock GroupRuntime.addMembers waits for.
+            // Run that refresh to completion here (it waits for a refresh already running; the relay's 404 then
+            // backs every later trigger off), so its key generation is never inside a wait below.
+            PreKeySync.sync(targetContext())
         }
         compose.waitUntil(ASYNC_TIMEOUT_MS) {
             server.recorded.any { it.path.orEmpty().endsWith(DefaultDiscoveryClient.DISCOVERABILITY_PATH) }

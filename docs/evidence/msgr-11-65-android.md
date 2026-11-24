@@ -66,5 +66,19 @@ on macOS, with the Gradle managed device `mediumPhoneApi35` (headless emulator, 
    collected `Done`. The re-run returned `BUILD SUCCESSFUL`, exit 0.
 5. Phase `green-route`: `AddMembersRouteTest` again after that change: `BUILD SUCCESSFUL`, exit 0.
 
+## Repair: `AddMembersRouteTest` DONE timeout in the full instrumented run
+
+The repair gate's full `instrumented` phase (482 tests, cold emulator) failed on
+`AddMembersRouteTest.confirmingSendsOnePatchWithBothAsMemberAndWritesOneYouAddedRow`:
+`ComposeTimeoutException: Condition still not satisfied after 10000 ms`. In isolation the class is green, 4 of 4. That
+run's logcat shows the wait. `msgr.keys: prekey_refresh_unexpected_status` logs at 14:39:37.758, then
+`msgr.groups: group_members_added` follows at 37.880, 12.2 s after the test started at 26.402. The activity's start
+fires `PreKeySync`'s foreground refresh. On the fresh msgr.db it generates the whole initial key set (100 one-time and
+100 Kyber-1024 pre-keys) while holding the protocol lock that `GroupRuntime.addMembers` waits for. On a loaded
+emulator that background work fills the 10 s DONE wait. This was not observed red locally: the gate log is the only
+red. The cause is read from the green run's log ordering. The fix is in the test only: `open()` runs
+`PreKeySync.sync` to completion before opening the route. That call waits for a refresh already running, and the
+relay's 404 backs off every later trigger. So no key generation falls inside a wait. Production code is unchanged.
+
 The full gate, `./gradlew build check`, is the lane's Gate step and was not run here. The gate does not run
 instrumented tests, so the AC1 proofs are runs 2 and 3 above.

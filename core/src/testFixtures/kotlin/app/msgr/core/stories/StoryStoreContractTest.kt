@@ -49,6 +49,28 @@ abstract class StoryStoreContractTest {
         check(viewed == mapOf(T to true, T + 60_000 to false)) { "viewed flags $viewed" }
     }
 
+    /** Viewer compatibility: idempotent, key-isolated and metadata-preserving; never revives a deleted row. */
+    @Test
+    open fun viewedIsIdempotentIsolatedAndNeverRevivesMissingRows() {
+        val store = newStore()
+        store.insert(TEXT_STORY)
+        store.insert(TEXT_STORY.copy(authorAci = OTHER))
+        store.insert(PHOTO_STORY)
+        repeat(2) { store.markViewed(AUTHOR, T) }
+        check(store.all().first { it.authorAci == AUTHOR && it.timestamp == T } == TEXT_STORY.copy(viewed = true)) {
+            "viewing changed metadata: ${store.all()}"
+        }
+        check(store.all().first { it.authorAci == OTHER } == TEXT_STORY.copy(authorAci = OTHER)) {
+            "viewing changed another author's same-timestamp story"
+        }
+        check(store.all().first { it.timestamp == PHOTO_STORY.timestamp } == PHOTO_STORY) {
+            "viewing changed the attachment's pointer/metadata"
+        }
+        store.delete(AUTHOR, T)
+        store.markViewed(AUTHOR, T)
+        check(store.all().none { it.authorAci == AUTHOR && it.timestamp == T }) { "viewing revived a missing story" }
+    }
+
     @Test
     open fun expiryDeletesAtExpiresAtNotBefore() {
         val store = newStore().also { it.insert(TEXT_STORY) }.also { it.insert(PHOTO_STORY) }

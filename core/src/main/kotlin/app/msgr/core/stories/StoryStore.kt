@@ -79,7 +79,7 @@ interface StoryStore {
     /** Every stored story, expired ones included, newest timestamp first. */
     fun all(): List<StoredStory>
 
-    /** Marks the story ([authorAci], [timestamp]) viewed; the viewer (MSGR-23.5) calls it, tests seed with it. */
+    /** Local-only viewed state: StoryViewer (MSGR-23.11) calls it; no receipt or other envelope is produced. */
     fun markViewed(
         authorAci: String,
         timestamp: Long,

@@ -584,59 +584,7 @@ object MsgrDimens {
     /** Its lift (the artboard's `0 8px 24px rgba(0,0,0,0.5)` shadow, as a Material elevation). */
     val chatListUndoElevation = 8.dp
 
-    // Add members (MSGR-6.4-ANDROID; header settingsHeader*, search search*, chips chip*, sheet folderSheet*).
-
-    /** Group info's pill: 15dp corners, 10dp start / 14dp end inset, 6dp glyph gap, 18dp glyph. */
-    val addMembersPillCorner = 15.dp
-    val addMembersPillStart = 10.dp
-    val addMembersPillEnd = 14.dp
-    val addMembersPillGap = 6.dp
-    val addMembersGlyph = 18.dp
-
-    /** 10dp above the search field and 12dp above the chips; a chip's 4dp/10dp inset and 28dp tile, 10dp corners. */
-    val addMembersSearchTop = 10.dp
-    val addMembersChipsTop = 12.dp
-    val addMembersChipStart = 4.dp
-    val addMembersChipEnd = 10.dp
-    val addMembersChipTile = 28.dp
-    val addMembersChipTileCorner = 10.dp
-    val addMembersChipGlyph = 14.dp
-
-    /** The tab row: 14dp above, 6dp below, 4dp inset and gap, 16dp corners; tabs 12dp corners (44dp, the floor). */
-    val addMembersTabsTop = 14.dp
-    val addMembersTabsBottom = 6.dp
-    val addMembersTabsInset = 4.dp
-    val addMembersTabsCorner = 16.dp
-    val addMembersTabCorner = 12.dp
-
-    /** A checkbox row: 64dp, 12dp gaps, a 44dp tile with 14dp corners, 2dp between lines; a 24dp box, 8dp corners. */
-    val addMembersRowHeight = 64.dp
-    val addMembersRowGap = 12.dp
-    val addMembersTile = 44.dp
-    val addMembersTileCorner = 14.dp
-    val addMembersLineGap = 2.dp
-    val addMembersBox = 24.dp
-    val addMembersBoxCorner = 8.dp
-    val addMembersBoxBorder = 2.dp
-    val addMembersTick = 16.dp
-
-    /** The empty state's 24dp margin; the footnote 8dp above / 16dp below; the bottom bar 12dp/28dp, 8dp gap. */
-    val addMembersEmptyMargin = 24.dp
-    val addMembersNoteTop = 8.dp
-    val addMembersNoteBottom = 16.dp
-    val addMembersBarTop = 12.dp
-    val addMembersBarBottom = 28.dp
-    val addMembersBarGap = 8.dp
-
-    /** The done state: 56dp top inset, 16dp / 14dp gaps, a 64dp tile (22dp corners, 30dp tick), text ≤ 280dp. */
-    val addMembersDoneTop = 56.dp
-    val addMembersDoneGap = 16.dp
-    val addMembersDoneInnerGap = 14.dp
-    val addMembersDoneTile = 64.dp
-    val addMembersDoneTileCorner = 22.dp
-    val addMembersDoneTick = 30.dp
-    val addMembersDoneTextWidth = 280.dp
-    val addMembersMoreHeight = 48.dp
+    // Add members (MSGR-6.4-ANDROID): AddMembersDimens.kt, as MsgrDimens extensions (split for the line cap).
 
     // Typing indicator (MSGR-3.16-ANDROID, the Conversation artboard's typing row and its CSS keyframes).
 

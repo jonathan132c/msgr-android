@@ -73,7 +73,7 @@ import kotlinx.coroutines.launch
  * screen and its Timer screen, the group
  * screens (MSGR-6.2-ANDROID: New group, Group info and the group's timer), the link-a-device scanner / confirm flow
  * (MSGR-7.2-ANDROID), a call (MSGR-8.2-ANDROID), and Chat folders (MSGR-3.14-ANDROID: the Folders artboard has no tab
- * bar).
+ * bar), and the story viewer (MSGR-23.11-ANDROID).
  */
 internal val FULL_SCREEN_ROUTES =
     setOf(
@@ -88,6 +88,7 @@ internal val FULL_SCREEN_ROUTES =
         MsgrRoutes.ADD_MEMBERS,
         MsgrRoutes.SETTINGS_LINK_DEVICE,
         MsgrRoutes.CALL,
+        MsgrRoutes.STORY_VIEWER,
     )
 
 /** Route strings for every destination; later tickets fill the stubs without touching [MsgrNavHost]. */
@@ -95,6 +96,8 @@ object MsgrRoutes {
     const val CHATS = "chats"
     const val CALLS = "calls"
     const val STORIES = "stories"
+    const val STORY_VIEWER = "stories/view/{rowId}"
+    const val STORY_ROW_ARG = "rowId"
     const val SETTINGS = "settings"
 
     /** A single conversation (MSGR-3.6-ANDROID's ConversationRoute). */
@@ -349,10 +352,10 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
     Scaffold(
         containerColor = MsgrColors.background,
         contentColor = MsgrColors.text,
-        // The call screen draws edge to edge and pads both system bars itself (MSGR-11.33-ANDROID): with the default
-        // insets here its background stopped short of the bars and the navigation bar was padded twice.
+        // Call and story viewer backgrounds draw edge to edge and handle system bars themselves. Applying Scaffold's
+        // insets as well would stop their background short and pad the navigation bar twice.
         contentWindowInsets =
-        if (backStackEntry?.destination?.route == MsgrRoutes.CALL) {
+        if (backStackEntry?.destination?.route in setOf(MsgrRoutes.CALL, MsgrRoutes.STORY_VIEWER)) {
             WindowInsets(0, 0, 0, 0)
         } else {
             ScaffoldDefaults.contentWindowInsets
@@ -382,7 +385,7 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
             }
             chatFoldersDestinations(navController)
             // MSGR-23.2-ANDROID: the Stories tab (New / Viewed over msgr.db's stories table).
-            storiesDestinations()
+            storiesDestinations(navController)
             // MSGR-8.7-ANDROID: the Calls tab's history.
             callsDestinations(navController)
             settingsDestinations(navController)

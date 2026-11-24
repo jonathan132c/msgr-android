@@ -48,6 +48,9 @@ class SqlStoryStoreContractTest : StoryStoreContractTest() {
     override fun markViewedSetsOnlyThatStory() = super.markViewedSetsOnlyThatStory()
 
     @Test
+    override fun viewedIsIdempotentIsolatedAndNeverRevivesMissingRows() = super.viewedIsIdempotentIsolatedAndNeverRevivesMissingRows()
+
+    @Test
     override fun expiryDeletesAtExpiresAtNotBefore() = super.expiryDeletesAtExpiresAtNotBefore()
 
     @Test

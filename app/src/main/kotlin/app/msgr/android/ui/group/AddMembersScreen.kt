@@ -21,6 +21,9 @@ import app.msgr.android.R
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.addMembersEmptyMargin
+import app.msgr.android.ui.theme.addMembersNoteBottom
+import app.msgr.android.ui.theme.addMembersNoteTop
 import app.msgr.core.groups.AddMembersRow
 
 /** The two places the picker offers people from (the artboard's tab row). */

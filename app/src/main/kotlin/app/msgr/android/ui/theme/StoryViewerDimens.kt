@@ -1,0 +1,53 @@
+package app.msgr.android.ui.theme
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.msgr.core.content.StoryFont
+
+/** StoryViewer.dc.html inline values. Always-dark content/chrome deliberately bypass the surrounding app theme. */
+internal object StoryViewerDimens {
+    val replyReservation = 96.dp
+    val stageRadius = 24.dp
+    val side = 12.dp
+    val barHeight = 3.dp
+    val barGap = 4.dp
+    val barRadius = 2.dp
+    val progressTop = 12.dp
+    val headerTop = 11.dp
+    val headerHeight = 48.dp
+    val headerEnd = 8.dp
+    val avatar = 36.dp
+    val avatarRadius = 13.dp
+    val headerGap = 10.dp
+    val control = 44.dp
+    val contentSide = 32.dp
+    val captionGap = 18.dp
+    val linkRadius = 24.dp
+    val linkSide = 18.dp
+    val linkBorder = 1.dp
+    val linkFill = Color.Black.copy(alpha = 0.12f)
+    val linkOutline = Color.White.copy(alpha = 0.35f)
+    val avatarBackground = Color(0xFF2B3A1C)
+    val avatarInk = Color(0xFFC8F169)
+    val watched = Color.White.copy(alpha = 0.95f)
+    val upcoming = Color.White.copy(alpha = 0.30f)
+    val subtitle = Color.White.copy(alpha = 0.75f)
+    val caption = Color.White.copy(alpha = 0.70f)
+    val nameStyle = MsgrTypography.bodyStrong.copy(fontSize = 15.sp)
+    val subtitleStyle = MsgrTypography.meta.copy(fontSize = 12.sp)
+    val captionStyle = MsgrTypography.body.copy(fontSize = 14.sp)
+    private val displaySize = 34.sp
+    private val displayLineHeight = (34 * 1.12).sp
+    private val tracking = (-0.4).sp
+
+    fun textStyle(font: StoryFont): TextStyle {
+        val base = when (font) {
+            StoryFont.Display -> MsgrTypography.display
+            StoryFont.Body -> MsgrTypography.bodyStrong
+            StoryFont.Mono -> MsgrTypography.mono
+        }
+        return base.copy(fontSize = displaySize, lineHeight = displayLineHeight, letterSpacing = tracking)
+    }
+}

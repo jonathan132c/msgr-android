@@ -1,0 +1,60 @@
+# MSGR-23.11-ANDROID: local viewed-state and media privacy boundary. No new wire document or envelope.
+#
+# Producer: StoryViewerRoute's shown-selection LaunchedEffect -> core StoryViewer.shown -> StoryDao.markViewed.
+# Storage: SQLCipher msgr.db stories, migration 0018 unchanged. Composite key (author_aci, timestamp); viewed is
+# INTEGER NOT NULL DEFAULT 0 (0/1). UPDATE only, idempotent and key-isolated; absent rows are never inserted.
+# Consumers: StoryDao.observe -> StoryFormat.sections (New/Viewed), StoriesRoute, and StoryViewer's entry selection.
+# An open viewer captures row/story traversal before its first write; viewed emissions cannot reorder it.
+#
+# Compatibility: StoryStoreContractTest.viewedIsIdempotentIsolatedAndNeverRevivesMissingRows, inherited by
+# InMemoryStoryStoreContractTest and explicitly re-annotated by SqlStoryStoreContractTest. StoryViewedPersistenceTest
+# covers the real route/DAO, reopen persistence, chat/outbox isolation and zero PUT /messages submissions to TLS relay.
+# StoryViewerPrivacyTest receives real libsignal stories via Party/FakeRelay, then exercises the production domain
+# viewer and checks zero subsequent relay calls, no message/outbox rows, and the transition to Viewed.
+#
+# Local media format producer: AttachmentPointerDownloader reuses MSGR-5.4's capped ciphertext download and
+# AttachmentCipher's SHA-256-before-decrypt check; plaintext streams straight to EncryptedStoryStore.Stage.open
+# (AndroidX EncryptedFile AES256_GCM_HKDF_4KB on DeviceCredentialStore.masterKey). Final path is
+# filesDir/stories/<author_aci>_<timestamp>; staging preserves that basename for EncryptedFile associated data.
+# Consumers: StoryMediaRuntime.photo (sampled memory-only bitmap) and StoryVideoDataSource (bounded streaming seeks).
+# Deletion: StoryExpiryRunner -> StoryExpiry -> StoryFiles.delete. Final publication shares MsgrDb.dispatcher with
+# deletion and rechecks row existence, Stories enabled, expiry and cancellation. A late download cannot revive media.
+# PointerDownload outcomes are in-memory only, never serialized. Story viewing cannot call MessageSender/Outbox.
+# Proofs: StoryMediaDownloadTest (transport/digest/decrypt boundaries), StoryMediaLifecycleTest (encrypted reopen,
+# partial cleanup, blocked clear/expiry), StoryViewerMediaTest and StoryVideoPlaybackTest (production route/decoder).
+#
+# JVM compatibility/privacy proofs (InMemoryStoryStoreContractTest, StoryViewerPrivacyTest, StoryMediaDownloadTest)
+# ran green on 2026-11-19 (docs/evidence/msgr-23-11-android.md). The device proofs and focused gate are the
+# controller's. Structural validity alone is not executable proof.
+key: MSGR-23.11-ANDROID
+exposes:
+- name: local-story-viewed-state
+  type: mock
+  spec:
+    fields:
+    - author_aci
+    - timestamp
+    - viewed
+    wire:
+      author_aci:
+        name: author_aci
+        nullable: false
+        optional: false
+      timestamp:
+        name: timestamp
+        nullable: false
+        optional: false
+      viewed:
+        name: viewed
+        nullable: false
+        optional: false
+dependsOn:
+- name: content-document-story
+  requires:
+    fields:
+    - timestamp
+    - text
+    - attachment
+    - caption
+    - link
+    - groupId

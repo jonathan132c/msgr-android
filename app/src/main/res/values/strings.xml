@@ -1,5 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="story_viewer_position">%1$s · %2$d of %3$d</string>
+    <string name="story_viewer_pause">Pause</string>
+    <string name="story_viewer_play">Play</string>
+    <string name="story_viewer_more">More options</string>
+    <string name="story_viewer_close">Close</string>
+    <string name="story_viewer_chat">Go to chat</string>
+    <string name="story_viewer_previous">Previous story</string>
+    <string name="story_viewer_next">Next story</string>
+    <string name="story_viewer_failed">Couldn\'t load this story</string>
+    <string name="story_viewer_photo">Photo</string>
+    <string name="story_viewer_video">Video</string>
+    <string name="story_viewer_open_host">Open %1$s?</string>
+    <string name="story_viewer_open">Open</string>
+    <string name="story_viewer_cancel">Cancel</string>
     <string name="app_name">msgr</string>
 
     <!-- Registration (MSGR-3.2-ANDROID). None of these strings ever carries the number, code, PIN or password. -->

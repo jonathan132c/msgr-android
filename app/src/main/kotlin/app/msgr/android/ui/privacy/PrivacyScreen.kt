@@ -83,7 +83,7 @@ interface PrivacyActions {
     /** The Linked devices row tapped: opens Settings → Privacy → Linked devices (MSGR-7.2-ANDROID). */
     fun onLinkedDevices() = Unit
 
-    /** Link previews switched to [on] (MSGR-5.12-ANDROID): whether the composer offers "Generate preview". */
+    /** Link previews switched to [on] (MSGR-5.12-ANDROID): whether the composer generates link previews. */
     fun onLinkPreviews(on: Boolean) = Unit
 
     /** In-app sounds switched to [on] (MSGR-20.4-ANDROID): whether the in-app message tones play. */

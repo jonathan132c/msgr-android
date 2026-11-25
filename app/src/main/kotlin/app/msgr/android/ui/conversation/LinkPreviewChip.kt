@@ -33,11 +33,12 @@ import app.msgr.core.conversation.LinkPreviews
 import app.msgr.core.previews.PreviewDraft
 
 /**
- * The draft's link preview above the composer row (MSGR-5.12-ANDROID), in the reply chip's shape: the link's host and
- * "Generate preview" while one is offered, "Generating preview…", the generated title and description, or the
- * failure with "Try again" — each with "Remove preview". Nothing here fetches anything: "Generate preview" is the one
- * event that does, and only through the route's PreviewController. Shown for no link, and for a removed preview,
- * not at all; Send stays enabled whatever this shows.
+ * The draft's link preview above the composer row (MSGR-5.12-ANDROID), in the reply chip's shape: the link's host
+ * while one is offered, "Generating preview…", the generated title and description, or the failure with "Try again"
+ * — each with "Remove preview". MSGR-5.19-ANDROID: there is no "Generate preview" control; the route's
+ * PreviewController generates an offered preview by itself after a pause in typing, so an offered draft only shows
+ * its host until then. Nothing here fetches anything: "Try again" is the one event that does, through the controller.
+ * Shown for no link, and for a removed preview, not at all; Send stays enabled whatever this shows.
  */
 @Composable
 internal fun LinkPreviewChip(
@@ -62,9 +63,7 @@ internal fun LinkPreviewChip(
             Text(text = host, style = MsgrTypography.quote, color = MsgrColors.accent, maxLines = 1)
             ChipDetail(draft)
         }
-        if (draft is PreviewDraft.Available || draft is PreviewDraft.Failed) {
-            GenerateButton(draft is PreviewDraft.Failed, host, actions)
-        }
+        if (draft is PreviewDraft.Failed) RetryButton(host, actions)
         RemoveButton(actions)
     }
 }
@@ -103,16 +102,14 @@ private fun Muted(text: String) {
     )
 }
 
-/** "Generate preview" (or "Try again" after a failure): a 44dp-tall text button. */
+/** "Try again" after a failure: a 44dp-tall text button, the only manual generate (MSGR-5.19-ANDROID). */
 @Composable
-private fun GenerateButton(
-    retry: Boolean,
+private fun RetryButton(
     host: String,
     actions: ConversationActions,
 ) {
-    val label =
-        stringResource(if (retry) R.string.conversation_preview_retry else R.string.conversation_preview_generate)
-    val description = stringResource(R.string.conversation_preview_generate_for, host)
+    val label = stringResource(R.string.conversation_preview_retry)
+    val description = stringResource(R.string.conversation_preview_retry_for, host)
     Box(
         modifier =
         Modifier

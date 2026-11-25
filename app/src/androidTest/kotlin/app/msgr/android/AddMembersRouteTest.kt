@@ -42,7 +42,7 @@ import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Add members through the production route (MSGR-6.4-ANDROID AC5/AC6/AC7) over a real msgr.db, the app's own
@@ -192,26 +192,33 @@ class AddMembersRouteTest {
      * MSGR-11.65-ANDROID nit 1: the contacts table is read when the route opens and again when a discovery run
      * finishes — not on each progress tick. Each tick is published and the composition settles on it before the next,
      * so a tick-keyed read would run once per tick; the Done read's own count is the barrier, then the total is exact.
+     * The claim is counted from the settled open, not from zero: the full instrumented suite once recorded one more
+     * read than open + Done on the loaded emulator while this class alone recorded exactly two, so each read records
+     * the discovery state it ran under and a failure names where the extra one came from.
      */
     @Test
     fun theContactsAreReadOnceAtOpenAndOnceWhenADiscoveryRunFinishesNotOnEachTick() {
         val discovery = MutableStateFlow<DiscoveryState>(DiscoveryState.Idle)
-        val reads = AtomicInteger()
+        val reads = CopyOnWriteArrayList<String>()
         open(discovery) { runtime ->
-            reads.incrementAndGet()
+            reads.add(discovery.value::class.simpleName.orEmpty())
             runtime.db.profiles.contactsAsync()
         }
-        compose.waitUntil(ASYNC_TIMEOUT_MS) { reads.get() >= 1 }
+        compose.waitUntil(ASYNC_TIMEOUT_MS) { reads.isNotEmpty() }
+        compose.waitForIdle()
+        val atOpen = reads.size
 
         (1..TICKS).forEach { done ->
             compose.runOnIdle { discovery.value = DiscoveryState.Running(done, TICKS) }
             compose.waitForIdle()
         }
+        assertEquals("contacts reads during $TICKS ticks; reads $reads", atOpen, reads.size)
         compose.runOnIdle { discovery.value = DiscoveryState.Done(emptyList(), complete = true, finishedAt = 1L) }
-        compose.waitUntil(ASYNC_TIMEOUT_MS) { reads.get() >= 2 }
+        compose.waitUntil(ASYNC_TIMEOUT_MS) { reads.size >= atOpen + 1 }
         compose.waitForIdle()
 
-        assertEquals("contacts reads after open, $TICKS ticks and Done", 2, reads.get())
+        assertEquals("contacts reads after Done; reads $reads", atOpen + 1, reads.size)
+        assertEquals("the Done read ran under Done; reads $reads", "Done", reads.last())
     }
 
     @Test

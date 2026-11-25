@@ -308,6 +308,11 @@ class ProfileDao internal constructor(
      * (MSGR-11.65-ANDROID nit 2): aci, name, username, e164, contact_name and the nickname. The profile key, about
      * text, avatar and fetch times stay in msgr.db and are left at [ContactProfile]'s defaults. [contact] still reads
      * every column.
+     *
+     * Declined: nit 2's row filter (`WHERE e164 IS NOT NULL`). The same list feeds AddMembersRoute's byAci, which is
+     * how Recent chats names a peer (profile name, username) and how search matches their username whether or not
+     * discovery matched their number. Dropping rows without an e164 would change those names and results, a behavior
+     * change beyond the nits.
      */
     internal fun contactsNow(): List<ContactProfile> = sql
         .query(PICKER_QUERY)

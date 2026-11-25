@@ -28,10 +28,11 @@ import org.junit.runner.RunWith
 import java.time.ZoneOffset
 
 /**
- * MSGR-5.12-ANDROID: the composer's preview chip on the REAL ConversationScreen. "Generate preview" is offered for an
- * https link and is the only control that asks for a fetch; "Remove preview" is always there once a preview is in
- * play; nothing is shown for no link or a removed preview; and Send stays enabled in every state — a draft never
- * waits for its preview. The chip's controls keep the 44dp floor.
+ * MSGR-5.12-ANDROID: the composer's preview chip on the REAL ConversationScreen. "Remove preview" is always there once
+ * a preview is in play; nothing is shown for no link or a removed preview; and Send stays enabled in every state — a
+ * draft never waits for its preview. The chip's controls keep the 44dp floor. MSGR-5.19-ANDROID: an offered preview
+ * has NO generate control (the route generates it by itself); "Try again" exists only after a failure and is then
+ * the only control that asks for a fetch.
  */
 @RunWith(AndroidJUnit4::class)
 class LinkPreviewComposerTest {
@@ -80,16 +81,27 @@ class LinkPreviewComposerTest {
     }
 
     @Test
-    fun anOfferedPreviewFetchesOnlyThroughGenerateAndCanBeRemoved() {
+    fun anOfferedPreviewHasNoGenerateActionAndCanBeRemoved() {
         show(PreviewDraft.Available(URL))
 
         compose.onNodeWithTag(ConversationTags.PREVIEW_CHIP).assertIsDisplayed()
         compose.onNodeWithText("example.org").assertIsDisplayed()
-        assertEquals("events before any tap", emptyList<String>(), events)
-        compose.onNodeWithTag(ConversationTags.PREVIEW_GENERATE).assertHeightIsAtLeast(44.dp).performClick()
+        compose.onNodeWithTag(ConversationTags.PREVIEW_GENERATE).assertDoesNotExist()
+        compose.onNodeWithText("Generate preview").assertDoesNotExist()
         compose.onNodeWithTag(ConversationTags.PREVIEW_REMOVE).assertHeightIsAtLeast(44.dp).performClick()
 
-        assertEquals("events", listOf("generate", "remove"), events)
+        assertEquals("events", listOf("remove"), events)
+    }
+
+    @Test
+    fun aFailedPreviewOffersTryAgainAsTheOnlyManualGenerate() {
+        show(PreviewDraft.Failed(URL, PreviewFailure.Timeout))
+
+        compose.onNodeWithText("Try again").assertIsDisplayed()
+        assertEquals("events before any tap", emptyList<String>(), events)
+        compose.onNodeWithTag(ConversationTags.PREVIEW_GENERATE).assertHeightIsAtLeast(44.dp).performClick()
+
+        assertEquals("events", listOf("generate"), events)
     }
 
     @Test

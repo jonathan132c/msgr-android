@@ -86,7 +86,10 @@ object ConversationTags {
     /** The "Editing message" chip above the composer. */
     const val EDITING_CHIP = "conversation.editingChip"
 
-    /** The composer's link-preview chip (MSGR-5.12-ANDROID), its "Generate preview" and its "Remove preview". */
+    /**
+     * The composer's link-preview chip (MSGR-5.12-ANDROID), its "Try again" (only after a failure since
+     * MSGR-5.19-ANDROID: an offered preview generates by itself) and its "Remove preview".
+     */
     const val PREVIEW_CHIP = "conversation.previewChip"
     const val PREVIEW_GENERATE = "conversation.previewGenerate"
     const val PREVIEW_REMOVE = "conversation.previewRemove"

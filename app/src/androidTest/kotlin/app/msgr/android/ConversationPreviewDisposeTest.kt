@@ -6,7 +6,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -36,7 +35,8 @@ import java.util.concurrent.ConcurrentHashMap
  * composition, or the same route switching to another conversation — must hand an unsent Loaded thumbnail to
  * LinkPreviewRuntime.discard, which deletes its file from EncryptedAttachmentStore's outbox directory.
  *
- * The signal is the file on disk, not the controller's state: "Generate preview" runs the PRODUCTION path (the real
+ * The signal is the file on disk, not the controller's state: the typed draft's automatic generate (MSGR-5.19-ANDROID)
+ * runs the PRODUCTION path (the real
  * fetch policy through the LinkPreviewRuntime test seam to a local TLS site, the real re-encode, encrypt and upload
  * through the relay stand-in), the outbox file is seen to appear, and after leaving it must be gone.
  */
@@ -101,7 +101,10 @@ class ConversationPreviewDisposeTest {
         assertOutboxEmptied("after the route switched conversation")
     }
 
-    /** Composes the route, types a linked draft and taps Generate; waits for the Loaded card and its outbox file. */
+    /**
+     * Composes the route and types a linked draft, which generates its preview by itself (MSGR-5.19-ANDROID); waits
+     * for the Loaded card and its outbox file.
+     */
     private fun generateUnsentPreview() {
         compose.setContent {
             MsgrTheme {
@@ -117,8 +120,6 @@ class ConversationPreviewDisposeTest {
         compose.awaitNode(hasTestTag(ConversationTags.COMPOSER_FIELD))
         val url = site.url("/agenda-${UUID.randomUUID()}")
         compose.onNodeWithTag(ConversationTags.COMPOSER_FIELD).performTextInput("Agenda: $url")
-        compose.awaitNode(hasTestTag(ConversationTags.PREVIEW_GENERATE))
-        compose.onNodeWithTag(ConversationTags.PREVIEW_GENERATE).performClick()
         compose.waitUntil(GENERATE_TIMEOUT_MS) {
             loaded() && blobs.isNotEmpty() && outboxFiles().isNotEmpty()
         }

@@ -16,9 +16,10 @@ class PreparedThumbnail(
 
 /**
  * The composer's link-preview state for the current draft (MSGR-5.12-ANDROID). The only way to [Loading] — the only
- * state in which the linked site is contacted — is an explicit "Generate preview" on an [Available] (or [Failed])
- * draft while the preference is on; [Removed] and the preference being off never generate. Sending never waits on
- * it: a draft sent in any state but [Loaded] goes out text only.
+ * state in which the linked site is contacted — is a generate on an [Available] (or [Failed]) draft while the
+ * preference is on: since MSGR-5.19-ANDROID the composer generates an [Available] draft by itself after a pause in
+ * typing, and a [Failed] one only on "Try again"; [Removed] and the preference being off never generate. Sending
+ * never waits on it: a draft sent in any state but [Loaded] goes out text only.
  */
 sealed interface PreviewDraft {
     /** The https link this state is about; null for [NoUrl]. */
@@ -29,7 +30,7 @@ sealed interface PreviewDraft {
         override val url: String? = null
     }
 
-    /** "Generate preview" is offered for [url]; nothing has been fetched. */
+    /** A preview is offered for [url] and nothing has been fetched yet (it generates after a pause in typing). */
     data class Available(
         override val url: String,
     ) : PreviewDraft
@@ -46,7 +47,7 @@ sealed interface PreviewDraft {
         val thumbnail: PreparedThumbnail? = null,
     ) : PreviewDraft
 
-    /** Generating failed with [failure]; the draft still sends, text only, and Generate may be tried again. */
+    /** Generating failed with [failure]; the draft still sends, text only, and "Try again" may generate again. */
     data class Failed(
         override val url: String,
         val failure: PreviewFailure,
@@ -78,7 +79,7 @@ object PreviewDrafts {
         }
     }
 
-    /** True when "Generate preview" may run now: previews [enabled] and [current] offers it (or failed before). */
+    /** True when a generate may run now: previews [enabled] and [current] offers it (or failed before). */
     fun canGenerate(
         current: PreviewDraft,
         enabled: Boolean,

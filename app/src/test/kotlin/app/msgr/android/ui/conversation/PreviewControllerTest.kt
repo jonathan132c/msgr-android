@@ -13,6 +13,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -26,6 +27,11 @@ import java.net.InetAddress
  * [PreviewTransport] under the REAL generator counts every request, so "nothing is fetched" is read off what the site
  * would have seen, not off the controller's own state. The scope is Unconfined, so a generate runs to its first
  * suspension at once and resumes when the test completes its gate — nothing sleeps.
+ *
+ * MSGR-5.19-ANDROID: the automatic generate waits on the controller's debounce seam. Here that is a [Window] the test
+ * elapses by hand, so "the window elapsed" (the timer firing) and "the wait was stopped" (cancelled by a remove, a
+ * send or the preference) are distinct, explicit steps. The default seam in [controller] never elapses, so the
+ * MSGR-5.12 cases below still drive [PreviewController.generate] directly, as "Try again" does.
  */
 class PreviewControllerTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -52,19 +58,166 @@ class PreviewControllerTest {
     private val realGenerator =
         LinkPreviewGenerator(LinkPreviewFetcher(site, publicDns) { 0L }, { null }, { _, _ -> error("no image") })
 
+    /** The debounce window: every wait parks on its own gate until [elapse]; a stopped wait is simply cancelled. */
+    private class Window {
+        private val gates = mutableListOf<CompletableDeferred<Unit>>()
+
+        /** How many waits were started: how often an automatic generate was scheduled. */
+        val started: Int get() = gates.size
+
+        suspend fun await() {
+            val gate = CompletableDeferred<Unit>()
+            gates += gate
+            gate.await()
+        }
+
+        /** The timer fires for every wait still parked; a stopped one is already cancelled and does nothing. */
+        fun elapse() = gates.toList().forEach { it.complete(Unit) }
+    }
+
+    private val window = Window()
+
     private fun controller(
         generator: suspend (String) -> PreviewDraft = { realGenerator.generate(it) },
         discard: (PreparedThumbnail) -> Unit = {},
-    ) = PreviewController(scope, generator, discard)
+        debounce: suspend () -> Unit = { awaitCancellation() },
+    ) = PreviewController(scope, generator, discard, debounce)
+
+    private fun autoController(
+        generator: suspend (String) -> PreviewDraft = { realGenerator.generate(it) },
+    ) = controller(generator = generator, debounce = { window.await() })
 
     @Test
-    fun `with previews on, an https link is offered and nothing is fetched until Generate`() {
+    fun `typing an https link with previews on fetches its preview once the window elapses, with no Generate`() {
+        val previews = autoController().apply { setEnabled(true) }
+
+        previews.onDraftChanged("see $URL")
+        assertEquals(emptyList<String>(), site.requests, "fetched inside the debounce window")
+
+        window.elapse()
+
+        assertEquals(listOf(URL), site.requests, "the site's requests after the window")
+        assertEquals(PreviewDraft.Loaded(URL, LinkPreview(URL, "Agenda")), previews.draft.value, "loaded")
+    }
+
+    @Test
+    fun `keystrokes inside the window coalesce into one request for the final link`() {
+        val previews = autoController().apply { setEnabled(true) }
+
+        listOf("see https://example.org", "see https://example.org/ag", "see $URL", "see $URL ok").forEach {
+            previews.onDraftChanged(it)
+        }
+        window.elapse()
+
+        assertEquals(listOf(URL), site.requests, "requests for one typing burst")
+    }
+
+    @Test
+    fun `previews turned on after the link was typed fetch it once the window elapses`() {
+        val previews = autoController()
+        previews.onDraftChanged("see $URL")
+
+        previews.setEnabled(true)
+        window.elapse()
+
+        assertEquals(listOf(URL), site.requests, "the site's requests after the preference read on")
+    }
+
+    @Test
+    fun `with previews off, typing a link fetches nothing and shows no card - turning them on does`() {
+        val previews = autoController().apply { setEnabled(false) }
+
+        previews.onDraftChanged("see $URL")
+        window.elapse()
+
+        assertEquals(emptyList<String>(), site.requests, "the site saw a request with previews off")
+        assertEquals(PreviewDraft.NoUrl, previews.draft.value, "card state with previews off")
+        assertEquals(0, window.started, "an automatic generate was scheduled with previews off")
+
+        // The same draft and window: the signal this gate holds back does arrive once previews are on.
+        previews.setEnabled(true)
+        window.elapse()
+
+        assertEquals(listOf(URL), site.requests, "the site's requests once previews are on")
+    }
+
+    @Test
+    fun `a removed automatic preview is not fetched again while the same first link stays in the draft`() {
+        val previews = autoController().apply { setEnabled(true) }
+        previews.onDraftChanged("see $URL")
+        window.elapse()
+        assertEquals(listOf(URL), site.requests, "the automatic generate")
+
+        previews.remove()
+        listOf("see $URL,", "see $URL, more", "see $URL, more text").forEach {
+            previews.onDraftChanged(it)
+            window.elapse()
+        }
+
+        assertEquals(listOf(URL), site.requests, "the site's requests after Remove")
+        assertEquals(PreviewDraft.Removed(URL), previews.draft.value, "state after Remove and more typing")
+        assertEquals(null, previews.takeForSend("see $URL, more text"), "a removed preview was sent")
+    }
+
+    @Test
+    fun `Remove inside the window stops it before it fires - nothing is fetched`() {
+        val previews = autoController().apply { setEnabled(true) }
+        previews.onDraftChanged("see $URL")
+        assertEquals(1, window.started, "automatic generates scheduled")
+
+        previews.remove()
+        window.elapse()
+
+        assertEquals(emptyList<String>(), site.requests, "the site saw a request after Remove")
+        assertEquals(PreviewDraft.Removed(URL), previews.draft.value, "state")
+    }
+
+    @Test
+    fun `sending or leaving inside the window fetches nothing`() {
+        val sending = autoController().apply { setEnabled(true) }
+        sending.onDraftChanged("see $URL")
+        assertEquals(null, sending.takeForSend("see $URL"), "sent before the window elapsed")
+        val leaving = autoController().apply { setEnabled(true) }
+        leaving.onDraftChanged("see $OTHER")
+        leaving.release()
+
+        window.elapse()
+
+        assertEquals(emptyList<String>(), site.requests, "the site saw a request after send/release")
+        assertEquals(PreviewDraft.NoUrl, sending.draft.value, "the next draft")
+    }
+
+    @Test
+    fun `a failed automatic preview is never retried by itself - Try again stays manual`() {
+        var calls = 0
+        val previews =
+            autoController(
+                generator = { url ->
+                    calls++
+                    PreviewDraft.Failed(url, PreviewFailure.Timeout)
+                },
+            ).apply { setEnabled(true) }
+        previews.onDraftChanged("see $URL")
+        window.elapse()
+        assertEquals(PreviewDraft.Failed(URL, PreviewFailure.Timeout), previews.draft.value, "failed")
+
+        previews.onDraftChanged("see $URL and more")
+        previews.setEnabled(true)
+        window.elapse()
+        assertEquals(1, calls, "generator calls without Try again")
+
+        previews.generate()
+        assertEquals(2, calls, "generator calls after Try again")
+    }
+
+    @Test
+    fun `with previews on, an https link is offered and nothing is fetched while the window is open`() {
         val previews = controller().apply { setEnabled(true) }
 
         previews.onDraftChanged("see $URL")
 
         assertEquals(PreviewDraft.Available(URL), previews.draft.value, "offered")
-        assertEquals(emptyList<String>(), site.requests, "fetched before Generate")
+        assertEquals(emptyList<String>(), site.requests, "fetched before the window elapsed")
 
         previews.generate()
 

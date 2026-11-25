@@ -14,9 +14,9 @@ import java.nio.charset.UnsupportedCharsetException
 import java.util.Locale
 
 /**
- * Generates a link preview on the SENDER's device (MSGR-5.12-ANDROID), only after the user tapped "Generate preview"
- * for a draft. Every decision is here, on the JVM, so each bound is a unit test over [PreviewTransport],
- * [HostResolver] and [clock] fakes:
+ * Generates a link preview on the SENDER's device (MSGR-5.12-ANDROID), only for a draft's link while Link previews
+ * is on (generated after a pause in typing since MSGR-5.19-ANDROID). Every decision is here, on the JVM, so each
+ * bound is a unit test over [PreviewTransport], [HostResolver] and [clock] fakes:
  *
  * - https only — the url and every redirect target; anything else is [PreviewFailure.NotHttps];
  * - at most [MAX_REDIRECTS] redirects, each followed by THIS code (the transport follows none), and EVERY hop is

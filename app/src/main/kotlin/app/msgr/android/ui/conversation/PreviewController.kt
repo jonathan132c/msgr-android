@@ -4,23 +4,40 @@ import app.msgr.core.previews.PreparedThumbnail
 import app.msgr.core.previews.PreviewDraft
 import app.msgr.core.previews.PreviewDrafts
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/** The body a send hands the preview controller: none while editing, since an edit carries no preview. */
+/**
+ * The body a send (or, since MSGR-5.19-ANDROID, a composer change) hands the preview controller: none while editing,
+ * since an edit carries no preview — so an edit's text never offers or automatically generates one.
+ */
 internal fun previewBody(
     composer: ComposerState,
     body: String,
 ): String = if (composer.editing == null) body else ""
 
 /**
+ * How long the draft's first https link must stay unchanged before its preview is generated automatically
+ * (MSGR-5.19-ANDROID): a pause in typing, so typing a link never fetches once per keystroke.
+ */
+const val AUTO_GENERATE_DEBOUNCE_MS = 400L
+
+/**
  * The composer's link preview (MSGR-5.12-ANDROID), in the AttachmentController pattern but free of Android types so
- * its gating is a JVM test: [draft] follows the composer text through :core's [PreviewDrafts], and the ONLY call that
+ * its gating is a JVM test: [draft] follows the composer text through :core's [PreviewDrafts], and the only call that
  * reaches [generator] — the only path to the linked site — is [generate] on a draft that offers it while [enabled].
- * Removing the preview, the preference being off, or the link leaving the draft never generates. Sending never waits:
- * [takeForSend] hands over whatever is Loaded (or nothing) and starts the next draft clean.
+ *
+ * MSGR-5.19-ANDROID: a draft that offers a preview generates it automatically once [debounce] has passed with the
+ * draft unchanged — every text change (or the preference reading on) while [PreviewDraft.Available] restarts the
+ * wait, and [generate] runs only if the draft still offers a preview when the wait ends. Removing the preview, the
+ * preference being off, the link leaving the draft, a send or leaving the conversation stops a pending wait, and a
+ * [PreviewDraft.Removed] or [PreviewDraft.Failed] draft never schedules one: a removed preview is not fetched again
+ * while its link stays first, and a failure is retried only by "Try again". Sending never waits: [takeForSend] hands
+ * over whatever is Loaded (or nothing) and starts the next draft clean.
  *
  * A generate is bounded by the fetch policy (10 s), so one that no longer applies — the link changed, the preview was
  * removed or sent without it — is left to finish and its result dropped, its uploaded thumbnail handed to [discard];
@@ -31,10 +48,12 @@ class PreviewController(
     private val scope: CoroutineScope,
     private val generator: suspend (url: String) -> PreviewDraft,
     private val discard: (PreparedThumbnail) -> Unit = {},
+    private val debounce: suspend () -> Unit = { delay(AUTO_GENERATE_DEBOUNCE_MS) },
 ) {
     private val state = MutableStateFlow<PreviewDraft>(PreviewDraft.NoUrl)
     private var generation = 0
     private var text = ""
+    private var pending: Job? = null
 
     /** What the composer shows for the current draft. */
     val draft: StateFlow<PreviewDraft> = state.asStateFlow()
@@ -47,19 +66,22 @@ class PreviewController(
     fun setEnabled(on: Boolean) {
         enabled = on
         update(PreviewDrafts.onDraftChanged(state.value, text, on))
+        scheduleAutoGenerate()
     }
 
     /** The composer text became [newText]. */
     fun onDraftChanged(newText: String) {
         text = newText
         update(PreviewDrafts.onDraftChanged(state.value, newText, enabled))
+        scheduleAutoGenerate()
     }
 
-    /** "Generate preview": fetches only when the current draft offers it and previews are on. */
+    /** The automatic generate, or "Try again": fetches only when the draft offers it and previews are on. */
     fun generate() {
         val current = state.value
         val url = current.url
         if (url == null || !PreviewDrafts.canGenerate(current, enabled)) return
+        stopAutoGenerate()
         val ticket = ++generation
         state.value = PreviewDraft.Loading(url)
         scope.launch {
@@ -85,6 +107,7 @@ class PreviewController(
     fun takeForSend(body: String): PreviewDraft.Loaded? {
         val current = state.value
         val sent = PreviewDrafts.toSend(current, body)
+        stopAutoGenerate()
         generation++
         text = ""
         state.value = PreviewDraft.NoUrl
@@ -100,6 +123,7 @@ class PreviewController(
      */
     fun release() {
         val current = state.value
+        stopAutoGenerate()
         generation++
         state.value = PreviewDraft.NoUrl
         if (current is PreviewDraft.Loaded) current.thumbnail?.let(discard)
@@ -108,9 +132,29 @@ class PreviewController(
     /** Moves to [next]; a generate in flight becomes stale, and a loaded thumbnail left behind is discarded. */
     private fun update(next: PreviewDraft) {
         val current = state.value
+        if (next !is PreviewDraft.Available) stopAutoGenerate()
         if (next == current) return
         if (current is PreviewDraft.Loading) generation++
         if (current is PreviewDraft.Loaded) current.thumbnail?.let(discard)
         state.value = next
+    }
+
+    /**
+     * (Re)starts the wait before the automatic generate while the draft offers a preview with previews on; the wait's
+     * end re-checks the draft, so a state that moved on meanwhile refuses.
+     */
+    private fun scheduleAutoGenerate() {
+        stopAutoGenerate()
+        if (!enabled || state.value !is PreviewDraft.Available) return
+        pending =
+            scope.launch {
+                debounce()
+                if (state.value is PreviewDraft.Available) generate()
+            }
+    }
+
+    private fun stopAutoGenerate() {
+        pending?.cancel()
+        pending = null
     }
 }

@@ -222,10 +222,10 @@
     <string name="request_blocked">You blocked %1$s</string>
     <string name="request_action_failed">Couldn\'t reach the server. Try again.</string>
     <string name="conversation_mic_denied">Allow microphone access to record voice messages</string>
-    <!-- Link previews (MSGR-5.12-ANDROID). Nothing is fetched until "Generate preview" is tapped; a receiver never
-         fetches anything. The %1$s argument is a link's host name, never a message body. -->
-    <string name="conversation_preview_generate">Generate preview</string>
-    <string name="conversation_preview_generate_for">Generate preview for %1$s</string>
+    <!-- Link previews (MSGR-5.12-ANDROID). MSGR-5.19-ANDROID: with Link previews on, the sender's device generates
+         the preview by itself after a pause in typing ("Try again" retries a failure); a receiver never fetches
+         anything. The %1$s argument is a link's host name, never a message body. -->
+    <string name="conversation_preview_retry_for">Try generating the preview for %1$s again</string>
     <string name="conversation_preview_loading">Generating preview…</string>
     <string name="conversation_preview_failed">Couldn\'t generate a preview. The message still sends as text.</string>
     <string name="conversation_preview_retry">Try again</string>

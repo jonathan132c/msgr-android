@@ -39,10 +39,13 @@ const val AUTO_GENERATE_DEBOUNCE_MS = 400L
  * while its link stays first, and a failure is retried only by "Try again". Sending never waits: [takeForSend] hands
  * over whatever is Loaded (or nothing) and starts the next draft clean.
  *
- * A generate is bounded by the fetch policy (10 s), so one that no longer applies — the link changed, the preview was
- * removed or sent without it — is left to finish and its result dropped, its uploaded thumbnail handed to [discard];
- * a generation number tells a stale result from the current one. Runs on [scope] (the conversation route's);
- * [generator] moves its own blocking work off the main thread and off the protocol lock.
+ * MSGR-11.182-ANDROID: a generate that no longer applies — the link changed, the preview was removed, the draft was
+ * sent or the conversation left — is cancelled, so pausing mid-URL never leaves two generates in flight. A [generator]
+ * that finishes its work despite the cancellation (LinkPreviewRuntime's blocking fetch runs NonCancellable and skips
+ * the thumbnail upload once its caller is cancelled) owns a result its cancelled caller never receives; a result that
+ * does arrive after the generate went stale is dropped and its uploaded thumbnail handed to [discard]. A generation
+ * number tells a stale result from the current one. Runs on [scope] (the conversation route's); [generator] moves its
+ * own blocking work off the main thread and off the protocol lock.
  */
 class PreviewController(
     private val scope: CoroutineScope,
@@ -54,6 +57,7 @@ class PreviewController(
     private var generation = 0
     private var text = ""
     private var pending: Job? = null
+    private var inFlight: Job? = null
 
     /** What the composer shows for the current draft. */
     val draft: StateFlow<PreviewDraft> = state.asStateFlow()
@@ -82,16 +86,18 @@ class PreviewController(
         val url = current.url
         if (url == null || !PreviewDrafts.canGenerate(current, enabled)) return
         stopAutoGenerate()
+        stopGenerate()
         val ticket = ++generation
         state.value = PreviewDraft.Loading(url)
-        scope.launch {
-            val result = generator(url)
-            if (ticket == generation && state.value == PreviewDraft.Loading(url)) {
-                state.value = result
-            } else {
-                (result as? PreviewDraft.Loaded)?.thumbnail?.let(discard)
+        inFlight =
+            scope.launch {
+                val result = generator(url)
+                if (ticket == generation && state.value == PreviewDraft.Loading(url)) {
+                    state.value = result
+                } else {
+                    (result as? PreviewDraft.Loaded)?.thumbnail?.let(discard)
+                }
             }
-        }
     }
 
     /** "Remove preview": nothing is offered or fetched again for this link in this draft. */
@@ -108,6 +114,7 @@ class PreviewController(
         val current = state.value
         val sent = PreviewDrafts.toSend(current, body)
         stopAutoGenerate()
+        stopGenerate()
         generation++
         text = ""
         state.value = PreviewDraft.NoUrl
@@ -118,23 +125,27 @@ class PreviewController(
     /**
      * The conversation is being left (MSGR-11.44-ANDROID): the route's composition is going away, so nothing will
      * send or clear this draft again. An unsent Loaded thumbnail is discarded — otherwise its encrypted upload stays
-     * in the outbox directory — and a generate in flight becomes stale, so its late result is discarded by [generate].
+     * in the outbox directory — and a generate in flight is cancelled (a late result is still discarded by [generate]).
      * A thumbnail [takeForSend] already handed over is the sender's and is never seen here (the draft is NoUrl then).
      */
     fun release() {
         val current = state.value
         stopAutoGenerate()
+        stopGenerate()
         generation++
         state.value = PreviewDraft.NoUrl
         if (current is PreviewDraft.Loaded) current.thumbnail?.let(discard)
     }
 
-    /** Moves to [next]; a generate in flight becomes stale, and a loaded thumbnail left behind is discarded. */
+    /** Moves to [next]; a generate in flight is cancelled as stale, and a loaded thumbnail left behind is discarded. */
     private fun update(next: PreviewDraft) {
         val current = state.value
         if (next !is PreviewDraft.Available) stopAutoGenerate()
         if (next == current) return
-        if (current is PreviewDraft.Loading) generation++
+        if (current is PreviewDraft.Loading) {
+            generation++
+            stopGenerate()
+        }
         if (current is PreviewDraft.Loaded) current.thumbnail?.let(discard)
         state.value = next
     }
@@ -156,5 +167,11 @@ class PreviewController(
     private fun stopAutoGenerate() {
         pending?.cancel()
         pending = null
+    }
+
+    /** Cancels the generate in flight, if any: called only once it has gone stale (its generation already passed). */
+    private fun stopGenerate() {
+        inFlight?.cancel()
+        inFlight = null
     }
 }

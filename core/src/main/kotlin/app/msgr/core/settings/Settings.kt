@@ -166,6 +166,14 @@ data class PrivacySettings(
     /**
      * The composer's link previews (MSGR-5.12-ANDROID), on by default. Since MSGR-5.19-ANDROID on means the sender's
      * device contacts the linked site by itself after a pause in typing; receivers never fetch it.
+     *
+     * Why on stays the default although the fetch is now automatic (MSGR-11.182-ANDROID): only a 1:1 chat's composer
+     * fetches, and only the first https link the user typed — a site they are about to share anyway. The fetch runs
+     * under LinkPreviewFetcher's policy (https only, at most 3 redirects each checked again, every address checked by
+     * AddressPolicy so loopback, private and link-local hosts are refused, a 10 s budget, size caps) on the app's own
+     * preview client, which sends no credential; the card shows on the chip before Send with Remove, and a removed
+     * preview is not fetched again. Receivers never contact the site. A user who wants no automatic contact at all
+     * turns this off in Privacy.
      */
     val linkPreviews: Boolean = true,
     /** The in-app message tones (MSGR-20.4-ANDROID); on by default, which is MSGR-20.1's behavior before the switch. */

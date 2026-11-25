@@ -67,6 +67,14 @@ class StoryDao internal constructor(
         generateSequence { if (it.moveToNext()) read(it) else null }.filterNotNull().toList()
     }
 
+    override fun find(
+        authorAci: String,
+        timestamp: Long,
+    ): StoredStory? = sql.query(
+        "SELECT $COLUMNS FROM stories WHERE author_aci = ? AND timestamp = ?",
+        arrayOf<Any?>(authorAci, timestamp),
+    ).use { if (it.moveToNext()) read(it) else null }
+
     override fun markViewed(
         authorAci: String,
         timestamp: Long,

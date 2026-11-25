@@ -23,8 +23,14 @@ class StoryViewerNavigationTest : StoryViewerDeviceTest() {
             viewed = false,
         )
         show(viewerStories(now) + group)
-        step(10_032)
-        compose.onNode(hasText("Tenants Union")).assertExists()
+        // Each advance's next clock starts a frame or two after the 5 s boundary, so two boundaries in one exact step
+        // can land short of the second advance. Bracket below it, then wait on the row's own title (bounded).
+        step(9_800)
+        compose.onNode(hasText("2 h ago · 3 of 3")).assertExists()
+        compose.waitUntil(ASYNC_TIMEOUT_MS) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodes(hasText("Tenants Union")).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNode(hasText("4 h ago · 1 of 1")).assertExists()
         step(5000)
         compose.waitUntil(ASYNC_TIMEOUT_MS) {

@@ -112,6 +112,19 @@ abstract class StoryStoreContractTest {
         check(left == listOf(AUTHOR to T + 60_000, OTHER to T)) { "left $left" }
     }
 
+    /** The story-media gate's keyed read: exactly the one (author_aci, timestamp) row, every field, or null. */
+    @Test
+    open fun findReadsOnlyThatStory() {
+        val store = newStore().also { it.insert(TEXT_STORY) }.also { it.insert(PHOTO_STORY) }
+        store.insert(TEXT_STORY.copy(authorAci = OTHER, caption = "other"))
+
+        check(store.find(AUTHOR, T + 60_000) == PHOTO_STORY) { "found ${store.find(AUTHOR, T + 60_000)}" }
+        check(store.find(OTHER, T)?.caption == "other") { "found ${store.find(OTHER, T)}" }
+        check(store.find(AUTHOR, T + 1) == null) { "found a missing timestamp" }
+        store.delete(AUTHOR, T)
+        check(store.find(AUTHOR, T) == null) { "found a deleted story" }
+    }
+
     /** Fixtures shared with the :app subclass. */
     companion object {
         const val AUTHOR = "0f8c2a4e-6b1d-4f3a-9c7e-2d5b8a1e4f60"

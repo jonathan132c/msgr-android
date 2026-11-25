@@ -59,6 +59,9 @@ class SqlStoryStoreContractTest : StoryStoreContractTest() {
     @Test
     override fun deleteRemovesOnlyThatStory() = super.deleteRemovesOnlyThatStory()
 
+    @Test
+    override fun findReadsOnlyThatStory() = super.findReadsOnlyThatStory()
+
     private companion object {
         const val KEY_BYTES = 32
     }

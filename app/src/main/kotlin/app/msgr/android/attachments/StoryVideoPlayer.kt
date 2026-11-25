@@ -44,10 +44,12 @@ internal fun StoryVideoPlayer(
     if (!state.active) return
     val context = LocalContext.current
     val currentEvents by rememberUpdatedState(events)
-    val player = remember(story.authorAci, story.timestamp, store) {
+    val cursor = remember(story.authorAci, story.timestamp, store) { StoryPlaintextCursor(store, story) }
+    val player = remember(cursor) {
         ExoPlayer.Builder(context).build().apply {
             volume = 1f
-            val factory = DataSource.Factory { StoryVideoDataSource(store, story) }
+            val size = checkNotNull(story.attachment).size
+            val factory = DataSource.Factory { StoryVideoDataSource(cursor, size) }
             val item = MediaItem.Builder()
                 .setUri(StoryVideoDataSource.URI)
                 .setMimeType(story.attachment?.contentType)
@@ -106,12 +108,15 @@ internal fun StoryVideoPlayer(
             player.removeListener(listener)
             player.removeAnalyticsListener(analytics)
             player.release()
+            // After the release: a loader still closing its data source parks into a closed cursor, which closes it.
+            cursor.close()
             StoryVideoProbe.event("released", player)
         }
     }
     SideEffect { player.playWhenReady = state.running }
-    LaunchedEffect(player) {
-        while (true) {
+    // Only a running, animating bar reads the position; paused, held, modal or reduced motion requests no frames.
+    LaunchedEffect(player, state.running, state.motionEnabled) {
+        while (state.running && state.motionEnabled) {
             withFrameNanos { }
             val duration = player.duration
             if (duration != C.TIME_UNSET && duration > 0) {

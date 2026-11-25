@@ -38,11 +38,14 @@ import app.msgr.android.R
 import app.msgr.android.ui.theme.StoryViewerDimens
 import app.msgr.core.stories.StorySelection
 
-/** Stateless presentation and local control events, using the captured domain selection. */
+/**
+ * Stateless presentation and local control events, using the captured domain selection. [progress] is read only in
+ * the bars' draw scope, so a per-frame progress write redraws the bars instead of recomposing the viewer.
+ */
 data class StoryViewerUi(
     val selection: StorySelection,
     val now: Long,
-    val progress: Float,
+    val progress: () -> Float,
     val paused: Boolean,
 )
 
@@ -162,6 +165,7 @@ private fun ViewerProgress(ui: StoryViewerUi) {
     val d = StoryViewerDimens
     Canvas(Modifier.fillMaxWidth().padding(horizontal = d.side).height(d.barHeight)) {
         val count = ui.selection.count
+        val progress = ui.progress().coerceIn(0f, 1f)
         val gap = d.barGap.toPx()
         val width = (size.width - gap * (count - 1)) / count
         val bars = (0 until count).map { index ->
@@ -174,7 +178,7 @@ private fun ViewerProgress(ui: StoryViewerUi) {
                 drawRoundRect(
                     Color.White,
                     rect.topLeft,
-                    Size(rect.width * ui.progress.coerceIn(0f, 1f), rect.height),
+                    Size(rect.width * progress, rect.height),
                     corner,
                 )
             }

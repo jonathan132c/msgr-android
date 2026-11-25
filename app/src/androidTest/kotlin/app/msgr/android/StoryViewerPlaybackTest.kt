@@ -23,7 +23,11 @@ class StoryViewerPlaybackTest : StoryViewerDeviceTest() {
         compose.onNode(hasContentDescription(TOMATOES)).assertExists()
         assertDrawn(TOMATOES)
         assertEquals("measured progress bars", 3, bars.get().size)
-        step(5000)
+        // Bracket the 5 s boundary: the probe may report `started` in the frame it is written, so an exact 5,000 ms
+        // step can end before the advance's recomposition frame.
+        step(4800)
+        compose.onNode(hasText("2 h ago · 2 of 3")).assertExists()
+        step(300)
         compose.onNode(hasText("2 h ago · 3 of 3")).assertExists()
         assertDrawn("Third")
         stage().performTouchInput { click(Offset(width / 6f, height / 2f)) }

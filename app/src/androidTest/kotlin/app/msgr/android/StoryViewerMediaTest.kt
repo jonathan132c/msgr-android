@@ -53,7 +53,12 @@ class StoryViewerMediaTest : StoryViewerDeviceTest() {
             (frame.get()?.progress ?: 0f) > 0f
         }
         compose.onNode(hasContentDescription("Photo, Garden")).assertExists()
-        step(5000)
+        val photo = frame.get()?.identity
+        // Bracket the 5 s boundary like the failure case: the probe can report the first progress write in the same
+        // frame, so an exact 5,000 ms step leaves the advance's recomposition one frame past the step.
+        step(4800)
+        assertEquals("photo advanced before five seconds", photo, frame.get()?.identity)
+        step(300)
         compose.onNode(hasContentDescription("Third")).assertExists()
     }
 

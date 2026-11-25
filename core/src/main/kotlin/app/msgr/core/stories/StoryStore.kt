@@ -79,6 +79,12 @@ interface StoryStore {
     /** Every stored story, expired ones included, newest timestamp first. */
     fun all(): List<StoredStory>
 
+    /** The one story ([authorAci], [timestamp]), or null when none is stored: a keyed read, never a table scan. */
+    fun find(
+        authorAci: String,
+        timestamp: Long,
+    ): StoredStory?
+
     /** Local-only viewed state: StoryViewer (MSGR-23.11) calls it; no receipt or other envelope is produced. */
     fun markViewed(
         authorAci: String,
@@ -118,6 +124,12 @@ class InMemoryStoryStore : StoryStore {
 
     @Synchronized
     override fun all(): List<StoredStory> = rows.values.sortedByDescending { it.timestamp }
+
+    @Synchronized
+    override fun find(
+        authorAci: String,
+        timestamp: Long,
+    ): StoredStory? = rows[authorAci to timestamp]
 
     @Synchronized
     override fun markViewed(

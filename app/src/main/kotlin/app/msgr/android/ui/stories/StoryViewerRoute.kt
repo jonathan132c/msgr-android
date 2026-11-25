@@ -9,7 +9,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -17,10 +16,12 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
+import app.msgr.android.BuildConfig
 import app.msgr.android.attachments.StoryVideoEvents
 import app.msgr.android.attachments.StoryVideoPlayer
 import app.msgr.android.attachments.StoryVideoState
@@ -141,8 +142,13 @@ private fun OpenStoryViewer(
     val videoState = StoryVideoState(active && !exiting, running, motion)
     val playback = rememberViewerPlayback(viewer, clock, media, videoState, ::sync)
     val current = selection ?: return
-    SideEffect {
-        StoryViewerProbe.frame(StoryViewerFrame(current.identity, playback.progress, held, paused, playback.started))
+    // Progress is written every frame; it is observed here and in the bars' draw scope only, never in composition.
+    val progress = remember(playback) { { playback.progress } }
+    LaunchedEffect(playback, current.identity) {
+        if (BuildConfig.DEBUG) {
+            snapshotFlow { StoryViewerFrame(current.identity, playback.progress, held, paused, playback.started) }
+                .collect(StoryViewerProbe::frame)
+        }
     }
     val actions = StoryViewerActions(
         onPrevious = {
@@ -175,7 +181,7 @@ private fun OpenStoryViewer(
         onMenu = { modal = it },
     )
     StoryViewerScreen(
-        StoryViewerUi(current, clock(), playback.progress, paused),
+        StoryViewerUi(current, clock(), progress, paused),
         actions,
         modifier,
         media,

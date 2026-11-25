@@ -74,19 +74,21 @@ object StoryMediaRuntime {
 
     private suspend fun permitted(db: MsgrDb, story: StoredStory, now: Long): Boolean = db.privacy.stories.first() &&
         StoryRules.isLive(story, now) &&
-        db.stories.all().any {
-            it.authorAci == story.authorAci && it.timestamp == story.timestamp && it.attachment == story.attachment
-        }
+        db.stories.find(story.authorAci, story.timestamp)?.let { it.attachment == story.attachment } == true
 
-    /** Sample large photos before allocation. Bounds and pixels are read from encrypted input into memory only. */
+    /**
+     * Sample large photos before allocation. The file is decrypted ONCE into memory (never a plaintext file); bounds
+     * and pixels are both decoded from those bytes.
+     */
     fun photo(store: EncryptedStoryStore, story: StoredStory): Bitmap? {
+        val plaintext = store.openPlaintext(story).use { it.readBytes() }
         val bounds = BitmapFactory.Options().also { it.inJustDecodeBounds = true }
-        store.openPlaintext(story).use { BitmapFactory.decodeStream(it, null, bounds) }
+        BitmapFactory.decodeByteArray(plaintext, 0, plaintext.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
         while (bounds.outWidth / sample > MAX_EDGE || bounds.outHeight / sample > MAX_EDGE) sample *= SAMPLE_STEP
         val options = BitmapFactory.Options().also { it.inSampleSize = sample }
-        return store.openPlaintext(story).use { BitmapFactory.decodeStream(it, null, options) }
+        return BitmapFactory.decodeByteArray(plaintext, 0, plaintext.size, options)
     }
 
     private const val MAX_EDGE = 2048

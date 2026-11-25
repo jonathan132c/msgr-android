@@ -78,7 +78,7 @@ class StoryViewerLayoutTest {
             val sections = StoryFormat.sections(stories, now, { "Mara Okafor" }, { "Group" })
             val selection = checkNotNull(StoryViewer(sections, stories, VIEWER_MARA, now).selection)
             MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
-                StoryViewerScreen(StoryViewerUi(selection, now, 0.5f, false), actions, Modifier)
+                StoryViewerScreen(StoryViewerUi(selection, now, { 0.5f }, false), actions, Modifier)
             }
         }
         listOf(false, true).forEach { isDark ->
@@ -146,7 +146,7 @@ class StoryViewerLayoutTest {
             MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
                 Box(Modifier.fillMaxSize().background(MsgrColors.background).testTag("viewerLayout.viewport")) {
                     StoryViewerScreen(
-                        StoryViewerUi(selection, now, 0.5f, false),
+                        StoryViewerUi(selection, now, { 0.5f }, false),
                         StoryViewerActions({}, {}, {}, {}, {}, {}, {}),
                         // Exercise the production route's exact background/padding chain with a guaranteed inset.
                         Modifier.storyViewerViewport(WindowInsets(bottom = navigationInset)),
@@ -185,7 +185,7 @@ class StoryViewerLayoutTest {
         }
         compose.setContent {
             StoryViewerScreen(
-                StoryViewerUi(selection, now, 0f, false),
+                StoryViewerUi(selection, now, { 0f }, false),
                 StoryViewerActions({}, {}, {}, {}, {}, {}, {}),
                 media = StoryViewerMedia.Photo(bitmap.asImageBitmap()),
             )

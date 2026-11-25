@@ -38,6 +38,7 @@ import app.msgr.android.ui.theme.StoryViewerDimens
 import app.msgr.core.conversation.MessageLinks
 import app.msgr.core.stories.StoredStory
 import java.net.URI
+import java.net.URISyntaxException
 
 /** Centred text or fit-centred in-memory media; the parent stage owns its description and gesture actions. */
 @Composable
@@ -93,9 +94,7 @@ internal fun StoryViewerContent(
 /** Confirm the host before opening the ORIGINAL allowed URL. The chip consumes its own click, never a stage tap. */
 @Composable
 internal fun StoryViewerLink(url: String, onModal: (Boolean) -> Unit, modifier: Modifier) {
-    val host = remember(url) {
-        if (MessageLinks.isOpenable(url) && url.startsWith("https://")) URI(url).host else null
-    } ?: return
+    val host = remember(url) { storyLinkHost(url) } ?: return
     val handler = LocalUriHandler.current
     var confirming by remember(url) { mutableStateOf(false) }
     val currentOnModal by rememberUpdatedState(onModal)
@@ -142,5 +141,18 @@ internal fun StoryViewerLink(url: String, onModal: (Boolean) -> Unit, modifier: 
             dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.story_viewer_cancel)) } },
             properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         )
+    }
+}
+
+/**
+ * The chip's host, or null (no chip) for a link that is not an openable https URL. MessageLinks accepts characters
+ * java.net.URI refuses (`%zz`, `[`); a contact's story must never crash the viewer, so an unparseable URL is no chip.
+ */
+internal fun storyLinkHost(url: String): String? {
+    if (!MessageLinks.isOpenable(url) || !url.startsWith("https://")) return null
+    return try {
+        URI(url).host
+    } catch (_: URISyntaxException) {
+        null
     }
 }

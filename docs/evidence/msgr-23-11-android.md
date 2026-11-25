@@ -104,6 +104,22 @@ StoryViewedPersistenceTest, StoryMediaLifecycleTest and SqlStoryStoreContractTes
   ktlintCheck, detekt, lintDebug, compileDebugUnitTestKotlin, compileDebugAndroidTestKotlin and the
   `app.msgr.android.ui.stories.*` JVM tests also exited 0.
 
+## Review round 1 repair, attempt 2 (2026-11-24)
+
+- Pre-fix red (attempt 1's focused instrumented gate, lifecycle run 558ca3a1): one failure,
+  `StoryViewerMediaTest.aVerifiedPhotoIsDescribedWithItsCaptionAndUsesFiveSecondPlayback`: `assertExists` found no
+  node with description "Third" after `step(5000)`. Fail-fast stopped the run at 207/228.
+- Best reading, not reproduced locally because the device queue never admitted the single-class rerun: the review's
+  per-frame-recomposition fix moved `StoryViewerProbe.frame` from a composition `SideEffect` to a `snapshotFlow`.
+  The probe can now report progress in the frame where it is written, which removes the one frame of slack that the
+  exact 5,000 ms held-clock step relied on. The advance then lands in the step's last frame, and its recomposition
+  needs one more frame. Production playback is unchanged.
+- Repair: the photo test and `StoryViewerPlaybackTest`'s second-story case now bracket the boundary like the
+  corrupt-photo case: still on the story at 4,800 ms, and on the next story 300 ms later.
+- Post-fix: `:core:compileTestKotlin :app:compileDebugUnitTestKotlin :app:compileDebugAndroidTestKotlin` exited 0.
+  The targeted device run of the Media/Playback/Expiry classes never left the device queue and was stopped, so the
+  device result comes from the controller's gate.
+
 ## Pending (controller)
 
 - The RED run of StoryViewerEntryRegressionTest against the base, the contract gate's publish step and the focused gate.

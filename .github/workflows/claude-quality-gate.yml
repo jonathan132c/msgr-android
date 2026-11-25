@@ -51,7 +51,12 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # MSGR-17.10-ANDROID: UI/instrumented tests run only for PRs (focused) and pushes to main (full suite + receipt).
+  # The nightlies (ui-regression-nightly.yml, android-release.yml) call this workflow from `schedule` or
+  # `workflow_dispatch`, and workflow_call inherits the caller's event name, so a nightly skips this job and its
+  # test gate is `checks` (./gradlew build check: the JVM unit suites). test/test_ui_schedule.py pins this guard.
   instrumented:
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
     env:
       UI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
       UI_TEST_MODE: ${{ github.event_name == 'pull_request' && 'focused' || 'full' }}
@@ -107,7 +112,11 @@ jobs:
     needs: [checks, instrumented]
     runs-on: ubuntu-latest
     steps:
+      # `checks` (the unit gate) must succeed on every event. `instrumented` must be exactly `success` where its
+      # guard admits the event and exactly `skipped` where it does not (the nightlies): a nightly that ran UI, even
+      # green, or a PR whose UI was skipped, fails loudly instead of passing quietly.
       - name: Every required gate passed
         env:
           RESULTS: ${{ toJSON(needs) }}
-        run: python3 -c 'import json,os; r=json.loads(os.environ["RESULTS"]); assert r and all(v["result"] == "success" for v in r.values()), r'
+          UI_EXPECTED: ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && 'true' || 'false' }}
+        run: python3 -c 'import json,os; r={k:v["result"] for k,v in json.loads(os.environ["RESULTS"]).items()}; ui=os.environ["UI_EXPECTED"]=="true"; want={"checks":"success","instrumented":"success" if ui else "skipped"}; assert r==want, (want, r)'

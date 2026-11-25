@@ -75,7 +75,8 @@ import java.util.concurrent.CopyOnWriteArrayList
  * The linked site records every request: exactly the page and the thumbnail for the typed draft, and nothing after —
  * the receive and the render contact nobody. The relay's record never holds the url, title or description in
  * plaintext. With Link previews off the same typing reaches the site not at all and shows no chip; a removed
- * automatic preview is not fetched again while its link stays first in the draft.
+ * automatic preview is not fetched again while its link stays first in the draft, and Remove discards the thumbnail the
+ * automatic generate already uploaded — its encrypted file leaves filesDir/attachments/outbox (MSGR-11.182-ANDROID).
  */
 @RunWith(AndroidJUnit4::class)
 class LinkPreviewRoundTripTest {
@@ -218,15 +219,21 @@ class LinkPreviewRoundTripTest {
         show()
 
         compose.onNodeWithTag(ConversationTags.COMPOSER_FIELD).performTextInput(draft)
-        compose.waitUntil(GENERATE_TIMEOUT_MS) { exists(hasText(TITLE)) }
+        compose.waitUntil(GENERATE_TIMEOUT_MS) { exists(hasText(TITLE)) && outboxFiles().isNotEmpty() }
         val fetched = site.requests.toList()
         assertEquals(
             "site requests of the automatic preview",
             listOf("GET ${pathOf(url)}", "GET $THUMB_PATH"),
             fetched,
         )
+        // The automatic generate uploaded the thumbnail before Remove (MSGR-11.182-ANDROID): its blob is on the
+        // relay and its encrypted upload file in the outbox, which Remove must discard.
+        assertEquals("thumbnail blobs uploaded by the automatic preview", 1, blobs.size)
+        assertEquals("outbox files of the automatic preview: ${outboxFiles()}", 1, outboxFiles().size)
         compose.onNodeWithTag(ConversationTags.PREVIEW_REMOVE).performClick()
         compose.waitUntil(ASYNC_TIMEOUT_MS) { !exists(hasTestTag(ConversationTags.PREVIEW_CHIP)) }
+        runCatching { compose.waitUntil(ASYNC_TIMEOUT_MS) { outboxFiles().isEmpty() } }
+        assertEquals("outbox files after Remove", emptyList<String>(), outboxFiles())
         // More text with the same first link: the removed preview stays removed.
         compose.onNodeWithTag(ConversationTags.COMPOSER_FIELD).performTextInput(" please")
         compose.waitForIdle()
@@ -237,6 +244,7 @@ class LinkPreviewRoundTripTest {
         assertNull("a removed preview was sent", sent.linkPreview)
         assertEquals("sent body", body, sent.body)
         assertEquals("site requests after Remove, more typing and the send", fetched, site.requests.toList())
+        assertEquals("thumbnail blobs after Remove and the send", 1, blobs.size)
         assertNull("stored preview", storedRows().single { it.body == body }.linkPreview)
     }
 
@@ -323,6 +331,9 @@ class LinkPreviewRoundTripTest {
         assertTrue("preview plaintext sent to the relay: $leaked", leaked.isEmpty())
         assertTrue("preview plaintext served by the relay", relay.served.none { TITLE in it || url in it })
     }
+
+    /** Files under filesDir/attachments/outbox: the encrypted uploads waiting for a send. */
+    private fun outboxFiles(): List<String> = attachmentFiles().filter { it.startsWith("outbox/") }
 
     private fun pathOf(url: String): String = url.substringAfter("://").let { it.substring(it.indexOf('/')) }
 

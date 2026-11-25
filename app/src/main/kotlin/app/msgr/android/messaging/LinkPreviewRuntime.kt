@@ -4,6 +4,7 @@ import androidx.annotation.VisibleForTesting
 import app.msgr.android.attachments.ImageSanitizer
 import app.msgr.android.log.MsgrLogger
 import app.msgr.android.net.PreviewHttp
+import app.msgr.core.attachments.AttachmentUploadResult
 import app.msgr.core.previews.HostResolver
 import app.msgr.core.previews.LinkPreviewFetcher
 import app.msgr.core.previews.LinkPreviewGenerator
@@ -19,6 +20,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.io.IOException
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * "Generate preview" on this device (MSGR-5.12-ANDROID): :core's [LinkPreviewGenerator] — the fetch policy, the inert
@@ -35,21 +37,32 @@ class LinkPreviewRuntime internal constructor(
 
     /**
      * The preview of [url] as [PreviewDraft.Loaded], or [PreviewDraft.Failed] naming the bound that stopped it. Runs
-     * to completion even when the caller is cancelled (at most [LinkPreviewFetcher.DEADLINE_MS] plus the thumbnail
-     * upload); a caller that is gone by then never sees the result, so its uploaded thumbnail is discarded here.
+     * to completion even when the caller is cancelled (at most [LinkPreviewFetcher.DEADLINE_MS]): the blocking fetch
+     * cannot be interrupted. Once the caller is cancelled (MSGR-11.182-ANDROID: PreviewController cancels a stale
+     * generate) the thumbnail is no longer uploaded, and a result the cancelled caller never receives has its uploaded
+     * thumbnail discarded here — whenever the cancellation lands, so no outbox file is orphaned.
      */
     // detekt InjectDispatcher: the fetch, the re-encode and the upload are blocking network and CPU work.
     @Suppress("InjectDispatcher")
     suspend fun generate(url: String): PreviewDraft {
         val caller = currentCoroutineContext()[Job]
-        return withContext(NonCancellable + Dispatchers.IO) {
-            val draft = generateNow(url)
-            if (caller?.isActive == false) (draft as? PreviewDraft.Loaded)?.thumbnail?.let(::discard)
-            draft
+        var produced: PreviewDraft? = null
+        try {
+            return withContext(NonCancellable + Dispatchers.IO) {
+                generateNow(url) { caller?.isActive != false }.also { produced = it }
+            }
+        } catch (cancelled: CancellationException) {
+            // withContext drops its result when the caller was cancelled meanwhile: the caller never sees it.
+            (produced as? PreviewDraft.Loaded)?.thumbnail?.let(::discard)
+            throw cancelled
         }
     }
 
-    private suspend fun generateNow(url: String): PreviewDraft {
+    /** [wanted] is read just before the thumbnail upload: false skips it, as nobody will receive the preview. */
+    private suspend fun generateNow(
+        url: String,
+        wanted: () -> Boolean,
+    ): PreviewDraft {
         val seams = testSeams
         val fetcher =
             LinkPreviewFetcher(
@@ -57,7 +70,15 @@ class LinkPreviewRuntime internal constructor(
                 seams?.resolver ?: PreviewHttp.SystemResolver,
                 clock,
             )
-        val generator = LinkPreviewGenerator(fetcher, ::reencode, attachments::uploadPreviewImage)
+        val generator =
+            LinkPreviewGenerator(fetcher, ::reencode) { source, options ->
+                // Not uploaded: the generator then leaves the preview imageless, a result nobody receives anyway.
+                if (wanted()) {
+                    attachments.uploadPreviewImage(source, options)
+                } else {
+                    AttachmentUploadResult.SourceUnreadable
+                }
+            }
         val draft = Messaging.guarded("link_preview_failed") { generator.generate(url) }
         if (draft is PreviewDraft.Failed) MsgrLogger.info(TAG, "link_preview_failed_${draft.failure.name}")
         return draft ?: PreviewDraft.Failed(url, PreviewFailure.Network)

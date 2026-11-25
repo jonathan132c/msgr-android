@@ -171,7 +171,7 @@ fun ConversationRoute(
 
             override fun onComposerChange(text: String) {
                 composer = composer.copy(text = text)
-                previews.onDraftChanged(text)
+                previews.onDraftChanged(previewBody(composer, text))
                 val row = conversation ?: return
                 runtime?.onComposerChanged(row, text)
             }

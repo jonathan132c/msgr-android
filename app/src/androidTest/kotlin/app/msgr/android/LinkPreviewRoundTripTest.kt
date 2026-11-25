@@ -58,9 +58,10 @@ import java.util.concurrent.CopyOnWriteArrayList
  * MSGR-5.12-ANDROID end to end through the PRODUCTION composer and receive path — no hand-built draft, preview row or
  * envelope content. [ConversationRoute] runs over the app's real msgr.db and messaging runtime:
  *
- * 1. the draft is typed into the composer; "Generate preview" is tapped, so the route's PreviewController asks the
- *    runtime's LinkPreviewRuntime, which fetches the "linked site" (a local TLS server, reached through the
- *    LinkPreviewRuntime test seam) and re-encodes, encrypts and uploads its thumbnail through the relay stand-in;
+ * 1. the draft is typed into the composer and nothing else is tapped (MSGR-5.19-ANDROID): after the pause in typing
+ *    the route's PreviewController asks the runtime's LinkPreviewRuntime, which fetches the "linked site" (a local
+ *    TLS server, reached through the LinkPreviewRuntime test seam) and re-encodes, encrypts and uploads its thumbnail
+ *    through the relay stand-in;
  * 2. Send is tapped: the route hands the Loaded preview to MessagingRuntime.send, and the outbox's real MessageSender
  *    opens a PQXDH session from the peer's served bundle and PUTs the ciphertext. The peer decrypts it with its own
  *    session — what its device would read — so the encrypted message itself is checked, not the app's row;
@@ -71,8 +72,10 @@ import java.util.concurrent.CopyOnWriteArrayList
  *    renders both cards from the rows read back: host, title, description and the decrypted thumbnail, the original
  *    text intact; a tap on the received card opens its url through a recording LocalUriHandler.
  *
- * The linked site records every request: exactly the page and the thumbnail during Generate, and nothing after — the
- * receive and the render contact nobody. The relay's record never holds the url, title or description in plaintext.
+ * The linked site records every request: exactly the page and the thumbnail for the typed draft, and nothing after —
+ * the receive and the render contact nobody. The relay's record never holds the url, title or description in
+ * plaintext. With Link previews off the same typing reaches the site not at all and shows no chip; a removed
+ * automatic preview is not fetched again while its link stays first in the draft.
  */
 @RunWith(AndroidJUnit4::class)
 class LinkPreviewRoundTripTest {
@@ -133,14 +136,17 @@ class LinkPreviewRoundTripTest {
         val body = "Agenda for Thursday: $url see you there"
         show()
 
-        // 1. Generate on the real route: the only fetch, the page then its thumbnail.
+        // 1. Typing alone generates on the real route (MSGR-5.19-ANDROID): no generate control is ever offered or
+        // tapped; the only fetch is the page then its thumbnail.
         compose.onNodeWithTag(ConversationTags.COMPOSER_FIELD).performTextInput(body)
-        compose.awaitNode(hasTestTag(ConversationTags.PREVIEW_GENERATE))
-        assertEquals("site requests before Generate", emptyList<String>(), site.requests.toList())
-        compose.onNodeWithTag(ConversationTags.PREVIEW_GENERATE).performClick()
         compose.waitUntil(GENERATE_TIMEOUT_MS) { exists(hasText(TITLE)) && blobs.isNotEmpty() }
+        assertTrue("a generate control was offered", !exists(hasTestTag(ConversationTags.PREVIEW_GENERATE)))
         val fetched = site.requests.toList()
-        assertEquals("site requests made by Generate", listOf("GET ${pathOf(url)}", "GET $THUMB_PATH"), fetched)
+        assertEquals(
+            "site requests made by the typed draft",
+            listOf("GET ${pathOf(url)}", "GET $THUMB_PATH"),
+            fetched,
+        )
 
         // 2. Send: the real encrypted message, as the peer's device reads it.
         compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
@@ -205,22 +211,32 @@ class LinkPreviewRoundTripTest {
     }
 
     @Test
-    fun aRemovedPreviewFetchesNothingAndSendsTextOnly() {
+    fun aRemovedAutomaticPreviewIsNotFetchedAgainAndSendsTextOnly() {
         val url = site.url("/removed-${UUID.randomUUID()}")
-        val body = "No card for $url please"
+        val draft = "No card for $url"
+        val body = "$draft please"
         show()
 
-        compose.onNodeWithTag(ConversationTags.COMPOSER_FIELD).performTextInput(body)
-        compose.awaitNode(hasTestTag(ConversationTags.PREVIEW_REMOVE))
+        compose.onNodeWithTag(ConversationTags.COMPOSER_FIELD).performTextInput(draft)
+        compose.waitUntil(GENERATE_TIMEOUT_MS) { exists(hasText(TITLE)) }
+        val fetched = site.requests.toList()
+        assertEquals(
+            "site requests of the automatic preview",
+            listOf("GET ${pathOf(url)}", "GET $THUMB_PATH"),
+            fetched,
+        )
         compose.onNodeWithTag(ConversationTags.PREVIEW_REMOVE).performClick()
         compose.waitUntil(ASYNC_TIMEOUT_MS) { !exists(hasTestTag(ConversationTags.PREVIEW_CHIP)) }
+        // More text with the same first link: the removed preview stays removed.
+        compose.onNodeWithTag(ConversationTags.COMPOSER_FIELD).performTextInput(" please")
+        compose.waitForIdle()
+        compose.onNodeWithTag(ConversationTags.PREVIEW_CHIP).assertDoesNotExist()
         compose.onNodeWithContentDescription("Send").performClick()
 
         val sent = awaitSentText(body)
         assertNull("a removed preview was sent", sent.linkPreview)
         assertEquals("sent body", body, sent.body)
-        assertEquals("site requests", emptyList<String>(), site.requests.toList())
-        assertTrue("an upload was made for a removed preview: ${blobs.keys}", blobs.isEmpty())
+        assertEquals("site requests after Remove, more typing and the send", fetched, site.requests.toList())
         assertNull("stored preview", storedRows().single { it.body == body }.linkPreview)
     }
 

@@ -76,8 +76,9 @@ object SettingKeys {
     const val NOTIFICATION_PREVIEWS = "notification_previews"
 
     /**
-     * Whether the composer offers "Generate preview" for an https link in a draft (MSGR-5.12-ANDROID). Off means no
-     * preview is ever offered or fetched; on still fetches nothing until the user taps Generate for that draft.
+     * Whether the composer previews an https link in a draft (MSGR-5.12-ANDROID): the consent gate. Off means no
+     * preview is ever offered or fetched; on lets the sender's device generate it by itself after a pause in typing
+     * (MSGR-5.19-ANDROID).
      */
     const val LINK_PREVIEWS = "link_previews"
 
@@ -163,8 +164,8 @@ data class PrivacySettings(
     /** Message previews in notifications (MSGR-3.11-ANDROID); on by default, which is the pre-setting behavior. */
     val notificationPreviews: Boolean = true,
     /**
-     * The composer's "Generate preview" offer (MSGR-5.12-ANDROID); on by default because the offer alone fetches
-     * nothing — the sender's device contacts the linked site only after an explicit Generate tap on that draft.
+     * The composer's link previews (MSGR-5.12-ANDROID), on by default. Since MSGR-5.19-ANDROID on means the sender's
+     * device contacts the linked site by itself after a pause in typing; receivers never fetch it.
      */
     val linkPreviews: Boolean = true,
     /** The in-app message tones (MSGR-20.4-ANDROID); on by default, which is MSGR-20.1's behavior before the switch. */
@@ -270,7 +271,7 @@ class Settings(
     /** notification_previews (default on, MSGR-3.11-ANDROID). */
     val notificationPreviews: Flow<Boolean> = field { it.notificationPreviews }
 
-    /** link_previews (default on, MSGR-5.12-ANDROID): whether the composer offers "Generate preview". */
+    /** link_previews (default on, MSGR-5.12-ANDROID): whether the composer generates link previews (MSGR-5.19). */
     val linkPreviews: Flow<Boolean> = field { it.linkPreviews }
 
     /** in_app_sounds (default on, MSGR-20.4-ANDROID): whether the in-app message tones play. */

@@ -57,10 +57,15 @@ interface StoryReplySends {
  * The open viewer's reply bar (MSGR-23.5-ANDROID): a focused field holds the story like a long press ([focused] is a
  * term of the route's `running`), and the draft clears once its reply was queued. Sends run in the viewer's own
  * [CoroutineScope], so one still running when the viewer closes (Stories turned off) is cancelled with it.
+ *
+ * One send of each kind at a time: a Send while a reply is still being queued, or a React while a reaction is still
+ * going out, is ignored — so repeated taps never send duplicate envelopes or store duplicate rows.
  */
 internal class StoryReplyBarState {
     var focused by mutableStateOf(false)
     var draft by mutableStateOf("")
+    private var replying = false
+    private var reacting = false
 
     /** The bar's events, sending for the story [current] names at the time of the tap. */
     fun actions(
@@ -74,24 +79,56 @@ internal class StoryReplyBarState {
         onSend = {
             val body = draft
             val story = current()
-            if (body.isNotBlank()) {
-                scope.launch { if (sends.reply(context, story, body) && draft == body) draft = "" }
+            if (body.isNotBlank() && !replying) {
+                replying = true
+                scope.launch { reply(context, sends, story, body) }
             }
         },
         onReact = { emoji ->
             val story = current()
-            scope.launch { sends.react(context, story, emoji) }
+            if (!reacting) {
+                reacting = true
+                scope.launch { react(context, sends, story, emoji) }
+            }
         },
     )
+
+    private suspend fun reply(
+        context: Context,
+        sends: StoryReplySends,
+        story: StoryIdentity,
+        body: String,
+    ) {
+        try {
+            if (sends.reply(context, story, body) && draft == body) draft = ""
+        } finally {
+            replying = false
+        }
+    }
+
+    private suspend fun react(
+        context: Context,
+        sends: StoryReplySends,
+        story: StoryIdentity,
+        emoji: String,
+    ) {
+        try {
+            sends.react(context, story, emoji)
+        } finally {
+            reacting = false
+        }
+    }
 }
 
 /**
  * The first name the reply field addresses ("Reply to Mara…"): a person's row title, or — for a group story, whose row
- * is the group — the author's direct conversation title; "Unknown" when there is none, never an aci.
+ * is the group — the author's direct conversation title, else [authorContactTitle] (the author's contact title, for a
+ * fellow member never messaged 1:1); "Unknown" when there is none, never an aci.
  */
 internal fun storyAuthorFirstName(
     selection: StorySelection,
     rows: List<ConversationRow>,
+    authorContactTitle: String? = null,
 ): String {
     val title =
         when (selection.row.owner) {
@@ -99,6 +136,7 @@ internal fun storyAuthorFirstName(
             is StoryOwner.Group ->
                 rows.firstOrNull { it.kind == ConversationKind.Direct && it.peerAci == selection.story.authorAci }
                     ?.title
+                    ?: authorContactTitle
         }
     return ContactTitle.firstName(title?.takeIf { it.isNotBlank() } ?: ContactTitle.UNKNOWN)
 }

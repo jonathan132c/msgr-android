@@ -1,5 +1,6 @@
 package app.msgr.android.ui.stories
 
+import android.content.Context
 import app.msgr.android.ui.conversation.StoryReplyCopy
 import app.msgr.android.ui.conversation.storyQuoteText
 import app.msgr.android.ui.conversation.storyReactionText
@@ -13,11 +14,17 @@ import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.StoryQuotes
 import app.msgr.core.stories.StoredStory
 import app.msgr.core.stories.StoryFormat
+import app.msgr.core.stories.StoryIdentity
 import app.msgr.core.stories.StoryOwner
 import app.msgr.core.stories.StoryRules
 import app.msgr.core.stories.StoryViewer
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
+import org.mockito.Mockito.mock
 
 class StoryConversationTest {
     private val rows = listOf(
@@ -69,6 +76,19 @@ class StoryConversationTest {
         assertEquals(UNAVAILABLE, storyQuoteText(gone, ME, AT, COPY), "story deleted before the reply was stored")
     }
 
+    /**
+     * MSGR-23.5-ANDROID review: the Stories switch's clear scrubs a text quote's excerpt before its expiresAt, and the
+     * bubble then reads "Story no longer available", never a blank "Story · "; a media quote never had an excerpt.
+     */
+    @Test
+    fun `a text quote whose excerpt was scrubbed before its expiry reads Story no longer available`() {
+        val scrubbed = StoryQuotes.of(MARA, AT, textStory("Rally at noon")).copy(excerpt = null)
+        val photo = StoryQuotes.of(MARA, AT, mediaStory("image/jpeg"))
+
+        assertEquals(UNAVAILABLE, storyQuoteText(scrubbed, ME, AT, COPY), "scrubbed text quote before expiry")
+        assertEquals("Story · Photo", storyQuoteText(photo, ME, AT, COPY), "photo quote, no excerpt")
+    }
+
     /** MSGR-23.5-ANDROID AC2/AC5: both sides of a story reaction row. */
     @Test
     fun `a story reaction row reads You reacted on the sender and Name reacted on the author`() {
@@ -89,6 +109,60 @@ class StoryConversationTest {
         assertEquals("Mara", storyAuthorFirstName(selection(direct, MARA, "Mara Okafor"), people), "person row")
         assertEquals("Mara", storyAuthorFirstName(selection(group, "group-id", "Tenants Union"), people), "group row")
         assertEquals("Unknown", storyAuthorFirstName(selection(group, "group-id", "Tenants Union"), emptyList()))
+        // Review round 1: a fellow member never messaged 1:1 is named by the author's contact title.
+        val member = storyAuthorFirstName(selection(group, "group-id", "Tenants Union"), emptyList(), "Mara Okafor")
+        assertEquals("Mara", member, "group author with no direct conversation")
+    }
+
+    /** Review round 1: one reply and one reaction in flight at a time, so repeated taps send nothing twice. */
+    @Test
+    fun `repeated Send and React taps while one is in flight send once each`() {
+        val gate = CompletableDeferred<Unit>()
+        val sends = GatedSends(gate)
+        val state = StoryReplyBarState()
+        // Unconfined: each launch runs to the gate at once, and resumes inside gate.complete — no timing involved.
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val actions = state.actions(scope, mock(Context::class.java), sends) { StoryIdentity(MARA, 1L) }
+        state.draft = "Save me some"
+
+        repeat(3) {
+            actions.onSend()
+            actions.onReact("❤️")
+        }
+        assertEquals(1 to 1, sends.replies to sends.reacts, "sends while the first ones are in flight")
+
+        gate.complete(Unit)
+        assertEquals("", state.draft, "the draft cleared once queued")
+        actions.onReact("❤️")
+        assertEquals(2, sends.reacts, "a react after the first finished")
+        scope.cancel()
+    }
+
+    private class GatedSends(
+        private val gate: CompletableDeferred<Unit>,
+    ) : StoryReplySends {
+        var replies = 0
+        var reacts = 0
+
+        override suspend fun reply(
+            context: Context,
+            story: StoryIdentity,
+            body: String,
+        ): Boolean {
+            replies++
+            gate.await()
+            return true
+        }
+
+        override suspend fun react(
+            context: Context,
+            story: StoryIdentity,
+            emoji: String,
+        ): Boolean {
+            reacts++
+            gate.await()
+            return true
+        }
     }
 
     private fun selection(

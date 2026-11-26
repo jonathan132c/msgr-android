@@ -33,6 +33,23 @@ internal class StoryQuoteRows(
         )
     }
 
+    /**
+     * Nulls the excerpt (the quoted story's text) of every quote expired by [expiredBy] — expires_at at or before it —
+     * or of every quote when [expiredBy] is null; returns the rows changed. The quote row itself stays.
+     */
+    fun scrubExcerpts(expiredBy: Long?): Int {
+        val statement =
+            if (expiredBy == null) {
+                sql.compileStatement("UPDATE message_story_quotes SET excerpt = NULL WHERE excerpt IS NOT NULL")
+            } else {
+                sql
+                    .compileStatement(
+                        "UPDATE message_story_quotes SET excerpt = NULL WHERE excerpt IS NOT NULL AND expires_at <= ?",
+                    ).apply { bindLong(1, expiredBy) }
+            }
+        return statement.use { it.executeUpdateDelete() }
+    }
+
     /** The quotes of the messages named by [messageIds], by message id; chunked under SQLite's parameter limit. */
     fun ofMessages(messageIds: Collection<String>): Map<String, StoredStoryQuote> {
         val ids = messageIds.distinct()

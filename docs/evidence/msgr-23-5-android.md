@@ -28,12 +28,20 @@ placeholder "Reply to Mara…"; three `44px` round buttons on `rgba(255,255,255,
   the story it replied from, the author against its own story), so the bubble renders "Story · …" / "Your story · …"
   without a live story lookup, and "Story no longer available" AT the stored expiry on `ConversationUiState.clock` — or
   when the story was not on the device when the row was written. Deviation from the plan: no live
-  `StoryStore.find` at render time (iOS resolves at write time too), so a story deleted early (Stories turned off)
-  keeps its excerpt until its 24 h expiry.
+  `StoryStore.find` at render time (iOS resolves at write time too). Review round 1: the excerpt (the story's text)
+  never outlives the story in msgr.db — `StoryExpiry.runOnce` nulls every quote's excerpt expired at the same now it
+  deletes stories at, and `StoryExpiry.clear` (Stories turned off) nulls every excerpt (:core `StoryQuoteExcerpts`,
+  implemented by InMemoryMessageStore and MessageDao over `message_story_quotes`); the quote row's ids, kind and
+  expiresAt stay, and `StoryQuotes.isAvailable` treats a text quote with no excerpt as gone, so after either path
+  — even a clear before the story's expiresAt — the bubble reads "Story no longer available", never a blank
+  "Story · " (StoryQuoteScrubTest, StoryConversationTest).
 - **Story reactions are system rows.** `MessageKind.StoryReaction` (`story_reaction`, free TEXT, no migration): the
   sender's "You reacted ❤️ to <Name>'s story" and the author's "<Name> reacted ❤️ to your story"; never a
   reactions-table row, never the chat-list preview, never unread, never archived. A story reaction naming another
-  author, or a removal, is dropped.
+  author, or a removal, is dropped. Review round 1: so is one naming a story this account does not hold (the receiver's
+  `ownStory` seam misses) and one whose emoji is not ONE emoji-like grapheme (`StoryReactionEmoji`: no letter,
+  whitespace, control or lone ASCII character); both reaction rows carry the conversation's disappearing-message timer
+  (`ExpiryRules.outgoing` / `incoming`), like the reply text.
 - **Linked devices.** A sentSync of a story reply lands on a linked device as a plain outgoing text (no quote); the
   ticket does not ask for linked-device rendering.
 
@@ -92,6 +100,33 @@ BUILD SUCCESSFUL in 12m 41s — 49 tests, 0 failures, 0 errors, 0 skipped
   ❤️ to Mara Okafor's story" / "Mara Okafor reacted ❤️ to your story".
 - SqlMessageStoreContractTest over SQLCipher: the two new contract cases (story quote round trip + delete, story
   reaction row) and every existing case; StoryViewerPlaybackTest unchanged and green.
+
+## Review round 1
+
+Pre-fix red, the new :core cases run against the round-1 head before any source edit:
+
+```
+./gradlew :core:test --tests app.msgr.core.stories.StoryReactionSendTest --tests app.msgr.core.stories.StoryQuoteScrubTest
+8 tests completed, 5 failed
+both story reaction rows follow the conversation's disappearing-message timer()
+    sender row ==> expected: <(3600, 1767306660000)> but was: <(0, null)>
+a story reaction naming a story the author never posted is dropped with nothing stored()
+    expected: <[Dropped]> but was: <[Stored(...)]>
+a story reaction whose emoji is free text or more than one grapheme is dropped()
+    expected: <[Dropped, Dropped, Dropped, Dropped, Dropped]> but was: <[Stored(...), Duplicate, ...]>
+the expiry pass that deletes the story nulls its quote's excerpt, not one millisecond before()
+    excerpt once the story expired ==> expected: <null> but was: <First tomatoes of the year. Bring a bag Saturday.>
+turning Stories off nulls every quote's excerpt whatever its age()
+    expected: <null> but was: <First tomatoes of the year. Bring a bag Saturday.>
+```
+
+Fixes: StoryReactionInbound (ownStory lookup, `StoryReactionEmoji`, `ExpiryRules.incoming` on the conversation's
+timer); StoryReplies.react (`ExpiryRules.outgoing`); StoryExpiry + `StoryQuoteExcerpts` (excerpt scrub on expiry and
+clear; contract case `aStoryQuoteExcerptIsScrubbedAtExpiryAndOnClear`, InMemory + SqlMessageStoreContractTest); the
+viewer pads for `WindowInsets.ime` (union with the navigation bars) under edge-to-edge; StoryReplyBarState sends one
+reply and one reaction at a time (app JVM StoryConversationTest); the reply field's first name is read once per story,
+with the author's contact title for a group member with no direct conversation; the reply field keeps "Reply to
+<Name>…" as its content description; the conversation's story quote re-reads the clock once at its expiresAt.
 
 ## Pending
 

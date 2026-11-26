@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -99,6 +100,8 @@ private fun ReplyField(
             .height(d.replyField)
             .border(d.replyFieldBorder, d.replyOutline, RoundedCornerShape(d.replyFieldRadius))
             .onFocusChanged { actions.onFocus(it.isFocused) }
+            // The placeholder is drawn only while the draft is empty; this keeps "Reply to <Name>…" as the label.
+            .semantics { contentDescription = placeholder }
             .testTag(StoryViewerTags.REPLY_FIELD),
         decorationBox = { field ->
             Box(Modifier.padding(horizontal = d.replyFieldSide), contentAlignment = Alignment.CenterStart) {

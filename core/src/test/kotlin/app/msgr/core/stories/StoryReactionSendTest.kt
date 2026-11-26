@@ -54,6 +54,7 @@ class StoryReactionSendTest {
     fun `the author's device stores the story reaction row in the 1-1 conversation, never a reaction`() {
         me.messages.directConversation(MARA, now)
         val maraChat = mara.messages.directConversation(ME, now)
+        check(mara.stories.insert(StoryReplyFixture.maraStory()))
         replies.react(StoryIdentity(MARA, STORY_AT), HEART)
 
         val results = mara.pump()
@@ -85,7 +86,55 @@ class StoryReactionSendTest {
         assertEquals(0, mara.messages.messages(chat.id).size, "rows stored")
     }
 
+    @Test
+    fun `a story reaction naming a story the author never posted is dropped with nothing stored`() {
+        me.messages.directConversation(MARA, now)
+        mara.messages.directConversation(ME, now)
+        replies.react(StoryIdentity(MARA, STORY_AT), HEART)
+
+        val results = mara.pump()
+
+        assertEquals(listOf(ReceiveResult.Dropped), results, "results with no story at targetTimestamp")
+        val chat = checkNotNull(mara.messages.findDirectConversation(ME))
+        assertEquals(0, mara.messages.messages(chat.id).size, "rows stored")
+    }
+
+    @Test
+    fun `a story reaction whose emoji is free text or more than one grapheme is dropped`() {
+        me.messages.directConversation(MARA, now)
+        mara.messages.directConversation(ME, now)
+        check(mara.stories.insert(StoryReplyFixture.maraStory()))
+        val bodies = listOf("Your account is locked, tap here", "A", "7", "❤️❤️", " ")
+        bodies.forEach { emoji ->
+            me.sender.send(MARA, Content.Reaction(STORY_AT, MARA, emoji, story = true, timestamp = now), now)
+        }
+
+        val results = mara.pump()
+
+        assertEquals(List(bodies.size) { ReceiveResult.Dropped }, results, "results")
+        val chat = checkNotNull(mara.messages.findDirectConversation(ME))
+        assertEquals(0, mara.messages.messages(chat.id).size, "rows stored")
+    }
+
+    @Test
+    fun `both story reaction rows follow the conversation's disappearing-message timer`() {
+        val myChat = me.messages.directConversation(MARA, now)
+        val maraChat = mara.messages.directConversation(ME, now)
+        me.messages.setExpireTimer(myChat.id, TIMER_S)
+        mara.messages.setExpireTimer(maraChat.id, TIMER_S)
+        check(mara.stories.insert(StoryReplyFixture.maraStory()))
+
+        replies.react(StoryIdentity(MARA, STORY_AT), HEART)
+        val stored = mara.pump().single() as ReceiveResult.Stored
+
+        val mine = me.messages.messages(myChat.id).single()
+        assertEquals(TIMER_S to now + TIMER_S * 1_000L, mine.expireTimerSeconds to mine.expireAt, "sender row")
+        val theirs = checkNotNull(mara.messages.message(stored.messageId))
+        assertEquals(TIMER_S to null, theirs.expireTimerSeconds to theirs.expireAt, "author row before it is read")
+    }
+
     private companion object {
+        const val TIMER_S = 3_600
         const val HEART = "❤️"
         const val INES = "00000000-0000-4000-8000-0000000000c3"
         const val VECTOR_AUTHOR = "00000000-0000-4000-8000-000000000011"

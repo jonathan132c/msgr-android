@@ -281,7 +281,7 @@ class MessageReceiver(
 
     private val mutations = MessageMutations(messages, clock, logger)
     private val pins = Pins(messages, clock, logger)
-    private val storyReactions = StoryReactionInbound(messages, selfAci, logger)
+    private val storyReactions = StoryReactionInbound(messages, selfAci, ownStory, logger)
 
     /**
      * A reaction, edit or pin from [source]: applied in [source]'s conversation only, never one it would create —

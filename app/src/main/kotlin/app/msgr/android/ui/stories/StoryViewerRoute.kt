@@ -4,12 +4,13 @@ import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -81,7 +82,9 @@ fun StoryViewerRoute(
     val ready = loaded
     val viewer = ready?.viewer
     val db = ready?.db
-    val viewport = modifier.storyViewerViewport(WindowInsets.navigationBars)
+    // MSGR-23.5-ANDROID: under enableEdgeToEdge nothing resizes for the keyboard, so the viewer pads for the IME too —
+    // a focused reply field and its React buttons sit above the keyboard (the larger of the two insets per side).
+    val viewport = modifier.storyViewerViewport(WindowInsets.navigationBars.union(WindowInsets.ime))
     if (viewer != null && db != null) {
         OpenStoryViewer(viewer, db, lifecycle, clock, onClose, onGoToChat, viewport, ViewerIo(http, blobs, sends))
     } else {
@@ -116,7 +119,6 @@ private fun OpenStoryViewer(
     var modal by remember(viewer) { mutableStateOf(false) }
     // MSGR-23.5-ANDROID: the reply bar — its focus holds the story like a long press.
     val replyBar = remember(viewer) { StoryReplyBarState() }
-    val conversationRows by db.conversations.conversations.collectAsState(initial = emptyList())
     val active = rememberViewerActive(lifecycle)
     val motion = rememberMotionEnabled()
     val identity = selection?.identity
@@ -185,7 +187,7 @@ private fun OpenStoryViewer(
         onMenu = { modal = it },
         reply = replyBar.actions(scope, context, io.sends) { current.identity },
     )
-    val reply = StoryReplyUi(storyAuthorFirstName(current, conversationRows), replyBar.draft)
+    val reply = StoryReplyUi(rememberStoryAuthorFirstName(current, db), replyBar.draft)
     StoryViewerScreen(
         StoryViewerUi(current, clock(), progress, paused, reply),
         actions,
@@ -232,6 +234,26 @@ private fun ObserveStoryViewer(
             }
         }
     }
+}
+
+/**
+ * MSGR-23.5-ANDROID: the reply field's first name, read ONCE per story shown — the conversations table and, for a
+ * group story's author with no direct conversation, the author's contact title — never a live subscription.
+ */
+@Composable
+private fun rememberStoryAuthorFirstName(
+    current: StorySelection,
+    db: MsgrDb,
+): String {
+    val name by produceState(storyAuthorFirstName(current, emptyList()), current.identity) {
+        value = Messaging.guarded("story_reply_name_failed") {
+            val rows = db.conversations.conversations.first()
+            val contact =
+                if (current.row.owner is StoryOwner.Group) db.profiles.contactAsync(current.story.authorAci) else null
+            storyAuthorFirstName(current, rows, contact?.title)
+        } ?: value
+    }
+    return name
 }
 
 @Composable

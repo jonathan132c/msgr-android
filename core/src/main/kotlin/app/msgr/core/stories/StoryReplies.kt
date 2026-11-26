@@ -4,6 +4,7 @@ import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.content.Content
 import app.msgr.core.log.Logger
 import app.msgr.core.messaging.ContentSender
+import app.msgr.core.messaging.ExpiryRules
 import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageRequests
 import app.msgr.core.messaging.MessageRow
@@ -39,7 +40,8 @@ sealed interface StoryReplyResult {
  *   member has none yet) with its [app.msgr.core.messaging.StoredStoryQuote] resolved against the story now, and the
  *   [Outbox] sends it with `storyContext` on every attempt and retry;
  * - [react] sends one `reaction` with `story: true` to the author's aci only, then stores this account's
- *   [MessageKind.StoryReaction] row ("You reacted ❤️ to <Name>'s story") — no message row is its target.
+ *   [MessageKind.StoryReaction] row ("You reacted ❤️ to <Name>'s story") under the conversation's disappearing-message
+ *   timer, like the reply ([ExpiryRules.outgoing]) — no message row is its target.
  *
  * A request or blocked author ([MessageRequests.isSilenced]) gets nothing, like every other send. :app checks the
  * changed-safety-number gate first, as for the composer. Blocking; :app runs [react] under the protocol lock (it sends)
@@ -92,7 +94,7 @@ class StoryReplies(
                 body = emoji,
                 status = MessageStatus.Sent,
                 kind = MessageKind.StoryReaction,
-            )
+            ).let { ExpiryRules.outgoing(it, conversation.expireTimerSeconds) }
         messages.insertMessage(row, incoming = false)
         return StoryReplyResult.Done(row.id)
     }

@@ -2,6 +2,7 @@ package app.msgr.core.stories
 
 import app.msgr.core.content.StoryFont
 import app.msgr.core.content.StoryText
+import app.msgr.core.messaging.InMemoryMessageStore
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
@@ -15,7 +16,7 @@ class StoryExpiryTest {
     private var now = T0
     private val store = InMemoryStoryStore()
     private val swept = mutableListOf<StoredStory>()
-    private val expiry = StoryExpiry(store, { now }, { swept += it })
+    private val expiry = StoryExpiry(store, InMemoryMessageStore(), { now }, { swept += it })
 
     private fun maraMeta(): String {
         val row = StoryFormat.sections(store.all(), now, { "Mara Okafor" }, { "group" }).fresh.single()

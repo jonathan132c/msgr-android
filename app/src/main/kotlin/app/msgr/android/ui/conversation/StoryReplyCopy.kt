@@ -3,6 +3,11 @@ package app.msgr.android.ui.conversation
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -14,6 +19,7 @@ import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.StoredStoryQuote
 import app.msgr.core.messaging.StoryQuoteKind
 import app.msgr.core.messaging.StoryQuotes
+import kotlinx.coroutines.delay
 import java.util.Locale
 
 /**
@@ -48,8 +54,8 @@ internal fun rememberStoryReplyCopy() = StoryReplyCopy(
 
 /**
  * The quote block's one line for [quote] at [now]: "Story · <first line | Photo | Video>" on the sender, "Your story ·
- * …" on the author ([selfAci] wrote the story), "Story no longer available" once the story is gone AT its expiry — or
- * was never on this device when the row was written.
+ * …" on the author ([selfAci] wrote the story), "Story no longer available" once the story is gone AT its expiry, its
+ * text was scrubbed by the Stories switch's clear, or it was never on this device when the row was written.
  */
 internal fun storyQuoteText(
     quote: StoredStoryQuote,
@@ -96,7 +102,19 @@ internal fun StoryQuote(
     accentProgress: Float,
 ) {
     val quote = message.storyQuote ?: return
-    val text = storyQuoteText(quote, state.selfAci, state.clock(), rememberStoryReplyCopy())
+    // The clock is a plain lambda, so nothing recomposes when the story's expiresAt passes: re-read it once then (a
+    // state write, so the quote recomposes), and an open conversation turns it into "Story no longer available".
+    var reread by remember(quote) { mutableLongStateOf(Long.MIN_VALUE) }
+    val now = maxOf(state.clock(), reread)
+    val expiresAt = quote.expiresAt
+    LaunchedEffect(quote, expiresAt) {
+        val wait = if (expiresAt == null) 0L else expiresAt - state.clock()
+        if (wait > 0) {
+            delay(wait)
+            reread = state.clock()
+        }
+    }
+    val text = storyQuoteText(quote, state.selfAci, now, rememberStoryReplyCopy())
     QuoteBlock(author = null, text, accentProgress, Modifier.testTag(ConversationTags.storyQuote(message.id)))
 }
 

@@ -45,6 +45,20 @@ data class StoredStoryQuote(
     override fun toString(): String = "StoredStoryQuote(storyTimestamp=$storyTimestamp, kind=$kind)"
 }
 
+/**
+ * Where the stored quotes' story text goes when the story does (MSGR-23.5-ANDROID): another user's 24-hour story text
+ * must not outlive the story in the replier's database, so [app.msgr.core.stories.StoryExpiry] calls [scrubExcerpts]
+ * with the same `now` it deletes stories at, and with null when the Stories switch clears every story. Implemented by
+ * [InMemoryMessageStore] and :app's MessageDao (message_story_quotes); the quote row, its ids, kind and expiresAt stay.
+ */
+fun interface StoryQuoteExcerpts {
+    /**
+     * Nulls the excerpt of every stored quote whose expiresAt is at or before [expiredBy] (gone AT expiresAt, like the
+     * story), or of every quote when [expiredBy] is null; returns how many changed.
+     */
+    fun scrubExcerpts(expiredBy: Long?): Int
+}
+
 /** The ONE story-quote rule (MSGR-23.5-ANDROID): what a reply row keeps, and whether its story still shows. */
 object StoryQuotes {
     /** [story]'s quote for a reply naming ([authorAci], [timestamp]); kind and excerpt unresolved without the story. */
@@ -78,13 +92,18 @@ object StoryQuotes {
         return of(context.authorAci, context.timestamp, ownStory(context.authorAci, context.timestamp))
     }
 
-    /** True while [quote]'s story still shows at [now]: resolved, and gone AT its expiresAt like the story itself. */
+    /**
+     * True while [quote]'s story still shows at [now]: resolved, and gone AT its expiresAt like the story itself — or
+     * once its text was scrubbed ([StoryQuoteExcerpts]; a text quote with no excerpt is a story the Stories switch
+     * cleared before its expiry).
+     */
     fun isAvailable(
         quote: StoredStoryQuote,
         now: Long,
     ): Boolean {
         val expiresAt = quote.expiresAt ?: return false
-        return quote.kind != null && now < expiresAt
+        val scrubbed = quote.kind == StoryQuoteKind.Text && quote.excerpt == null
+        return quote.kind != null && now < expiresAt && !scrubbed
     }
 
     /** [body]'s first line, trimmed; the whole body when it has one line. */

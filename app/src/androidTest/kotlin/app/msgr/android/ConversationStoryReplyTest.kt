@@ -63,6 +63,22 @@ class ConversationStoryReplyTest {
         compose.onNodeWithText("Your story · Rally at noon").assertDoesNotExist()
     }
 
+    /** Review round 1: an open conversation with no new emission still turns the quote at the story's expiry. */
+    @Test
+    fun anOpenConversationShowsStoryNoLongerAvailableAtExpiryWithoutANewEmission() {
+        val quote = StoredStoryQuote(SELF, STORY_AT, StoryQuoteKind.Text, "Rally at noon", EXPIRES_AT)
+        // The screen's clock runs with the test's main clock, which also drives the quote's effect delay.
+        val start = compose.mainClock.currentTime
+        val clock = { EXPIRES_AT - WAIT_MS + (compose.mainClock.currentTime - start) }
+        show(listOf(row("reply", MARA, "Count me in", quote)), clock = clock)
+        compose.onNodeWithText("Your story · Rally at noon").assertExists()
+
+        compose.mainClock.advanceTimeBy(WAIT_MS + FRAME_MS)
+
+        compose.onNodeWithText("Story no longer available").assertExists()
+        compose.onNodeWithText("Your story · Rally at noon").assertDoesNotExist()
+    }
+
     @Test
     fun bothStoryReactionRowsReadAsTheTicketWordsThem() {
         val sent = row("sent", SELF, HEART, kind = MessageKind.StoryReaction)
@@ -137,5 +153,7 @@ class ConversationStoryReplyTest {
         const val STORY_AT = 1_767_303_000_000L
         const val EXPIRES_AT = STORY_AT + 24L * 60 * 60 * 1000
         const val HEART = "❤️"
+        const val WAIT_MS = 60_000L
+        const val FRAME_MS = 100L
     }
 }

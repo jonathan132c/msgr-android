@@ -20,7 +20,8 @@ import java.util.UUID
 @Suppress("TooManyFunctions")
 class InMemoryMessageStore(
     private val defaultTimerSeconds: () -> Int = { 0 },
-) : MessageStore {
+) : MessageStore,
+    StoryQuoteExcerpts {
     private val conversations = LinkedHashMap<String, ConversationRow>()
     private val rows = LinkedHashMap<String, MessageRow>()
     private val outboxRows = HashMap<String, OutboxEntry>()
@@ -203,6 +204,18 @@ class InMemoryMessageStore(
         seconds: Int,
     ) {
         conversations[conversationId]?.let { conversations[conversationId] = it.copy(expireTimerSeconds = seconds) }
+    }
+
+    @Synchronized
+    override fun scrubExcerpts(expiredBy: Long?): Int {
+        val due =
+            rows.values.filter { row ->
+                val quote = row.storyQuote ?: return@filter false
+                val expiresAt = quote.expiresAt
+                quote.excerpt != null && (expiredBy == null || (expiresAt != null && expiresAt <= expiredBy))
+            }
+        due.forEach { rows[it.id] = it.copy(storyQuote = it.storyQuote?.copy(excerpt = null)) }
+        return due.size
     }
 
     @Synchronized

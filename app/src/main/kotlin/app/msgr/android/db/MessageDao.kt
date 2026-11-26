@@ -27,6 +27,7 @@ import app.msgr.core.messaging.OutboxEntry
 import app.msgr.core.messaging.PinCursor
 import app.msgr.core.messaging.StoredPin
 import app.msgr.core.messaging.StoredReaction
+import app.msgr.core.messaging.StoryQuoteExcerpts
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -57,7 +58,8 @@ import kotlinx.coroutines.withContext
 class MessageDao internal constructor(
     private val sql: SupportSQLiteDatabase,
     private val conversations: ConversationDao,
-) : MessageStore {
+) : MessageStore,
+    StoryQuoteExcerpts {
     private val version = MutableStateFlow(0L)
     private val attachments = AttachmentRows(sql)
     private val actions = ActionRows(sql)
@@ -278,7 +280,7 @@ class MessageDao internal constructor(
         try {
             val empty =
                 conversations.isEmptyNow() && sql.query("SELECT 1 FROM messages LIMIT 1").use { !it.moveToFirst() }
-            if (empty && fill(ImportSink())) {
+            if (empty && fill(MessageImportSink(sql, conversations, actions, ::writeRow, ::findMessage))) {
                 sql.setTransactionSuccessful()
                 imported = true
             }
@@ -287,35 +289,6 @@ class MessageDao internal constructor(
         }
         if (imported) changed()
         return imported
-    }
-
-    /** [importBackupStream]'s raw writes, inside its transaction. */
-    private inner class ImportSink : BackupImportSink {
-        override fun conversation(id: String): ConversationRow? = conversations.conversationNow(id)
-
-        override fun conversationCount(): Int = sql.query("SELECT COUNT(*) FROM conversations")
-            .use {
-                it.moveToFirst()
-                it.getInt(0)
-            }
-
-        override fun conversation(row: ConversationRow) = conversations.importNow(listOf(row))
-
-        override fun message(row: MessageRow) = writeRow(row)
-
-        override fun findMessage(
-            conversationId: String,
-            senderAci: String,
-            sentAt: Long,
-        ): MessageRow? = this@MessageDao.findMessage(conversationId, senderAci, sentAt)
-
-        override fun reaction(reaction: StoredReaction) = actions.putReaction(
-            reaction.messageId,
-            reaction.authorAci,
-            reaction.emoji,
-        )
-
-        override fun pin(pin: StoredPin) = actions.putPin(pin.conversationId, pin.messageId, pin.pinnedAt)
     }
 
     override fun isMediaBackedUp(attachmentId: String): Boolean = actions.isMediaBackedUp(attachmentId)
@@ -549,6 +522,11 @@ class MessageDao internal constructor(
         conversationId: String,
         seconds: Int,
     ) = conversations.setExpireTimerNow(conversationId, seconds)
+
+    /** MSGR-23.5-ANDROID: a quoted story's text goes with the story (StoryExpiry); one statement, one bump. */
+    override fun scrubExcerpts(expiredBy: Long?): Int = storyQuotes.scrubExcerpts(expiredBy).also {
+        if (it > 0) changed()
+    }
 
     override fun putOutbox(entry: OutboxEntry) {
         sql.execSQL(

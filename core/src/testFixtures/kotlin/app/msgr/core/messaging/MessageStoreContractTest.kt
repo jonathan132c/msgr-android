@@ -229,6 +229,29 @@ abstract class MessageStoreContractTest : MessageStoreCallContractTest() {
         check(again == null) { "a deleted row's quote came back: $again" }
     }
 
+    /**
+     * MSGR-23.5-ANDROID review round 1: a quote's excerpt (the story's text) is nulled at its expiresAt — kept one
+     * millisecond before — and every excerpt on a clear; the quote's ids, kind and expiresAt stay.
+     */
+    @Test
+    open fun aStoryQuoteExcerptIsScrubbedAtExpiryAndOnClear() {
+        val store = newStore()
+        val quotes = store as StoryQuoteExcerpts
+        val conversation = store.directConversation(PEER, T0)
+        val early = StoredStoryQuote(PEER, T0 - 50, StoryQuoteKind.Text, "First tomatoes", T0 + 1_000)
+        val late = early.copy(storyTimestamp = T0 - 40, excerpt = "Bring a bag", expiresAt = T0 + 2_000)
+        store.insertMessage(outgoing(conversation.id, T0 + 10).copy(id = "early", storyQuote = early), false)
+        store.insertMessage(outgoing(conversation.id, T0 + 20).copy(id = "late", storyQuote = late), false)
+
+        check(quotes.scrubExcerpts(T0 + 999) == 0) { "scrubbed before expiresAt" }
+        check(quotes.scrubExcerpts(T0 + 1_000) == 1) { "not scrubbed AT expiresAt" }
+
+        check(store.message("early")?.storyQuote == early.copy(excerpt = null)) { "early ${store.message("early")}" }
+        check(store.message("late")?.storyQuote == late) { "the live quote lost its excerpt" }
+        check(quotes.scrubExcerpts(null) == 1) { "clear did not scrub the live quote" }
+        check(store.message("late")?.storyQuote == late.copy(excerpt = null)) { "late after clear" }
+    }
+
     /** MSGR-23.5-ANDROID: a story reaction row round-trips its emoji, and is neither the preview nor unread. */
     @Test
     open fun aStoryReactionRowRoundTripsAndIsNeitherPreviewNorUnread() {

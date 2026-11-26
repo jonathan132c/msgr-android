@@ -60,6 +60,9 @@ class SqlMessageStoreContractTest : MessageStoreContractTest() {
     override fun aStoryQuoteRoundTripsWithItsTextAndIsDeletedWithIt() = super.aStoryQuoteRoundTripsWithItsTextAndIsDeletedWithIt()
 
     @Test
+    override fun aStoryQuoteExcerptIsScrubbedAtExpiryAndOnClear() = super.aStoryQuoteExcerptIsScrubbedAtExpiryAndOnClear()
+
+    @Test
     override fun aStoryReactionRowRoundTripsAndIsNeitherPreviewNorUnread() = super.aStoryReactionRowRoundTripsAndIsNeitherPreviewNorUnread()
 
     @Test

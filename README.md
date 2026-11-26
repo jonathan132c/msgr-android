@@ -38,10 +38,11 @@ lays the chat list out 320dp wide on any device for exactly this). `./gradlew ch
 also runs `python3 -m unittest discover -s test -p 'test_ui_*.py'` (the root
 `uiScheduleCheck` task, MSGR-17.3). It keeps
 `android-release.yml` and `ui-regression-nightly.yml` scheduled and dispatchable,
-and (MSGR-17.10) keeps both nightlies free of UI/instrumented tests: their test
-gate is the JVM unit suite in `./gradlew build check`. Pull requests run the
-focused UI selection and pushes to `main` the full instrumented suite, which
-uploads its producer receipt.
+and (MSGR-17.10) keeps the nightly (`ui-regression-nightly.yml`) free of
+UI/instrumented tests: its test gate is the JVM unit suite in `./gradlew build check`.
+Pull requests run the focused UI selection; pushes to `main`, a direct dispatch of
+the gate and `android-release.yml` (before a release ships) the full instrumented
+suite, which uploads its producer receipt.
 
 Build properties (`gradle.properties`, overridable with `-P`):
 

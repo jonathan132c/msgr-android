@@ -2,44 +2,47 @@
 
 ## Decision
 
-"The nightly workflow" is two workflows here, and both reach the same UI job:
-`ui-regression-nightly.yml` (cron `17 7 * * *`, job renamed `full` → `nightly`, title "Nightly unit gate") and
-`android-release.yml` (cron `0 9 * * *`, job `regression`). Each calls `claude-quality-gate.yml` through
-`workflow_call`, and a called workflow sees the CALLER's `github.event_name` (`schedule` / `workflow_dispatch`).
-So the fix is one guard in the shared gate, which covers both nightlies:
+"The nightly workflow" is `ui-regression-nightly.yml` (cron `17 7 * * *`, job renamed `full` → `nightly`, title
+"Nightly unit gate"). It calls `claude-quality-gate.yml` through `workflow_call`, and in a called workflow the
+`github` context is the CALLER's, so `github.workflow_ref` names `ui-regression-nightly.yml` on its schedule and
+dispatch runs. `android-release.yml` (cron `0 9 * * *`, job `regression`) calls the same gate, but its `bundle`
+(`needs: regression`) signs the APK and distributes it to Firebase testers / the Play internal track; it is not the
+nightly the ticket names and keeps its full instrumented prerequisite. So the fix is one guard in the shared gate:
 
-- `instrumented` gained `if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}`. A nightly
-  skips it, so no emulator (`reactivecircus/android-emulator-runner`) or `connectedDebugAndroidTest` step runs.
-  PRs keep the focused selection; pushes to main keep the full suite and the `ui-regression-receipt-<attempt>` upload.
+- `instrumented` gained `if: ${{ !contains(github.workflow_ref, '/.github/workflows/ui-regression-nightly.yml@') }}`.
+  The nightly skips it, so no emulator (`reactivecircus/android-emulator-runner`) or `connectedDebugAndroidTest` step
+  runs. PRs keep the focused selection; pushes to main, a direct dispatch of the gate and the release's `regression`
+  keep the full suite and the `ui-regression-receipt-<attempt>` upload.
 - `checks` (`./gradlew build check`: the `:core` and `:app` JVM unit suites, lint, detekt, coverage, uiScheduleCheck)
   is unchanged and unconditional. It is the nightly's test gate.
 - The `build` aggregate used to require every needed job to be `success`, which a skipped `instrumented` would fail.
   It now requires `checks` == `success` always, and `instrumented` == `success` when `UI_EXPECTED` (the guard's own
-  condition) is true, else exactly `skipped`. A nightly where UI ran (even green) and a PR whose UI was skipped both
-  fail loudly, so a mis-fired guard cannot degrade to a quiet green.
-- `android-release.yml` is byte-identical: `bundle` needs `regression`, whose result is the called gate's result,
-  so failing unit tests still block the nightly tester release (`test/test_nightly_release.py` unchanged, green).
+  condition) is true, else exactly `skipped`. A nightly where UI ran (even green) and a PR/push/release whose UI was
+  skipped all fail loudly, so a mis-fired guard cannot degrade to a quiet green.
+- `android-release.yml` is byte-identical and still ships only after the complete unfiltered suite passed.
 
 Rejected: gating on a `workflow_call` input. Off `workflow_call` the `inputs` context is null, and a null compares
-loosely equal to false, which would silently skip UI on PRs.
+loosely equal to false, which would silently skip UI on PRs. Rejected in review round 1: a
+`github.event_name == 'pull_request' || 'push'` guard. It also skipped UI in the release's `regression` (cron and
+dispatch), so the signed tester/Play build shipped on unit tests alone, and a direct gate dispatch passed with no UI.
 
-Consequences, outside the ticket text and deliberate: push-to-main keeps the full UI suite (the only full-suite
-producer now). A direct `workflow_dispatch` of `claude-quality-gate.yml` is indistinguishable from a dispatched
-nightly and also skips UI; the on-demand full suite is local (`make ui-full` / `UI_TEST_MODE=full`). This reverses the
-MSGR-17.3/17.5 "nightly = full-UI producer" pins; their evidence files are left as history. The two workflow files
+This reverses the MSGR-17.3/17.5 "nightly = full-UI producer" pins for `ui-regression-nightly.yml`; their evidence
+files are left as history. The two workflow files
 carry gantry "generated" headers ("edit freely or replace"); a future rollout.py/scaffold re-run that restores a UI
 nightly turns `test/test_ui_schedule.py` red. `scripts/ci/ui-tests.py`'s docstring ("pending for nightly ...") is a
 generated copy and was not hand-edited.
 
 ## Pins (`test/test_ui_schedule.py`, run by `./gradlew check` via the root `uiScheduleCheck`)
 
-`nightly_gate_problems` checks the guard line inside `jobs.instrumented`, the intact PR/push UI path, that `checks`
-runs `./gradlew build check` with no job-level `if:` and no `AndroidTest`/emulator step, and `aggregate_problems`,
-which EXECUTES the aggregate's own `python3 -c` program against ten simulated `toJSON(needs)` results (nightly green
-passes; nightly with UI run, PR with UI skipped, failed/cancelled/skipped `checks` all refuse). Bad fixtures: guard
-removed or widened, focused-only selection, receipt dropped, `connectedDebugAndroidTest` planted in `checks`,
-`checks` softened to `assemble`, the pre-17.10 all-success aggregate, an aggregate tolerating UI on a nightly, one
-ignoring `checks`, `checks` dropped from `needs`.
+`nightly_gate_problems` checks the guard line inside `jobs.instrumented`, the intact PR/push UI path, and that
+`checks` runs `./gradlew build check` with no job-level `if:` and no `AndroidTest`/emulator step. `aggregate_problems`
+EXECUTES the aggregate's own `python3 -c` program against ten simulated `toJSON(needs)` results, all in one
+interpreter (nightly green passes; nightly with UI run, PR/release with UI skipped, failed/cancelled/skipped `checks`
+all refuse); only the main test and the aggregate fixtures call it (5 subprocesses per run, down from ~110). Bad
+fixtures: guard removed or widened, the round-1 event-name guard (and its `UI_EXPECTED`) that dropped release UI,
+focused-only selection, receipt dropped, `connectedDebugAndroidTest` planted in `checks`, `checks` softened to
+`assemble`, the pre-17.10 all-success aggregate, an aggregate tolerating UI on a nightly, one ignoring `checks`,
+`checks` dropped from `needs`.
 
 ## Pre-fix red (new test against the unmodified workflows)
 
@@ -66,6 +69,16 @@ FAILED (failures=2)
 - PyYAML parse of both edited workflows: valid; `jobs.instrumented.if` and the aggregate `run`/`UI_EXPECTED` read back
   as written.
 - `ruff check --line-length 120 test/test_ui_schedule.py`: all checks passed.
+
+## Review round 1 repair
+
+- [important] The event-name guard took the instrumented suite out of `android-release.yml`'s signed release: the
+  guard is now scoped to `ui-regression-nightly.yml` by `github.workflow_ref`, and docs/ui-regression.md again says
+  release prerequisites run the complete unfiltered suite.
+- [nit] A direct dispatch of the gate skipped UI and passed: it now runs the full suite (`UI_EXPECTED` true).
+- [nit] ~110 interpreter starts per `./gradlew check`: the aggregate cases run in one interpreter and only the
+  aggregate tests run them. Before: `Ran 15 tests in 8.171s`; after: `python3 -m unittest discover -s test -p
+  'test_*.py'` `Ran 55 tests in 2.495s` (all stdlib pins, incl. the 16 in test_ui_schedule.py).
 
 ## Producer proofs (pending)
 

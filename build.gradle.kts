@@ -44,8 +44,9 @@ val coverageCheck = tasks.register<Exec>("coverageCheck") {
     }
     commandLine("python3", "scripts/ci/coverage.py")
 }
-// MSGR-17.3/17.10-ANDROID: the release + nightly workflows stay scheduled and dispatchable and run no UI tests (the
-// unit gate only), while PRs keep focused UI and pushes to main the full suite with its producer receipt
+// MSGR-17.3/17.10-ANDROID: the release + nightly workflows stay scheduled and dispatchable, the nightly runs no UI
+// tests (the unit gate only), while PRs keep focused UI and pushes to main and the release the full suite with its
+// producer receipt
 // (test/test_ui_schedule.py, pure stdlib). On the check aggregate so every gate run executes it; no declared outputs,
 // so it is never skipped as up to date.
 val uiScheduleCheck = tasks.register<Exec>("uiScheduleCheck") {

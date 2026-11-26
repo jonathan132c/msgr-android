@@ -1,16 +1,17 @@
 """MSGR-17.3/17.10-ANDROID: pins the locally observable half of the nightly schedule and its UI-free gate.
 
-Two scheduled nightlies reach the default branch: android-release.yml (job `regression`) and
-ui-regression-nightly.yml (job `nightly`). Both reuse claude-quality-gate.yml through workflow_call, which inherits
-the CALLER's github.event_name (`schedule` or `workflow_dispatch`). Since MSGR-17.10 the gate's `instrumented` job
-runs only for `pull_request` (focused selection) and `push` (full suite + producer receipt
-`ui-regression-receipt-<run_attempt>`), so a nightly runs no emulator or managed-device test. Its test gate is the
-`checks` job (`./gradlew build check`: the :core and :app JVM unit suites), and the `build` aggregate requires
-`checks` to succeed and `instrumented` to be exactly `skipped` on a nightly (exactly `success` on PR/push), so a
-nightly where UI ran, even green, fails loudly.
+Two scheduled workflows reach the default branch: android-release.yml (job `regression`, which gates the signed
+tester/Play release) and ui-regression-nightly.yml (job `nightly`). Both reuse claude-quality-gate.yml through
+workflow_call, where the `github` context is the CALLER's. Since MSGR-17.10 the gate's `instrumented` job skips only
+when github.workflow_ref names ui-regression-nightly.yml, so the nightly runs no emulator or managed-device test,
+while PRs (focused selection), pushes (full suite + producer receipt `ui-regression-receipt-<run_attempt>`), a direct
+dispatch of the gate and the release's `regression` keep it. The nightly's test gate is the `checks` job
+(`./gradlew build check`: the :core and :app JVM unit suites), and the `build` aggregate requires `checks` to succeed
+and `instrumented` to be exactly `skipped` on the nightly (exactly `success` everywhere else), so a nightly where UI
+ran, even green, or a release whose UI was skipped, fails loudly.
 
 This test reads the committed workflow files only, and executes the aggregate's own assertion against simulated job
-results. Whether GitHub has the workflows enabled (`state: active`) is a repository setting, read back with `gh api`
+results (all cases in one interpreter). Whether GitHub has the workflows enabled (`state: active`) is a repository setting, read back with `gh api`
 in docs/manual-tests.md; no file can prove it, and only an executed nightly run shows its job list and logs.
 
 Pure stdlib (no YAML parser), so it runs anywhere python3 does: `python3 -m unittest discover -s test -p 'test_ui_*.py'`.
@@ -18,7 +19,6 @@ Pure stdlib (no YAML parser), so it runs anywhere python3 does: `python3 -m unit
 """
 
 import json
-import os
 import re
 import subprocess
 import sys
@@ -29,10 +29,26 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 GATE = "./.github/workflows/claude-quality-gate.yml"
 CRON = re.compile(r"^\s+-\s+cron:\s+'([^']+)'")
-UI_EVENTS = "github.event_name == 'pull_request' || github.event_name == 'push'"
-UI_GUARD = "    if: ${{ " + UI_EVENTS + " }}"
-UI_EXPECTED = "UI_EXPECTED: ${{ (" + UI_EVENTS + ") && 'true' || 'false' }}"
+NOT_NIGHTLY = "!contains(github.workflow_ref, '/.github/workflows/ui-regression-nightly.yml@')"
+UI_GUARD = "    if: ${{ " + NOT_NIGHTLY + " }}"
+UI_EXPECTED = "UI_EXPECTED: ${{ " + NOT_NIGHTLY + " && 'true' || 'false' }}"
+GUARD_PROBLEM = "instrumented is not skipped for exactly ui-regression-nightly.yml (UI on the nightly, or off a release)"
 AGGREGATE_RUN = "run: python3 -c '"
+# Runs the aggregate's program once per case inside ONE interpreter, as `python3 -c` would: passes iff it exits 0.
+CASE_RUNNER = """
+import json, os, sys
+script, cases, verdicts = sys.argv[1], json.loads(sys.argv[2]), []
+for ui, results in cases:
+    os.environ["RESULTS"], os.environ["UI_EXPECTED"] = json.dumps(results), ui
+    try:
+        exec(compile(script, "<aggregate>", "exec"), {"__name__": "__main__"})
+        verdicts.append(True)
+    except SystemExit as done:
+        verdicts.append(done.code in (None, 0))
+    except BaseException:
+        verdicts.append(False)
+print(json.dumps(verdicts))
+"""
 
 
 def top_level_block(text, key):
@@ -88,22 +104,24 @@ def aggregate_script(build_lines):
     return None
 
 
-def aggregate_passes(script, ui_expected, checks, instrumented):
-    """Run the aggregate's own program with toJSON(needs)-shaped results; True when it exits 0."""
-    results = {"checks": {"result": checks, "outputs": {}}, "instrumented": {"result": instrumented, "outputs": {}}}
-    env = dict(os.environ, RESULTS=json.dumps(results), UI_EXPECTED=ui_expected)
-    done = subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, text=True, timeout=30,
-                          check=False)
-    return done.returncode == 0
+def aggregate_verdicts(script, cases):
+    """Run the aggregate's own program on each (UI_EXPECTED, checks, instrumented) with toJSON(needs)-shaped results
+    in one subprocess; one bool per case, True when the program would exit 0."""
+    payload = [(ui, {"checks": {"result": checks, "outputs": {}},
+                     "instrumented": {"result": instrumented, "outputs": {}}})
+               for ui, checks, instrumented in cases]
+    done = subprocess.run([sys.executable, "-c", CASE_RUNNER, script, json.dumps(payload)], capture_output=True,
+                          text=True, timeout=30, check=True)
+    return json.loads(done.stdout)
 
 
 # (UI_EXPECTED, checks, instrumented) -> must the aggregate pass?
 AGGREGATE_CASES = (
     (("false", "success", "skipped"), True),    # nightly: unit gate green, no UI
-    (("true", "success", "success"), True),     # PR/push: unit gate and UI green
+    (("true", "success", "success"), True),     # PR/push/release: unit gate and UI green
     (("false", "success", "success"), False),   # nightly that ran UI (even green) fails loudly
     (("false", "success", "failure"), False),
-    (("true", "success", "skipped"), False),    # PR/push whose UI was skipped fails loudly
+    (("true", "success", "skipped"), False),    # PR/push/release whose UI was skipped fails loudly
     (("true", "success", "failure"), False),
     (("false", "failure", "skipped"), False),   # failing unit tests fail the nightly
     (("false", "cancelled", "skipped"), False),
@@ -113,7 +131,7 @@ AGGREGATE_CASES = (
 
 
 def aggregate_problems(text):
-    """Why the `build` aggregate would not gate on the unit suite with UI exactly skipped on nightlies ([] if it does)."""
+    """Why the `build` aggregate would not gate on the unit suite with UI exactly skipped on the nightly ([] if it does)."""
     build = job_block(text, "build")
     joined = "\n".join(build)
     problems = []
@@ -122,25 +140,27 @@ def aggregate_problems(text):
     if "if: always()" not in joined:
         problems.append("build does not run when a needed job is skipped or failed")
     if UI_EXPECTED not in joined:
-        problems.append("build does not derive UI_EXPECTED from the instrumented job's event guard")
+        problems.append("build does not derive UI_EXPECTED from the instrumented job's guard")
     script = aggregate_script(build)
     if script is None:
         problems.append("build has no python3 -c aggregate assertion")
         return problems
-    for (ui, checks, instrumented), should_pass in AGGREGATE_CASES:
-        if aggregate_passes(script, ui, checks, instrumented) != should_pass:
+    verdicts = aggregate_verdicts(script, [case for case, _ in AGGREGATE_CASES])
+    for ((ui, checks, instrumented), should_pass), passed in zip(AGGREGATE_CASES, verdicts, strict=True):
+        if passed != should_pass:
             verdict = "refuses" if should_pass else "accepts"
             problems.append(f"build {verdict} UI_EXPECTED={ui} checks={checks} instrumented={instrumented}")
     return problems
 
 
 def nightly_gate_problems(text):
-    """Why claude-quality-gate.yml would run UI on a nightly, or lose the PR/push UI path ([] when it does neither)."""
+    """Why claude-quality-gate.yml's jobs would run UI on the nightly, or lose the PR/push/release UI path
+    ([] when they do neither). The `build` aggregate is aggregate_problems'."""
     problems = []
     instrumented_lines = job_block(text, "instrumented")
     instrumented = "\n".join(instrumented_lines)
     if UI_GUARD not in instrumented_lines:
-        problems.append("instrumented is not guarded to pull_request/push (a nightly would run UI tests)")
+        problems.append(GUARD_PROBLEM)
     if "UI_TEST_MODE: ${{ github.event_name == 'pull_request' && 'focused' || 'full' }}" not in instrumented:
         problems.append("instrumented does not select focused on PRs and the full suite on push")
     if "scripts/ci/ui-tests.py --mode \"$UI_TEST_MODE\" --receipt build/ui-selection.json" not in instrumented:
@@ -158,7 +178,7 @@ def nightly_gate_problems(text):
         problems.append("checks is conditional (the unit gate must run on every event)")
     if "AndroidTest" in checks or "android-emulator-runner" in checks:
         problems.append("checks runs an instrumented/emulator test")
-    return problems + aggregate_problems(text)
+    return problems
 
 
 class CommittedWorkflowsTest(unittest.TestCase):
@@ -175,8 +195,9 @@ class CommittedWorkflowsTest(unittest.TestCase):
         self.assertEqual(schedule_problems(text), [])
         self.assertTrue(reuses_gate(text, "nightly"), "ui-regression-nightly.yml nightly does not reuse the gate")
 
-    def test_the_gate_runs_no_ui_on_nightlies_and_keeps_it_on_pr_and_push(self):
-        self.assertEqual(nightly_gate_problems(self.read("claude-quality-gate.yml")), [])
+    def test_the_gate_runs_no_ui_on_the_nightly_and_keeps_it_elsewhere(self):
+        gate = self.read("claude-quality-gate.yml")
+        self.assertEqual(nightly_gate_problems(gate) + aggregate_problems(gate), [])
 
 
 class CheckerRefusesBrokenConfigTest(unittest.TestCase):
@@ -230,11 +251,19 @@ class CheckerRefusesBrokenConfigTest(unittest.TestCase):
 
     def test_an_unguarded_instrumented_job_is_red(self):
         unguarded = self.gate().replace(UI_GUARD + "\n", "")
-        self.assertIn("instrumented is not guarded to pull_request/push (a nightly would run UI tests)",
-                      nightly_gate_problems(unguarded))
+        self.assertIn(GUARD_PROBLEM, nightly_gate_problems(unguarded))
         widened = self.gate().replace(UI_GUARD, "    if: ${{ always() }}")
-        self.assertIn("instrumented is not guarded to pull_request/push (a nightly would run UI tests)",
-                      nightly_gate_problems(widened))
+        self.assertIn(GUARD_PROBLEM, nightly_gate_problems(widened))
+
+    def test_an_event_name_guard_that_drops_release_ui_is_red(self):
+        # Round-1 review: a pull_request/push event guard also skipped UI in android-release.yml's `regression`, so
+        # the signed tester/Play release shipped on unit tests alone, and a direct gate dispatch passed with no UI.
+        events = "github.event_name == 'pull_request' || github.event_name == 'push'"
+        broad = self.gate().replace(UI_GUARD, "    if: ${{ " + events + " }}")
+        self.assertIn(GUARD_PROBLEM, nightly_gate_problems(broad))
+        broad_aggregate = self.gate().replace(UI_EXPECTED, "UI_EXPECTED: ${{ (" + events + ") && 'true' || 'false' }}")
+        self.assertIn("build does not derive UI_EXPECTED from the instrumented job's guard",
+                      aggregate_problems(broad_aggregate))
 
     def test_a_lost_pr_or_push_ui_path_is_red(self):
         focused = self.gate().replace("&& 'focused' || 'full' }}", "&& 'focused' || 'focused' }}")

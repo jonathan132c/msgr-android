@@ -1136,10 +1136,12 @@ live pass):
 The step below is **pending**: only an executed GitHub Actions nightly run at the shipped commit establishes the
 acceptance criterion. A local run, a fixture or a PR run does not, and this change does not itself authorize the
 dispatch. Already covered before merge by `test/test_ui_schedule.py` in the gate's `check` phase (root
-`uiScheduleCheck`): the gate's `instrumented` job carries `if: ${{ github.event_name == 'pull_request' ||
-github.event_name == 'push' }}`; `checks` runs `./gradlew build check` unconditionally with no instrumented task; the
-`build` aggregate (executed against simulated results) requires `checks` == `success` always and `instrumented` ==
-`skipped` on any other event; both nightlies stay scheduled, dispatchable and reuse the gate.
+`uiScheduleCheck`): the gate's `instrumented` job carries `if: ${{ !contains(github.workflow_ref,
+'/.github/workflows/ui-regression-nightly.yml@') }}` (a called workflow sees the caller's `github` context); `checks`
+runs `./gradlew build check` unconditionally with no instrumented task; the `build` aggregate (executed against
+simulated results) requires `checks` == `success` always and `instrumented` == `skipped` exactly on the nightly and
+`success` everywhere else (PR, push, direct gate dispatch, android-release.yml); both scheduled workflows stay
+scheduled, dispatchable and reuse the gate.
 
 Original obligation (verbatim, pending): Given the nightly workflow is triggered on main (scheduled or via workflow_dispatch), the completed run's job list contains no UI/instrumented-test job and its logs show no emulator or managed-device test execution, while the unit-test suite ran and gated the run. Proof: inspect the triggered nightly run's jobs and logs on GitHub Actions.
 
@@ -1149,8 +1151,8 @@ downloaded logs outside the repository (a new empty directory such as `/tmp/msgr
 
 Actions and commands:
 1. `gh workflow run ui-regression-nightly.yml --repo jonathan132c/msgr-android --ref main` (or wait for the
-   `17 7 * * *` schedule). `android-release.yml` (`0 9 * * *`) reaches the same gate, but a dispatch distributes an
-   APK to the Firebase tester group: dispatch it only with the owner's agreement, or read its next scheduled run.
+   `17 7 * * *` schedule). Do not dispatch `android-release.yml` for this step: it keeps the instrumented suite and
+   a dispatch distributes an APK to the Firebase tester group; read its next scheduled run instead.
 2. `gh run list --repo jonathan132c/msgr-android --workflow ui-regression-nightly.yml --branch main -L 1 --json databaseId,headSha,event,url`,
    then `gh run watch <run-id> --repo jonathan132c/msgr-android --exit-status`.
 3. `gh run view <run-id> --repo jonathan132c/msgr-android --json conclusion,headSha,jobs --jq '{conclusion,headSha,jobs:[.jobs[]|{name,conclusion}]}'`.
@@ -1163,8 +1165,8 @@ Actions and commands:
 Expected observations:
 - `headSha` == `<sha>`, `event` is `schedule` or `workflow_dispatch`, `conclusion` == `success`.
 - `nightly / checks` and `nightly / build` report `success`; `nightly / instrumented` is absent or `skipped` — never
-  `success`/`failure`. For `android-release.yml`: `regression / checks`, `regression / build` and `bundle` succeed,
-  `regression / instrumented` absent or `skipped`.
+  `success`/`failure`. For `android-release.yml`'s next scheduled run: `regression / instrumented` ran (`success`
+  before `bundle` ships; never `skipped`).
 - The emulator/managed-device grep counts 0; the unit-test grep counts at least 1 (the `:core`/`:app` JVM suites ran
   inside `checks`, and `build` passed only because `checks` was `success`).
 - Both workflows report `state` == `active`.

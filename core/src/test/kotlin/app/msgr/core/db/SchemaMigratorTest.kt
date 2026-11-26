@@ -120,6 +120,6 @@ class SchemaMigratorTest {
                 listOf("nicknames") +
                 listOf("stories") +
                 listOf("message_story_quotes")
-        assertEquals(expected, tables, "migrations 0001..0019 created $tables")
+        assertEquals(expected, tables, "migrations 0001..0020 created $tables")
     }
 }

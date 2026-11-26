@@ -322,6 +322,16 @@ object MsgrMigrations {
             )
         }
 
+    /**
+     * 0020 (MSGR-11.187-ANDROID): message_story_quotes_by_expiry serves StoryQuoteRows.scrubExcerpts' `UPDATE
+     * message_story_quotes ... WHERE expires_at <= ?`, run by every story expiry pass; 0019 keys the table by
+     * message_id only, so without it each scrub scans the whole table. Like 0018's stories_by_expiry; no table changes.
+     */
+    val STORY_QUOTES_EXPIRY_INDEX =
+        Migration(20) { db ->
+            db.execSQL("CREATE INDEX message_story_quotes_by_expiry ON message_story_quotes (expires_at)")
+        }
+
     /** Every migration, in order; what the app's database opens with. */
     val ALL: List<Migration> =
         listOf(
@@ -344,5 +354,6 @@ object MsgrMigrations {
             NICKNAMES,
             STORIES,
             STORY_QUOTES,
+            STORY_QUOTES_EXPIRY_INDEX,
         )
 }

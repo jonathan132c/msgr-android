@@ -22,6 +22,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
@@ -112,6 +113,41 @@ class StoryConversationTest {
         // Review round 1: a fellow member never messaged 1:1 is named by the author's contact title.
         val member = storyAuthorFirstName(selection(group, "group-id", "Tenants Union"), emptyList(), "Mara Okafor")
         assertEquals("Mara", member, "group author with no direct conversation")
+    }
+
+    /**
+     * MSGR-11.187-ANDROID nit 1: a person's story names its author from its own row, so moving to it reads no
+     * conversation at all; only a group story's author needs the conversations table, read once.
+     */
+    @Test
+    fun `a person story reads no conversation rows and a group story reads them once`() = runBlocking {
+        var reads = 0
+        val people = listOf(ConversationRow(id = "c", peerAci = MARA, title = "Mara Okafor"))
+        val countingRows: suspend () -> List<ConversationRow> = {
+            reads++
+            people
+        }
+        val person = selection(textStory("x"), MARA, "Mara Okafor")
+        val group = selection(textStory("x").copy(groupId = "group-id"), "group-id", "Tenants Union")
+
+        assertEquals("Mara", storyReplyAuthorName(person, countingRows, { null }, CATCHING), "person story's name")
+        assertEquals(0, reads, "conversation reads for a person's story")
+        assertEquals("Mara", storyReplyAuthorName(group, countingRows, { null }, CATCHING), "group story's name")
+        assertEquals(1, reads, "conversation reads after a group story")
+    }
+
+    /**
+     * MSGR-11.187-ANDROID nit 4: a group story whose name read fails falls back to ITS OWN placeholder, never to
+     * whatever the field showed for the previous story (the old `?: value`).
+     */
+    @Test
+    fun `a failed group lookup falls back to this story's placeholder, not the previous name`() = runBlocking {
+        val group = selection(textStory("x").copy(groupId = "group-id"), "group-id", "Tenants Union")
+        val failing: suspend () -> List<ConversationRow> = { error("msgr.db closed") }
+
+        val name = storyReplyAuthorName(group, failing, { "Mara Okafor" }, CATCHING)
+
+        assertEquals(storyAuthorFirstName(group, emptyList()), name, "name after a failed read")
     }
 
     /** Review round 1: one reply and one reaction in flight at a time, so repeated taps send nothing twice. */
@@ -240,6 +276,9 @@ class StoryConversationTest {
         const val MARA = "00000000-0000-4000-8000-0000000000b2"
         const val AT = 1_767_303_000_000L
         const val UNAVAILABLE = "Story no longer available"
+
+        /** Messaging.guarded's contract without its logger: a failure is null. */
+        val CATCHING: suspend (suspend () -> String) -> String? = { block -> runCatching { block() }.getOrNull() }
 
         /** The English string resources, as the composables read them. */
         val COPY =

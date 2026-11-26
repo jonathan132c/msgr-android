@@ -128,6 +128,44 @@ reply and one reaction at a time (app JVM StoryConversationTest); the reply fiel
 with the author's contact title for a group member with no direct conversation; the reply field keeps "Reply to
 <Name>…" as its content description; the conversation's story quote re-reads the clock once at its expiresAt.
 
+## Review round 4
+
+Two open items: `StoryReactionEmoji.isValid` was a denylist, and the reply draft outlived a story change.
+
+Pre-fix reds. The new tests ran against the round-3 head before any source edit:
+
+```
+./gradlew :core:test --tests app.msgr.core.messaging.StoryReactionEmojiTest
+3 tests completed, 2 failed
+controls, invisibles, digits, marks, letters and text are refused()
+    RLO accepted: [8238] ==> expected: <false> but was: <true>
+a bidi-control reaction to the own story is dropped and stores nothing()
+    expected: <Dropped> but was: <Stored(messageId=..., startedCountdown=false)>
+
+./gradlew :app:testDebugUnitTest --tests app.msgr.android.ui.stories.StoryConversationTest
+9 tests completed, 1 failed
+a draft typed on story one is not sent to story two's author ...()
+    replies after moving to story two ==> expected: <[]>
+    but was: <[(StoryIdentity(authorAci=...a1, timestamp=2), For Mara only)]>
+```
+
+Fixes:
+
+- `StoryReactionEmoji` is now an allowlist. It accepts one `\X` cluster of at most 16 code points (both caps are checked before the regex), which must be one of:
+  - a keycap: `0-9 # *`, then an optional VS16, then U+20E3
+  - a regional-indicator pair
+  - a sequence that starts with a pictographic code point and contains only pictographs (hand-built ranges, since `Character.isEmoji` is JDK 21 only), ZWJ, VS15/VS16, skin-tone modifiers and tag characters
+- `StoryReplyBarState` records which story a draft was typed on:
+  - Send for any other story sends nothing.
+  - StoryViewerRoute calls `showing(current.identity)` on every story change, which empties the field.
+  - Focus and the in-flight guards carry over, so the playback hold and duplicate protection survive the move.
+
+Post-fix results:
+
+- StoryReactionEmojiTest, StoryReactionSendTest and StoryConversationTest are green.
+- `./gradlew detekt` is clean.
+- `:app:compileDebugAndroidTestKotlin` compiles. It includes the new instrumented case `StoryViewerReplyTest.aDraftTypedOnOneStoryIsEmptyOnTheNextAndSendsNothing`, which runs in the gate's instrumented phase.
+
 ## Pending
 
 - The full four-phase gate (`./gradlew build check`, r8-store-proxies, detekt-fixture, the focused instrumented run)

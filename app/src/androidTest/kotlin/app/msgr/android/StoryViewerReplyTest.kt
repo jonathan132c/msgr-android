@@ -1,6 +1,7 @@
 package app.msgr.android
 
 import android.content.Context
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -92,6 +93,26 @@ class StoryViewerReplyTest : StoryViewerDeviceTest() {
         }
 
         assertEquals("reactions sent", listOf(opened to "❤️"), sends.reactions.toList())
+        assertEquals("replies sent", emptyList<Any>(), sends.replies.toList())
+    }
+
+    /** Review round 2: a draft typed on one story is gone once the viewer moves on, and Send then sends nothing. */
+    @Test
+    fun aDraftTypedOnOneStoryIsEmptyOnTheNextAndSendsNothing() {
+        show(sends = sends)
+        field().performTextInput("For the tomatoes story")
+        step(32)
+        val first = checkNotNull(frame.get()).identity
+
+        val custom = stage().fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        val next = custom.single { it.label == "Next story" }
+        compose.runOnUiThread { next.action() }
+        step(32)
+
+        assertNotEquals("selection after Next story", first, frame.get()?.identity)
+        field().assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+        field().performImeAction()
+        step(32)
         assertEquals("replies sent", emptyList<Any>(), sends.replies.toList())
     }
 

@@ -60,12 +60,25 @@ interface StoryReplySends {
  *
  * One send of each kind at a time: a Send while a reply is still being queued, or a React while a reaction is still
  * going out, is ignored — so repeated taps never send duplicate envelopes or store duplicate rows.
+ *
+ * A draft belongs to the story it was typed on (review round 2): Send for another story sends nothing, and [showing]
+ * empties the field when the viewer moves on, so text written for one author never reaches the next one. Focus and the
+ * in-flight guards are kept across stories, so the playback hold and the duplicate protection carry over.
  */
 internal class StoryReplyBarState {
     var focused by mutableStateOf(false)
     var draft by mutableStateOf("")
+    private var draftStory: StoryIdentity? = null
     private var replying = false
     private var reacting = false
+
+    /** The viewer now shows [story]: a draft typed on another story is dropped. */
+    fun showing(story: StoryIdentity) {
+        if (draftStory != null && draftStory != story) {
+            draft = ""
+            draftStory = null
+        }
+    }
 
     /** The bar's events, sending for the story [current] names at the time of the tap. */
     fun actions(
@@ -74,12 +87,15 @@ internal class StoryReplyBarState {
         sends: StoryReplySends,
         current: () -> StoryIdentity,
     ) = StoryReplyActions(
-        onDraft = { draft = it },
+        onDraft = {
+            draft = it
+            draftStory = current()
+        },
         onFocus = { focused = it },
         onSend = {
             val body = draft
             val story = current()
-            if (body.isNotBlank() && !replying) {
+            if (body.isNotBlank() && story == draftStory && !replying) {
                 replying = true
                 scope.launch { reply(context, sends, story, body) }
             }

@@ -123,7 +123,7 @@ class StoryConversationTest {
         // Unconfined: each launch runs to the gate at once, and resumes inside gate.complete — no timing involved.
         val scope = CoroutineScope(Dispatchers.Unconfined)
         val actions = state.actions(scope, mock(Context::class.java), sends) { StoryIdentity(MARA, 1L) }
-        state.draft = "Save me some"
+        actions.onDraft("Save me some")
 
         repeat(3) {
             actions.onSend()
@@ -136,6 +136,47 @@ class StoryConversationTest {
         actions.onReact("❤️")
         assertEquals(2, sends.reacts, "a react after the first finished")
         scope.cancel()
+    }
+
+    /**
+     * Review round 2: a draft typed for one story never goes to the next story's author — Send after the viewer moved
+     * on sends nothing, and the route's [StoryReplyBarState.showing] empties the field for the new story.
+     */
+    @Test
+    fun `a draft typed on story one is not sent to story two's author and clears when story two shows`() {
+        val sends = RecordingSends()
+        val state = StoryReplyBarState()
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        var current = StoryIdentity(MARA, 1L)
+        val actions = state.actions(scope, mock(Context::class.java), sends) { current }
+        actions.onDraft("For Mara only")
+
+        current = StoryIdentity(ME, 2L)
+        actions.onSend()
+        assertEquals(emptyList<Pair<StoryIdentity, String>>(), sends.replies, "replies after moving to story two")
+
+        state.showing(current)
+        assertEquals("", state.draft, "draft once story two shows")
+        actions.onDraft("For story two")
+        actions.onSend()
+        assertEquals(listOf(current to "For story two"), sends.replies, "a draft typed on story two")
+        scope.cancel()
+    }
+
+    private class RecordingSends : StoryReplySends {
+        val replies = mutableListOf<Pair<StoryIdentity, String>>()
+
+        override suspend fun reply(
+            context: Context,
+            story: StoryIdentity,
+            body: String,
+        ): Boolean = replies.add(story to body)
+
+        override suspend fun react(
+            context: Context,
+            story: StoryIdentity,
+            emoji: String,
+        ): Boolean = true
     }
 
     private class GatedSends(

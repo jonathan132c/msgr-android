@@ -150,6 +150,8 @@ private fun OpenStoryViewer(
     val current = selection ?: return
     // Progress is written every frame; it is observed here and in the bars' draw scope only, never in composition.
     val progress = remember(playback) { { playback.progress } }
+    // Review round 2: a draft typed for one story is dropped when the viewer moves to another.
+    LaunchedEffect(current.identity) { replyBar.showing(current.identity) }
     LaunchedEffect(playback, current.identity) {
         if (BuildConfig.DEBUG) {
             snapshotFlow { StoryViewerFrame(current.identity, playback.progress, held, paused, playback.started) }

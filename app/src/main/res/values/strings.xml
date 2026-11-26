@@ -9,6 +9,7 @@
     <string name="story_viewer_previous">Previous story</string>
     <string name="story_viewer_next">Next story</string>
     <string name="story_viewer_failed">Couldn\'t load this story</string>
+    <string name="story_viewer_loading">Loading story</string>
     <string name="story_viewer_photo">Photo</string>
     <string name="story_viewer_video">Video</string>
     <string name="story_viewer_open_host">Open %1$s?</string>

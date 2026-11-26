@@ -220,6 +220,31 @@ class StoryViewerLayoutTest {
         }
     }
 
+    /** MSGR-11.184-ANDROID: a photo still downloading draws an indicator at the stage's centre, not a blank stage. */
+    @Test
+    fun loadingMediaDrawsAnIndicatorAtTheStageCentre() {
+        val now = System.currentTimeMillis()
+        val sealed = SealedAttachment.of(ByteArray(0), "layout-loading")
+        val story = viewerStories(now)[1].copy(text = null, attachment = sealed.pointer)
+        val sections = StoryFormat.sections(listOf(story), now, { "Mara Okafor" }, { "Group" })
+        val selection = checkNotNull(StoryViewer(sections, listOf(story), VIEWER_MARA, now).selection)
+        compose.setContent {
+            StoryViewerScreen(
+                StoryViewerUi(selection, now, { 0f }, false),
+                StoryViewerActions({}, {}, {}, {}, {}, {}, {}),
+                media = StoryViewerMedia.Loading,
+            )
+        }
+        val stage = compose.onNode(hasTestTag(StoryViewerTags.STAGE)).fetchSemanticsNode().boundsInRoot
+        val pixels = compose.onNode(hasTestTag(StoryViewerTags.ROOT)).captureToImage().toPixelMap()
+        val half = with(compose.density) { 32.dp.roundToPx() }
+        val cx = stage.center.x.toInt()
+        val cy = stage.center.y.toInt()
+        val drawn = (cy - half..cy + half).sumOf { y -> (cx - half..cx + half).count { x -> pixels[x, y] != Color.Black } }
+        assertTrue("stage centre is blank while loading ($drawn non-black pixels)", drawn > 0)
+        compose.onNode(hasContentDescription("Loading story")).assertExists()
+    }
+
     @Test
     fun photoIsFitCentredWithLetterboxingAndCaptionBelow() {
         val now = System.currentTimeMillis()

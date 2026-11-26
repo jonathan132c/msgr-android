@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -71,6 +73,13 @@ internal fun StoryViewerContent(
                 modifier = Modifier.fillMaxWidth().weight(1f).testTag(StoryViewerTags.PHOTO),
             )
             media == StoryViewerMedia.Video -> Box(Modifier.fillMaxWidth().weight(1f)) { video(Modifier.fillMaxSize()) }
+            // MSGR-11.184-ANDROID: a photo or video still downloading shows an indicator, not a blank stage.
+            media == StoryViewerMedia.Loading -> CircularProgressIndicator(
+                modifier = Modifier.size(d.loading),
+                color = d.loadingArc,
+                strokeWidth = d.loadingStroke,
+                trackColor = d.loadingTrack,
+            )
             media == StoryViewerMedia.Failed -> Text(
                 stringResource(R.string.story_viewer_failed),
                 style = MsgrTypography.body,

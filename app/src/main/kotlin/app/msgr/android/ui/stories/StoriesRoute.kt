@@ -129,7 +129,7 @@ internal fun storiesUi(
                 is StoryOwner.Person -> owner.aci
                 is StoryOwner.Group -> owner.groupId
             }
-        val (tint, ink) = palette(row.owner, key)
+        val (tint, ink) = storyAvatarPalette(row.owner)
         return StoryRowUi(
             key = key,
             title = row.title,
@@ -155,12 +155,16 @@ internal fun storySections(stories: List<StoredStory>, rows: List<ConversationRo
     )
 }
 
-/** An avatar's tint and ink: a group's is the group tile's orange; a person's one of the artboard's pairs, stable. */
-private fun palette(
-    owner: StoryOwner,
-    key: String,
-): Pair<Color, Color> {
-    if (owner is StoryOwner.Group) return MsgrColors.storiesTintOrange to MsgrColors.warn
+/**
+ * An avatar's tint and ink: a group's is the group tile's orange; a person's one of the artboard's pairs, stable. The
+ * viewer's header avatar uses the same pair (MSGR-11.184-ANDROID), so an owner looks alike in the tab and the viewer.
+ */
+internal fun storyAvatarPalette(owner: StoryOwner): Pair<Color, Color> = when (owner) {
+    is StoryOwner.Group -> MsgrColors.storiesTintOrange to MsgrColors.warn
+    is StoryOwner.Person -> personPalette(owner.aci)
+}
+
+private fun personPalette(key: String): Pair<Color, Color> {
     val pairs =
         listOf(
             MsgrColors.storiesTintGreen to MsgrColors.accent,

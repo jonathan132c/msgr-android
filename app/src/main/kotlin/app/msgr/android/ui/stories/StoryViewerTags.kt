@@ -35,6 +35,9 @@ internal object StoryViewerProbe {
         if (BuildConfig.DEBUG) onFrame?.invoke(frame)
     }
 
+    /** Whether [bars] has a listener: release builds and unobserved debug runs never build the bar list. */
+    val wantsBars: Boolean get() = BuildConfig.DEBUG && onBars != null
+
     fun bars(bars: List<Rect>) {
         if (BuildConfig.DEBUG) onBars?.invoke(bars)
     }

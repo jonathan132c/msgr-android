@@ -6,7 +6,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.msgr.core.content.StoryFont
 
-/** StoryViewer.dc.html inline values. Always-dark content/chrome deliberately bypass the surrounding app theme. */
+/**
+ * StoryViewer.dc.html inline values. The viewer's content and chrome draw these explicit always-dark values; its
+ * Material dialog and menu follow the app's MsgrTheme (MSGR-11.184-ANDROID).
+ */
 internal object StoryViewerDimens {
     val replyReservation = 96.dp
     val stageRadius = 24.dp
@@ -29,8 +32,15 @@ internal object StoryViewerDimens {
     val linkBorder = 1.dp
     val linkFill = Color.Black.copy(alpha = 0.12f)
     val linkOutline = Color.White.copy(alpha = 0.35f)
-    val avatarBackground = Color(0xFF2B3A1C)
-    val avatarInk = Color(0xFFC8F169)
+
+    /** The header's black scrim at its top edge, fading to transparent over the progress bars and controls. */
+    val scrim = Color.Black.copy(alpha = 0.55f)
+
+    /** MSGR-11.184-ANDROID: the indicator drawn while a photo or video downloads. */
+    val loading = 32.dp
+    val loadingStroke = 3.dp
+    val loadingArc = Color.White.copy(alpha = 0.95f)
+    val loadingTrack = Color.White.copy(alpha = 0.30f)
     val watched = Color.White.copy(alpha = 0.95f)
     val upcoming = Color.White.copy(alpha = 0.30f)
     val subtitle = Color.White.copy(alpha = 0.75f)

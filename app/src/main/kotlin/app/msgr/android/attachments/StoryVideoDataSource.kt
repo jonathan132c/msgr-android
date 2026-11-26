@@ -94,6 +94,13 @@ class StoryPlaintextCursor(private val open: () -> InputStream) : AutoCloseable 
             parked = null
             stream to parkedAt
         }
+        // MSGR-11.184-ANDROID review nit, declined: a reopen behind the parked position decrypts again from byte 0,
+        // so a moov-at-end MP4 is decrypted about twice. EncryptedFile (security-crypto 1.1.0) exposes only
+        // openFileInput(), a forward-only decrypting stream with no seek. Each way around it breaks a stronger rule:
+        // a plaintext temp file (nothing message-related on disk in plaintext), buffering the video (the fixed-memory
+        // bound), or seeking Tink's segments ourselves (no hand-rolled crypto). A second parked stream would not help:
+        // reaching the moov consumes the stream that was before the mdat. The cost stays one extra sequential decrypt
+        // per such open.
         val fresh = reuse == null || at > position
         if (fresh) reuse?.close()
         val stream = if (fresh) open() else checkNotNull(reuse)

@@ -12,10 +12,15 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.ui.stories.StoryViewerRoute
 import app.msgr.android.ui.stories.StoryViewerTags
 import app.msgr.android.ui.theme.MsgrTheme
+import app.msgr.core.registration.HttpRequest
+import app.msgr.core.registration.HttpResponse
+import app.msgr.core.registration.HttpTransport
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class StoryViewerMediaTest : StoryViewerDeviceTest() {
@@ -37,6 +42,46 @@ class StoryViewerMediaTest : StoryViewerDeviceTest() {
         assertEquals("failure advanced before five seconds", failed, frame.get()?.identity)
         step(300)
         compose.onNode(hasContentDescription("Third")).assertExists()
+    }
+
+    /**
+     * MSGR-11.184-ANDROID: while the download is held in flight the stage reads "Loading story" (never "Photo"); once
+     * the transport answers with a missing object it is the separate failure, so loading never masks a failure.
+     */
+    @Test
+    fun aDownloadInFlightIsDescribedAsLoadingAndItsFailureAsFailed() {
+        val sealed = SealedAttachment.of(testAsset(GPS_TAGGED_ASSET), "story-held")
+        val server = FakeAttachmentServer() // No object: the held request ends as a 404, a transport failure.
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val held = object : HttpTransport {
+            override fun execute(request: HttpRequest): HttpResponse {
+                entered.countDown()
+                check(release.await(ASYNC_TIMEOUT_MS, TimeUnit.MILLISECONDS)) { "held download never released" }
+                return server.execute(request)
+            }
+        }
+        val stories = viewerStories(now).drop(1).mapIndexed { index, story ->
+            if (index == 0) story.copy(text = null, attachment = sealed.pointer, caption = "Garden") else story
+        }
+        try {
+            show(stories, http = held, blobs = server)
+            compose.waitUntil(ASYNC_TIMEOUT_MS) {
+                compose.mainClock.advanceTimeByFrame()
+                entered.count == 0L
+            }
+            step(32)
+            compose.onNode(hasContentDescription("Loading story, Garden")).assertExists()
+            compose.onNode(hasContentDescription("Photo, Garden")).assertDoesNotExist()
+            compose.onNode(hasContentDescription("Couldn't load this story, Garden")).assertDoesNotExist()
+        } finally {
+            release.countDown()
+        }
+        compose.waitUntil(ASYNC_TIMEOUT_MS) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodes(hasContentDescription("Couldn't load this story, Garden")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNode(hasContentDescription("Loading story, Garden")).assertDoesNotExist()
     }
 
     @Test

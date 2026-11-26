@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,16 +89,16 @@ fun StoryViewerScreen(
     media: StoryViewerMedia = StoryViewerMedia.Loading,
     video: @Composable (Modifier) -> Unit = {},
 ) {
-    MaterialTheme(colorScheme = darkColorScheme()) {
-        Column(modifier.fillMaxSize().background(Color.Black).testTag(StoryViewerTags.ROOT)) {
-            ViewerStage(ui, actions, media, Modifier.weight(1f).fillMaxWidth(), video)
-            val reply = ui.reply
-            val replyActions = actions.reply
-            if (reply != null && replyActions != null) {
-                StoryReplyBar(reply, replyActions)
-            } else {
-                Spacer(Modifier.height(StoryViewerDimens.replyReservation))
-            }
+    // No nested MaterialTheme (MSGR-11.184-ANDROID): the link dialog and the More menu keep the app's MsgrColorScheme,
+    // while the stage, header and reply bar draw StoryViewerDimens' explicit always-dark values.
+    Column(modifier.fillMaxSize().background(Color.Black).testTag(StoryViewerTags.ROOT)) {
+        ViewerStage(ui, actions, media, Modifier.weight(1f).fillMaxWidth(), video)
+        val reply = ui.reply
+        val replyActions = actions.reply
+        if (reply != null && replyActions != null) {
+            StoryReplyBar(reply, replyActions)
+        } else {
+            Spacer(Modifier.height(StoryViewerDimens.replyReservation))
         }
     }
 }
@@ -147,7 +145,7 @@ private fun ViewerStage(
         }
         Column(
             Modifier.fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = SCRIM_ALPHA), Color.Transparent)))
+                .background(Brush.verticalGradient(listOf(d.scrim, Color.Transparent)))
                 .statusBarsPadding()
                 .padding(top = d.progressTop),
         ) {
@@ -165,13 +163,17 @@ private fun stageDescription(ui: StoryViewerUi, media: StoryViewerMedia): String
     val kind = when {
         media == StoryViewerMedia.Failed -> stringResource(R.string.story_viewer_failed)
         text != null -> text.body
+        media == StoryViewerMedia.Loading -> stringResource(R.string.story_viewer_loading)
         story.attachment?.contentType?.startsWith("video/") == true -> stringResource(R.string.story_viewer_video)
         else -> stringResource(R.string.story_viewer_photo)
     }
     return if (text != null || story.caption.isNullOrBlank()) kind else "$kind, ${story.caption}"
 }
 
-/** Pure drawing: bars expose no announcement, progress-range property, action, or semantics node. */
+/**
+ * Pure drawing: bars expose no announcement, progress-range property, action, or semantics node. This redraws every
+ * playback frame, so it allocates nothing per bar; the measured rects are built only for a debug probe that asks.
+ */
 @Composable
 private fun ViewerProgress(ui: StoryViewerUi) {
     val d = StoryViewerDimens
@@ -180,24 +182,18 @@ private fun ViewerProgress(ui: StoryViewerUi) {
         val progress = ui.progress().coerceIn(0f, 1f)
         val gap = d.barGap.toPx()
         val width = (size.width - gap * (count - 1)) / count
-        val bars = (0 until count).map { index ->
-            val left = index * (width + gap)
-            val rect = Rect(Offset(left, 0f), Size(width.coerceAtLeast(0f), size.height))
+        val corner = CornerRadius(d.barRadius.toPx())
+        val bar = Size(width.coerceAtLeast(0f), size.height)
+        val probed = if (StoryViewerProbe.wantsBars) ArrayList<Rect>(count) else null
+        for (index in 0 until count) {
+            val topLeft = Offset(index * (width + gap), 0f)
             val base = if (index < ui.selection.index) d.watched else d.upcoming
-            val corner = CornerRadius(d.barRadius.toPx())
-            drawRoundRect(base, rect.topLeft, rect.size, corner)
+            drawRoundRect(base, topLeft, bar, corner)
             if (index == ui.selection.index) {
-                drawRoundRect(
-                    Color.White,
-                    rect.topLeft,
-                    Size(rect.width * progress, rect.height),
-                    corner,
-                )
+                drawRoundRect(Color.White, topLeft, Size(bar.width * progress, bar.height), corner)
             }
-            rect.translate(Offset(d.side.toPx(), 0f))
+            probed?.add(Rect(topLeft, bar).translate(Offset(d.side.toPx(), 0f)))
         }
-        StoryViewerProbe.bars(bars)
+        if (probed != null) StoryViewerProbe.bars(probed)
     }
 }
-
-private const val SCRIM_ALPHA = 0.55f

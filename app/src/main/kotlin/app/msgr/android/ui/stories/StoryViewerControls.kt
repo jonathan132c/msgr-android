@@ -43,16 +43,18 @@ import app.msgr.core.stories.StoryFormat
 internal fun StoryViewerControls(ui: StoryViewerUi, actions: StoryViewerActions) {
     var menu by remember { mutableStateOf(false) }
     val d = StoryViewerDimens
+    // MSGR-11.184-ANDROID: the owner's Stories tab pair, so the avatar looks the same in the tab and the viewer.
+    val (tint, ink) = storyAvatarPalette(ui.selection.row.owner)
     Row(
         modifier = Modifier.fillMaxWidth().height(d.headerHeight).padding(start = d.side, end = d.headerEnd),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = Modifier.size(d.avatar).background(d.avatarBackground, RoundedCornerShape(d.avatarRadius))
+            modifier = Modifier.size(d.avatar).background(tint, RoundedCornerShape(d.avatarRadius))
                 .clearAndSetSemantics { testTag = StoryViewerTags.AVATAR },
             contentAlignment = Alignment.Center,
         ) {
-            Text(ui.selection.row.initials, style = MsgrTypography.initials, color = d.avatarInk)
+            Text(ui.selection.row.initials, style = MsgrTypography.initials, color = ink)
         }
         Column(Modifier.weight(1f).padding(start = d.headerGap)) {
             Text(

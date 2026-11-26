@@ -120,6 +120,24 @@ StoryViewedPersistenceTest, StoryMediaLifecycleTest and SqlStoryStoreContractTes
   The targeted device run of the Media/Playback/Expiry classes never left the device queue and was stopped, so the
   device result comes from the controller's gate.
 
+## Review round 2 repair: capped photo read (2026-11-24)
+
+- Finding: `StoryMediaRuntime.photo()` read the whole decrypted file with `readBytes()` before any size check, so an
+  oversized photo story could throw OutOfMemoryError past `Messaging.guarded` (which catches only Exception).
+- Pre-fix red: `StoryPhotoBytesTest` run against a `read` that was `input.readBytes()` (the pre-fix behaviour) via
+  `./gradlew :app:testDebugUnitTest --tests app.msgr.android.attachments.StoryPhotoBytesTest`: 4 tests, 2 failed
+  (the cap+1 and over-cap cases).
+- Fix: `attachments/StoryPhotoBytes` caps the read at 16 MiB (`AttachmentPointer.MAX_GIF_BYTES`). It stops at cap+1
+  and pre-sizes the buffer from the pointer size. `photo()` refuses a pointer size above the cap before reading. It
+  still decrypts once and decodes bounds and pixels from those bytes, and an OOM decode returns null.
+- Post-fix: the same test passed 4 of 4. `:app:detekt :app:lintDebug :app:compileDebugUnitTestKotlin
+  :app:compileDebugAndroidTestKotlin` exited 0.
+- Follow-up (2026-11-25): only the decode caught OutOfMemoryError; the read (and its `toByteArray` copy) did not.
+  Pre-fix red: the new case `running out of memory while reading is null` (an InputStream whose `read` throws
+  OutOfMemoryError) failed with `OutOfMemoryError: simulated` escaping `StoryPhotoBytes.read`. Fix: `read` returns
+  null on OutOfMemoryError, and `photo()` wraps the whole read plus decode in one `catch (OutOfMemoryError)`.
+  Post-fix: `StoryPhotoBytesTest` 5 of 5, `:app:compileDebugUnitTestKotlin detekt` exited 0.
+
 ## Pending (controller)
 
 - The RED run of StoryViewerEntryRegressionTest against the base, the contract gate's publish step and the focused gate.

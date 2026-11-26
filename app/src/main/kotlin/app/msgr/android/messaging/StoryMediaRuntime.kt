@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import app.msgr.android.attachments.EncryptedStoryStore
+import app.msgr.android.attachments.StoryPhotoBytes
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.net.MsgrBlobs
 import app.msgr.android.net.MsgrHttp
@@ -77,11 +78,20 @@ object StoryMediaRuntime {
         db.stories.find(story.authorAci, story.timestamp)?.let { it.attachment == story.attachment } == true
 
     /**
-     * Sample large photos before allocation. The file is decrypted ONCE into memory (never a plaintext file); bounds
-     * and pixels are both decoded from those bytes.
+     * The file is decrypted ONCE into memory (never a plaintext file), capped at [StoryPhotoBytes.MAX_BYTES]: a
+     * photo whose pointer claims more, or whose plaintext runs past it, is null ("Couldn't load this story") before
+     * it is buffered. Bounds and pixels are both decoded from those bytes, large photos sampled down to [MAX_EDGE];
+     * running out of memory anywhere in the read or the decode is null too, as guarded() catches only Exception.
      */
-    fun photo(store: EncryptedStoryStore, story: StoredStory): Bitmap? {
-        val plaintext = store.openPlaintext(story).use { it.readBytes() }
+    fun photo(store: EncryptedStoryStore, story: StoredStory): Bitmap? = try {
+        story.attachment?.size?.takeIf { it <= StoryPhotoBytes.MAX_BYTES }
+            ?.let { size -> store.openPlaintext(story).use { StoryPhotoBytes.read(it, expected = size) } }
+            ?.let(::decode)
+    } catch (_: OutOfMemoryError) {
+        null
+    }
+
+    private fun decode(plaintext: ByteArray): Bitmap? {
         val bounds = BitmapFactory.Options().also { it.inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(plaintext, 0, plaintext.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null

@@ -511,6 +511,8 @@ class Party(
             onProfileKey,
             nicknames = nicknames,
             stories = StoryReceiver(stories, messages, storyGroups, { storiesOn }, logger),
+            // MSGR-23.5-ANDROID: an incoming story reply's quote is resolved against this device's stories table.
+            ownStory = { author, timestamp -> stories.find(author, timestamp) },
         )
     val outbox = Outbox(messages, sender, aci, clock, profileKeys = profileKeys)
 

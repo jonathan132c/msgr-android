@@ -6,7 +6,7 @@ file is the byte-level contract: every vector below is checked by `core/src/test
 ContentSchemaVectorsTest.kt`, which reads THIS file, and iOS (MSGR-4.6-IOS) checks the same vectors in its repo.
 
 Implementation: `core/src/main/kotlin/app/msgr/core/content/` (`Content`, `ContentCodec`, `AttachmentJson`,
-`CallJson`, `LinkPreviewJson`).
+`CallJson`, `LinkPreviewJson`, `StoryReplyJson`).
 
 ## Canonical form
 
@@ -23,7 +23,7 @@ Implementation: `core/src/main/kotlin/app/msgr/core/content/` (`Content`, `Conte
 
 | kind | fields, in order |
 | --- | --- |
-| `text` | `timestamp`, `body`, optional `quote: {timestamp, authorAci, text}`, optional `expireTimerSeconds`, optional `mentions`, optional `linkPreview: {url, title?, description?, image?}`, optional `profileKey` |
+| `text` | `timestamp`, `body`, optional `quote: {timestamp, authorAci, text}`, optional `expireTimerSeconds`, optional `mentions`, optional `linkPreview: {url, title?, description?, image?}`, optional `profileKey`, optional `storyContext: {authorAci, timestamp}` (a sorted-key document — "Story replies and reactions" below) |
 | `receipt` | `type` (`"delivery"` or `"read"`), `timestamps` (array of ms) |
 | `typing` | `action` (`"started"` or `"stopped"`), `timestamp`, optional `groupId` (as for `groupKey`) |
 | `timerUpdate` | `timestamp`, `expireTimerSeconds` (0 = off) |
@@ -31,7 +31,7 @@ Implementation: `core/src/main/kotlin/app/msgr/core/content/` (`Content`, `Conte
 | `attachment` | `timestamp`, `attachments` (non-empty array of pointers, below), optional `expireTimerSeconds`, optional `profileKey` |
 | `groupKey` | `groupId` (1–128 of `A-Z a-z 0-9 _ -`, one path segment), `key` (32 bytes, standard padded base64), `revision` (integer ≥ 0) |
 | `senderKeyDistribution` | `groupId` (as for `groupKey`), `distributionMessage` (libsignal `SenderKeyDistributionMessage.serialize()`, standard padded base64, non-empty) |
-| `reaction` | `targetTimestamp`, `targetAuthorAci`, `emoji`, `remove` (always written, `true` or `false`) |
+| `reaction` | `targetTimestamp`, `targetAuthorAci`, `emoji`, `remove` (always written, `true` or `false`), optional `story` (written only when `true`, then with the reaction's own `timestamp`, as a sorted-key document — "Story replies and reactions" below) |
 | `edit` | `targetTimestamp`, `body` |
 | `pin` | `targetTimestamp`, `targetAuthorAci`, `unpin` (always written, `true` or `false`) |
 | `call` | `callId`, `type` (`"offer"`, `"answer"`, `"ice"`, `"hangup"` or `"busy"`), optional `sdp`, optional `candidates: [{sdpMid, sdpMLineIndex, candidate}]`, `video` (always written), optional `reason` (`"normal"`, `"timeout"`, `"declined"` or `"failed"`) |
@@ -91,6 +91,31 @@ within 24 h of its `sent_at`; a receiver drops any other edit, and drops a react
 hold. A reaction replaces the reactor's previous one on that message; `remove: true` deletes it (its `emoji` is the
 one being removed). `emoji` is a non-empty string; `remove` and `unpin` are JSON booleans (a string or a number makes
 the document Unsupported).
+
+### Story replies and reactions (MSGR-23.5-ANDROID; iOS MSGR-23.6-IOS owns the send-side bytes)
+
+Two optional fields on existing kinds, so an older client still reads the text / reaction. iOS is their single
+send-side owner: the `story-reply` and `story-reaction` vectors below are copied byte for byte from msgr-ios's
+docs/content-schema.md, and like every iOS document they are written with their keys **sorted** (ascending, at every
+level). This codec therefore writes a document carrying either field in that sorted-key form — the one exception to
+the field order above, the mirror of iOS adopting this file's order for `typing.groupId` and `story`; every other
+document keeps its bytes. Readers are key-order tolerant.
+
+- `text.storyContext` = `{"authorAci":"…","timestamp":<ms>}`, absent unless the text replies to a story: the story's
+  author (a lowercase UUID) and its content timestamp. A present `storyContext` that is not that object, or whose
+  `authorAci` is not a lowercase UUID or whose `timestamp` is not an integer, makes the text Unsupported.
+- `reaction.story` = `true`, written only when true (every message reaction keeps its bytes; absent reads `false`):
+  `targetTimestamp` / `targetAuthorAci` name a story instead of a message, and the document also carries the
+  reaction's own send time `timestamp` (as iOS writes on every reaction). A mistyped `story` (or a story reaction's
+  mistyped `timestamp`) makes the reaction Unsupported.
+
+A reply or reaction is private to the author: the viewer sends exactly ONE 1:1 envelope to the author's aci — for a
+group story too, never the group's sender-key path — and only on an explicit Send or React; viewing sends nothing. A
+receiver keeps `storyContext` / `story` only when they name the receiver itself as the author: the reply shows
+"Your story · <first line | Photo | Video>" ("Story no longer available" once the story is gone or expired) and the
+reaction a "<Name> reacted <emoji> to your story" row, never a reactions-table entry; the sender's own copies read
+"Story · <excerpt>" and "You reacted <emoji> to <Name>'s story". A reply naming another author is kept as a plain text;
+a story reaction naming another author is dropped (no message row is its target).
 
 `call` (MSGR-8.2-ANDROID) is 1:1 call signaling, sent under envelope type **`call`** whatever libsignal's message
 type (a receiver decrypts a `call` envelope as a PreKeySignalMessage when its bytes parse as one, else as a
@@ -621,6 +646,26 @@ nonce and digest as in `attachment-photo`), then `caption`, then `groupId`. 406 
 
 ```json vector=story-photo-group bytes=406 padded=480
 {"v":1,"kind":"story","timestamp":1767225600000,"attachment":{"attachmentId":"5b0e4c1a-2f3d-4e6a-9b8c-7d1e0f2a3b4c","key":"ERERERERERERERERERERERERERERERERERERERERERE=","nonce":"IiIiIiIiIiIiIiIi","digest":"MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM=","size":48213,"contentType":"image/jpeg","viewOnce":false,"width":1080,"height":1920},"caption":"Tonight","groupId":"5e1b8a3c-0d2f-4b6a-9c7e-1f2a3b4c5d6e"}
+```
+
+### `story-reply`
+
+A reply to Mara's story from the viewer (MSGR-23.5-ANDROID), copied byte for byte from msgr-ios's `story-reply`
+(MSGR-23.6-IOS, the send-side owner), so its keys are sorted — `body`, `kind`, `storyContext {authorAci, timestamp}`,
+`timestamp`, `v`. 162 bytes of JSON, padded to 320 bytes (158 zero bytes; 640 hex characters).
+
+```json vector=story-reply bytes=162 padded=320
+{"body":"Count me in","kind":"text","storyContext":{"authorAci":"00000000-0000-4000-8000-000000000011","timestamp":1767303000000},"timestamp":1767312000000,"v":1}
+```
+
+### `story-reaction`
+
+A ❤️ (U+2764 U+FE0F, six UTF-8 bytes) on the same story, copied byte for byte from msgr-ios's `story-reaction`: sorted
+keys, `story: true` and the reaction's own `timestamp`. 185 bytes of JSON, padded to 320 bytes (135 zero bytes; 640 hex
+characters).
+
+```json vector=story-reaction bytes=185 padded=320
+{"emoji":"❤️","kind":"reaction","remove":false,"story":true,"targetAuthorAci":"00000000-0000-4000-8000-000000000011","targetTimestamp":1767303000000,"timestamp":1767312001000,"v":1}
 ```
 
 ## Decode-only vectors

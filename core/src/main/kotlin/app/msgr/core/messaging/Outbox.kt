@@ -39,6 +39,9 @@ import java.util.UUID
  * same row failed and removing its outbox row. If [enqueue] ever touches the protocol store it must move back
  * under the lock.
  */
+// detekt TooManyFunctions: one enqueue per message shape (text, preview text, story reply, timer, attachment) over the
+// one schedule; splitting them would split the schedule the class exists to own.
+@Suppress("TooManyFunctions")
 class Outbox(
     private val messages: MessageStore,
     private val sender: ContentSender,
@@ -96,6 +99,29 @@ class Outbox(
                 ?.let { LinkPreviewRows.attach(row, it, AttachmentState.Ready, outboxFile) }
                 ?: row
         return queue(ExpiryRules.outgoing(withPreview, timerOf(conversationId)))
+    }
+
+    /**
+     * MSGR-23.5-ANDROID: stores a reply to the story [quote] names as an outgoing text of [conversationId] — the story
+     * author's direct conversation — with the quote on the row, so every attempt and retry sends the same
+     * `storyContext` ([attempt]). Same schedule as [enqueue].
+     */
+    fun enqueueStoryReply(
+        conversationId: String,
+        body: String,
+        quote: StoredStoryQuote,
+    ): MessageRow {
+        val row =
+            MessageRow(
+                id = UUID.randomUUID().toString(),
+                conversationId = conversationId,
+                senderAci = selfAci,
+                sentAt = clock(),
+                body = body,
+                status = MessageStatus.Sending,
+                storyQuote = quote,
+            )
+        return queue(ExpiryRules.outgoing(row, timerOf(conversationId)))
     }
 
     /**
@@ -219,6 +245,7 @@ class Outbox(
                         timer,
                         profileKey,
                         linkPreview = LinkPreviewRows.content(row),
+                        storyContext = row.storyQuote?.context,
                     )
             }
         val result = sender.send(peer, content, row.sentAt)

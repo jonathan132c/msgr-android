@@ -8,6 +8,7 @@ import app.msgr.android.keys.dbHopping
 import app.msgr.android.log.MsgrLogger
 import app.msgr.core.groups.GroupStore
 import app.msgr.core.messaging.MessageStore
+import app.msgr.core.messaging.StoryQuoteExcerpts
 import app.msgr.core.stories.StoredStory
 import app.msgr.core.stories.StoryExpiry
 import app.msgr.core.stories.StoryReceiver
@@ -246,7 +247,8 @@ object StoryExpiryRunner {
         withContext(Dispatchers.IO) { DeviceCredentialStore.get(app).load() } ?: return null
         val db = withContext(MsgrDb.dispatcher) { MsgrDb.get(app) }
         val store = dbHopping(StoryStore::class.java, db.stories, MsgrDb.dispatcher)
-        return StoryExpiry(store, clock, { StoryFiles.delete(app, it) }, MsgrLogger)
+        val quotes = dbHopping(StoryQuoteExcerpts::class.java, db.messages, MsgrDb.dispatcher)
+        return StoryExpiry(store, quotes, clock, { StoryFiles.delete(app, it) }, MsgrLogger)
     }
 
     /** The next due time a pass found (null: nothing stored). */

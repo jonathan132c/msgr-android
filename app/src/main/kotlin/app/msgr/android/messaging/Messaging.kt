@@ -46,6 +46,8 @@ import app.msgr.core.profile.ProfileStore
 import app.msgr.core.profile.StoreProfileKeyShare
 import app.msgr.core.safety.SafetyNumbers
 import app.msgr.core.store.IdentityVerificationStore
+import app.msgr.core.stories.StoryReplies
+import app.msgr.core.stories.StoryStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -167,6 +169,8 @@ object Messaging {
         val profiles = profileRuntime(app, db, selfAci, clock)
         // MSGR-23.2-ANDROID: one story gate for the 1:1 and group paths, reading the Stories switch live.
         val stories = storyReceiver(db, messages, settings::stories)
+        // MSGR-23.5-ANDROID: story replies are resolved against the same table, hopped like every store.
+        val storyStore = dbHopping(StoryStore::class.java, db.stories, MsgrDb.dispatcher)
         val groups = groupRuntime(app, db, protocol, messages, sender, selfAci, clock, typing, stories)
         // MSGR-18.4-ANDROID: private nicknames over msgr.db, hopped like every store; a change syncs to own devices.
         val nicknameStore = dbHopping(NicknameStore::class.java, db.nicknames, MsgrDb.dispatcher)
@@ -186,6 +190,7 @@ object Messaging {
                 groups.inbound,
                 nicknameStore,
                 stories,
+                ownStory = { author, timestamp -> storyStore.find(author, timestamp) },
             )
         // MSGR-3.7-ANDROID: the one idempotent door for socket and mailbox envelopes. Guids older than 30 days are
         // pruned once per runtime (each process start, or a reopened database); a failure is logged, never thrown.
@@ -240,6 +245,11 @@ object Messaging {
             nicknames = Nicknames(nicknameStore, { sender.syncNickname(it) }, clock, MsgrLogger),
             storiesOn = settings::stories,
             awaitStories = settings::awaitStories,
+            storyReplies =
+            StoryReplyRuntime(
+                StoryReplies(messages, outbox, sender, storyStore, selfAci, clock, MsgrLogger),
+                identities::isFlagged,
+            ),
         )
     }
 
@@ -381,6 +391,8 @@ class MessagingRuntime internal constructor(
     internal val storiesOn: () -> Boolean = { true },
     /** MSGR-11.156-ANDROID: suspends until [storiesOn] reads the given value (Privacy's second clear waits on it). */
     internal val awaitStories: suspend (Boolean) -> Unit = {},
+    /** MSGR-23.5-ANDROID: the story viewer's private reply and reaction, each one 1:1 envelope to the author. */
+    val storyReplies: StoryReplyRuntime? = null,
 ) {
     /** The messages table's Flow side, for the conversation screen. */
     val dao: MessageDao get() = db.messages

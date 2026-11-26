@@ -6,6 +6,7 @@ import app.msgr.android.db.MsgrDb
 import app.msgr.android.db.StoryDao
 import app.msgr.core.content.StoryFont
 import app.msgr.core.content.StoryText
+import app.msgr.core.messaging.StoryQuoteExcerpts
 import app.msgr.core.stories.StoredStory
 import app.msgr.core.stories.StoryExpiry
 import app.msgr.core.stories.StoryRules
@@ -50,7 +51,7 @@ class StoryExpiryUndecodableRowTest {
         check(dao.insert(FUTURE)) { "the future story was refused" }
         val swept = mutableListOf<StoredStory>()
 
-        val next = StoryExpiry(dao, { NOW }, { swept += it }).runOnce()
+        val next = StoryExpiry(dao, NO_QUOTES, { NOW }, { swept += it }).runOnce()
 
         assertEquals("due rows left by the WHERE clause", 0L, dueRows())
         assertEquals("next expiry after the pass", FUTURE.expiresAt, next)
@@ -66,7 +67,7 @@ class StoryExpiryUndecodableRowTest {
         check(dao.insert(FUTURE)) { "the future story was refused" }
         val swept = mutableListOf<StoredStory>()
 
-        val next = StoryExpiry(dao, { NOW }, { swept += it }).runOnce()
+        val next = StoryExpiry(dao, NO_QUOTES, { NOW }, { swept += it }).runOnce()
 
         assertEquals("rows handed to the file sweep", listOf(DUE), swept)
         assertEquals("due rows left by the WHERE clause", 0L, dueRows())
@@ -113,6 +114,9 @@ class StoryExpiryUndecodableRowTest {
         const val BACKGROUND = "#3E6B14"
         const val T = 1_767_225_600_000L
         const val NOW = T + 2 * StoryRules.LIFETIME_MS
+
+        /** This throwaway database holds no message_story_quotes rows (MSGR-23.5's scrub is not under test here). */
+        val NO_QUOTES = StoryQuoteExcerpts { 0 }
 
         /** A decodable story already expired at [NOW]. */
         val DUE =

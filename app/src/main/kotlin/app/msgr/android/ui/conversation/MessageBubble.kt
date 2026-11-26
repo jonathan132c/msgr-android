@@ -104,6 +104,7 @@ internal fun MessageItem(
         when (message.kind) {
             MessageKind.Call -> CallRow(message)
             MessageKind.MembersAdded -> MembersAddedRow(message)
+            MessageKind.StoryReaction -> StoryReactionRow(message, state)
             else -> SafetyNumberNotice(message, state.title)
         }
         return
@@ -139,8 +140,9 @@ internal fun MessageItem(
     }
 }
 
-/** The system rows drawn without a bubble, a long-press menu or reactions. */
-private val BUBBLELESS_KINDS = setOf(MessageKind.SafetyNumberChange, MessageKind.Call, MessageKind.MembersAdded)
+/** The system rows drawn without a bubble, a long-press menu or reactions (MSGR-23.5-ANDROID: story reactions too). */
+private val BUBBLELESS_KINDS =
+    setOf(MessageKind.SafetyNumberChange, MessageKind.Call, MessageKind.MembersAdded, MessageKind.StoryReaction)
 
 /** The bubble a non-timer row renders as, with or without the swipe-to-reply wrapper. */
 @Composable
@@ -317,6 +319,9 @@ private fun TextBubble(
     actions: ConversationActions,
 ) {
     val failed = outgoing && message.status == MessageStatus.Failed
+    // Who a quote names: "You", or the conversation's title.
+    val you = stringResource(R.string.conversation_you)
+    val quoteAuthor = if (message.quote?.authorAci == state.selfAci) you else state.title
     // MSGR-21.1-ANDROID: a sent bubble entering starts as the composer field (surface fill, text ink, its corners).
     val (fill, shapeProgress) = if (outgoing) sendLook(LocalMessageEntrance.current) else 1f to 1f
     val outgoingFill = lerp(MsgrColors.surface, MsgrColors.accent, fill)
@@ -346,7 +351,8 @@ private fun TextBubble(
             ),
             verticalArrangement = Arrangement.spacedBy(MsgrDimens.outgoingBubbleGap),
         ) {
-            message.quote?.let { QuoteBlock(it.authorAci, it.text, state, accentProgress = fill) }
+            message.quote?.let { QuoteBlock(quoteAuthor, it.text, accentProgress = fill) }
+            StoryQuote(message, state, accentProgress = fill)
             Text(
                 text = body,
                 style = MsgrTypography.body,
@@ -370,7 +376,8 @@ private fun TextBubble(
             ),
             verticalArrangement = Arrangement.spacedBy(MsgrDimens.incomingBubbleGap),
         ) {
-            message.quote?.let { QuoteBlock(it.authorAci, it.text, state, accentProgress = 0f) }
+            message.quote?.let { QuoteBlock(quoteAuthor, it.text, accentProgress = 0f) }
+            StoryQuote(message, state, accentProgress = 0f)
             Text(text = body, style = MsgrTypography.body, color = MsgrColors.text)
             PreviewCard(message, outgoing = false, state.images)
             Text(
@@ -383,21 +390,23 @@ private fun TextBubble(
     }
 }
 
-/** The quoted message above a bubble's body: its ink, leading rule and fill follow the sent bubble's fill. */
+/**
+ * The quoted message above a bubble's body: its ink, leading rule and fill follow the sent bubble's fill. A story
+ * quote (MSGR-23.5-ANDROID, StoryQuote) has no [author] line.
+ */
 @Composable
-private fun QuoteBlock(
-    authorAci: String,
+internal fun QuoteBlock(
+    author: String?,
     text: String,
-    state: ConversationUiState,
     accentProgress: Float,
+    modifier: Modifier = Modifier,
 ) {
-    val author = if (authorAci == state.selfAci) stringResource(R.string.conversation_you) else state.title
     val ink = lerp(MsgrColors.text, MsgrColors.onAccent, accentProgress)
     // The rule is drawn in the accent; inside an accent bubble that would vanish, so it takes the bubble's ink.
     val rule = lerp(MsgrColors.accent, MsgrColors.onAccent, accentProgress)
     Row(
         modifier =
-        Modifier
+        modifier
             .height(IntrinsicSize.Min)
             .clip(RoundedCornerShape(MsgrDimens.quoteCorner))
             .background(lerp(MsgrColors.quoteOnSurface, MsgrColors.quoteOnAccent, accentProgress)),
@@ -407,7 +416,9 @@ private fun QuoteBlock(
             modifier = Modifier.padding(horizontal = MsgrDimens.quoteHorizontal, vertical = MsgrDimens.quoteVertical),
             verticalArrangement = Arrangement.spacedBy(MsgrDimens.quoteGap),
         ) {
-            Text(text = author, style = MsgrTypography.quote, fontWeight = FontWeight.SemiBold, color = ink)
+            author?.let {
+                Text(text = it, style = MsgrTypography.quote, fontWeight = FontWeight.SemiBold, color = ink)
+            }
             Text(text = text, style = MsgrTypography.quote, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }

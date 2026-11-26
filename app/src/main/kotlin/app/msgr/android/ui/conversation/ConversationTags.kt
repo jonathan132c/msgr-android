@@ -37,6 +37,9 @@ object ConversationTags {
     /** A safety-number change notice row's tag (the row also carries [message] for its id). */
     fun safetyNumberNotice(id: String): String = "conversation.safetyNumberNotice.$id"
 
+    /** A story reply's quote block in message [id]'s bubble (MSGR-23.5-ANDROID). */
+    fun storyQuote(id: String): String = "conversation.storyQuote.$id"
+
     /** The full-screen view-once viewer (MSGR-5.4-ANDROID). */
     const val VIEW_ONCE_VIEWER = "conversation.viewOnceViewer"
 

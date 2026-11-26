@@ -1215,3 +1215,27 @@ desktop builds. Three phones: A (this build, on the chat list), B and C (members
    size, spacing and bounce match.
 8. Cross-repo: an iOS (MSGR-22.2) or desktop (MSGR-22.3) member typing in the group shows on A, and A's typing shows on
    them — the `typing-started-group` vector bytes are the shared contract.
+
+## MSGR-23.5-ANDROID — Story replies and reactions on real phones (pending)
+
+Local tests prove the documents (one 1:1 envelope over a fake relay, byte-identical to iOS's vectors), the stored rows,
+the rendered copy and the viewer's measured layout and focus-pause on a held clock; they cannot judge the real keyboard,
+TalkBack, or that a real iOS / desktop peer renders what this build sends. Three phones: A (this build), B (Mara: has
+posted a text story and a photo story; a 1:1 chat with A), C (a third member of the Tenants Union group with A and B).
+Not yet run; nothing here is claimed by local checks.
+1. On A open B's text story. The bar reads "Reply to <B's first name>…"; tap it: the keyboard opens and the progress bar
+   stops; dismiss the keyboard (focus leaves): it continues.
+2. Type "Count me in" and press Send on the keyboard: the field empties. In A's chat with B the bubble shows the quote
+   "Story · <the story's first line>" above the text; on B the same message shows "Your story · <first line>".
+3. On B's photo story tap "React ❤️": nothing else changes on A's screen; A's chat with B gains "You reacted ❤️ to <B's
+   name>'s story"; B's chat with A gains "<A's name> reacted ❤️ to your story" and no reaction chip on any message.
+4. Have B post a story to the Tenants Union group; on A reply from it: only B receives a message (C's chat list and the
+   group conversation stay unchanged), in B's 1:1 chat with A.
+5. Open B's story on A and only watch it (no Send, no React): B receives nothing.
+6. 24 h after the story was posted (or after B turns Stories off and A's copy expires), B's quote reads "Story no longer
+   available" in A's reply row.
+7. TalkBack on A in the viewer: the field reads its placeholder; each button reads "React ❤️" / "React 😂" / "React 🔥".
+8. Put the StoryViewer artboard (design/msgr/StoryViewer.dc.html) beside A's viewer: field height, radius, outline,
+   button size and fill, gaps and the 30 dp bottom offset match.
+9. Cross-repo: a reply and a ❤️ from an iOS (MSGR-23.6) build render on A as in 2-3, and A's render there — the
+   `story-reply` / `story-reaction` vector bytes are the shared contract (desktop MSGR-23.7 pending its vectors).

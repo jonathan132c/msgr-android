@@ -30,8 +30,14 @@ sealed interface Content {
          * body's links, and never fetches the linked site: the thumbnail is an ordinary encrypted attachment.
          */
         val linkPreview: LinkPreview? = null,
+        /**
+         * The story this text replies to (MSGR-23.5-ANDROID; iOS MSGR-23.6 owns the send side's bytes); null for
+         * none. A document carrying it is written in the sorted-key form of the `story-reply` vector
+         * (docs/content-schema.md).
+         */
+        val storyContext: StoryContext? = null,
     ) : Content {
-        override fun toString(): String = "Text(timestamp=$timestamp)"
+        override fun toString(): String = "Text(timestamp=$timestamp, story=${storyContext != null})"
     }
 
     /** A delivery or read receipt for the sender's own messages, named by their [timestamps]. */
@@ -127,14 +133,20 @@ sealed interface Content {
     /**
      * A reaction (MSGR-5.6-ANDROID) to the message [targetAuthorAci] sent at [targetTimestamp]: [emoji] replaces the
      * reactor's previous one on that message, and [remove] deletes it instead. The reactor is the envelope's sender.
+     *
+     * [story] (MSGR-23.5-ANDROID) means the target is the STORY [targetAuthorAci] posted at [targetTimestamp], never a
+     * message row; such a document also carries the reaction's own send time [timestamp] and is written in the
+     * sorted-key form of iOS's `story-reaction` vector. A message reaction keeps its MSGR-5.6 bytes ([timestamp] null).
      */
     data class Reaction(
         val targetTimestamp: Long,
         val targetAuthorAci: String,
         val emoji: String,
         val remove: Boolean = false,
+        val story: Boolean = false,
+        val timestamp: Long? = null,
     ) : Content {
-        override fun toString(): String = "Reaction(targetTimestamp=$targetTimestamp, remove=$remove)"
+        override fun toString(): String = "Reaction(targetTimestamp=$targetTimestamp, remove=$remove, story=$story)"
     }
 
     /**
@@ -232,6 +244,15 @@ sealed interface Content {
 private const val CONTENT_HASH = 31
 
 /** A quoted earlier message: its timestamp, author and (an excerpt of) its text. */
+/**
+ * The story a text replies to (MSGR-23.5-ANDROID): its author's lowercase-UUID ACI and its content timestamp, so the
+ * receiver can find its own story without the reply ever naming anyone else. Ids only, so the default toString is safe.
+ */
+data class StoryContext(
+    val authorAci: String,
+    val timestamp: Long,
+)
+
 data class Quote(
     val timestamp: Long,
     val authorAci: String,

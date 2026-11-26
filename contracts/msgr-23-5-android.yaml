@@ -1,0 +1,82 @@
+# MSGR-23.5-ANDROID — the story viewer's private reply and reaction. Two optional fields on existing content kinds,
+# whose send-side bytes iOS owns (MSGR-23.6-IOS, contracts/msgr-23-6-ios.yaml): `text.storyContext` and
+# `reaction.story`. Every other kind's fields and bytes are unchanged (MSGR-3.6 / MSGR-5.6 records stay as published).
+#
+# Producer truth (core/src/main/kotlin/app/msgr/core/content/ContentCodec.kt + StoryReplyJson.kt, Content.Text /
+# Content.Reaction):
+#   text with storyContext → {"body":…,"kind":"text","storyContext":{"authorAci":<lowercase uuid>,"timestamp":<ms>},
+#                            "timestamp":<ms>,"v":1} — written with its keys SORTED at every level (iOS's canonical
+#                            form), any other optional text field included in that order;
+#   reaction with story    → {"emoji":…,"kind":"reaction","remove":false,"story":true,"targetAuthorAci":…,
+#                            "targetTimestamp":<ms>,"timestamp":<ms>,"v":1} — sorted keys, `story` written only when
+#                            true, then with the reaction's own send time `timestamp`;
+#   a text without storyContext / a message reaction keeps its MSGR-3.6 / MSGR-5.6 table-order bytes (StoryReplyCodecTest).
+#   Read side: a present storyContext that is not {authorAci: lowercase UUID, timestamp: integer}, or a non-boolean
+#   story (or a story reaction's non-integer timestamp), makes the document Unsupported; an absent story reads false.
+#   Vectors: docs/content-schema.md `story-reply` (162 bytes, padded 320) and `story-reaction` (185 bytes, padded 320),
+#   copied byte for byte from msgr-ios's docs/content-schema.md and checked by ContentSchemaVectorsTest (encode,
+#   decode, and decode-then-re-encode to the identical bytes) and by StoryReplySendTest / StoryReactionSendTest (the
+#   document the production send path hands to MessageSender, with the vector's ids swapped in, is those bytes).
+#   Byte identity with msgr-desktop (MSGR-23.7-DESKTOP) is PENDING: it has not landed its vectors.
+#
+# Privacy boundary: a reply or reaction is exactly ONE 1:1 envelope to the story's author (MessageSender, PUT
+#   /v1/messages/{authorAci}) — for a group story too, never GroupSender / PUT /v1/groups/{id}/messages — and only on an
+#   explicit Send or React; viewing sends nothing (GroupStoryReplyPrivacyTest, StoryViewerPrivacyTest). A receiver
+#   keeps storyContext / story only when they name itself as the author; a story reaction never reaches the reactions
+#   table, and is stored only when the named story is one this device holds and its emoji is ONE emoji-like grapheme
+#   (StoryReactionEmoji) — anything else is dropped (StoryReactionSendTest).
+#
+# Stored format (msgr.db, local only, never sent or archived): migration 0019 message_story_quotes(message_id,
+#   author_aci, story_timestamp, kind text|photo|video, excerpt, expires_at), resolved when the row is written and
+#   deleted with its message; its excerpt (story text) is nulled at expires_at and when Stories is turned off
+#   (StoryExpiry, StoryQuoteScrubTest); messages.kind gains the free-TEXT value `story_reaction` (no migration; older builds read
+#   it as Unsupported). Pinned by MsgrMigrationsTest, SchemaMigratorTest and MessageStoreContractTest (InMemory + Sql).
+key: MSGR-23.5-ANDROID
+
+exposes:
+  - name: content-document-text-story-context
+    type: mock
+    spec:
+      fields: [v, kind, timestamp, body, quote, expireTimerSeconds, mentions, linkPreview, profileKey, storyContext,
+               storyContext.authorAci, storyContext.timestamp]
+      vectors: [story-reply]
+      wire:
+        v: {name: v, nullable: false, optional: false}
+        kind: {name: kind, nullable: false, optional: false, enum: [text]}
+        timestamp: {name: timestamp, nullable: false, optional: false}
+        body: {name: body, nullable: false, optional: false}
+        storyContext: {name: storyContext, nullable: false, optional: true}
+        storyContext.authorAci: {name: authorAci, nullable: false, optional: false}
+        storyContext.timestamp: {name: timestamp, nullable: false, optional: false}
+  - name: content-document-reaction-story
+    type: mock
+    spec:
+      fields: [v, kind, timestamp, targetTimestamp, targetAuthorAci, emoji, remove, story]
+      vectors: [story-reaction]
+      wire:
+        v: {name: v, nullable: false, optional: false}
+        kind: {name: kind, nullable: false, optional: false, enum: [reaction]}
+        timestamp: {name: timestamp, nullable: false, optional: true}
+        targetTimestamp: {name: targetTimestamp, nullable: false, optional: false}
+        targetAuthorAci: {name: targetAuthorAci, nullable: false, optional: false}
+        emoji: {name: emoji, nullable: false, optional: false}
+        remove: {name: remove, nullable: false, optional: false}
+        story: {name: story, nullable: false, optional: true}
+  - name: msgr-android-story-quote-storage-v1
+    type: mock
+    spec:
+      migration: 19
+      fields: [message_id, author_aci, story_timestamp, kind, excerpt, expires_at]
+      messageKinds: [story_reaction]
+      storyKinds: [text, photo, video]
+
+# iOS (MSGR-23.6-IOS) is the send-side owner of both documents; this repo reads what it sends.
+dependsOn:
+  - name: content-document-text-story-context
+    requires:
+      fields: [kind, timestamp, body, storyContext, storyContext.authorAci, storyContext.timestamp]
+      vectors: [story-reply]
+  - name: content-document-reaction-story
+    requires:
+      fields: [kind, targetTimestamp, targetAuthorAci, emoji, remove, story]
+      vectors: [story-reaction]

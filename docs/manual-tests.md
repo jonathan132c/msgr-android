@@ -1274,7 +1274,8 @@ route. Three phones on the live relay: A (this build, backgrounded, screen off),
 
 ## MSGR-25.2-ANDROID — Appearance setting on a real phone, incl. a true upgrade install (pending)
 
-The instrumented proofs (AppearanceSettingTest, AppearanceForceStopTest) drive the emulator with `cmd uimode night`
+The instrumented proofs (AppearanceSettingTest, AppearanceForceStopTest for Dark, AppearanceLightForceStopTest for
+Light) drive the emulator with `cmd uimode night`
 and measure captured pixels; AC4's upgrade case is simulated at the data level (settings rows without `appearance`).
 They cannot judge the first frame by eye or install a real older APK over this one. One phone. Not yet run; nothing
 here is claimed by local checks.
@@ -1283,7 +1284,8 @@ here is claimed by local checks.
 2. With the phone dark, pick Light: the app turns light at once on the same screen (no relaunch, the tab bar and the
    Appearance screen stay put). With the phone light, pick Dark: dark at once.
 3. With Dark picked and the phone light, swipe msgr away from recents and cold-start it: the chat list is dark (note
-   whether the pre-Compose window frame flashes light first — the window theme can only follow the phone) and
+   whether the pre-Compose window frame flashes light first — the window theme can only follow the phone; the first
+   Compose frame is already dark, from the synchronous `msgr.appearance` mirror) and
    Appearance shows Dark selected. Same with Light picked and the phone dark.
 4. Pick System, then toggle Dark theme from the quick-settings tile while msgr shows a conversation: the theme
    switches live, the draft and scroll position unchanged.

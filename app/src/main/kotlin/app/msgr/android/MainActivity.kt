@@ -43,7 +43,8 @@ class MainActivity : FragmentActivity() {
             // MSGR-25.3-ANDROID: the device's light/dark setting while no appearance is chosen. The manifest hands
             // uiMode changes to this activity, so a toggle recomposes here instead of recreating it.
             // MSGR-25.2-ANDROID: the Appearance setting's saved choice, followed live from msgr.db, so a pick in
-            // Settings re-themes this same activity at once; unread (null) resolves as System.
+            // Settings re-themes this same activity at once. Before msgr.db answers, its synchronous mirror gives the
+            // first frame the saved theme; nothing ever mirrored (null) resolves as System.
             val dark = rememberResolvedDarkTheme(rememberSavedAppearance())
             SystemBarsFollowTheme(this, dark)
             MsgrTheme(dark = dark) {

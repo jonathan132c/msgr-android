@@ -117,10 +117,13 @@ private const val PNG_QUALITY = 100
 /**
  * Sets the device's system dark theme with `cmd uimode night yes|no` (the shell's own switch, what Settings → Display
  * → Dark theme flips) and puts back the mode the device had before the test, so neighbouring suites keep the image's
- * mode. [night] is the mode applied at the start of each test; [set] flips it mid-test.
+ * mode. [night] is the mode applied at the start of each test; [set] flips it mid-test. [restore] overrides the mode
+ * put back afterwards: a force-stop proof's `stage` is killed before it can restore, so its `verify` would otherwise
+ * read (and leave) the mode the stage set.
  */
 class SystemNightModeRule(
     private val night: Boolean,
+    private val restore: Boolean? = null,
 ) : ExternalResource() {
     private var original: String? = null
 
@@ -131,8 +134,8 @@ class SystemNightModeRule(
     }
 
     override fun after() {
-        val restore = original?.takeIf { it in RESTORABLE } ?: "no"
-        shell("cmd uimode night $restore")
+        val mode = restore?.let { if (it) "yes" else "no" } ?: original?.takeIf { it in RESTORABLE } ?: "no"
+        shell("cmd uimode night $mode")
     }
 
     /** Applies the system dark setting [dark] now; returns once the shell command has finished. */

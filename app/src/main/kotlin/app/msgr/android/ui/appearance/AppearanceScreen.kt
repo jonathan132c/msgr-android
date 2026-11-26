@@ -36,7 +36,7 @@ import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 
-/** The label of each choice, shared by the screen and the Settings row's value. */
+/** The label of each choice on the Appearance screen's radio rows (the Settings row shows no value). */
 @StringRes
 internal fun Appearance.label(): Int = when (this) {
     Appearance.System -> R.string.appearance_system

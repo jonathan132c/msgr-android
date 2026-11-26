@@ -16,6 +16,10 @@
   delay every launch test's first node (MSGR-11.154 had to touch NavShellTest and friends for a far smaller hold), so
   the shell composes at once and only a user whose saved choice differs from the device sees the theme switch once
   msgr.db answers (the same frame-range the window background already shows). Named in the manual check.
+  Review round 1 closed that gap: `device/AppearanceMirror` (plain SharedPreferences `msgr.appearance`, one string,
+  rewritten from every value read from msgr.db, cleared with it by `MsgrDb.deleteForTest`) seeds
+  `rememberSavedAppearance()` synchronously, so the first Compose frame is already the saved theme; only a launch with
+  nothing mirrored (a fresh install) starts from System.
 - **UI**: Settings tab → "Appearance" row → `ui/appearance/AppearanceRoute` + stateless `AppearanceScreen` (one
   `selectableGroup` of three of the Timer screen's 50dp radio rows, `TimerOptionRow`, so no new visual tokens) +
   `AppearanceTags` (`appearance.row.system|light|dark`, `settings.row.appearance`). Strings in
@@ -37,3 +41,19 @@ data-level upgrade: selected option and measured theme apart, same MainActivity 
 AppearanceForceStopTest (AC2 via `:app:forceStopRelaunch`, receipt build/force-stop-relaunch.json) — were compiled
 but NOT run in the implement step; they run in the gate's instrumented phase. The real-phone and true-upgrade checks
 are pending in docs/manual-tests.md.
+
+## Review round 1
+
+- **AC2 Light** (important): `AppearanceLightForceStopTest` — device dark (`SystemNightModeRule(night = true,
+  restore = false)`, since the killed stage never restores the mode), Light picked, force-stopped, the new pid launches
+  light with Light selected — is the fifth PROOFS entry (same ticket, so `--only MSGR-25.2-ANDROID` runs both halves'
+  pairs; `--only` choices deduplicated).
+- **First frame** (nit): the mirror above; `AppearanceStartStateTest` asserts the first composition's value is the
+  mirrored Dark before msgr.db answers (it was null), then the mirror follows the stored System.
+- **Failed open** (nit): `AppearanceRoute` opens msgr.db through its own `open` seam and tells "opening" from "read";
+  a failed open reads System through `savedAppearance(null)` — what MainActivity themes the app as — instead of three
+  disabled rows forever (`AppearanceStartStateTest`, `open = { null }`).
+- **label() KDoc** (nit): corrected — the Settings row shows no value.
+
+These instrumented cases were compiled, not run, in the repair step; they run in the gate's instrumented phase and
+`:app:forceStopRelaunch`.

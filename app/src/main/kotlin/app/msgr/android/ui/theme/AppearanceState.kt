@@ -3,7 +3,9 @@ package app.msgr.android.ui.theme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import app.msgr.android.device.AppearanceMirror
 import app.msgr.android.ui.nav.openSettings
 import app.msgr.core.settings.AppearanceSetting
 import app.msgr.core.settings.Settings
@@ -39,15 +41,23 @@ internal fun savedAppearance(settings: Settings?): Flow<Appearance> {
 }
 
 /**
- * The saved appearance in composition: null until msgr.db (opened off the main thread) has answered, then the live
- * value. MainActivity resolves null like System — the device setting, which is also what the pre-Compose window
- * (`@style/Theme.Msgr`) shows — so the shell is never held back for the read.
+ * The saved appearance in composition. Until msgr.db (opened off the main thread) has answered it is
+ * [AppearanceMirror]'s synchronous copy of the last value read from it, so the first frame is already in the saved
+ * theme (review round 1: starting from null drew a saved Dark/Light user's shell in the device palette, then flipped
+ * it on every launch); then the live value, each one mirrored for the next launch. Null only when nothing was ever
+ * mirrored (a fresh install); MainActivity resolves null like System, so the shell is never held back for the read. A
+ * failed open reads System as before but leaves the mirror alone.
  */
 @Composable
 fun rememberSavedAppearance(): Appearance? {
     val context = LocalContext.current.applicationContext
-    val saved by produceState<Appearance?>(initialValue = null, context) {
-        savedAppearance(openSettings(context)).collect { value = it }
+    val mirrored = remember(context) { AppearanceMirror.read(context)?.toAppearance() }
+    val saved by produceState(initialValue = mirrored, context) {
+        val settings = openSettings(context)
+        savedAppearance(settings).collect {
+            if (settings != null) AppearanceMirror.write(context, it.toSetting())
+            value = it
+        }
     }
     return saved
 }

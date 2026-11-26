@@ -16,6 +16,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -36,7 +37,7 @@ internal fun RequestBar(
     actions: ConversationActions,
 ) {
     Column(
-        modifier = Modifier.barFrame().testTag(ConversationTags.REQUEST_BAR),
+        modifier = Modifier.barFrame(MsgrColors.surface).testTag(ConversationTags.REQUEST_BAR),
         verticalArrangement = Arrangement.spacedBy(MsgrDimens.composerGap),
     ) {
         Text(
@@ -110,14 +111,14 @@ internal fun BlockedBar(
         style = MsgrTypography.body,
         color = MsgrColors.muted,
         textAlign = TextAlign.Center,
-        modifier = Modifier.barFrame().testTag(ConversationTags.BLOCKED_BAR),
+        modifier = Modifier.barFrame(MsgrColors.surface).testTag(ConversationTags.BLOCKED_BAR),
     )
 }
 
 /** The composer's own frame, so the bars sit exactly where it would. */
-private fun Modifier.barFrame(): Modifier = this
+private fun Modifier.barFrame(surface: Color): Modifier = this
     .fillMaxWidth()
-    .background(MsgrColors.surface)
+    .background(surface)
     .padding(
         start = MsgrDimens.composerHorizontalPadding,
         top = MsgrDimens.composerTopPadding,

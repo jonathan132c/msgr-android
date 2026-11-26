@@ -161,17 +161,18 @@ private fun MenuScrim(
     onDismiss: () -> Unit,
 ) {
     val close = stringResource(R.string.chat_list_close_folder_options)
+    val scrim = MsgrColors.menuScrim
     Box(
         modifier =
         Modifier
             .fillMaxSize()
             .drawBehind {
                 if (row == null) {
-                    drawRect(MsgrColors.menuScrim)
+                    drawRect(scrim)
                 } else {
-                    drawRect(MsgrColors.menuScrim, size = Size(size.width, row.top))
+                    drawRect(scrim, size = Size(size.width, row.top))
                     drawRect(
-                        MsgrColors.menuScrim,
+                        scrim,
                         topLeft = Offset(0f, row.bottom),
                         size = Size(size.width, (size.height - row.bottom).coerceAtLeast(0f)),
                     )

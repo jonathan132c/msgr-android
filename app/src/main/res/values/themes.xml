@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The window theme under Compose (MSGR-25.3-ANDROID): light here, dark in values-night, so the frame before Compose
+     draws matches the device's light/dark setting instead of always flashing dark. The backgrounds are the palettes'
+     background tokens (ColorsLight.kt / Colors.kt). -->
+<resources>
+    <style name="Theme.Msgr" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
+</resources>

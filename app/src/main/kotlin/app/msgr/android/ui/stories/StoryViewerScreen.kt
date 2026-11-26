@@ -33,6 +33,8 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.testTag
 import androidx.core.graphics.toColorInt
 import app.msgr.android.R
+import app.msgr.android.ui.theme.MsgrColors
+import app.msgr.android.ui.theme.StoryViewerColors
 import app.msgr.android.ui.theme.StoryViewerDimens
 import app.msgr.core.stories.StorySelection
 
@@ -73,12 +75,16 @@ sealed interface StoryViewerMedia {
 }
 
 /** Paint behind the navigation bar before reserving its space; the shell background must never show through. */
-internal fun Modifier.storyViewerViewport(navigationBars: WindowInsets): Modifier = fillMaxSize()
-    .background(Color.Black)
+internal fun Modifier.storyViewerViewport(
+    navigationBars: WindowInsets,
+    background: Color,
+): Modifier = fillMaxSize()
+    .background(background)
     .windowInsetsPadding(navigationBars)
 
 /**
- * Always-dark artboard, with a measured 96 dp bottom reservation — holding the reply bar (MSGR-23.5-ANDROID) — and
+ * The StoryViewer artboard in the active theme's colours (black in dark mode, the light background in light mode,
+ * MSGR-25.3-ANDROID), with a measured 96 dp bottom reservation — holding the reply bar (MSGR-23.5-ANDROID) — and
  * independently accessible chrome/link.
  */
 @Composable
@@ -90,8 +96,8 @@ fun StoryViewerScreen(
     video: @Composable (Modifier) -> Unit = {},
 ) {
     // No nested MaterialTheme (MSGR-11.184-ANDROID): the link dialog and the More menu keep the app's MsgrColorScheme,
-    // while the stage, header and reply bar draw StoryViewerDimens' explicit always-dark values.
-    Column(modifier.fillMaxSize().background(Color.Black).testTag(StoryViewerTags.ROOT)) {
+    // while the stage, header and reply bar draw StoryViewerDimens.colors — the active palette's (MSGR-25.3-ANDROID).
+    Column(modifier.fillMaxSize().background(StoryViewerDimens.colors.background).testTag(StoryViewerTags.ROOT)) {
         ViewerStage(ui, actions, media, Modifier.weight(1f).fillMaxWidth(), video)
         val reply = ui.reply
         val replyActions = actions.reply
@@ -113,11 +119,13 @@ private fun ViewerStage(
 ) {
     StoryViewerProbe.stageComposed()
     val d = StoryViewerDimens
+    val colors = d.colors
     val previous = stringResource(R.string.story_viewer_previous)
     val next = stringResource(R.string.story_viewer_next)
     val description = stageDescription(ui, media)
     val background = ui.selection.story.text?.background?.let { Color(it.toColorInt()) }
-        ?: Color.Black
+        ?: colors.background
+    val header = d.headerColors(MsgrColors.current.isDark, overTextStory = ui.selection.story.text != null)
     Box(
         modifier.clip(RoundedCornerShape(bottomStart = d.stageRadius, bottomEnd = d.stageRadius))
             .background(background),
@@ -146,13 +154,13 @@ private fun ViewerStage(
         }
         Column(
             Modifier.fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(d.scrim, Color.Transparent)))
+                .background(Brush.verticalGradient(listOf(header.scrim, Color.Transparent)))
                 .statusBarsPadding()
                 .padding(top = d.progressTop),
         ) {
-            ViewerProgress(ui)
+            ViewerProgress(ui, header)
             Spacer(Modifier.height(d.headerTop))
-            Box(Modifier.height(d.headerHeight)) { StoryViewerControls(ui, actions) }
+            Box(Modifier.height(d.headerHeight)) { StoryViewerControls(ui, actions, header) }
         }
     }
 }
@@ -176,7 +184,7 @@ private fun stageDescription(ui: StoryViewerUi, media: StoryViewerMedia): String
  * playback frame, so it allocates nothing per bar; the measured rects are built only for a debug probe that asks.
  */
 @Composable
-private fun ViewerProgress(ui: StoryViewerUi) {
+private fun ViewerProgress(ui: StoryViewerUi, colors: StoryViewerColors) {
     val d = StoryViewerDimens
     Canvas(Modifier.fillMaxWidth().padding(horizontal = d.side).height(d.barHeight)) {
         val count = ui.selection.count
@@ -188,10 +196,10 @@ private fun ViewerProgress(ui: StoryViewerUi) {
         val probed = if (StoryViewerProbe.wantsBars) ArrayList<Rect>(count) else null
         for (index in 0 until count) {
             val topLeft = Offset(index * (width + gap), 0f)
-            val base = if (index < ui.selection.index) d.watched else d.upcoming
+            val base = if (index < ui.selection.index) colors.watched else colors.upcoming
             drawRoundRect(base, topLeft, bar, corner)
             if (index == ui.selection.index) {
-                drawRoundRect(Color.White, topLeft, Size(bar.width * progress, bar.height), corner)
+                drawRoundRect(colors.ink, topLeft, Size(bar.width * progress, bar.height), corner)
             }
             probed?.add(Rect(topLeft, bar).translate(Offset(d.side.toPx(), 0f)))
         }

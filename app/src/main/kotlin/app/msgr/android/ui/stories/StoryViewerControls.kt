@@ -33,18 +33,21 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import app.msgr.android.R
+import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.StoryViewerColors
 import app.msgr.android.ui.theme.StoryViewerDimens
 import app.msgr.core.stories.StoryFormat
 
 /** Artboard header: 36 dp avatar, 15/12 sp title/position, three 44 dp controls. */
 @Composable
 @Suppress("LongMethod") // One small header with title and the three artboard controls; drawing lives below.
-internal fun StoryViewerControls(ui: StoryViewerUi, actions: StoryViewerActions) {
+internal fun StoryViewerControls(ui: StoryViewerUi, actions: StoryViewerActions, colors: StoryViewerColors) {
+    // [colors] are the header's (StoryViewerDimens.headerColors): white over a text story's own colour in either theme.
     var menu by remember { mutableStateOf(false) }
     val d = StoryViewerDimens
     // MSGR-11.184-ANDROID: the owner's Stories tab pair, so the avatar looks the same in the tab and the viewer.
-    val (tint, ink) = storyAvatarPalette(ui.selection.row.owner)
+    val (tint, ink) = storyAvatarPalette(ui.selection.row.owner, MsgrColors.current)
     Row(
         modifier = Modifier.fillMaxWidth().height(d.headerHeight).padding(start = d.side, end = d.headerEnd),
         verticalAlignment = Alignment.CenterVertically,
@@ -60,7 +63,7 @@ internal fun StoryViewerControls(ui: StoryViewerUi, actions: StoryViewerActions)
             Text(
                 ui.selection.row.title,
                 style = d.nameStyle,
-                color = Color.White,
+                color = colors.ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -72,17 +75,18 @@ internal fun StoryViewerControls(ui: StoryViewerUi, actions: StoryViewerActions)
                     ui.selection.count,
                 ),
                 style = d.subtitleStyle,
-                color = d.subtitle,
+                color = colors.subtitle,
                 modifier = Modifier.testTag(StoryViewerTags.POSITION),
             )
         }
         ViewerButton(
             stringResource(if (ui.paused) R.string.story_viewer_play else R.string.story_viewer_pause),
             if (ui.paused) ViewerGlyph.Play else ViewerGlyph.Pause,
+            colors.ink,
             actions.onPause,
         )
         Box {
-            ViewerButton(stringResource(R.string.story_viewer_more), ViewerGlyph.More) {
+            ViewerButton(stringResource(R.string.story_viewer_more), ViewerGlyph.More, colors.ink) {
                 menu = true
                 actions.onMenu(true)
             }
@@ -100,13 +104,13 @@ internal fun StoryViewerControls(ui: StoryViewerUi, actions: StoryViewerActions)
                 )
             }
         }
-        ViewerButton(stringResource(R.string.story_viewer_close), ViewerGlyph.Close, actions.onClose)
+        ViewerButton(stringResource(R.string.story_viewer_close), ViewerGlyph.Close, colors.ink, actions.onClose)
     }
 }
 
 @Composable
 @Suppress("MagicNumber") // The artboard's SVG paths, in its 44-unit control viewport.
-private fun ViewerButton(label: String, glyph: ViewerGlyph, onClick: () -> Unit) {
+private fun ViewerButton(label: String, glyph: ViewerGlyph, ink: Color, onClick: () -> Unit) {
     Box(
         Modifier.size(StoryViewerDimens.control)
             .clickable(role = Role.Button, onClick = onClick)
@@ -116,7 +120,7 @@ private fun ViewerButton(label: String, glyph: ViewerGlyph, onClick: () -> Unit)
         Canvas(Modifier.matchParentSize()) {
             val unit = size.width / ICON_GRID
             fun line(x: Float, y: Float, endX: Float, endY: Float) = drawLine(
-                Color.White,
+                ink,
                 Offset(x * unit, y * unit),
                 Offset(endX * unit, endY * unit),
                 strokeWidth = unit * STROKE,
@@ -137,7 +141,7 @@ private fun ViewerButton(label: String, glyph: ViewerGlyph, onClick: () -> Unit)
                     line(18f, 29f, 18f, 15f)
                 }
                 ViewerGlyph.More -> listOf(16f, 22f, 28f).forEach {
-                    drawCircle(Color.White, unit * DOT, Offset(it * unit, 22f * unit))
+                    drawCircle(ink, unit * DOT, Offset(it * unit, 22f * unit))
                 }
             }
         }

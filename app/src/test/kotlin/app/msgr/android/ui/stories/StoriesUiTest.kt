@@ -1,5 +1,6 @@
 package app.msgr.android.ui.stories
 
+import app.msgr.android.ui.theme.DarkPalette
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.content.StoryFont
@@ -22,7 +23,7 @@ class StoriesUiTest {
             )
         val stories = listOf(story(MARA, 2), story(MARA, 3, viewed = true), story(JONAS, 4, group = GROUP))
 
-        val ui = storiesUi(stories, rows, NOW, "RO")
+        val ui = storiesUi(stories, rows, NOW, "RO", DarkPalette)
 
         assertEquals(listOf("Mara Okafor", "Tenants Union"), ui.fresh.map { it.title }, "New")
         assertEquals("2 updates · 2 h ago", ui.fresh[0].meta, "Mara's meta")
@@ -34,7 +35,7 @@ class StoriesUiTest {
 
     @Test
     fun `an author or group with no stored conversation is never titled by its id`() {
-        val ui = storiesUi(listOf(story(JONAS, 1), story(MARA, 1, group = GROUP)), emptyList(), NOW, "")
+        val ui = storiesUi(listOf(story(JONAS, 1), story(MARA, 1, group = GROUP)), emptyList(), NOW, "", DarkPalette)
 
         assertEquals(setOf("Unknown", "Group"), ui.fresh.map { it.title }.toSet(), "fallback titles")
     }

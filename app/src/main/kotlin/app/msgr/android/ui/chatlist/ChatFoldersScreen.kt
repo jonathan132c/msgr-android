@@ -314,6 +314,7 @@ private fun CreateFolderButton(
     onClick: () -> Unit,
     modifier: Modifier,
 ) {
+    val border = MsgrColors.border
     Row(
         modifier =
         modifier
@@ -324,7 +325,7 @@ private fun CreateFolderButton(
                 val width = MsgrDimens.createFolderBorder.toPx()
                 val dash = MsgrDimens.createFolderDash.toPx()
                 drawRoundRect(
-                    color = MsgrColors.border,
+                    color = border,
                     cornerRadius = CornerRadius(MsgrDimens.createFolderCorner.toPx()),
                     style = Stroke(width = width, pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash))),
                 )

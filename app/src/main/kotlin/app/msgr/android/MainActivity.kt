@@ -16,6 +16,8 @@ import app.msgr.android.privacy.AppLockController
 import app.msgr.android.ui.group.PendingJoin
 import app.msgr.android.ui.nav.MsgrNavHost
 import app.msgr.android.ui.theme.MsgrTheme
+import app.msgr.android.ui.theme.SystemBarsFollowTheme
+import app.msgr.android.ui.theme.rememberResolvedDarkTheme
 import app.msgr.core.groups.GroupLinks
 import kotlinx.coroutines.launch
 
@@ -37,7 +39,11 @@ class MainActivity : FragmentActivity() {
         // Only a fresh launch: a recreated activity must not reopen the conversation a past tap asked for.
         if (savedInstanceState == null) forwardOpenRequest(intent)
         setContent {
-            MsgrTheme {
+            // MSGR-25.3-ANDROID: the device's light/dark setting while no appearance is chosen. The manifest hands
+            // uiMode changes to this activity, so a toggle recomposes here instead of recreating it.
+            val dark = rememberResolvedDarkTheme()
+            SystemBarsFollowTheme(this, dark)
+            MsgrTheme(dark = dark) {
                 MsgrNavHost()
             }
         }

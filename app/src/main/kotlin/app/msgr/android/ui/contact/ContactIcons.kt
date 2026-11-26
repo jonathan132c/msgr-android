@@ -1,13 +1,12 @@
 package app.msgr.android.ui.contact
 
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import app.msgr.android.ui.conversation.ConversationIcons
 import app.msgr.android.ui.privacy.PrivacyIcons
+import app.msgr.android.ui.theme.IconMask
 import app.msgr.android.ui.theme.MsgrDimens
 
 /**
@@ -28,7 +27,7 @@ internal object ContactIcons {
             .Builder("message", MsgrDimens.conversationGlyphSize, MsgrDimens.conversationGlyphSize, UNITS, UNITS)
             .addPath(
                 pathData = addPathNodes(BUBBLE),
-                stroke = SolidColor(Color.Black),
+                stroke = IconMask,
                 strokeLineWidth = STROKE,
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round,
@@ -40,7 +39,7 @@ internal object ContactIcons {
             .Builder("pencil", MsgrDimens.conversationGlyphSize, MsgrDimens.conversationGlyphSize, UNITS, UNITS)
             .addPath(
                 pathData = addPathNodes(PENCIL),
-                stroke = SolidColor(Color.Black),
+                stroke = IconMask,
                 strokeLineWidth = STROKE,
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round,

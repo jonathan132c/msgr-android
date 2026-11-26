@@ -1,12 +1,11 @@
 package app.msgr.android.ui.stories
 
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.Dp
+import app.msgr.android.ui.theme.IconMask
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.storiesBadgeGlyph
 import app.msgr.android.ui.theme.storiesButtonGlyph
@@ -60,7 +59,7 @@ internal object StoriesIcons {
             paths.forEach { path ->
                 addPath(
                     pathData = addPathNodes(path),
-                    stroke = SolidColor(Color.Black),
+                    stroke = IconMask,
                     strokeLineWidth = stroke,
                     strokeLineCap = cap,
                     strokeLineJoin = StrokeJoin.Round,

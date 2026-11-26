@@ -21,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -90,20 +89,21 @@ private fun ReplyField(
     modifier: Modifier,
 ) {
     val d = StoryViewerDimens
+    val colors = d.colors
     val placeholder = stringResource(R.string.story_reply_placeholder, ui.firstName)
     val draft = ui.draft()
     BasicTextField(
         value = draft,
         onValueChange = actions.onDraft,
         singleLine = true,
-        textStyle = d.replyStyle,
-        cursorBrush = SolidColor(Color.White),
+        textStyle = d.replyStyle.copy(color = colors.ink),
+        cursorBrush = SolidColor(colors.ink),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
         keyboardActions = KeyboardActions(onSend = { actions.onSend() }),
         modifier =
         modifier
             .height(d.replyField)
-            .border(d.replyFieldBorder, d.replyOutline, RoundedCornerShape(d.replyFieldRadius))
+            .border(d.replyFieldBorder, colors.replyOutline, RoundedCornerShape(d.replyFieldRadius))
             .onFocusChanged { actions.onFocus(it.isFocused) }
             // The placeholder is drawn only while the draft is empty; this keeps "Reply to <Name>…" as the label.
             .semantics { contentDescription = placeholder }
@@ -114,7 +114,7 @@ private fun ReplyField(
                     Text(
                         placeholder,
                         style = d.replyStyle,
-                        color = d.replyPlaceholder,
+                        color = colors.replyPlaceholder,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag(StoryViewerTags.REPLY_PLACEHOLDER),
@@ -135,7 +135,7 @@ private fun ReactButton(
     Box(
         Modifier.size(StoryViewerDimens.reactButton)
             .clip(CircleShape)
-            .background(StoryViewerDimens.reactFill)
+            .background(StoryViewerDimens.colors.reactFill)
             .clickable(role = Role.Button, onClick = onClick)
             .clearAndSetSemantics {
                 testTag = StoryViewerTags.react(emoji)

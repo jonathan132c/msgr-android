@@ -1,12 +1,11 @@
 package app.msgr.android.ui.chatlist
 
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.Dp
+import app.msgr.android.ui.theme.IconMask
 import app.msgr.android.ui.theme.MsgrDimens
 
 /**
@@ -34,7 +33,7 @@ internal object ChatListIcons {
                     circle(cx = 5f, cy = 12f, r = DOT_RADIUS),
                     circle(cx = 12f, cy = 12f, r = DOT_RADIUS),
                     circle(cx = 19f, cy = 12f, r = DOT_RADIUS),
-                ).forEach { dot -> addPath(pathData = addPathNodes(dot), fill = SolidColor(Color.Black)) }
+                ).forEach { dot -> addPath(pathData = addPathNodes(dot), fill = IconMask) }
             }.build()
 
     /** Search field magnifier. */
@@ -68,7 +67,7 @@ internal object ChatListIcons {
                     REORDER_ROWS.flatMap { y ->
                         listOf(circle(cx = 9f, cy = y, r = DOT_R), circle(cx = 15f, cy = y, r = DOT_R))
                     }
-                dots.forEach { dot -> addPath(pathData = addPathNodes(dot), fill = SolidColor(Color.Black)) }
+                dots.forEach { dot -> addPath(pathData = addPathNodes(dot), fill = IconMask) }
             }.build()
 
     /** "Create folder"'s plus (2-unit stroke). */
@@ -112,7 +111,7 @@ internal object ChatListIcons {
             paths.forEach { path ->
                 addPath(
                     pathData = addPathNodes(path),
-                    stroke = SolidColor(Color.Black),
+                    stroke = IconMask,
                     strokeLineWidth = width,
                     strokeLineCap = StrokeCap.Round,
                     strokeLineJoin = StrokeJoin.Round,

@@ -1,5 +1,7 @@
 package app.msgr.android.ui.theme
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
@@ -83,17 +85,25 @@ val MsgrDimens.storiesFooterGap: Dp get() = FOOTER_GAP
 val MsgrDimens.storiesLockSize: Dp get() = LOCK_SIZE
 const val STORIES_FOOTER_LINE_HEIGHT = 1.45f
 
-/** --line-strong: the My story and Viewed rings. */
-val MsgrColors.storiesLineStrong: Color get() = LINE_STRONG
+/** --line-strong: the My story and Viewed rings, per palette variant. */
+val MsgrPalette.storiesLineStrong: Color get() = if (isDark) LINE_STRONG else LIGHT_LINE_STRONG
 
 /** The avatar tints and inks the artboard pairs (tint-green/accent, tint-orange/warn, tint-purple/ink-purple, ...). */
-val MsgrColors.storiesTintGreen: Color get() = TINT_GREEN
-val MsgrColors.storiesTintOrange: Color get() = TINT_ORANGE
-val MsgrColors.storiesTintPurple: Color get() = TINT_PURPLE
-val MsgrColors.storiesInkPurple: Color get() = INK_PURPLE
-val MsgrColors.storiesTintBlue: Color get() = TINT_BLUE
-val MsgrColors.storiesInkBlue: Color get() = INK_BLUE
-val MsgrColors.storiesRaised: Color get() = RAISED
+val MsgrPalette.storiesTintGreen: Color get() = if (isDark) TINT_GREEN else LIGHT_TINT_GREEN
+val MsgrPalette.storiesTintOrange: Color get() = if (isDark) TINT_ORANGE else LIGHT_TINT_ORANGE
+val MsgrPalette.storiesTintPurple: Color get() = if (isDark) TINT_PURPLE else LIGHT_TINT_PURPLE
+val MsgrPalette.storiesInkPurple: Color get() = if (isDark) INK_PURPLE else LIGHT_INK_PURPLE
+val MsgrPalette.storiesTintBlue: Color get() = if (isDark) TINT_BLUE else LIGHT_TINT_BLUE
+val MsgrPalette.storiesInkBlue: Color get() = if (isDark) INK_BLUE else LIGHT_INK_BLUE
+val MsgrPalette.storiesRaised: Color get() = if (isDark) RAISED else LIGHT_RAISED
+
+/** The same tokens read from the active palette in composition. */
+val MsgrColors.storiesLineStrong: Color
+    @Composable @ReadOnlyComposable
+    get() = current.storiesLineStrong
+val MsgrColors.storiesTintGreen: Color
+    @Composable @ReadOnlyComposable
+    get() = current.storiesTintGreen
 
 /** Row and card names: Hanken 600 16 sp (the chat row's title style). */
 val MsgrTypography.storiesName: TextStyle get() = rowTitle
@@ -146,3 +156,13 @@ private val INK_PURPLE = Color(0xFFD8B4F5)
 private val TINT_BLUE = Color(0xFF1C2F3A)
 private val INK_BLUE = Color(0xFF9BD3F5)
 private val RAISED = Color(0xFF1F262A)
+
+// The light variant (MSGR-25.3-ANDROID): the same roles re-derived for a light surface, as ColorsLight.kt does.
+private val LIGHT_LINE_STRONG = Color(0xFF9AA5A1)
+private val LIGHT_TINT_GREEN = Color(0xFFE3EFD0)
+private val LIGHT_TINT_ORANGE = Color(0xFFF6E3D3)
+private val LIGHT_TINT_PURPLE = Color(0xFFEDE1F7)
+private val LIGHT_INK_PURPLE = Color(0xFF5E2D85)
+private val LIGHT_TINT_BLUE = Color(0xFFDCEBF5)
+private val LIGHT_INK_BLUE = Color(0xFF1F5A80)
+private val LIGHT_RAISED = Color(0xFFE9EEEA)

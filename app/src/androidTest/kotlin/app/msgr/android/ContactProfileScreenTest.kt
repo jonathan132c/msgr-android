@@ -41,7 +41,6 @@ import app.msgr.android.ui.conversation.ConversationTags
 import app.msgr.android.ui.conversation.ConversationUiState
 import app.msgr.android.ui.conversation.GroupConversation
 import app.msgr.android.ui.theme.DISABLED_CONTENT_ALPHA
-import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrTheme
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.conversation.ConversationFormat
@@ -267,7 +266,7 @@ class ContactProfileScreenTest {
         var enabled by mutableStateOf(false)
         compose.setContent { MsgrTheme { ContactProfileScreen(full.copy(callsEnabled = enabled), actions) } }
 
-        val surface = MsgrColors.surface.toArgb()
+        val surface = devicePalette().surface.toArgb()
         val voice = compose.onNodeWithTag(ContactProfileTags.VOICE)
         val disabled = voice.assertIsNotEnabled().colors()
         compose.runOnIdle { enabled = true }
@@ -275,7 +274,7 @@ class ContactProfileScreenTest {
 
         // Counted over the whole capture, not one sample point: the fill is most of the button either way. Disabled,
         // the fill must be the surface at DISABLED_CONTENT_ALPHA over the screen background — not the full surface.
-        val dimmed = MsgrColors.surface.copy(alpha = DISABLED_CONTENT_ALPHA).compositeOver(MsgrColors.background).toArgb()
+        val dimmed = devicePalette().surface.copy(alpha = DISABLED_CONTENT_ALPHA).compositeOver(devicePalette().background).toArgb()
         val shownShare = shown.share(surface)
         val dimmedShare = disabled.share(dimmed)
         assertTrue(
@@ -332,7 +331,7 @@ class ContactProfileScreenTest {
         compose.onNode(hasTestTag(ContactProfileTags.TITLE) and hasText(full.title)).assert(isHeading())
 
         val tile = compose.onNodeWithTag(ContactProfileTags.AVATAR).colors()
-        assertTrue("no accent initials drawn on the avatar tile: $tile", tile.share(MsgrColors.accent.toArgb()) > 0.0)
+        assertTrue("no accent initials drawn on the avatar tile: $tile", tile.share(devicePalette().accent.toArgb()) > 0.0)
     }
 
     @Test

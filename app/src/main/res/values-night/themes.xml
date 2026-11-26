@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The dark window theme (MSGR-25.3-ANDROID): the theme the app always used before the light variant. -->
+<resources>
+    <style name="Theme.Msgr" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
+</resources>

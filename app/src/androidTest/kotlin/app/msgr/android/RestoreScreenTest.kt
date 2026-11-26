@@ -19,7 +19,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.ui.backups.BackupsTags
 import app.msgr.android.ui.restore.RestoreScreen
 import app.msgr.android.ui.restore.RestoreUiState
-import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrTheme
 import app.msgr.core.backup.RecoveryKey
 import org.junit.Assert.assertEquals
@@ -89,8 +88,8 @@ class RestoreScreenTest {
         node(BackupsTags.RESTORE_SUBMIT).assertDoesNotExist()
         val start = width(BackupsTags.RESTORE_START)
         assertEquals("Not now is not as wide as Restore from backup", start, width(BackupsTags.RESTORE_SKIP), 0.5f)
-        assertFill(BackupsTags.RESTORE_START, MsgrColors.accent.toArgb(), "Restore from backup (shared accent)")
-        assertFill(BackupsTags.RESTORE_SKIP, MsgrColors.surface2.toArgb(), "Not now (shared surface2)")
+        assertFill(BackupsTags.RESTORE_START, devicePalette().accent.toArgb(), "Restore from backup (shared accent)")
+        assertFill(BackupsTags.RESTORE_SKIP, devicePalette().surface2.toArgb(), "Not now (shared surface2)")
 
         node(BackupsTags.RESTORE_START).performClick()
         node(BackupsTags.RESTORE_SKIP).performClick()
@@ -106,7 +105,7 @@ class RestoreScreenTest {
         compose.waitForIdle()
         assertEquals("a disabled Restore reported: $calls", emptyList<String>(), calls.toList())
         val fill = node(BackupsTags.RESTORE_SUBMIT).fillPixel()
-        val accent = MsgrColors.accent.toArgb()
+        val accent = devicePalette().accent.toArgb()
         assertFalse("a disabled Restore keeps the full accent fill ${hex(fill)}", sameColor(fill, accent))
         node(BackupsTags.RESTORE_START).assertDoesNotExist()
     }

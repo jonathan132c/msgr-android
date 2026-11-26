@@ -1,5 +1,8 @@
 package app.msgr.android.ui.theme
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
@@ -7,10 +10,60 @@ import androidx.compose.ui.unit.sp
 import app.msgr.core.content.StoryFont
 
 /**
- * StoryViewer.dc.html inline values. The viewer's content and chrome draw these explicit always-dark values; its
- * Material dialog and menu follow the app's MsgrTheme (MSGR-11.184-ANDROID).
+ * The viewer's colours from the active palette (MSGR-25.3-ANDROID): the artboard's white-on-black alphas over
+ * [MsgrPalette.storyViewerInk] / [MsgrPalette.storyViewerBackground], so the dark variant draws the artboard byte for
+ * byte and the light variant draws text-coloured chrome on the light background. Over a photo the light header scrim
+ * is stronger, so dark ink stays legible on a dark picture.
+ */
+@Immutable
+internal class StoryViewerColors(palette: MsgrPalette) {
+    val background = palette.storyViewerBackground
+    val ink = palette.storyViewerInk
+    val linkFill = background.copy(alpha = if (palette.isDark) 0.12f else 0.85f)
+    val linkOutline = ink.copy(alpha = 0.35f)
+
+    /** The header's scrim at its top edge, fading to transparent over the progress bars and controls. */
+    val scrim = background.copy(alpha = if (palette.isDark) 0.55f else 0.75f)
+    val loadingArc = ink.copy(alpha = 0.95f)
+    val loadingTrack = ink.copy(alpha = 0.30f)
+    val watched = ink.copy(alpha = 0.95f)
+    val upcoming = ink.copy(alpha = 0.30f)
+    val subtitle = ink.copy(alpha = 0.75f)
+    val caption = ink.copy(alpha = 0.70f)
+    val replyOutline = ink.copy(alpha = 0.35f)
+    val replyPlaceholder = ink.copy(alpha = 0.70f)
+    val reactFill = ink.copy(alpha = 0.12f)
+}
+
+/**
+ * StoryViewer.dc.html inline values. Its colours come from the active palette ([colors]); its Material dialog and
+ * menu follow the app's MsgrTheme (MSGR-11.184-ANDROID).
  */
 internal object StoryViewerDimens {
+    val colors: StoryViewerColors
+        @Composable @ReadOnlyComposable
+        get() = if (MsgrColors.current.isDark) DarkColors else LightColors
+
+    private val DarkColors = StoryViewerColors(DarkPalette)
+    private val LightColors = StoryViewerColors(LightPalette)
+
+    /**
+     * The header's colours (scrim, progress bars, name, position, controls). Over a text story the stage is the
+     * author's own saturated colour, which the scrim has nearly faded out of at the header row, so the header keeps
+     * the artboard's white chrome there in either theme, as [storyTextInk] does for the body; otherwise the theme's.
+     */
+    fun headerColors(
+        dark: Boolean,
+        overTextStory: Boolean,
+    ): StoryViewerColors = if (dark || overTextStory) DarkColors else LightColors
+
+    /**
+     * A text story's body and caption ink: the author's own background colour (one of six saturated story colours)
+     * is the content, not the theme, and white is what those six were chosen to carry.
+     */
+    val storyTextInk = Color.White
+    val storyCaptionInk = storyTextInk.copy(alpha = 0.70f)
+
     val replyReservation = 96.dp
     val stageRadius = 24.dp
     val side = 12.dp
@@ -30,21 +83,10 @@ internal object StoryViewerDimens {
     val linkRadius = 24.dp
     val linkSide = 18.dp
     val linkBorder = 1.dp
-    val linkFill = Color.Black.copy(alpha = 0.12f)
-    val linkOutline = Color.White.copy(alpha = 0.35f)
-
-    /** The header's black scrim at its top edge, fading to transparent over the progress bars and controls. */
-    val scrim = Color.Black.copy(alpha = 0.55f)
 
     /** MSGR-11.184-ANDROID: the indicator drawn while a photo or video downloads. */
     val loading = 32.dp
     val loadingStroke = 3.dp
-    val loadingArc = Color.White.copy(alpha = 0.95f)
-    val loadingTrack = Color.White.copy(alpha = 0.30f)
-    val watched = Color.White.copy(alpha = 0.95f)
-    val upcoming = Color.White.copy(alpha = 0.30f)
-    val subtitle = Color.White.copy(alpha = 0.75f)
-    val caption = Color.White.copy(alpha = 0.70f)
     val nameStyle = MsgrTypography.bodyStrong.copy(fontSize = 15.sp)
     val subtitleStyle = MsgrTypography.meta.copy(fontSize = 12.sp)
     val captionStyle = MsgrTypography.body.copy(fontSize = 14.sp)
@@ -59,11 +101,10 @@ internal object StoryViewerDimens {
     val replyFieldRadius = 24.dp
     val replyFieldBorder = 1.dp
     val replyFieldSide = 18.dp
-    val replyOutline = Color.White.copy(alpha = 0.35f)
-    val replyPlaceholder = Color.White.copy(alpha = 0.70f)
     val reactButton = 44.dp
-    val reactFill = Color.White.copy(alpha = 0.12f)
-    val replyStyle = MsgrTypography.body.copy(fontSize = 15.sp, color = Color.White)
+
+    /** The field's text style; its colour is [StoryViewerColors.ink], applied where it is drawn. */
+    val replyStyle = MsgrTypography.body.copy(fontSize = 15.sp)
     val reactStyle = MsgrTypography.body.copy(fontSize = 20.sp)
     private val displaySize = 34.sp
     private val displayLineHeight = (34 * 1.12).sp

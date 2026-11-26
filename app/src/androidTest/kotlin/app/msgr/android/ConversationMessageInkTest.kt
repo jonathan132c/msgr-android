@@ -48,7 +48,6 @@ import app.msgr.android.ui.conversation.MessageItem
 import app.msgr.android.ui.conversation.MessageMotion
 import app.msgr.android.ui.conversation.MessageMotionProbe
 import app.msgr.android.ui.conversation.MotionFrame
-import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTheme
 import app.msgr.core.content.Quote
@@ -141,7 +140,7 @@ class ConversationMessageInkTest {
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides direction, LocalMessageEntrance provides entrance) {
                 MsgrTheme {
-                    Box(Modifier.fillMaxSize().background(MsgrColors.background).testTag(FIXTURE).padding(INSET_DP.dp)) {
+                    Box(Modifier.fillMaxSize().background(devicePalette().background).testTag(FIXTURE).padding(INSET_DP.dp)) {
                         MessageItem(message(), state(listOf(message())), format, actions)
                     }
                 }
@@ -250,14 +249,14 @@ class ConversationMessageInkTest {
     }
 
     private fun assertPalette(progress: Float) {
-        val ink = if (outgoing) lerp(MsgrColors.text, MsgrColors.onAccent, progress) else MsgrColors.text
-        assertBodyAndLinks(ink, if (outgoing) ink else MsgrColors.accent)
-        assertMetadata(if (outgoing) lerp(MsgrColors.muted, MsgrColors.onAccentMuted, progress) else MsgrColors.muted)
+        val ink = if (outgoing) lerp(devicePalette().text, devicePalette().onAccent, progress) else devicePalette().text
+        assertBodyAndLinks(ink, if (outgoing) ink else devicePalette().accent)
+        assertMetadata(if (outgoing) lerp(devicePalette().muted, devicePalette().onAccentMuted, progress) else devicePalette().muted)
         assertQuoteText(ink)
         assertDecoration(
-            if (outgoing) lerp(MsgrColors.surface, MsgrColors.accent, progress) else MsgrColors.surface2,
-            if (outgoing) lerp(MsgrColors.accent, MsgrColors.onAccent, progress) else MsgrColors.accent,
-            if (outgoing) lerp(MsgrColors.quoteOnSurface, MsgrColors.quoteOnAccent, progress) else MsgrColors.quoteOnSurface,
+            if (outgoing) lerp(devicePalette().surface, devicePalette().accent, progress) else devicePalette().surface2,
+            if (outgoing) lerp(devicePalette().accent, devicePalette().onAccent, progress) else devicePalette().accent,
+            if (outgoing) lerp(devicePalette().quoteOnSurface, devicePalette().quoteOnAccent, progress) else devicePalette().quoteOnSurface,
         )
     }
 
@@ -267,7 +266,7 @@ class ConversationMessageInkTest {
         showFixture(clock)
         SAMPLES_MS.forEach { ms ->
             at(clock, ms)
-            assertBodyAndLinks(lerp(MsgrColors.text, MsgrColors.onAccent, MessageMotion.send(ms).fill))
+            assertBodyAndLinks(lerp(devicePalette().text, devicePalette().onAccent, MessageMotion.send(ms).fill))
         }
     }
 
@@ -277,7 +276,7 @@ class ConversationMessageInkTest {
         showFixture(clock)
         SAMPLES_MS.forEach { ms ->
             at(clock, ms)
-            assertMetadata(lerp(MsgrColors.muted, MsgrColors.onAccentMuted, MessageMotion.send(ms).fill))
+            assertMetadata(lerp(devicePalette().muted, devicePalette().onAccentMuted, MessageMotion.send(ms).fill))
         }
     }
 
@@ -287,7 +286,7 @@ class ConversationMessageInkTest {
         showFixture(clock)
         SAMPLES_MS.forEach { ms ->
             at(clock, ms)
-            assertQuoteText(lerp(MsgrColors.text, MsgrColors.onAccent, MessageMotion.send(ms).fill))
+            assertQuoteText(lerp(devicePalette().text, devicePalette().onAccent, MessageMotion.send(ms).fill))
         }
     }
 
@@ -299,9 +298,9 @@ class ConversationMessageInkTest {
             at(clock, ms)
             val progress = MessageMotion.send(ms).fill
             assertDecoration(
-                lerp(MsgrColors.surface, MsgrColors.accent, progress),
-                lerp(MsgrColors.accent, MsgrColors.onAccent, progress),
-                lerp(MsgrColors.quoteOnSurface, MsgrColors.quoteOnAccent, progress),
+                lerp(devicePalette().surface, devicePalette().accent, progress),
+                lerp(devicePalette().accent, devicePalette().onAccent, progress),
+                lerp(devicePalette().quoteOnSurface, devicePalette().quoteOnAccent, progress),
             )
         }
     }
@@ -392,9 +391,9 @@ class ConversationMessageInkTest {
             it.fill > 0f && it.fill < 1f && it.height > 0f && textNode(BODY).fetchSemanticsNode().boundsInRoot.height > 0f
         }
         assertTrue("visible intermediate content", textNode(BODY).fetchSemanticsNode().boundsInRoot.height > 0f)
-        val ink = lerp(MsgrColors.text, MsgrColors.onAccent, frame.fill)
+        val ink = lerp(devicePalette().text, devicePalette().onAccent, frame.fill)
         assertBodyAndLinks(ink)
-        assertMetadata(lerp(MsgrColors.muted, MsgrColors.onAccentMuted, frame.fill))
+        assertMetadata(lerp(devicePalette().muted, devicePalette().onAccentMuted, frame.fill))
         assertQuoteText(ink)
     }
 
@@ -403,13 +402,13 @@ class ConversationMessageInkTest {
         direction = LayoutDirection.Rtl
         showScreen("0")
         awaitFrame { it.alpha == 0f }
-        assertBodyAndLinks(MsgrColors.onAccent)
-        assertMetadata(MsgrColors.onAccentMuted)
-        assertQuoteText(MsgrColors.onAccent)
+        assertBodyAndLinks(devicePalette().onAccent)
+        assertMetadata(devicePalette().onAccentMuted)
+        assertQuoteText(devicePalette().onAccent)
         awaitFrame { it.alpha > 0f && it.alpha < 1f }
-        assertBodyAndLinks(MsgrColors.onAccent)
-        assertMetadata(MsgrColors.onAccentMuted)
-        assertQuoteText(MsgrColors.onAccent)
+        assertBodyAndLinks(devicePalette().onAccent)
+        assertMetadata(devicePalette().onAccentMuted)
+        assertQuoteText(devicePalette().onAccent)
     }
 
     private fun assertColor(

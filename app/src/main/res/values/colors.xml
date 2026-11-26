@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#0F1315</color>
+    <!-- LightPalette.background (MSGR-25.3-ANDROID); values-night holds DarkPalette.background. -->
+    <color name="window_background">#F5F7F4</color>
 </resources>

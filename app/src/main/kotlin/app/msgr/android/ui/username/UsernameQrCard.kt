@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -118,14 +119,15 @@ private fun QrTile(link: String) {
         Modifier
             .size(MsgrDimens.qrTileSize)
             .clip(RoundedCornerShape(MsgrDimens.qrTileCorner))
-            .background(MsgrColors.text)
+            .background(MsgrColors.qrTile)
             .semantics {
                 contentDescription = description
                 role = Role.Image
             }.testTag(UsernameTags.QR)
             .padding(MsgrDimens.qrTilePadding),
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) { drawModules(matrix) }
+        val module = MsgrColors.qrModule
+        Canvas(modifier = Modifier.fillMaxSize()) { drawModules(matrix, module) }
     }
 }
 
@@ -148,7 +150,10 @@ internal fun encodeQr(link: String): BitMatrix = QRCodeWriter().encode(
  * Draws each dark module as a square of a WHOLE number of pixels, centered, so edges stay crisp (no anti-aliased
  * fractional modules) and the code decodes reliably. Runs of dark modules in a row are drawn as one rectangle.
  */
-internal fun DrawScope.drawModules(matrix: BitMatrix) {
+internal fun DrawScope.drawModules(
+    matrix: BitMatrix,
+    color: Color,
+) {
     val modules = matrix.width
     val cell = floor(min(size.width, size.height) / modules)
     if (cell <= 0f) return
@@ -163,7 +168,7 @@ internal fun DrawScope.drawModules(matrix: BitMatrix) {
             val start = x
             while (x < modules && matrix.get(x, y)) x++
             drawRect(
-                color = MsgrColors.onAccent,
+                color = color,
                 topLeft = Offset(origin.x + start * cell, origin.y + y * cell),
                 size = Size((x - start) * cell, cell),
             )

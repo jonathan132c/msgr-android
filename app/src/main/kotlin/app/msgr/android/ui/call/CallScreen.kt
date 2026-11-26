@@ -119,7 +119,7 @@ fun SecureCallScreen(
  * ("Encrypted · relayed" when relay is forced, else "Encrypted"), the running duration, a large remote tile with a
  * small self tile ("Camera off" while the camera is off), "muted" / "speaking" labels, and the control bar — Mute,
  * Camera and the warn-colored Leave (Answer / Decline while a call rings here). Stateless; every target is at least
- * 44dp in both dimensions.
+ * 44dp in both dimensions. Every colour is the active theme's (MSGR-25.3-ANDROID), light in light mode.
  */
 @Composable
 fun CallScreen(

@@ -34,6 +34,7 @@ import app.msgr.android.net.MsgrBlobs
 import app.msgr.android.net.MsgrHttp
 import app.msgr.android.ui.conversation.rememberMotionEnabled
 import app.msgr.android.ui.registration.SecureWindow
+import app.msgr.android.ui.theme.StoryViewerDimens
 import app.msgr.core.attachments.BlobTransport
 import app.msgr.core.attachments.PointerDownload
 import app.msgr.core.chatlist.ConversationKind
@@ -84,7 +85,10 @@ fun StoryViewerRoute(
     val db = ready?.db
     // MSGR-23.5-ANDROID: under enableEdgeToEdge nothing resizes for the keyboard, so the viewer pads for the IME too —
     // a focused reply field and its React buttons sit above the keyboard (the larger of the two insets per side).
-    val viewport = modifier.storyViewerViewport(WindowInsets.navigationBars.union(WindowInsets.ime))
+    val viewport = modifier.storyViewerViewport(
+        WindowInsets.navigationBars.union(WindowInsets.ime),
+        StoryViewerDimens.colors.background,
+    )
     if (viewer != null && db != null) {
         OpenStoryViewer(viewer, db, lifecycle, clock, onClose, onGoToChat, viewport, ViewerIo(http, blobs, sends))
     } else {

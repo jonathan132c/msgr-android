@@ -29,6 +29,7 @@ import app.msgr.android.messaging.StoryExpiryRunner
 import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
+import app.msgr.android.ui.theme.MsgrPalette
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.storiesHorizontalPadding
 import app.msgr.android.ui.theme.storiesInkBlue
@@ -108,19 +109,22 @@ private fun OpenStories(
             value = clock()
         }
     }
-    val ui = source?.let { (stories, rows) -> storiesUi(stories, rows, now, open.selfInitials) }
+    val palette = MsgrColors.current
+    val ui = source?.let { (stories, rows) -> storiesUi(stories, rows, now, open.selfInitials, palette) }
     StoriesScreen(ui = ui, modifier = modifier, actions = actions)
 }
 
 /**
  * [stories] as the tab's rows at [now]: :core's StoryFormat sections, each person titled by their direct conversation
- * (else "Unknown"), each group by its conversation (else "Group"); the meta and label are the artboard's.
+ * (else "Unknown"), each group by its conversation (else "Group"); the meta and label are the artboard's. Avatar
+ * tints come from [palette], the active theme's (MSGR-25.3-ANDROID).
  */
 internal fun storiesUi(
     stories: List<StoredStory>,
     rows: List<ConversationRow>,
     now: Long,
     selfInitials: String,
+    palette: MsgrPalette,
 ): StoriesUi {
     val sections = storySections(stories, rows, now)
     fun ui(row: StoryRow): StoryRowUi {
@@ -129,7 +133,7 @@ internal fun storiesUi(
                 is StoryOwner.Person -> owner.aci
                 is StoryOwner.Group -> owner.groupId
             }
-        val (tint, ink) = storyAvatarPalette(row.owner)
+        val (tint, ink) = storyAvatarPalette(row.owner, palette)
         return StoryRowUi(
             key = key,
             title = row.title,
@@ -159,18 +163,24 @@ internal fun storySections(stories: List<StoredStory>, rows: List<ConversationRo
  * An avatar's tint and ink: a group's is the group tile's orange; a person's one of the artboard's pairs, stable. The
  * viewer's header avatar uses the same pair (MSGR-11.184-ANDROID), so an owner looks alike in the tab and the viewer.
  */
-internal fun storyAvatarPalette(owner: StoryOwner): Pair<Color, Color> = when (owner) {
-    is StoryOwner.Group -> MsgrColors.storiesTintOrange to MsgrColors.warn
-    is StoryOwner.Person -> personPalette(owner.aci)
+internal fun storyAvatarPalette(
+    owner: StoryOwner,
+    palette: MsgrPalette,
+): Pair<Color, Color> = when (owner) {
+    is StoryOwner.Group -> palette.storiesTintOrange to palette.warn
+    is StoryOwner.Person -> personPalette(owner.aci, palette)
 }
 
-private fun personPalette(key: String): Pair<Color, Color> {
+private fun personPalette(
+    key: String,
+    palette: MsgrPalette,
+): Pair<Color, Color> {
     val pairs =
         listOf(
-            MsgrColors.storiesTintGreen to MsgrColors.accent,
-            MsgrColors.storiesTintPurple to MsgrColors.storiesInkPurple,
-            MsgrColors.storiesTintBlue to MsgrColors.storiesInkBlue,
-            MsgrColors.storiesRaised to MsgrColors.text,
+            palette.storiesTintGreen to palette.accent,
+            palette.storiesTintPurple to palette.storiesInkPurple,
+            palette.storiesTintBlue to palette.storiesInkBlue,
+            palette.storiesRaised to palette.text,
         )
     return pairs[key.hashCode().absoluteValue % pairs.size]
 }

@@ -183,6 +183,7 @@ private fun BoxScope.HandleAndTimer(timerFraction: (() -> Float)?) {
             .background(MsgrColors.bannerHandle),
     )
     if (timerFraction != null) {
+        val accent = MsgrColors.accent
         Box(
             modifier =
             Modifier
@@ -190,7 +191,7 @@ private fun BoxScope.HandleAndTimer(timerFraction: (() -> Float)?) {
                 .fillMaxWidth()
                 .height(MsgrDimens.bannerTimerHeight)
                 .drawBehind {
-                    drawRect(MsgrColors.accent, size = Size(size.width * timerFraction(), size.height))
+                    drawRect(accent, size = Size(size.width * timerFraction(), size.height))
                 }.clearAndSetSemantics { testTag = InAppBannerTags.TIMER },
         )
     }
@@ -330,14 +331,15 @@ private fun DismissButton(
                 .clip(RoundedCornerShape(MsgrDimens.bannerDismissCorner)),
             contentAlignment = Alignment.Center,
         ) {
+            val muted = MsgrColors.muted
             Canvas(modifier = Modifier.size(MsgrDimens.bannerDismissGlyph)) {
                 // The artboard's 24-unit "M6 6l12 12M18 6L6 18" at stroke 2.2, scaled to the glyph.
                 val unit = size.width / GLYPH_VIEWPORT
                 val stroke = GLYPH_STROKE * unit
                 val near = GLYPH_NEAR * unit
                 val far = GLYPH_FAR * unit
-                drawLine(MsgrColors.muted, Offset(near, near), Offset(far, far), stroke, StrokeCap.Round)
-                drawLine(MsgrColors.muted, Offset(far, near), Offset(near, far), stroke, StrokeCap.Round)
+                drawLine(muted, Offset(near, near), Offset(far, far), stroke, StrokeCap.Round)
+                drawLine(muted, Offset(far, near), Offset(near, far), stroke, StrokeCap.Round)
             }
         }
     }

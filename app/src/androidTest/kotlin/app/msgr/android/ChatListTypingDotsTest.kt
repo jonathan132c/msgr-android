@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
@@ -226,6 +227,6 @@ class ChatListTypingDotsTest {
         const val SETTLE_MS = 1_000L
         const val STATIC_ALPHA = 0.9f
         const val CHANNEL_SLACK = 4f
-        val ACCENT = 0xFFC8F169.toInt()
+        val ACCENT: Int get() = devicePalette().accent.toArgb()
     }
 }

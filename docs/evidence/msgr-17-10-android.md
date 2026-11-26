@@ -80,6 +80,22 @@ FAILED (failures=2)
   aggregate tests run them. Before: `Ran 15 tests in 8.171s`; after: `python3 -m unittest discover -s test -p
   'test_*.py'` `Ran 55 tests in 2.495s` (all stdlib pins, incl. the 16 in test_ui_schedule.py).
 
+## Residual risk: accepted CI weakening (needs human sign-off)
+
+Review round 2 flagged this as [important]: it is a deliberate reduction in CI coverage, which this ticket asks for.
+It is not a defect, and a human must accept it explicitly before merge.
+
+- Lost: the only scheduled run of the instrumented suite that needs no new commit or release. That is
+  `ui-regression-nightly.yml`, cron `17 7 * * *`. It covered the Compose-screen, FLAG_SECURE, Keystore and
+  network-policy UI criteria. A regression from outside the repo (an emulator image, a dependency resolved at build
+  time, the device clock) is no longer caught overnight on an unchanged main.
+- Still covered: PRs (the focused selection), every push to main (the full suite and its receipt), a direct dispatch
+  of the Quality Gate (the full suite), and `android-release.yml`'s `regression`. The release job runs on its own daily
+  cron `0 9 * * *` and on dispatch, and runs the complete unfiltered suite before `bundle` signs and distributes.
+  The `build` aggregate fails any PR, push or release run whose UI was skipped.
+- Undo: delete the `instrumented` job-level `if:` and restore the all-success aggregate. `test/test_ui_schedule.py`
+  then needs its nightly pins reverted to the MSGR-17.3/17.5 full-UI form.
+
 ## Producer proofs (pending)
 
 The acceptance criterion is a GitHub Actions observation of a triggered nightly on main; no local run establishes

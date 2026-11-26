@@ -31,6 +31,9 @@ internal object StoryViewerProbe {
     var onBars: ((List<Rect>) -> Unit)? = null
     var onTextLayout: ((StoryFont, TextLayoutResult) -> Unit)? = null
 
+    /** MSGR-11.187-ANDROID: each composition of the viewer's stage, so a test can count what a keystroke recomposes. */
+    var onStageComposed: (() -> Unit)? = null
+
     fun frame(frame: StoryViewerFrame) {
         if (BuildConfig.DEBUG) onFrame?.invoke(frame)
     }
@@ -44,6 +47,10 @@ internal object StoryViewerProbe {
 
     fun textLayout(font: StoryFont, result: TextLayoutResult) {
         if (BuildConfig.DEBUG) onTextLayout?.invoke(font, result)
+    }
+
+    fun stageComposed() {
+        if (BuildConfig.DEBUG) onStageComposed?.invoke()
     }
 }
 

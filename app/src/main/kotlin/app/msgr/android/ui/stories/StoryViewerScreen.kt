@@ -111,6 +111,7 @@ private fun ViewerStage(
     modifier: Modifier,
     video: @Composable (Modifier) -> Unit,
 ) {
+    StoryViewerProbe.stageComposed()
     val d = StoryViewerDimens
     val previous = stringResource(R.string.story_viewer_previous)
     val next = stringResource(R.string.story_viewer_next)

@@ -125,7 +125,12 @@ private fun ViewerStage(
     val description = stageDescription(ui, media)
     val background = ui.selection.story.text?.background?.let { Color(it.toColorInt()) }
         ?: colors.background
-    val header = d.headerColors(MsgrColors.current.isDark, overTextStory = ui.selection.story.text != null)
+    val dark = MsgrColors.current.isDark
+    val overTextStory = ui.selection.story.text != null
+    val header = d.headerColors(dark, overTextStory)
+    // MSGR-11.188-ANDROID: the status-bar icons follow the same choice, so a light-mode text story's white header
+    // chrome over its black scrim gets light icons instead of the app-wide dark ones; restored when the viewer leaves.
+    StoryViewerStatusBarIcons(dark, overTextStory)
     Box(
         modifier.clip(RoundedCornerShape(bottomStart = d.stageRadius, bottomEnd = d.stageRadius))
             .background(background),

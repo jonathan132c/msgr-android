@@ -14,13 +14,17 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.ui.stories.StoryReplySends
+import app.msgr.android.ui.stories.StoryViewerProbe
 import app.msgr.android.ui.stories.StoryViewerTags
 import app.msgr.core.stories.StoryIdentity
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * MSGR-23.5-ANDROID AC6 on the production route over msgr.db with a held main clock: a focused reply field holds the
@@ -30,6 +34,17 @@ import java.util.Collections
 @RunWith(AndroidJUnit4::class)
 class StoryViewerReplyTest : StoryViewerDeviceTest() {
     private val sends = RecordingSends()
+    private val stageCompositions = AtomicInteger()
+
+    @Before
+    fun countStageCompositions() {
+        StoryViewerProbe.onStageComposed = { stageCompositions.incrementAndGet() }
+    }
+
+    @After
+    fun stopCountingStageCompositions() {
+        StoryViewerProbe.onStageComposed = null
+    }
 
     /** The story the viewer opens on: the row's first unviewed one (index 1, the tomatoes story). */
     private val opened get() = viewerStories(now)[1].let { StoryIdentity(it.authorAci, it.timestamp) }
@@ -114,6 +129,26 @@ class StoryViewerReplyTest : StoryViewerDeviceTest() {
         field().performImeAction()
         step(32)
         assertEquals("replies sent", emptyList<Any>(), sends.replies.toList())
+    }
+
+    /**
+     * MSGR-11.187-ANDROID nit 3: typing in the focused reply field recomposes the field only — the stage (story,
+     * gestures, header, bars) composes no more times while each typed character still reaches the field.
+     */
+    @Test
+    fun typingInTheReplyFieldDoesNotRecomposeTheStage() {
+        show(sends = sends)
+        field().performClick()
+        step(32)
+        val before = stageCompositions.get()
+
+        "Count me in".forEach { character ->
+            field().performTextInput(character.toString())
+            step(16)
+        }
+
+        field().assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("Count me in")))
+        assertEquals("stage compositions while typing 11 characters", before, stageCompositions.get())
     }
 
     private fun field() = compose.onNode(hasTestTag(StoryViewerTags.REPLY_FIELD))

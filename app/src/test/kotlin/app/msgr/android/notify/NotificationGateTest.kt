@@ -45,6 +45,21 @@ class NotificationGateTest {
         }
     }
 
+    /**
+     * MSGR-3.21-ANDROID: a typing start or stop (1:1 or in-group) answers TypingUpdated, an unknown group's typing
+     * Ignored, a malformed in-group document Unsupported — none is a received message, so none may become a candidate.
+     */
+    @Test
+    fun `a typing start or stop, an ignored envelope or an unsupported document is never a candidate`() {
+        listOf(
+            EnvelopeOutcome.Ack(ReceiveResult.TypingUpdated),
+            EnvelopeOutcome.Ack(ReceiveResult.Ignored),
+            EnvelopeOutcome.Ack(ReceiveResult.Unsupported("m1")),
+        ).forEach { outcome ->
+            assertNull(NotificationGate.candidate(outcome, foreground = false), "candidate for $outcome")
+        }
+    }
+
     @Test
     fun `only an incoming text with a body notifies, never this account's own sentSync`() {
         assertTrue(NotificationGate.notifies(row(), SELF), "incoming text")

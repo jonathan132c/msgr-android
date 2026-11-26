@@ -40,10 +40,10 @@ class MsgrMigrationsTest {
     }
 
     @Test
-    fun `0003 settings through 0019 the story quotes table, contiguous`() {
+    fun `0003 settings through 0020 the story quotes expiry index, contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals((1..19).toList(), versions, "shipped versions $versions")
+        assertEquals((1..20).toList(), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
         val fifth = MsgrMigrations.ALL[4]
@@ -75,8 +75,10 @@ class MsgrMigrationsTest {
         val seventeenth = MsgrMigrations.ALL[16]
         assertEquals(MsgrMigrations.NICKNAMES, seventeenth, "seventeenth migration $seventeenth")
         assertEquals(MsgrMigrations.STORIES, MsgrMigrations.ALL[17], "eighteenth migration ${MsgrMigrations.ALL[17]}")
-        assertEquals(MsgrMigrations.STORY_QUOTES, last, "last migration $last")
-        assertEquals(19, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        val nineteenth = MsgrMigrations.ALL[18]
+        assertEquals(MsgrMigrations.STORY_QUOTES, nineteenth, "nineteenth migration $nineteenth")
+        assertEquals(MsgrMigrations.STORY_QUOTES_EXPIRY_INDEX, last, "last migration $last")
+        assertEquals(20, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
     }
 
     /**
@@ -99,6 +101,29 @@ class MsgrMigrationsTest {
         ).forEach { assertTrue(it in ddl, "0019 lacks '$it': $ddl") }
         assertEquals(19, MsgrMigrations.STORY_QUOTES.version, "0019's version")
         assertTrue(statementsBefore(19).none { "message_story_quotes" in it }, "an older migration was edited")
+    }
+
+    /**
+     * MSGR-11.187-ANDROID: StoryQuoteRows.scrubExcerpts' `WHERE expires_at <= ?` gets an index of its own, as a NEW
+     * migration; 0019's shipped DDL stays the one CREATE TABLE, with no index.
+     */
+    @Test
+    fun `0020 indexes message_story_quotes by expiry without touching an older migration`() {
+        val statements = RecordingSql().also { MsgrMigrations.STORY_QUOTES_EXPIRY_INDEX.apply(it) }.statements
+
+        assertEquals(
+            listOf("CREATE INDEX message_story_quotes_by_expiry ON message_story_quotes (expires_at)"),
+            statements,
+            "0020 ran",
+        )
+        assertEquals(20, MsgrMigrations.STORY_QUOTES_EXPIRY_INDEX.version, "0020's version")
+        val older = statementsBefore(20)
+        assertTrue(older.none { "message_story_quotes_by_expiry" in it }, "an older migration was edited")
+        val shipped0019 = RecordingSql().also { MsgrMigrations.STORY_QUOTES.apply(it) }.statements
+        assertTrue(
+            shipped0019.single().trimStart().startsWith("CREATE TABLE message_story_quotes ("),
+            "0019 was edited: $shipped0019",
+        )
     }
 
     /**

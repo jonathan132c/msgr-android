@@ -152,7 +152,7 @@ class StoryViewerLayoutTest {
         val selection = checkNotNull(StoryViewer(sections, stories, VIEWER_MARA, now).selection)
         compose.setContent {
             StoryViewerScreen(
-                StoryViewerUi(selection, now, { 0.5f }, false, StoryReplyUi("Mara", "")),
+                StoryViewerUi(selection, now, { 0.5f }, false, StoryReplyUi("Mara") { "" }),
                 StoryViewerActions({}, {}, {}, {}, {}, {}, {}, StoryReplyActions({}, {}, {}, {})),
             )
         }

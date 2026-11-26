@@ -36,10 +36,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import app.msgr.android.R
 import app.msgr.android.ui.theme.StoryViewerDimens
 
-/** The reply bar's state (MSGR-23.5-ANDROID): the author's first name and the draft the route owns. */
+/**
+ * The reply bar's state (MSGR-23.5-ANDROID): the author's first name and the draft the route owns. [draft] is read only
+ * inside the field (MSGR-11.187-ANDROID), like [StoryViewerUi.progress], so a keystroke recomposes the field alone,
+ * never the open viewer and its stage.
+ */
 data class StoryReplyUi(
     val firstName: String,
-    val draft: String,
+    val draft: () -> String,
 )
 
 /** The reply bar's events: the draft changed, the field gained/lost focus, Send, and React with an emoji. */
@@ -87,8 +91,9 @@ private fun ReplyField(
     val d = StoryViewerDimens
     val colors = d.colors
     val placeholder = stringResource(R.string.story_reply_placeholder, ui.firstName)
+    val draft = ui.draft()
     BasicTextField(
-        value = ui.draft,
+        value = draft,
         onValueChange = actions.onDraft,
         singleLine = true,
         textStyle = d.replyStyle.copy(color = colors.ink),
@@ -105,7 +110,7 @@ private fun ReplyField(
             .testTag(StoryViewerTags.REPLY_FIELD),
         decorationBox = { field ->
             Box(Modifier.padding(horizontal = d.replyFieldSide), contentAlignment = Alignment.CenterStart) {
-                if (ui.draft.isEmpty()) {
+                if (draft.isEmpty()) {
                     Text(
                         placeholder,
                         style = d.replyStyle,

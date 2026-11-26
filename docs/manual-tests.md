@@ -1256,3 +1256,17 @@ run; nothing here is claimed by local checks.
 4. In light mode the call screen, the photo viewer, the view-once viewer and the story viewer stay dark (by design), and
    the username and safety-number QR codes still scan from a second phone.
 5. A Dark theme schedule (sunset to sunrise) crossing while msgr is open switches it live.
+
+## MSGR-3.21-ANDROID — typing raises no notification on a backgrounded phone (pending)
+
+Local tests prove the client half: a group typing now goes out tagged `typing` on every item (GroupTypingTest), the
+notification gate refuses every typing outcome (NotificationGateTest, MessageNotifierTypingTest) and a typing envelope
+drained by a content-free wake leaves the shade empty while a text through the same wake posts one
+(TypingNotificationTest). They cannot show that the deployed relay sends no alert push for a `typing` item on the GROUP
+route. Three phones on the live relay: A (this build, backgrounded, screen off), B (this build, a 1:1 chat with A), C
+(this build); A, B and C in one group. Not yet run; nothing here is claimed by local checks.
+1. On B type in the 1:1 chat with A for 20 s, clear the field, type again, then stop: A's screen stays off, no sound,
+   no notification in A's shade. Then send "one": A shows exactly one notification for it.
+2. In the group, have B type for 20 s, stop, type again, then stop: A's shade stays empty, with no sound or vibration.
+   Then B sends "two" in the group: A shows exactly one notification for it.
+3. Repeat 2 with A's app swiped away from recents (process killed): the same — only the text notifies.

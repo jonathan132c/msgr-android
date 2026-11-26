@@ -5,6 +5,7 @@ import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.content.Content
 import app.msgr.core.content.ContentCodec
 import app.msgr.core.content.TypingAction
+import app.msgr.core.messaging.EnvelopeType
 import app.msgr.core.messaging.FakeRelay
 import app.msgr.core.messaging.MessagingPrefs
 import app.msgr.core.messaging.ReceiveResult
@@ -148,6 +149,37 @@ class GroupTypingTest {
         assertEquals(GroupOutcome.Done, a.manager.send(groupId, "hello"), "A's text")
         assertTrue(c.pump().single() is ReceiveResult.Stored, "C stored A's text")
         assertEquals(emptyList<String>(), c.typing.typers(TypingScope.Group(groupId)), "entry after A's message")
+    }
+
+    /**
+     * MSGR-3.21-ANDROID: the relay's push wake reads only the item `type` (MSGR-3.19), so a group typing tagged
+     * `ciphertext` reached a backgrounded member as a notifiable message. Started and stopped are separate PUTs, each
+     * checked on every member device's item; a group text keeps `ciphertext`; C still processes the retagged envelopes.
+     */
+    @Test
+    fun `group typing started and stopped carry type typing on every item, while a group text stays ciphertext`() {
+        val groupId = createGroup()
+        val group = row(groupId)
+
+        composer.onTextChanged(group, "h")
+        val started = server.batches(groupId).last().messages
+        assertEquals(listOf(ReceiveResult.TypingUpdated), c.pump(), "C's handling of the started envelope")
+        composer.onTextChanged(group, "")
+        val stopped = server.batches(groupId).last().messages
+        assertEquals(listOf(ReceiveResult.TypingUpdated), c.pump(), "C's handling of the stopped envelope")
+
+        assertEquals(listOf(TypingAction.Started, TypingAction.Stopped), produced.map { it.action }, "actions")
+        assertEquals(setOf(B, C), started.map { it.destinationAci }.toSet(), "started batch recipients")
+        assertEquals(listOf(EnvelopeType.TYPING, EnvelopeType.TYPING), started.map { it.type }, "started item types")
+        assertEquals(listOf(EnvelopeType.TYPING, EnvelopeType.TYPING), stopped.map { it.type }, "stopped item types")
+        assertEquals(emptyList<String>(), c.typing.typers(TypingScope.Group(groupId)), "C's entry after stopped")
+        assertTrue(c.party.messages.messages(groupId).isEmpty(), "a typing document became a row")
+
+        now += 1_000
+        assertEquals(GroupOutcome.Done, a.manager.send(groupId, "hello"), "A's text")
+        val text = server.batches(groupId).last().messages
+        assertEquals(listOf(EnvelopeType.CIPHERTEXT, EnvelopeType.CIPHERTEXT), text.map { it.type }, "text types")
+        assertTrue(c.pump().single() is ReceiveResult.Stored, "C stored A's text")
     }
 
     @Test

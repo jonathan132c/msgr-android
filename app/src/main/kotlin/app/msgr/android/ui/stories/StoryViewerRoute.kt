@@ -193,7 +193,8 @@ private fun OpenStoryViewer(
         onMenu = { modal = it },
         reply = replyBar.actions(scope, context, io.sends) { current.identity },
     )
-    val reply = StoryReplyUi(rememberStoryAuthorFirstName(current, db), replyBar.draft)
+    // MSGR-11.187-ANDROID: the draft is read in the reply field only; read here, each keystroke recomposed the viewer.
+    val reply = StoryReplyUi(rememberStoryAuthorFirstName(current, db)) { replyBar.draft }
     StoryViewerScreen(
         StoryViewerUi(current, clock(), progress, paused, reply),
         actions,
@@ -243,23 +244,25 @@ private fun ObserveStoryViewer(
 }
 
 /**
- * MSGR-23.5-ANDROID: the reply field's first name, read ONCE per story shown — the conversations table and, for a
- * group story's author with no direct conversation, the author's contact title — never a live subscription.
+ * MSGR-23.5-ANDROID: the reply field's first name, read ONCE per story shown — for a group story's author the
+ * conversations table and, with no direct conversation, the author's contact title — never a live subscription.
+ * MSGR-11.187-ANDROID: the state is keyed per story, so each story starts from its own placeholder (never the previous
+ * author's name, even when its read fails), and a person's story reads nothing ([storyReplyAuthorName]).
  */
 @Composable
 private fun rememberStoryAuthorFirstName(
     current: StorySelection,
     db: MsgrDb,
 ): String {
-    val name by produceState(storyAuthorFirstName(current, emptyList()), current.identity) {
-        value = Messaging.guarded("story_reply_name_failed") {
-            val rows = db.conversations.conversations.first()
-            val contact =
-                if (current.row.owner is StoryOwner.Group) db.profiles.contactAsync(current.story.authorAci) else null
-            storyAuthorFirstName(current, rows, contact?.title)
-        } ?: value
+    val name = remember(current.identity) { mutableStateOf(storyAuthorFirstName(current, emptyList())) }
+    LaunchedEffect(current.identity) {
+        name.value = storyReplyAuthorName(
+            current,
+            rows = { db.conversations.conversations.first() },
+            contactTitle = { aci -> db.profiles.contactAsync(aci)?.title },
+        )
     }
-    return name
+    return name.value
 }
 
 @Composable

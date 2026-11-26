@@ -137,6 +137,22 @@ internal class StoryReplyBarState {
 }
 
 /**
+ * The reply field's name for [selection], read once when the story shows (MSGR-11.187-ANDROID): a person's story is
+ * named by its own row, so it reads nothing; only a group story's author reads [rows] (and [contactTitle]) once. A
+ * failed read falls back to THIS story's placeholder ([storyAuthorFirstName] with no rows), never another story's name.
+ */
+internal suspend fun storyReplyAuthorName(
+    selection: StorySelection,
+    rows: suspend () -> List<ConversationRow>,
+    contactTitle: suspend (String) -> String?,
+    guard: suspend (suspend () -> String) -> String? = { Messaging.guarded("story_reply_name_failed", it) },
+): String {
+    val placeholder = storyAuthorFirstName(selection, emptyList())
+    if (selection.row.owner !is StoryOwner.Group) return placeholder
+    return guard { storyAuthorFirstName(selection, rows(), contactTitle(selection.story.authorAci)) } ?: placeholder
+}
+
+/**
  * The first name the reply field addresses ("Reply to Mara…"): a person's row title, or — for a group story, whose row
  * is the group — the author's direct conversation title, else [authorContactTitle] (the author's contact title, for a
  * fellow member never messaged 1:1); "Unknown" when there is none, never an aci.

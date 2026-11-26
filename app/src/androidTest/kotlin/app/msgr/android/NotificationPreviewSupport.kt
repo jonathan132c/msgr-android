@@ -239,16 +239,20 @@ class Peer {
 
     /**
      * The delivered-envelope JSON of any content [document] (MSGR-19.1-ANDROID: a groupKey or senderKeyDistribution
-     * as well as a text) encrypted 1:1 to this device as a PQXDH pre-key message; returns guid to JSON.
+     * as well as a text) encrypted 1:1 to this device as a PQXDH pre-key message; returns guid to JSON. [type] is the
+     * envelope's tag: MSGR-3.21-ANDROID sends a typing document as the sender does, `typing` in pre-key form.
      */
     @Synchronized
-    fun envelopeOf(document: Content): Pair<String, String> {
+    fun envelopeOf(
+        document: Content,
+        type: String = EnvelopeType.PREKEY,
+    ): Pair<String, String> {
         SessionBuilder(store, device).process(deviceBundle())
         val now = System.currentTimeMillis()
         val ciphertext = SessionCipher(store, device).encrypt(ContentCodec.encode(document))
         check(ciphertext.type == CiphertextMessage.PREKEY_TYPE) { "first message type ${ciphertext.type}" }
         val content = Base64.getEncoder().encodeToString(ciphertext.serialize())
-        return delivered(EnvelopeType.PREKEY, now, content, groupId = null)
+        return delivered(type, now, content, groupId = null)
     }
 
     /**

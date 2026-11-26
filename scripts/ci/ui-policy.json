@@ -214,7 +214,8 @@
       "tests": [
         "app.msgr.android.InAppBanner*",
         "app.msgr.android.NotificationPreviewTest",
-        "app.msgr.android.NotificationRedactionTest"
+        "app.msgr.android.NotificationRedactionTest",
+        "app.msgr.android.TypingNotificationTest"
       ]
     },
     {

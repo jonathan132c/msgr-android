@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +62,7 @@ fun StoryViewerRoute(
     openDb: suspend (Context) -> MsgrDb? = ::openStoriesDb,
     http: HttpTransport = MsgrHttp,
     blobs: BlobTransport = MsgrBlobs(),
+    sends: StoryReplySends = StoryReplySends.Production,
 ) {
     SecureWindow()
     val context = LocalContext.current.applicationContext
@@ -81,7 +83,7 @@ fun StoryViewerRoute(
     val db = ready?.db
     val viewport = modifier.storyViewerViewport(WindowInsets.navigationBars)
     if (viewer != null && db != null) {
-        OpenStoryViewer(viewer, db, lifecycle, clock, onClose, onGoToChat, viewport, http, blobs)
+        OpenStoryViewer(viewer, db, lifecycle, clock, onClose, onGoToChat, viewport, ViewerIo(http, blobs, sends))
     } else {
         Box(viewport)
         BackHandler(onBack = onClose)
@@ -100,8 +102,7 @@ private fun OpenStoryViewer(
     onClose: () -> Unit,
     onGoToChat: (String) -> Unit,
     modifier: Modifier,
-    http: HttpTransport,
-    blobs: BlobTransport,
+    io: ViewerIo,
 ) {
     val context = LocalContext.current.applicationContext
     // One store per open viewer: StoryVideoPlayer keys its player on it, so it must not change per recomposition.
@@ -113,6 +114,9 @@ private fun OpenStoryViewer(
     var paused by remember(viewer) { mutableStateOf(false) }
     var held by remember(viewer) { mutableStateOf(false) }
     var modal by remember(viewer) { mutableStateOf(false) }
+    // MSGR-23.5-ANDROID: the reply bar — its focus holds the story like a long press.
+    val replyBar = remember(viewer) { StoryReplyBarState() }
+    val conversationRows by db.conversations.conversations.collectAsState(initial = emptyList())
     val active = rememberViewerActive(lifecycle)
     val motion = rememberMotionEnabled()
     val identity = selection?.identity
@@ -137,8 +141,8 @@ private fun OpenStoryViewer(
         }
     }
     ObserveStoryViewer(viewer, db, identity, clock, ::sync)
-    var media by rememberViewerMedia(selection, db, clock, http, blobs)
-    val running = active && !paused && !held && !modal && !exiting
+    var media by rememberViewerMedia(selection, db, clock, io.http, io.blobs)
+    val running = viewerRunning(active, stoppedBy = listOf(paused, held, modal, replyBar.focused, exiting))
     val videoState = StoryVideoState(active && !exiting, running, motion)
     val playback = rememberViewerPlayback(viewer, clock, media, videoState, ::sync)
     val current = selection ?: return
@@ -179,9 +183,11 @@ private fun OpenStoryViewer(
             }
         },
         onMenu = { modal = it },
+        reply = replyBar.actions(scope, context, io.sends) { current.identity },
     )
+    val reply = StoryReplyUi(storyAuthorFirstName(current, conversationRows), replyBar.draft)
     StoryViewerScreen(
-        StoryViewerUi(current, clock(), progress, paused),
+        StoryViewerUi(current, clock(), progress, paused, reply),
         actions,
         modifier,
         media,
@@ -291,6 +297,15 @@ private class ViewerPlayback {
     var started by mutableStateOf(false)
 }
 
+/**
+ * Playback runs while the viewer is [active] and nothing stops it: the manual pause, a hold, an open menu or dialog, a
+ * focused reply field (MSGR-23.5-ANDROID) or the exit.
+ */
+private fun viewerRunning(
+    active: Boolean,
+    stoppedBy: List<Boolean>,
+): Boolean = active && stoppedBy.none { it }
+
 /** Resolve owner IDs, which are not direct conversation IDs; group authors need not own their group's row. */
 internal fun storyConversationId(owner: StoryOwner, rows: List<ConversationRow>): String? = when (owner) {
     is StoryOwner.Person -> rows.firstOrNull {
@@ -326,3 +341,6 @@ private suspend fun loadViewerMedia(
 }
 
 private class ViewerLoad(val db: MsgrDb?, val viewer: StoryViewer?)
+
+/** The open viewer's outside world: media transports and (MSGR-23.5-ANDROID) the reply bar's sends. */
+private class ViewerIo(val http: HttpTransport, val blobs: BlobTransport, val sends: StoryReplySends)

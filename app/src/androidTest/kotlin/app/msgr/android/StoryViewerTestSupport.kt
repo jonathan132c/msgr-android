@@ -13,6 +13,7 @@ import app.msgr.android.db.MsgrDb
 import app.msgr.android.messaging.StoryExpiryRunner
 import app.msgr.android.net.MsgrBlobs
 import app.msgr.android.net.MsgrHttp
+import app.msgr.android.ui.stories.StoryReplySends
 import app.msgr.android.ui.stories.StoryViewerFrame
 import app.msgr.android.ui.stories.StoryViewerProbe
 import app.msgr.android.ui.stories.StoryViewerRoute
@@ -112,6 +113,7 @@ abstract class StoryViewerDeviceTest {
         blobs: BlobTransport = MsgrBlobs(),
         rowId: String = VIEWER_MARA,
         lifecycle: Lifecycle? = null,
+        sends: StoryReplySends = StoryReplySends.Production,
     ) {
         seedViewer(stories)
         compose.setContent {
@@ -124,6 +126,7 @@ abstract class StoryViewerDeviceTest {
                     clock = clock,
                     http = http,
                     blobs = blobs,
+                    sends = sends,
                 )
             }
         }

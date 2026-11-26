@@ -57,6 +57,8 @@ object MessagePreview {
         MessageKind.TimerUpdate -> null
         MessageKind.SafetyNumberChange -> null
         MessageKind.MembersAdded -> null
+        // MSGR-23.5-ANDROID: a story reaction is a system row, like MembersAdded: never the chat-list preview.
+        MessageKind.StoryReaction -> null
         MessageKind.Text ->
             if (row.mentionsSelf) {
                 MessagePreviewLine(PreviewKind.Text, MENTION_PREFIX + row.body.orEmpty(), MENTION_META)

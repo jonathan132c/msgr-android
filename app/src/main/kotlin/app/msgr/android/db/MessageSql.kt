@@ -45,6 +45,7 @@ internal object MessageSql {
             "DELETE FROM message_edits WHERE message_id = ?1",
             "DELETE FROM pins WHERE message_id = ?1",
             "DELETE FROM message_link_previews WHERE message_id = ?1",
+            "DELETE FROM message_story_quotes WHERE message_id = ?1",
             "DELETE FROM messages WHERE id = ?1",
         )
 

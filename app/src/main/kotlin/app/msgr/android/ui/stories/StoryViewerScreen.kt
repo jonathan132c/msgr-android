@@ -47,9 +47,11 @@ data class StoryViewerUi(
     val now: Long,
     val progress: () -> Float,
     val paused: Boolean,
+    /** MSGR-23.5-ANDROID: the reply bar's state; null leaves the 96 dp reservation empty. */
+    val reply: StoryReplyUi? = null,
 )
 
-/** Viewer-owned controls; reply/react intentionally belong to their own ticket. */
+/** Viewer-owned controls, and (MSGR-23.5-ANDROID) the reply bar's events. */
 data class StoryViewerActions(
     val onPrevious: () -> Unit,
     val onNext: () -> Unit,
@@ -58,6 +60,7 @@ data class StoryViewerActions(
     val onClose: () -> Unit,
     val onGoToChat: () -> Unit,
     val onMenu: (Boolean) -> Unit,
+    val reply: StoryReplyActions? = null,
 )
 
 /** Download presentation never exposes a plaintext file path. */
@@ -76,7 +79,10 @@ internal fun Modifier.storyViewerViewport(navigationBars: WindowInsets): Modifie
     .background(Color.Black)
     .windowInsetsPadding(navigationBars)
 
-/** Always-dark artboard, with a measured 96 dp bottom reservation and independently accessible chrome/link. */
+/**
+ * Always-dark artboard, with a measured 96 dp bottom reservation — holding the reply bar (MSGR-23.5-ANDROID) — and
+ * independently accessible chrome/link.
+ */
 @Composable
 fun StoryViewerScreen(
     ui: StoryViewerUi,
@@ -88,7 +94,13 @@ fun StoryViewerScreen(
     MaterialTheme(colorScheme = darkColorScheme()) {
         Column(modifier.fillMaxSize().background(Color.Black).testTag(StoryViewerTags.ROOT)) {
             ViewerStage(ui, actions, media, Modifier.weight(1f).fillMaxWidth(), video)
-            Spacer(Modifier.height(StoryViewerDimens.replyReservation))
+            val reply = ui.reply
+            val replyActions = actions.reply
+            if (reply != null && replyActions != null) {
+                StoryReplyBar(reply, replyActions)
+            } else {
+                Spacer(Modifier.height(StoryViewerDimens.replyReservation))
+            }
         }
     }
 }

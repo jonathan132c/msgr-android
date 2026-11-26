@@ -40,10 +40,10 @@ class MsgrMigrationsTest {
     }
 
     @Test
-    fun `0003 settings through 0018 the stories table, contiguous`() {
+    fun `0003 settings through 0019 the story quotes table, contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals((1..18).toList(), versions, "shipped versions $versions")
+        assertEquals((1..19).toList(), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
         val fifth = MsgrMigrations.ALL[4]
@@ -74,8 +74,31 @@ class MsgrMigrationsTest {
         assertEquals(MsgrMigrations.MESSAGE_KIND_INDEX, sixteenth, "sixteenth migration $sixteenth")
         val seventeenth = MsgrMigrations.ALL[16]
         assertEquals(MsgrMigrations.NICKNAMES, seventeenth, "seventeenth migration $seventeenth")
-        assertEquals(MsgrMigrations.STORIES, last, "last migration $last")
-        assertEquals(18, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        assertEquals(MsgrMigrations.STORIES, MsgrMigrations.ALL[17], "eighteenth migration ${MsgrMigrations.ALL[17]}")
+        assertEquals(MsgrMigrations.STORY_QUOTES, last, "last migration $last")
+        assertEquals(19, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+    }
+
+    /**
+     * MSGR-23.5-ANDROID: a reply's story quote as a NEW table keyed by its message, like 0013's previews; nothing
+     * seeded, no shipped migration edited.
+     */
+    @Test
+    fun `0019 creates message_story_quotes keyed by message without touching an older one`() {
+        val statements = RecordingSql().also { MsgrMigrations.STORY_QUOTES.apply(it) }.statements
+        val ddl = statements.single().replace(Regex("\\s+"), " ")
+
+        assertTrue(ddl.startsWith("CREATE TABLE message_story_quotes ("), "0019 ran $statements")
+        listOf(
+            "message_id TEXT PRIMARY KEY",
+            "author_aci TEXT NOT NULL",
+            "story_timestamp INTEGER NOT NULL",
+            "kind TEXT",
+            "excerpt TEXT",
+            "expires_at INTEGER",
+        ).forEach { assertTrue(it in ddl, "0019 lacks '$it': $ddl") }
+        assertEquals(19, MsgrMigrations.STORY_QUOTES.version, "0019's version")
+        assertTrue(statementsBefore(19).none { "message_story_quotes" in it }, "an older migration was edited")
     }
 
     /**

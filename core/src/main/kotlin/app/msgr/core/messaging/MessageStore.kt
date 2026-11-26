@@ -82,6 +82,14 @@ enum class MessageKind(
      * unread, never archived. An older build reads the stored text as [Unsupported].
      */
     MembersAdded("members_added"),
+
+    /**
+     * A story reaction (MSGR-23.5-ANDROID): "You reacted ❤️ to <Name>'s story" when [MessageRow.senderAci] is this
+     * account, "<Name> reacted ❤️ to your story" otherwise. [MessageRow.body] is the emoji; the name comes from the
+     * conversation at render time. Never a reactions-table entry, never the chat-list preview, never unread, never
+     * archived. No migration (messages.kind is free TEXT); an older build reads it as [Unsupported].
+     */
+    StoryReaction("story_reaction"),
     ;
 
     /** Lookup from the stored TEXT, and the text an unreadable document shows as. */
@@ -133,6 +141,11 @@ data class MessageRow(
      * MSGR-5.4 attachment lifecycle like any other.
      */
     val linkPreview: StoredLinkPreview? = null,
+    /**
+     * The story this text replies to (migration 0019, MSGR-23.5-ANDROID), or null: every retry re-sends its
+     * `storyContext`, and the bubble draws its quote block from it.
+     */
+    val storyQuote: StoredStoryQuote? = null,
 ) {
     /** Id and status only: a row carries a body and a quote, neither of which may reach a log line. */
     override fun toString(): String = "MessageRow(id=$id, status=$status)"

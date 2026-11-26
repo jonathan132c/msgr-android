@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
@@ -29,6 +30,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.msgr.android.ui.stories.STORY_REACTIONS
+import app.msgr.android.ui.stories.StoryReplyActions
+import app.msgr.android.ui.stories.StoryReplyUi
 import app.msgr.android.ui.stories.StoryViewerActions
 import app.msgr.android.ui.stories.StoryViewerMedia
 import app.msgr.android.ui.stories.StoryViewerProbe
@@ -132,6 +136,49 @@ class StoryViewerLayoutTest {
                 assertTrue("content is centred", checkNotNull(textLayout.get()).size.width > 0)
             }
         }
+    }
+
+    /**
+     * MSGR-23.5-ANDROID: the reply bar's MEASURED artboard geometry — a 48 dp field 12 dp from the left, three 44 dp
+     * React buttons 8 dp apart ending 12 dp from the right, the row 30 dp above the bottom — inside the unchanged 96 dp
+     * reservation below the stage.
+     */
+    @Test
+    fun replyBarIsA48dpFieldAndThree44dpButtonsInsideThe96dpReservation() {
+        val now = System.currentTimeMillis()
+        val stories = viewerStories(now)
+        val sections = StoryFormat.sections(stories, now, { "Mara Okafor" }, { "Group" })
+        val selection = checkNotNull(StoryViewer(sections, stories, VIEWER_MARA, now).selection)
+        compose.setContent {
+            StoryViewerScreen(
+                StoryViewerUi(selection, now, { 0.5f }, false, StoryReplyUi("Mara", "")),
+                StoryViewerActions({}, {}, {}, {}, {}, {}, {}, StoryReplyActions({}, {}, {}, {})),
+            )
+        }
+        val density = compose.density
+        fun px(dp: Float) = with(density) { dp.dp.toPx() }
+        val root = compose.onNode(hasTestTag(StoryViewerTags.ROOT)).fetchSemanticsNode().boundsInRoot
+        val stage = compose.onNode(hasTestTag(StoryViewerTags.STAGE)).fetchSemanticsNode().boundsInRoot
+        val field = compose.onNode(hasTestTag(StoryViewerTags.REPLY_FIELD)).fetchSemanticsNode().boundsInRoot
+        val buttons = STORY_REACTIONS.map {
+            compose.onNode(hasTestTag(StoryViewerTags.react(it))).fetchSemanticsNode().boundsInRoot
+        }
+
+        assertEquals("96 dp below stage", px(96f), root.height - stage.height, 1f)
+        assertEquals("field height", px(48f), field.height, 1f)
+        assertTrue("field $field starts below the stage $stage", field.top >= stage.bottom)
+        assertEquals("field left margin", px(12f), field.left - root.left, 1f)
+        assertEquals("row bottom margin", px(30f), root.bottom - field.bottom, 1f)
+        buttons.forEachIndexed { index, button ->
+            assertEquals("button $index width", px(44f), button.width, 1f)
+            assertEquals("button $index height", px(44f), button.height, 1f)
+            assertEquals("button $index centred on the field", field.center.y, button.center.y, 1f)
+        }
+        assertEquals("field to first button", px(8f), buttons[0].left - field.right, 1f)
+        assertEquals("button gap", px(8f), buttons[1].left - buttons[0].right, 1f)
+        assertEquals("button right margin", px(12f), root.right - buttons.last().right, 1f)
+        compose.onNode(hasTestTag(StoryViewerTags.REPLY_PLACEHOLDER), useUnmergedTree = true)
+            .assertTextEquals("Reply to Mara…")
     }
 
     @Test

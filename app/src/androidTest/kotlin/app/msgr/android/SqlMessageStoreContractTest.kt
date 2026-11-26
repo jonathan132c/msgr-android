@@ -57,6 +57,12 @@ class SqlMessageStoreContractTest : MessageStoreContractTest() {
     override fun aRepeatedIncomingMessageIsIgnored() = super.aRepeatedIncomingMessageIsIgnored()
 
     @Test
+    override fun aStoryQuoteRoundTripsWithItsTextAndIsDeletedWithIt() = super.aStoryQuoteRoundTripsWithItsTextAndIsDeletedWithIt()
+
+    @Test
+    override fun aStoryReactionRowRoundTripsAndIsNeitherPreviewNorUnread() = super.aStoryReactionRowRoundTripsAndIsNeitherPreviewNorUnread()
+
+    @Test
     override fun anIncomingTextBecomesThePreviewAndCountsAsUnread() = super.anIncomingTextBecomesThePreviewAndCountsAsUnread()
 
     @Test

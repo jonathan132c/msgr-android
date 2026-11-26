@@ -9,6 +9,7 @@ import app.msgr.core.log.Logger
 import app.msgr.core.profile.NicknameStore
 import app.msgr.core.profile.ProfileKey
 import app.msgr.core.store.IdentityVerificationStore
+import app.msgr.core.stories.StoredStory
 import org.signal.libsignal.protocol.DuplicateMessageException
 import org.signal.libsignal.protocol.InvalidKeyException
 import org.signal.libsignal.protocol.InvalidKeyIdException
@@ -60,6 +61,8 @@ import java.util.UUID
  * - story (MSGR-23.2-ANDROID, envelope type `story`, either libsignal form) → [StoryInbound]'s gate and the stories
  *   table, never a message row; an unreadable story document, or a `story` envelope carrying another kind, is
  *   [ReceiveResult.StoryDropped] — acknowledged, nothing stored;
+ * - a text's `storyContext` / a reaction's `story` (MSGR-23.5-ANDROID) → kept only when they name this account's own
+ *   story: the text's quote ([StoryQuotes.incoming]), or a [MessageKind.StoryReaction] row ([StoryReactionInbound]);
  * - anything unreadable → an "Unsupported message" row; the envelope is never dropped. From an account with no
  *   conversation the row lands in a new conversation that is a message request, so content no one can read never
  *   adds a chat to the top of the main list (MSGR-11.18-ANDROID).
@@ -107,6 +110,11 @@ class MessageReceiver(
     private val nicknames: NicknameStore? = null,
     /** MSGR-23.2-ANDROID: the acceptance gate and stories table a `story` document goes to; null: dropped. */
     private val stories: StoryInbound? = null,
+    /**
+     * MSGR-23.5-ANDROID: this account's story (authorAci, timestamp), or null — what an incoming story reply's
+     * quote is resolved against when stored. :app reads msgr.db's stories table.
+     */
+    private val ownStory: (authorAci: String, timestamp: Long) -> StoredStory? = { _, _ -> null },
 ) : EnvelopeReceiver {
     /**
      * Decrypts [envelope] and applies its content. Every row it stores records [IncomingEnvelope.guid] as processed
@@ -156,7 +164,10 @@ class MessageReceiver(
             is Content.Attachment -> onAttachment(source, content, now, guid)
             is Content.GroupKey, is Content.SenderKeyDistribution -> onGroupDocument(source, deviceId, content)
             // MSGR-5.6 mutations and MSGR-8.2 call signaling: content that acts on state, stored as no new row.
-            is Content.Reaction, is Content.Edit, is Content.Pin, is Content.Call -> actOn(source, content)
+            // MSGR-23.5-ANDROID: a story reaction names a story, never a message row (StoryReactionInbound).
+            is Content.Reaction ->
+                if (content.story) storyReactions.apply(source, content, now, guid) else actOn(source, content)
+            is Content.Edit, is Content.Pin, is Content.Call -> actOn(source, content)
             is Content.NicknameSync -> onNicknameSync(source, content)
             is Content.Story -> onStory(source, content, now)
             is Content.Unsupported -> onUnreadable(source, content, envelope.timestamp, now, guid)
@@ -270,6 +281,7 @@ class MessageReceiver(
 
     private val mutations = MessageMutations(messages, clock, logger)
     private val pins = Pins(messages, clock, logger)
+    private val storyReactions = StoryReactionInbound(messages, selfAci, logger)
 
     /**
      * A reaction, edit or pin from [source]: applied in [source]'s conversation only, never one it would create —
@@ -448,6 +460,8 @@ class MessageReceiver(
                 body = text.body,
                 status = MessageStatus.Delivered,
                 quote = text.quote,
+                // MSGR-23.5-ANDROID: kept only when it names this account's own story, resolved against it now.
+                storyQuote = StoryQuotes.incoming(text.storyContext, selfAci, ownStory),
             ).let { withPreview(it, text) }.let { ExpiryRules.incoming(it, text.expireTimerSeconds) }
         if (!messages.insertMessage(row, incoming = true, envelopeGuid = guid)) return ReceiveResult.Duplicate
         shareKey(source, text.profileKey)

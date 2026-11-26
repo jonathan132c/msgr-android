@@ -15,6 +15,14 @@ object StoryViewerTags {
     const val PHOTO = "storyViewer.photo"
     const val FAILURE = "storyViewer.failure"
     const val LINK = "storyViewer.link"
+
+    /** MSGR-23.5-ANDROID: the reply bar, its field and the field's placeholder. */
+    const val REPLY_BAR = "storyViewer.replyBar"
+    const val REPLY_FIELD = "storyViewer.replyField"
+    const val REPLY_PLACEHOLDER = "storyViewer.replyPlaceholder"
+
+    /** MSGR-23.5-ANDROID: the React [emoji] button. */
+    fun react(emoji: String): String = "storyViewer.react.$emoji"
 }
 
 /** Debug-only observation of committed playback/layout, for bounded held-clock tests without accessible bars. */

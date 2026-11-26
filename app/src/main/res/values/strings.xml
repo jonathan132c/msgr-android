@@ -14,6 +14,14 @@
     <string name="story_viewer_open_host">Open %1$s?</string>
     <string name="story_viewer_open">Open</string>
     <string name="story_viewer_cancel">Cancel</string>
+    <!-- MSGR-23.5-ANDROID: the viewer's reply bar and the conversation's story quote / story reaction rows. -->
+    <string name="story_reply_placeholder">Reply to %1$s…</string>
+    <string name="story_reply_react">React %1$s</string>
+    <string name="story_quote_theirs">Story · %1$s</string>
+    <string name="story_quote_yours">Your story · %1$s</string>
+    <string name="story_quote_unavailable">Story no longer available</string>
+    <string name="story_reaction_by_you">You reacted %1$s to %2$s\'s story</string>
+    <string name="story_reaction_by_peer">%1$s reacted %2$s to your story</string>
     <string name="app_name">msgr</string>
 
     <!-- Registration (MSGR-3.2-ANDROID). None of these strings ever carries the number, code, PIN or password. -->

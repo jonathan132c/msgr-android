@@ -203,6 +203,60 @@ abstract class MessageStoreContractTest : MessageStoreCallContractTest() {
         check(after.lastMessageAt == before.lastMessageAt) { "last ${before.lastMessageAt} -> ${after.lastMessageAt}" }
     }
 
+    /**
+     * MSGR-23.5-ANDROID: a reply's story quote round-trips with its row through every read — resolved or not — and goes
+     * with it: a deleted row's quote never resurfaces on a later row with the same id.
+     */
+    @Test
+    open fun aStoryQuoteRoundTripsWithItsTextAndIsDeletedWithIt() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        val resolved = StoredStoryQuote(PEER, T0 - 50, StoryQuoteKind.Text, "First tomatoes", T0 + 86_400_000)
+        val reply = outgoing(conversation.id, T0 + 10).copy(storyQuote = resolved)
+        val unresolved = incoming(conversation.id, T0 + 20).copy(storyQuote = StoredStoryQuote(SELF, T0 - 60))
+
+        store.insertMessage(reply, incoming = false)
+        store.insertMessage(unresolved, incoming = true)
+
+        check(store.message(reply.id) == reply) { "read back ${store.message(reply.id)?.storyQuote}" }
+        val listed = store.messages(conversation.id).map { it.storyQuote }
+        check(listed == listOf(resolved, unresolved.storyQuote)) { "messages() carried $listed" }
+        val latest = store.latestMessages(conversation.id, 10).map { it.storyQuote }
+        check(latest == listed) { "latestMessages() carried $latest" }
+        check(store.deleteMessages(listOf(reply.id)) == 1) { "the reply was not deleted" }
+        store.insertMessage(reply.copy(storyQuote = null), incoming = false)
+        val again = store.message(reply.id)?.storyQuote
+        check(again == null) { "a deleted row's quote came back: $again" }
+    }
+
+    /** MSGR-23.5-ANDROID: a story reaction row round-trips its emoji, and is neither the preview nor unread. */
+    @Test
+    open fun aStoryReactionRowRoundTripsAndIsNeitherPreviewNorUnread() {
+        val store = newStore()
+        val conversation = store.directConversation(PEER, T0)
+        store.insertMessage(incoming(conversation.id, T0 + 100), incoming = true)
+        val before = checkNotNull(store.conversation(conversation.id))
+        val reacted =
+            MessageRow(
+                id = "reacted",
+                conversationId = conversation.id,
+                senderAci = PEER,
+                sentAt = T0 + 200,
+                receivedAt = T0 + 201,
+                body = "❤️",
+                status = MessageStatus.Delivered,
+                kind = MessageKind.StoryReaction,
+            )
+
+        check(store.insertMessage(reacted, incoming = true)) { "the story reaction row was refused" }
+
+        val read = store.message("reacted")
+        check(read == reacted) { "read back as kind ${read?.kind} body ${read?.body}" }
+        val after = checkNotNull(store.conversation(conversation.id))
+        check(after.previewText == before.previewText) { "preview '${before.previewText}' -> '${after.previewText}'" }
+        check(after.unreadCount == before.unreadCount) { "unread ${before.unreadCount} -> ${after.unreadCount}" }
+    }
+
     @Test
     open fun messagesComeBackOldestFirst() {
         val store = newStore()

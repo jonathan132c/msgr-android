@@ -306,6 +306,22 @@ object MsgrMigrations {
             db.execSQL("CREATE INDEX stories_by_expiry ON stories (expires_at)")
         }
 
+    /**
+     * 0019 (MSGR-23.5-ANDROID): message_story_quotes — at most one row per text that replies to a story: the story's
+     * `author_aci` and `story_timestamp` (what the wire's storyContext names, so every Outbox retry re-sends it), and
+     * the `kind` (text/photo/video), a text story's first-line `excerpt` and `expires_at`, resolved once when the row
+     * is written (NULL when this device did not hold the story), so the bubble's quote never needs a live story lookup.
+     * Deleted with its message, like 0013's previews. Numbered after 0018 (MSGR-23.2), which shipped first.
+     */
+    val STORY_QUOTES =
+        Migration(19) { db ->
+            db.execSQL(
+                """CREATE TABLE message_story_quotes (
+                    message_id TEXT PRIMARY KEY, author_aci TEXT NOT NULL, story_timestamp INTEGER NOT NULL,
+                    kind TEXT, excerpt TEXT, expires_at INTEGER)""",
+            )
+        }
+
     /** Every migration, in order; what the app's database opens with. */
     val ALL: List<Migration> =
         listOf(
@@ -327,5 +343,6 @@ object MsgrMigrations {
             MESSAGE_KIND_INDEX,
             NICKNAMES,
             STORIES,
+            STORY_QUOTES,
         )
 }

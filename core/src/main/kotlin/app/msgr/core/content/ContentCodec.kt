@@ -66,7 +66,12 @@ object ContentCodec {
     fun encode(content: Content): ByteArray = pad(encodeJson(content).toByteArray(Charsets.UTF_8))
 
     /** [content]'s canonical JSON, unpadded. Throws IllegalArgumentException for [Content.Unsupported]. */
-    fun encodeJson(content: Content): String = toJson(content).toString()
+    fun encodeJson(content: Content): String {
+        val json = toJson(content)
+        // MSGR-23.5-ANDROID: a story reply / reaction is written in its iOS producer's sorted-key form
+        // (StoryReplyJson).
+        return (if (StoryReplyJson.isSorted(content)) StoryReplyJson.sortKeys(json) else json).toString()
+    }
 
     /** Reads a decrypted, padded document: trailing zero bytes are stripped first. */
     fun decode(padded: ByteArray): Content = decodeJson(String(unpad(padded), Charsets.UTF_8))
@@ -129,6 +134,7 @@ object ContentCodec {
                 }
                 content.linkPreview?.let { put(LinkPreviewJson.KEY, LinkPreviewJson.write(it)) }
                 content.profileKey?.let { put(PROFILE_KEY, it.toBase64()) }
+                content.storyContext?.let { put(StoryReplyJson.STORY_CONTEXT, StoryReplyJson.write(it)) }
             }
             is Content.Receipt -> {
                 put("kind", KIND_RECEIPT)
@@ -195,6 +201,11 @@ object ContentCodec {
                 put(TARGET_AUTHOR, content.targetAuthorAci)
                 put("emoji", content.emoji)
                 put("remove", content.remove)
+                // MSGR-23.5-ANDROID: written only for a story reaction, so a message reaction keeps its bytes.
+                if (content.story) {
+                    put(StoryReplyJson.STORY, true)
+                    content.timestamp?.let { put("timestamp", it) }
+                }
             }
             is Content.Edit -> {
                 put("kind", KIND_EDIT)
@@ -298,7 +309,14 @@ object ContentCodec {
             if (document.containsKey("expireTimerSeconds")) document.int("expireTimerSeconds") ?: return null else null
         // MSGR-5.12-ANDROID: an unreadable linkPreview is dropped, never the text (LinkPreviewJson).
         val preview = LinkPreviewJson.read(document[LinkPreviewJson.KEY])
-        return Content.Text(timestamp, body, quote, timer, profileKey(document), mentions(document), preview)
+        // MSGR-23.5-ANDROID: a present but malformed storyContext makes the text unreadable (the iOS contract).
+        val story =
+            when (val read = StoryReplyJson.readContext(document[StoryReplyJson.STORY_CONTEXT])) {
+                StoryReplyJson.ContextRead.Absent -> null
+                StoryReplyJson.ContextRead.Invalid -> return null
+                is StoryReplyJson.ContextRead.Present -> read.context
+            }
+        return Content.Text(timestamp, body, quote, timer, profileKey(document), mentions(document), preview, story)
     }
 
     /**
@@ -352,7 +370,11 @@ object ContentCodec {
         val author = document.string(TARGET_AUTHOR) ?: return null
         val emoji = document.string("emoji")?.takeIf { it.isNotEmpty() } ?: return null
         val remove = document.boolean("remove") ?: return null
-        return Content.Reaction(timestamp, author, emoji, remove)
+        // MSGR-23.5-ANDROID: absent reads false; a mistyped `story` makes the reaction unreadable.
+        val story = StoryReplyJson.readStoryFlag(document[StoryReplyJson.STORY]) ?: return null
+        if (!story) return Content.Reaction(timestamp, author, emoji, remove)
+        val sentAt = if (document.containsKey("timestamp")) document.long("timestamp") ?: return null else null
+        return Content.Reaction(timestamp, author, emoji, remove, story = true, timestamp = sentAt)
     }
 
     private fun readEdit(document: JsonObject): Content? {

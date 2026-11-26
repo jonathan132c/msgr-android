@@ -62,6 +62,7 @@ class MessageDao internal constructor(
     private val attachments = AttachmentRows(sql)
     private val actions = ActionRows(sql)
     private val previews = PreviewRows(sql)
+    private val storyQuotes = StoryQuoteRows(sql)
 
     /**
      * Bumped on every write to these tables (MSGR-5.8-ANDROID): a reader that must follow ONE message wherever it sits
@@ -205,15 +206,26 @@ class MessageDao internal constructor(
         )
         attachments.insert(row.id, row.attachments)
         previews.insert(row.id, row.linkPreview)
+        storyQuotes.insert(row.id, row.storyQuote)
         changed()
     }
 
-    /** [rows] with their attachments and link previews (MSGR-5.12-ANDROID), read for those rows only. */
+    /**
+     * [rows] with their attachments, link previews (MSGR-5.12-ANDROID) and story quotes (MSGR-23.5-ANDROID), read for
+     * those rows only.
+     */
     private fun withChildren(rows: List<MessageRow>): List<MessageRow> {
         val ids = rows.map { it.id }
         val byMessage = attachments.ofMessages(ids)
         val linkPreviews = previews.ofMessages(ids)
-        return rows.map { it.copy(attachments = byMessage[it.id].orEmpty(), linkPreview = linkPreviews[it.id]) }
+        val quotes = storyQuotes.ofMessages(ids)
+        return rows.map {
+            it.copy(
+                attachments = byMessage[it.id].orEmpty(),
+                linkPreview = linkPreviews[it.id],
+                storyQuote = quotes[it.id],
+            )
+        }
     }
 
     override fun pinsPage(

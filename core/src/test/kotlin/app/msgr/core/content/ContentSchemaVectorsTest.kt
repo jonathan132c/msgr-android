@@ -179,6 +179,22 @@ class ContentSchemaVectorsTest {
                     caption = "Tonight",
                     groupId = GROUP,
                 ),
+            // MSGR-23.5-ANDROID: iOS's (MSGR-23.6-IOS) story reply and reaction, byte for byte, sorted keys.
+            "story-reply" to
+                Content.Text(
+                    1_767_312_000_000,
+                    "Count me in",
+                    storyContext = StoryContext(STORY_AUTHOR, 1_767_303_000_000),
+                ),
+            "story-reaction" to
+                Content.Reaction(
+                    1_767_303_000_000,
+                    STORY_AUTHOR,
+                    "❤️",
+                    remove = false,
+                    story = true,
+                    timestamp = 1_767_312_001_000,
+                ),
             "story-text-and-attachment" to Content.Unsupported("story"),
             "story-http-link" to Content.Unsupported("story"),
             "call-offer-without-sdp" to Content.Unsupported("call"),
@@ -283,7 +299,7 @@ class ContentSchemaVectorsTest {
      */
     @Test
     fun `story vectors carry exactly one face, and the both-faces one is refused`() {
-        val stories = vectors.filter { it.name.startsWith("story-") }
+        val stories = vectors.filter { it.name.startsWith("story-") }.filterNot { it.name in STORY_REPLY_VECTORS }
 
         assertEquals(
             listOf("story-http-link", "story-photo-group", "story-text", "story-text-and-attachment"),
@@ -297,6 +313,22 @@ class ContentSchemaVectorsTest {
         val both = vectors.single { it.name == "story-text-and-attachment" }
         assertTrue("\"text\":" in both.json && "\"attachment\":" in both.json, "both faces: ${both.json}")
         assertEquals(Content.Unsupported("story"), ContentCodec.decodeJson(both.json), "both faces decoded")
+    }
+
+    /**
+     * MSGR-23.5-ANDROID: iOS's two story vectors (copied byte for byte) survive this codec's read then write
+     * unchanged — so a story reply / reaction this build sends is byte-identical to the producer's, field order
+     * included.
+     */
+    @Test
+    fun `story-reply and story-reaction decode and re-encode to exactly the iOS producer bytes`() {
+        val story = vectors.filter { it.name in STORY_REPLY_VECTORS }
+
+        assertEquals(listOf("story-reaction", "story-reply"), story.map { it.name }.sorted(), "story reply vectors")
+        story.forEach { vector ->
+            val reencoded = ContentCodec.encodeJson(ContentCodec.decodeJson(vector.json))
+            assertEquals(vector.json, reencoded, "${vector.name} re-encodes as $reencoded")
+        }
     }
 
     /** MSGR-5.6-ANDROID: the three new kinds name their target by `targetTimestamp`, and never write `timestamp`. */
@@ -344,6 +376,10 @@ class ContentSchemaVectorsTest {
         const val B = "7c9e2b4d-1a3f-4e5b-8c6d-0f1e2a3b4c5d"
         const val GROUP = "5e1b8a3c-0d2f-4b6a-9c7e-1f2a3b4c5d6e"
         const val CALL_ID = "9b1c2d3e-4f50-4a61-8b72-c3d4e5f60718"
+
+        /** MSGR-23.5-ANDROID: iOS's story-reply / story-reaction vectors and the story author they name. */
+        val STORY_REPLY_VECTORS = setOf("story-reply", "story-reaction")
+        const val STORY_AUTHOR = "00000000-0000-4000-8000-000000000011"
 
         /** MSGR-18.4-ANDROID's vector peer. */
         const val PEER = "0f8c2a4e-6b1d-4f3a-9c7e-2d5b8a1e4f60"

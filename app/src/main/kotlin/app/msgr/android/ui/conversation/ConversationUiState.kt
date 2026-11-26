@@ -111,6 +111,11 @@ data class ConversationUiState(
      * or an unreadable file — when the tile shows the initials of [title].
      */
     val peerAvatar: ImageBitmap? = null,
+    /**
+     * The wall clock a story reply's quote is judged against at render time (MSGR-23.5-ANDROID): "Story no longer
+     * available" once the quoted story's expiry passed. Injected so a test pins it.
+     */
+    val clock: () -> Long = System::currentTimeMillis,
 ) {
     /** A count only: the title and messages must not reach a log line by accident. */
     override fun toString(): String = "ConversationUiState(messages=${messages.size})"

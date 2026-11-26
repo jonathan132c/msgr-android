@@ -21,6 +21,9 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.ByteArrayInputStream
 import java.net.InetAddress
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 
 /**
  * The composer's link-preview gate (MSGR-5.12-ANDROID). The signal is the linked site's side: a recording
@@ -32,6 +35,10 @@ import java.net.InetAddress
  * elapses by hand, so "the window elapsed" (the timer firing) and "the wait was stopped" (cancelled by a remove, a
  * send or the preference) are distinct, explicit steps. The default seam in [controller] never elapses, so the
  * MSGR-5.12 cases below still drive [PreviewController.generate] directly, as "Try again" does.
+ *
+ * MSGR-11.182-ANDROID: a generate that goes out of date is cancelled. The signal is the generator's own side — a
+ * [ParkedGenerate] records the cancellation it receives — and a [LateResult] stands in for a generator that ignores
+ * cancellation (LinkPreviewRuntime's NonCancellable work), whose late result must still be dropped and discarded.
  */
 class PreviewControllerTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -76,6 +83,31 @@ class PreviewControllerTest {
     }
 
     private val window = Window()
+
+    /** A generate that parks until it is cancelled; records the urls it started for and how many were cancelled. */
+    private class ParkedGenerate {
+        val started = mutableListOf<String>()
+        var cancelled = 0
+
+        suspend fun run(url: String): PreviewDraft {
+            started += url
+            try {
+                awaitCancellation()
+            } catch (stop: CancellationException) {
+                cancelled++
+                throw stop
+            }
+        }
+    }
+
+    /** A generate that ignores cancellation and returns whatever [complete] hands it, however late. */
+    private class LateResult {
+        private var resume: ((PreviewDraft) -> Unit)? = null
+
+        suspend fun await(): PreviewDraft = suspendCoroutine { done -> resume = { done.resume(it) } }
+
+        fun complete(draft: PreviewDraft) = checkNotNull(resume) { "no generate is waiting" }(draft)
+    }
 
     private fun controller(
         generator: suspend (String) -> PreviewDraft = { realGenerator.generate(it) },
@@ -272,7 +304,7 @@ class PreviewControllerTest {
 
     @Test
     fun `send never waits - a draft sent while loading goes text only and the late result is dropped`() {
-        val gate = CompletableDeferred<PreviewDraft>()
+        val gate = LateResult()
         val discarded = mutableListOf<PreparedThumbnail>()
         val previews = controller(generator = { gate.await() }, discard = { discarded += it })
         previews.setEnabled(true)
@@ -291,7 +323,7 @@ class PreviewControllerTest {
 
     @Test
     fun `a generate that lands after the link changed is dropped and its thumbnail discarded`() {
-        val gate = CompletableDeferred<PreviewDraft>()
+        val gate = LateResult()
         val discarded = mutableListOf<PreparedThumbnail>()
         val previews = controller(generator = { gate.await() }, discard = { discarded += it })
         previews.setEnabled(true)
@@ -396,7 +428,7 @@ class PreviewControllerTest {
 
     @Test
     fun `a generate that lands after release is dropped and its thumbnail discarded`() {
-        val gate = CompletableDeferred<PreviewDraft>()
+        val gate = LateResult()
         val discarded = mutableListOf<PreparedThumbnail>()
         val previews = controller(generator = { gate.await() }, discard = { discarded += it })
         previews.setEnabled(true)
@@ -412,7 +444,70 @@ class PreviewControllerTest {
         assertEquals(listOf(late), discarded, "the late thumbnail was kept")
     }
 
+    @Test
+    fun `Remove while loading cancels the generate in flight`() {
+        val parked = ParkedGenerate()
+        val previews = controller(generator = parked::run).apply { setEnabled(true) }
+        previews.onDraftChanged("see $URL")
+        previews.generate()
+        assertEquals(PreviewDraft.Loading(URL), previews.draft.value, "loading")
+
+        previews.remove()
+
+        assertEquals(1, parked.cancelled, "cancelled generates after Remove")
+        assertEquals(PreviewDraft.Removed(URL), previews.draft.value, "state after Remove")
+    }
+
+    @Test
+    fun `the first link changing while loading cancels the generate in flight`() {
+        val parked = ParkedGenerate()
+        val previews = controller(generator = parked::run).apply { setEnabled(true) }
+        previews.onDraftChanged("see $URL")
+        previews.generate()
+
+        previews.onDraftChanged("see $OTHER")
+
+        assertEquals(1, parked.cancelled, "cancelled generates after the link changed")
+        assertEquals(PreviewDraft.Available(OTHER), previews.draft.value, "the new link is offered")
+    }
+
+    @Test
+    fun `sending or leaving while loading cancels the generate in flight`() {
+        val parked = ParkedGenerate()
+        val sending = controller(generator = parked::run).apply { setEnabled(true) }
+        sending.onDraftChanged("see $URL")
+        sending.generate()
+        assertEquals(null, sending.takeForSend("see $URL"), "a loading preview was sent")
+        assertEquals(1, parked.cancelled, "cancelled generates after the send")
+
+        val leaving = controller(generator = parked::run).apply { setEnabled(true) }
+        leaving.onDraftChanged("see $URL")
+        leaving.generate()
+        leaving.release()
+
+        assertEquals(listOf(URL, URL), parked.started, "generates started")
+        assertEquals(2, parked.cancelled, "cancelled generates after the send and the release")
+    }
+
+    @Test
+    fun `pausing mid-URL never leaves two automatic generates in flight`() {
+        val parked = ParkedGenerate()
+        val previews = autoController(generator = parked::run).apply { setEnabled(true) }
+        previews.onDraftChanged("see $HALF_TYPED")
+        window.elapse()
+        assertEquals(listOf(HALF_TYPED), parked.started, "generate for the half-typed link")
+
+        previews.onDraftChanged("see $URL")
+        assertEquals(1, parked.cancelled, "the half-typed link's generate after the link changed")
+        window.elapse()
+
+        assertEquals(listOf(HALF_TYPED, URL), parked.started, "generates started")
+        assertEquals(1, parked.started.size - parked.cancelled, "generates still in flight")
+        assertEquals(PreviewDraft.Loading(URL), previews.draft.value, "loading the final link")
+    }
+
     private companion object {
+        const val HALF_TYPED = "https://example.org/ag"
         const val URL = "https://example.org/agenda"
         const val OTHER = "https://other.example/"
     }

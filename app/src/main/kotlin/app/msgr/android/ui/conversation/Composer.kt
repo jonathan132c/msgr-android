@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -109,13 +110,24 @@ internal fun Composer(
 }
 
 /** The composer's control colors: surface + text (attach), accent + onAccent (mic, send), surface + muted. */
-private enum class ControlStyle(
-    val background: Color,
-    val tint: Color,
-) {
-    Surface(MsgrColors.surface, MsgrColors.text),
-    Accent(MsgrColors.accent, MsgrColors.onAccent),
-    Subtle(MsgrColors.surface, MsgrColors.muted),
+private enum class ControlStyle {
+    Surface,
+    Accent,
+    Subtle,
+    ;
+
+    val background: Color
+        @Composable @ReadOnlyComposable
+        get() = if (this == Accent) MsgrColors.accent else MsgrColors.surface
+
+    val tint: Color
+        @Composable @ReadOnlyComposable
+        get() =
+            when (this) {
+                Surface -> MsgrColors.text
+                Accent -> MsgrColors.onAccent
+                Subtle -> MsgrColors.muted
+            }
 }
 
 /** A 44dp square control with 15dp corners; disabled ones keep their name for accessibility. */

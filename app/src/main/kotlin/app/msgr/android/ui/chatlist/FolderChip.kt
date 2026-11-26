@@ -34,6 +34,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -126,6 +127,7 @@ internal fun FolderChip(
         }
     val optionsLabel = stringResource(R.string.chat_list_folder_options)
     val options: Pair<String, () -> Unit>? = if (menu == null) null else optionsLabel to openMenu
+    val ring = MsgrColors.chipMenuRing
     Box(
         modifier =
         Modifier
@@ -135,7 +137,7 @@ internal fun FolderChip(
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
-            }.drawBehind { if (hooks?.open == true) drawMenuRing() }
+            }.drawBehind { if (hooks?.open == true) drawMenuRing(ring) }
             .clip(shape)
             .then(look)
             .chipFocus(interactions, LocalIndication.current, onTap = { tap() })
@@ -230,10 +232,10 @@ private fun Modifier.chipSemantics(
 }
 
 /** The artboard's `box-shadow: 0 0 0 4px` ring: a 4dp stroke just outside the pill, drawn before the clip. */
-private fun DrawScope.drawMenuRing() {
+private fun DrawScope.drawMenuRing(color: Color) {
     val spread = MsgrDimens.chipMenuRing.toPx()
     drawRoundRect(
-        color = MsgrColors.chipMenuRing,
+        color = color,
         topLeft = Offset(-spread / 2, -spread / 2),
         size = Size(size.width + spread, size.height + spread),
         cornerRadius = CornerRadius(MsgrDimens.chipCorner.toPx() + spread / 2),
@@ -256,6 +258,7 @@ internal fun EditFoldersButton(onClick: () -> Unit) {
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
+        val border = MsgrColors.border
         Box(
             modifier =
             Modifier
@@ -264,7 +267,7 @@ internal fun EditFoldersButton(onClick: () -> Unit) {
                     val width = MsgrDimens.chipBorder.toPx()
                     val dash = MsgrDimens.newFolderDash.toPx()
                     drawRoundRect(
-                        color = MsgrColors.border,
+                        color = border,
                         cornerRadius = CornerRadius(MsgrDimens.chipCorner.toPx()),
                         style = Stroke(width = width, pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash))),
                     )

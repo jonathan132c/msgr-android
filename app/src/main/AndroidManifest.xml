@@ -82,12 +82,15 @@
         android:label="@string/app_name"
         android:networkSecurityConfig="${networkSecurityConfig}"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/Theme.Msgr">
         <!-- supportsPictureInPicture + configChanges (MSGR-8.2-ANDROID): "Minimize call" shrinks the call screen into
-             picture-in-picture without recreating the activity (and so without dropping the call's renderers). -->
+             picture-in-picture without recreating the activity (and so without dropping the call's renderers).
+             uiMode (MSGR-25.3-ANDROID): a device light/dark toggle reaches the Compose theme as a configuration change
+             and recomposes it live, without recreating the activity. Exposes nothing: no permission, export or
+             data path changes; only who handles that one configuration change. -->
         <activity
             android:name=".MainActivity"
-            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|uiMode"
             android:exported="true"
             android:supportsPictureInPicture="true"
             android:windowSoftInputMode="adjustResize">

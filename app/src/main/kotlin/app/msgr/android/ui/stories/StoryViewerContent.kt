@@ -26,7 +26,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -51,6 +50,7 @@ internal fun StoryViewerContent(
     video: @Composable (Modifier) -> Unit,
 ) {
     val d = StoryViewerDimens
+    val colors = d.colors
     val text = story.text
     Column(
         modifier,
@@ -62,7 +62,7 @@ internal fun StoryViewerContent(
                 text.body,
                 modifier = Modifier.padding(horizontal = d.contentSide),
                 style = d.textStyle(text.font),
-                color = Color.White,
+                color = d.storyTextInk,
                 textAlign = TextAlign.Center,
                 onTextLayout = { StoryViewerProbe.textLayout(text.font, it) },
             )
@@ -76,14 +76,14 @@ internal fun StoryViewerContent(
             // MSGR-11.184-ANDROID: a photo or video still downloading shows an indicator, not a blank stage.
             media == StoryViewerMedia.Loading -> CircularProgressIndicator(
                 modifier = Modifier.size(d.loading),
-                color = d.loadingArc,
+                color = colors.loadingArc,
                 strokeWidth = d.loadingStroke,
-                trackColor = d.loadingTrack,
+                trackColor = colors.loadingTrack,
             )
             media == StoryViewerMedia.Failed -> Text(
                 stringResource(R.string.story_viewer_failed),
                 style = MsgrTypography.body,
-                color = Color.White,
+                color = colors.ink,
                 modifier = Modifier.testTag(StoryViewerTags.FAILURE),
             )
         }
@@ -92,7 +92,8 @@ internal fun StoryViewerContent(
             Text(
                 it,
                 style = d.captionStyle,
-                color = d.caption,
+                // Over a text story's own colour the caption keeps that story's ink; otherwise the theme's.
+                color = if (text != null) d.storyCaptionInk else colors.caption,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = d.contentSide),
             )
@@ -114,10 +115,11 @@ internal fun StoryViewerLink(url: String, onModal: (Boolean) -> Unit, modifier: 
         }
     }
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(StoryViewerDimens.linkRadius)
+    val colors = StoryViewerDimens.colors
     TextButton(
         modifier = modifier
-            .background(StoryViewerDimens.linkFill, shape)
-            .border(StoryViewerDimens.linkBorder, StoryViewerDimens.linkOutline, shape)
+            .background(colors.linkFill, shape)
+            .border(StoryViewerDimens.linkBorder, colors.linkOutline, shape)
             .testTag(StoryViewerTags.LINK),
         onClick = {
             confirming = true
@@ -126,7 +128,7 @@ internal fun StoryViewerLink(url: String, onModal: (Boolean) -> Unit, modifier: 
         shape = shape,
         contentPadding = PaddingValues(horizontal = StoryViewerDimens.linkSide),
     ) {
-        Text(host, color = Color.White, style = MsgrTypography.bodyStrong)
+        Text(host, color = colors.ink, style = MsgrTypography.bodyStrong)
     }
     if (confirming) {
         val dismiss = {

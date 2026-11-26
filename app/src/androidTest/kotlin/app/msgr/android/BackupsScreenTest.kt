@@ -34,7 +34,6 @@ import app.msgr.android.ui.backups.BackupsScreen
 import app.msgr.android.ui.backups.BackupsStep
 import app.msgr.android.ui.backups.BackupsTags
 import app.msgr.android.ui.backups.BackupsUiState
-import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrTheme
 import app.msgr.core.backup.BackupResult
 import app.msgr.core.backup.BackupTier
@@ -196,7 +195,7 @@ class BackupsScreenTest {
         compose.waitForIdle()
         val enabled = turnOn.assertIsEnabled().fillPixel()
 
-        val accent = MsgrColors.accent.toArgb()
+        val accent = devicePalette().accent.toArgb()
         assertTrue("enabled fill ${hex(enabled)} is not the accent ${hex(accent)}", sameColor(enabled, accent))
         assertFalse("disabled fill ${hex(disabled)} still the full accent ${hex(accent)}", sameColor(disabled, accent))
     }

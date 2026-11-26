@@ -1,14 +1,16 @@
 package app.msgr.android.ui.theme
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.dp
 
-// Split for the 800-line cap (same package): MsgrDimens lives in MsgrDimens.kt, MsgrColors and MsgrSwitchColors in
-// Colors.kt.
+// Split for the 800-line cap (same package): MsgrDimens lives in MsgrDimens.kt, the palettes, MsgrColors and
+// MsgrSwitchColors in Colors.kt / ColorsLight.kt, the appearance resolution in Appearance.kt.
 
 /** Smallest touch target any interactive element may have (the canvas' 44pt floor). */
 val MinTouchTarget = 44.dp
@@ -19,29 +21,55 @@ const val DISABLED_CONTENT_ALPHA = 0.38f
 /** A person already in the group, on Add members' list (MSGR-6.4-ANDROID, the artboard's opacity 0.55). */
 const val ALREADY_MEMBER_ALPHA = 0.55f
 
-private val MsgrColorScheme =
+/** Material's color scheme for a palette: the same ten mapped slots in both variants. */
+fun materialColorScheme(palette: MsgrPalette): ColorScheme = if (palette.isDark) {
     darkColorScheme(
-        background = MsgrColors.background,
-        surface = MsgrColors.surface,
-        surfaceVariant = MsgrColors.surface2,
-        outline = MsgrColors.border,
-        onBackground = MsgrColors.text,
-        onSurface = MsgrColors.text,
-        onSurfaceVariant = MsgrColors.muted,
-        primary = MsgrColors.accent,
-        onPrimary = MsgrColors.onAccent,
-        error = MsgrColors.warn,
+        background = palette.background,
+        surface = palette.surface,
+        surfaceVariant = palette.surface2,
+        outline = palette.border,
+        onBackground = palette.text,
+        onSurface = palette.text,
+        onSurfaceVariant = palette.muted,
+        primary = palette.accent,
+        onPrimary = palette.onAccent,
+        error = palette.warn,
     )
+} else {
+    lightColorScheme(
+        background = palette.background,
+        surface = palette.surface,
+        surfaceVariant = palette.surface2,
+        outline = palette.border,
+        onBackground = palette.text,
+        onSurface = palette.text,
+        onSurfaceVariant = palette.muted,
+        primary = palette.accent,
+        onPrimary = palette.onAccent,
+        error = palette.warn,
+    )
+}
 
-/** msgr's Material 3 theme: dark only (the canvas has no light palette), with the 44dp touch-target floor. */
+private val DarkColorScheme = materialColorScheme(DarkPalette)
+private val LightColorScheme = materialColorScheme(LightPalette)
+
+/**
+ * msgr's Material 3 theme with the 44dp touch-target floor. Light or dark follows [dark], which defaults to the
+ * resolved appearance (the device setting while no choice is saved, MSGR-25.3-ANDROID); the matching palette is
+ * provided as [LocalMsgrColors].
+ */
 @Composable
-fun MsgrTheme(content: @Composable () -> Unit) {
+fun MsgrTheme(
+    dark: Boolean = rememberResolvedDarkTheme(),
+    content: @Composable () -> Unit,
+) {
     MaterialTheme(
-        colorScheme = MsgrColorScheme,
+        colorScheme = if (dark) DarkColorScheme else LightColorScheme,
         typography = MsgrMaterialTypography,
     ) {
         CompositionLocalProvider(
             LocalMinimumInteractiveComponentSize provides MinTouchTarget,
+            LocalMsgrColors provides paletteFor(dark),
             content = content,
         )
     }

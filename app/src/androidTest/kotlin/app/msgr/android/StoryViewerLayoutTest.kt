@@ -41,6 +41,7 @@ import app.msgr.android.ui.stories.StoryViewerTags
 import app.msgr.android.ui.stories.StoryViewerUi
 import app.msgr.android.ui.stories.storyViewerViewport
 import app.msgr.android.ui.theme.MsgrColors
+import app.msgr.android.ui.theme.StoryViewerDimens
 import app.msgr.core.content.StoryFont
 import app.msgr.core.content.StoryText
 import app.msgr.core.stories.StoryFormat
@@ -196,7 +197,10 @@ class StoryViewerLayoutTest {
                         StoryViewerUi(selection, now, { 0.5f }, false),
                         StoryViewerActions({}, {}, {}, {}, {}, {}, {}),
                         // Exercise the production route's exact background/padding chain with a guaranteed inset.
-                        Modifier.storyViewerViewport(WindowInsets(bottom = navigationInset)),
+                        Modifier.storyViewerViewport(
+                            WindowInsets(bottom = navigationInset),
+                            StoryViewerDimens.colors.background,
+                        ),
                     )
                 }
             }

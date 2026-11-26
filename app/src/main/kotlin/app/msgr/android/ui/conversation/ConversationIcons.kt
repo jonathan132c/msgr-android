@@ -1,12 +1,11 @@
 package app.msgr.android.ui.conversation
 
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.Dp
+import app.msgr.android.ui.theme.IconMask
 import app.msgr.android.ui.theme.MsgrDimens
 
 /**
@@ -57,14 +56,14 @@ internal object ConversationIcons {
     val play: ImageVector =
         ImageVector
             .Builder("play", MsgrDimens.playGlyphSize, MsgrDimens.playGlyphSize, UNITS, UNITS)
-            .apply { addPath(pathData = addPathNodes("M8 5l11 7-11 7V5z"), fill = SolidColor(Color.Black)) }
+            .apply { addPath(pathData = addPathNodes("M8 5l11 7-11 7V5z"), fill = IconMask) }
             .build()
 
     /** Voice note playing: the filled pause bars (MSGR-5.4-ANDROID). */
     val pause: ImageVector =
         ImageVector
             .Builder("pause", MsgrDimens.playGlyphSize, MsgrDimens.playGlyphSize, UNITS, UNITS)
-            .apply { addPath(pathData = addPathNodes(PAUSE_BARS), fill = SolidColor(Color.Black)) }
+            .apply { addPath(pathData = addPathNodes(PAUSE_BARS), fill = IconMask) }
             .build()
 
     /** A file attachment: a page with a folded corner (MSGR-5.4-ANDROID). */
@@ -132,7 +131,7 @@ internal object ConversationIcons {
             paths.forEach { path ->
                 addPath(
                     pathData = addPathNodes(path),
-                    stroke = SolidColor(Color.Black),
+                    stroke = IconMask,
                     strokeLineWidth = width,
                     strokeLineCap = StrokeCap.Round,
                     strokeLineJoin = StrokeJoin.Round,

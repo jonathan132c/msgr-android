@@ -1,13 +1,12 @@
 package app.msgr.android.ui.nav
 
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.PathNode
 import androidx.compose.ui.graphics.vector.addPathNodes
+import app.msgr.android.ui.theme.IconMask
 import app.msgr.android.ui.theme.MsgrDimens
 import kotlin.math.PI
 import kotlin.math.cos
@@ -75,7 +74,7 @@ internal object TabIcons {
     ) {
         addPath(
             pathData = nodes,
-            stroke = SolidColor(Color.Black),
+            stroke = IconMask,
             strokeLineWidth = STROKE,
             strokeLineCap = cap,
             strokeLineJoin = StrokeJoin.Round,

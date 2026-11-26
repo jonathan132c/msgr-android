@@ -5,7 +5,7 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.style.TextDecoration
-import app.msgr.android.ui.theme.MsgrColors
+import app.msgr.android.ui.theme.DarkPalette
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
@@ -50,9 +50,9 @@ class LinkedBodyTest {
     fun `recolouring keeps the exact text link ranges underline destinations and interaction`() {
         val body = "a https://x.example/p?q=1#f. b http://y.example"
         val listener = LinkInteractionListener { openMessageLink(recorder, it) }
-        val original = linkedBody(body, MsgrColors.text, listener)
+        val original = linkedBody(body, DarkPalette.text, listener)
         val originalRanges = original.getLinkAnnotations(0, body.length)
-        listOf(MsgrColors.text, Color.Gray, MsgrColors.onAccent).forEach { ink ->
+        listOf(DarkPalette.text, Color.Gray, DarkPalette.onAccent).forEach { ink ->
             val recoloured = linkedBody(body, ink, listener)
             assertEquals(body, recoloured.text, "raw body at $ink")
             val ranges = recoloured.getLinkAnnotations(0, body.length)

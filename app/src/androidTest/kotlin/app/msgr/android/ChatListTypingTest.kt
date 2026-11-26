@@ -2,6 +2,7 @@ package app.msgr.android
 
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -303,7 +304,7 @@ class ChatListTypingTest {
         const val REQUEST = "00000000-0000-4000-8000-0000000000c8"
         const val GROUP = "5e1b8a3c-0d2f-4b6a-9c7e-1f2a3b4c5d6e"
 
-        /** The artboard's --accent, #C8F169, opaque. */
-        val ACCENT = 0xFFC8F169.toInt()
+        /** The theme's accent (#C8F169 in the dark variant), opaque, for the device's light/dark setting. */
+        val ACCENT: Int get() = devicePalette().accent.toArgb()
     }
 }

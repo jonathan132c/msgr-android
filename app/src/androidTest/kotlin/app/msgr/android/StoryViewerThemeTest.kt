@@ -17,7 +17,6 @@ import app.msgr.android.ui.stories.StoryViewerScreen
 import app.msgr.android.ui.stories.StoryViewerTags
 import app.msgr.android.ui.stories.StoryViewerUi
 import app.msgr.android.ui.stories.storiesUi
-import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrTheme
 import app.msgr.core.stories.StoredStory
 import app.msgr.core.stories.StoryFormat
@@ -64,7 +63,7 @@ class StoryViewerThemeTest {
         compose.waitForIdle()
         val viewer = assertNotNullAndGet("viewer scheme never composed", inside)
         val app = assertNotNullAndGet("app scheme never composed", outside)
-        assertEquals("viewer primary ${viewer.primary}", MsgrColors.accent.toArgb(), viewer.primary.toArgb())
+        assertEquals("viewer primary ${viewer.primary}", devicePalette().accent.toArgb(), viewer.primary.toArgb())
         assertEquals("viewer primary vs app", app.primary.toArgb(), viewer.primary.toArgb())
         assertEquals("viewer surface vs app", app.surface.toArgb(), viewer.surface.toArgb())
         assertEquals("viewer onSurface vs app", app.onSurface.toArgb(), viewer.onSurface.toArgb())
@@ -76,7 +75,7 @@ class StoryViewerThemeTest {
         val person = viewerStories(now)[1]
         val group = person.copy(timestamp = person.timestamp + 1, groupId = VIEWER_GROUP)
         val stories = listOf(person, group)
-        val tab = storiesUi(stories, emptyList(), now, "ME").let { it.fresh + it.viewed }.associateBy { it.key }
+        val tab = storiesUi(stories, emptyList(), now, "ME", devicePalette()).let { it.fresh + it.viewed }.associateBy { it.key }
         var rowId by mutableStateOf(VIEWER_GROUP)
         compose.setContent {
             MsgrTheme {

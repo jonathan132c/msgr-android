@@ -1,26 +1,29 @@
 package app.msgr.android.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class MsgrColorsTest {
-    // The canvas palette, verbatim from the ticket. A token drifting from the design must turn this red.
+    // The canvas palette, verbatim from the ticket. A token drifting from the design must turn this red. Since
+    // MSGR-25.3-ANDROID it is the dark variant, which must not shift by a byte.
     private val expected =
         linkedMapOf(
-            "background" to (MsgrColors.background to 0xFF0F1315),
-            "surface" to (MsgrColors.surface to 0xFF171C1F),
-            "surface2" to (MsgrColors.surface2 to 0xFF1F262A),
-            "border" to (MsgrColors.border to 0xFF2A3338),
-            "text" to (MsgrColors.text to 0xFFEEF1EC),
-            "muted" to (MsgrColors.muted to 0xFF9BA7A6),
-            "accent" to (MsgrColors.accent to 0xFFC8F169),
-            "onAccent" to (MsgrColors.onAccent to 0xFF111A00),
-            "warn" to (MsgrColors.warn to 0xFFFFB199),
+            "background" to (DarkPalette.background to 0xFF0F1315),
+            "surface" to (DarkPalette.surface to 0xFF171C1F),
+            "surface2" to (DarkPalette.surface2 to 0xFF1F262A),
+            "border" to (DarkPalette.border to 0xFF2A3338),
+            "text" to (DarkPalette.text to 0xFFEEF1EC),
+            "muted" to (DarkPalette.muted to 0xFF9BA7A6),
+            "accent" to (DarkPalette.accent to 0xFFC8F169),
+            "onAccent" to (DarkPalette.onAccent to 0xFF111A00),
+            "warn" to (DarkPalette.warn to 0xFFFFB199),
             // The Username artboard's warning card (MSGR-3.9-ANDROID).
-            "warnSurface" to (MsgrColors.warnSurface to 0xFF2A1A14),
+            "warnSurface" to (DarkPalette.warnSurface to 0xFF2A1A14),
         )
 
     @Test
@@ -28,16 +31,16 @@ class MsgrColorsTest {
         // #2B3A1C tile, #2E3D0A meta on accent, rgba(17,26,0,0.12) quote block, #4A565B idle waveform.
         val conversation =
             mapOf(
-                "avatarTile" to (MsgrColors.avatarTile to 0xFF2B3A1CL),
-                "onAccentMuted" to (MsgrColors.onAccentMuted to 0xFF2E3D0AL),
-                "quoteOnAccent" to (MsgrColors.quoteOnAccent to 0x1F111A00L),
-                "waveformIdle" to (MsgrColors.waveformIdle to 0xFF4A565BL),
+                "avatarTile" to (DarkPalette.avatarTile to 0xFF2B3A1CL),
+                "onAccentMuted" to (DarkPalette.onAccentMuted to 0xFF2E3D0AL),
+                "quoteOnAccent" to (DarkPalette.quoteOnAccent to 0x1F111A00L),
+                "waveformIdle" to (DarkPalette.waveformIdle to 0xFF4A565BL),
                 // MSGR-5.4-ANDROID: the view-once viewer's full black backdrop.
-                "viewerBackground" to (MsgrColors.viewerBackground to 0xFF000000L),
+                "viewerBackground" to (DarkPalette.viewerBackground to 0xFF000000L),
             )
         conversation.forEach { (name, pair) ->
             val actual = pair.first.toArgb().toLong() and 0xFFFFFFFFL
-            assertEquals(pair.second, actual, "MsgrColors.$name is 0x${actual.toString(16).uppercase()}")
+            assertEquals(pair.second, actual, "DarkPalette.$name is 0x${actual.toString(16).uppercase()}")
         }
     }
 
@@ -47,7 +50,7 @@ class MsgrColorsTest {
      */
     @Test
     fun `the unselected radio ring has at least 3 to 1 contrast against the option card`() {
-        val ratio = contrast(MsgrColors.radioRingOff, MsgrColors.surface)
+        val ratio = contrast(DarkPalette.radioRingOff, DarkPalette.surface)
 
         assertTrue(ratio >= 3.0, "radioRingOff on surface is $ratio:1")
     }
@@ -55,7 +58,222 @@ class MsgrColorsTest {
     @Test
     fun `the contrast formula matches WCAG's own reference pairs`() {
         assertEquals(21.0, contrast(Color.White, Color.Black), 0.01, "white on black")
-        assertEquals(2.27, contrast(Color(0xFF4A565B), MsgrColors.surface), 0.01, "the artboard ring on surface")
+        assertEquals(2.27, contrast(Color(0xFF4A565B), DarkPalette.surface), 0.01, "the artboard ring on surface")
+    }
+
+    @Test
+    fun `all ten canvas colors are tokens`() {
+        assertEquals(10, expected.size, "palette entries: ${expected.keys}")
+    }
+
+    @Test
+    fun `every dark palette value equals its canvas hex byte for byte`() {
+        expected.forEach { (name, pair) ->
+            val (color, hex) = pair
+            val actual = color.toArgb().toLong() and 0xFFFFFFFFL
+            assertEquals(hex, actual, "DarkPalette.$name is 0x${actual.toString(16).uppercase()}")
+        }
+    }
+
+    @Test
+    fun `every dark palette value equals the Color built from its canvas hex`() {
+        expected.forEach { (name, pair) ->
+            val color: Color = pair.first
+            assertEquals(Color(pair.second), color, "DarkPalette.$name is $color")
+        }
+    }
+
+    // MSGR-25.3-ANDROID: the light variant.
+
+    @Test
+    fun `the variants say which they are and only the light one differs`() {
+        assertTrue(DarkPalette.isDark, "DarkPalette.isDark")
+        assertFalse(LightPalette.isDark, "LightPalette.isDark")
+        assertTrue(
+            luminance(LightPalette.background) > luminance(DarkPalette.text),
+            "light background ${LightPalette.background} is not lighter than the dark text",
+        )
+    }
+
+    @Test
+    fun `the light palette's text reaches 4 point 5 to 1 on every light surface`() {
+        // WCAG 1.4.3: body text (text, muted, accent links/labels, warn) on the backgrounds it is drawn over.
+        val surfaces = mapOf("background" to LightPalette.background, "surface" to LightPalette.surface)
+        val inks =
+            mapOf(
+                "text" to LightPalette.text,
+                "muted" to LightPalette.muted,
+                "accent" to LightPalette.accent,
+                "warn" to LightPalette.warn,
+                "memberAvatarText" to LightPalette.memberAvatarText,
+            )
+        surfaces.forEach { (surfaceName, surface) ->
+            inks.forEach { (inkName, ink) ->
+                val ratio = contrast(ink, surface)
+                assertTrue(ratio >= TEXT_CONTRAST, "light $inkName on $surfaceName is $ratio:1")
+            }
+        }
+        // An incoming bubble: text and muted meta on surface2.
+        listOf("text" to LightPalette.text, "muted" to LightPalette.muted).forEach { (name, ink) ->
+            val ratio = contrast(ink, LightPalette.surface2)
+            assertTrue(ratio >= TEXT_CONTRAST, "light $name on surface2 is $ratio:1")
+        }
+    }
+
+    @Test
+    fun `the light palette's filled pairs reach 4 point 5 to 1`() {
+        val pairs =
+            mapOf(
+                "onAccent on accent" to (LightPalette.onAccent to LightPalette.accent),
+                "onAccentMuted on accent" to (LightPalette.onAccentMuted to LightPalette.accent),
+                "onWarn on warn" to (LightPalette.onWarn to LightPalette.warn),
+                "warn on warnSurface" to (LightPalette.warn to LightPalette.warnSurface),
+                "warn on destructiveSurface" to (LightPalette.warn to LightPalette.destructiveSurface),
+                "accent on avatarTile" to (LightPalette.accent to LightPalette.avatarTile),
+                "warn on groupAvatarTile" to (LightPalette.warn to LightPalette.groupAvatarTile),
+                "memberAvatarText on its tile" to (LightPalette.memberAvatarText to LightPalette.memberAvatarTile),
+                "accent on timerSelectedRow" to (LightPalette.accent to LightPalette.timerSelectedRow),
+            )
+        pairs.forEach { (name, pair) ->
+            val ratio = contrast(pair.first, pair.second)
+            assertTrue(ratio >= TEXT_CONTRAST, "light $name is $ratio:1")
+        }
+    }
+
+    /**
+     * MSGR-11.26-ANDROID's 3:1 was reasoned on the dark surface; a control boundary must keep it on the light ones
+     * (radioRingOff, and checkboxOff, its alias).
+     */
+    @Test
+    fun `the light radio ring and checkbox reach 3 to 1 on the light surfaces`() {
+        listOf("surface" to LightPalette.surface, "surface2" to LightPalette.surface2).forEach { (name, surface) ->
+            assertTrue(
+                contrast(LightPalette.radioRingOff, surface) >= CONTROL_CONTRAST,
+                "light radioRingOff on $name is ${contrast(LightPalette.radioRingOff, surface)}:1",
+            )
+            assertTrue(
+                contrast(LightPalette.checkboxOff, surface) >= CONTROL_CONTRAST,
+                "light checkboxOff on $name is ${contrast(LightPalette.checkboxOff, surface)}:1",
+            )
+        }
+    }
+
+    /** The pre-fix half: the dark tokens dropped onto a light surface fail the same checks the light ones pass. */
+    @Test
+    fun `the dark tokens on a light surface fail the light checks`() {
+        assertTrue(
+            contrast(DarkPalette.text, LightPalette.surface) < TEXT_CONTRAST,
+            "dark text on the light surface is ${contrast(DarkPalette.text, LightPalette.surface)}:1",
+        )
+        assertTrue(
+            contrast(DarkPalette.accent, LightPalette.surface) < TEXT_CONTRAST,
+            "dark accent on the light surface is ${contrast(DarkPalette.accent, LightPalette.surface)}:1",
+        )
+        assertTrue(
+            contrast(DarkPalette.muted, LightPalette.surface) < TEXT_CONTRAST,
+            "dark muted on the light surface is ${contrast(DarkPalette.muted, LightPalette.surface)}:1",
+        )
+    }
+
+    @Test
+    fun `the light quote blocks stay visible on their bubbles`() {
+        // A translucent block must actually change the bubble it sits on, or the quote has no edge.
+        val onSurface = LightPalette.quoteOnSurface.compositeOver(LightPalette.surface2)
+        val onAccent = LightPalette.quoteOnAccent.compositeOver(LightPalette.accent)
+        assertTrue(onSurface != LightPalette.surface2, "quoteOnSurface leaves surface2 unchanged")
+        assertTrue(onAccent != LightPalette.accent, "quoteOnAccent leaves accent unchanged")
+    }
+
+    /**
+     * AC4: no surface stays dark in light mode — the call screen, the photo viewers and the story viewer, once
+     * always dark, take light backgrounds from the light variant. Red against the always-dark values (each is the
+     * dark token, luminance well under 0.5).
+     */
+    @Test
+    fun `the call, viewer and story viewer backgrounds are light in the light variant`() {
+        mapOf(
+            "viewerBackground" to LightPalette.viewerBackground,
+            "callBackground" to LightPalette.callBackground,
+            "callRemoteTile" to LightPalette.callRemoteTile,
+            "callLabelChip" to LightPalette.callLabelChip.compositeOver(LightPalette.callBackground),
+            "storyViewerBackground" to LightPalette.storyViewerBackground,
+            "qrTile" to LightPalette.qrTile,
+        ).forEach { (name, color) ->
+            val luminance = luminance(color)
+            assertTrue(luminance > LIGHT_LUMINANCE, "LightPalette.$name $color has luminance $luminance")
+        }
+        mapOf(
+            "viewerBackground" to DarkPalette.viewerBackground,
+            "callBackground" to DarkPalette.callBackground,
+            "storyViewerBackground" to DarkPalette.storyViewerBackground,
+        ).forEach { (name, color) ->
+            assertTrue(luminance(color) < LIGHT_LUMINANCE, "DarkPalette.$name $color is not dark")
+        }
+    }
+
+    @Test
+    fun `the light call and viewer inks reach 4 point 5 to 1 on their light backgrounds`() {
+        val pairs =
+            mapOf(
+                "text on callBackground" to (LightPalette.text to LightPalette.callBackground),
+                "accent on callBackground" to (LightPalette.accent to LightPalette.callBackground),
+                "callRemoteInitials on callRemoteTile" to
+                    (LightPalette.callRemoteInitials to LightPalette.callRemoteTile),
+                "text on callLabelChip" to
+                    (LightPalette.text to LightPalette.callLabelChip.compositeOver(LightPalette.callBackground)),
+                "text on viewerBackground" to (LightPalette.text to LightPalette.viewerBackground),
+                "storyViewerInk on storyViewerBackground" to
+                    (LightPalette.storyViewerInk to LightPalette.storyViewerBackground),
+            )
+        pairs.forEach { (name, pair) ->
+            val ratio = contrast(pair.first, pair.second)
+            assertTrue(ratio >= TEXT_CONTRAST, "light $name is $ratio:1")
+        }
+    }
+
+    @Test
+    fun `the QR tile is light with dark modules in both variants, and the dark pair is unchanged`() {
+        listOf(DarkPalette, LightPalette).forEach { palette ->
+            assertTrue(
+                luminance(palette.qrTile) > luminance(palette.qrModule),
+                "isDark=${palette.isDark}: tile ${palette.qrTile} is not lighter than modules ${palette.qrModule}",
+            )
+            val ratio = contrast(palette.qrTile, palette.qrModule)
+            assertTrue(ratio >= TEXT_CONTRAST, "isDark=${palette.isDark}: QR tile/modules are $ratio:1")
+        }
+        assertEquals(DarkPalette.text, DarkPalette.qrTile, "dark QR tile")
+        assertEquals(DarkPalette.onAccent, DarkPalette.qrModule, "dark QR modules")
+    }
+
+    @Test
+    fun `the story viewer draws the artboard in dark and legible theme colours in light`() {
+        val dark = StoryViewerColors(DarkPalette)
+        assertEquals(Color.Black, dark.background, "dark viewer background")
+        assertEquals(Color.White, dark.ink, "dark viewer ink")
+        assertEquals(Color.Black.copy(alpha = 0.55f), dark.scrim, "dark header scrim")
+        assertEquals(Color.White.copy(alpha = 0.70f), dark.caption, "dark caption")
+
+        val light = StoryViewerColors(LightPalette)
+        assertEquals(LightPalette.background, light.background, "light viewer background")
+        assertEquals(LightPalette.text, light.ink, "light viewer ink")
+        mapOf(
+            "subtitle" to light.subtitle,
+            "caption" to light.caption,
+            "replyPlaceholder" to light.replyPlaceholder,
+        ).forEach { (name, ink) ->
+            val ratio = contrast(ink.compositeOver(light.background), light.background)
+            assertTrue(ratio >= TEXT_CONTRAST, "light viewer $name is $ratio:1")
+        }
+        // The header over a black photo: the light scrim lifts it enough for the dark ink.
+        val overBlackPhoto = light.scrim.compositeOver(Color.Black)
+        val ratio = contrast(light.ink, overBlackPhoto)
+        assertTrue(ratio >= TEXT_CONTRAST, "light header ink over a black photo is $ratio:1")
+    }
+
+    @Test
+    fun `paletteFor picks the variant for a resolved appearance`() {
+        assertTrue(paletteFor(dark = true) === DarkPalette, "paletteFor(true)")
+        assertTrue(paletteFor(dark = false) === LightPalette, "paletteFor(false)")
     }
 
     /** WCAG 2.x contrast ratio from sRGB relative luminance. */
@@ -72,30 +290,15 @@ class MsgrColorsTest {
         return 0.2126 * channel(color.red) + 0.7152 * channel(color.green) + 0.0722 * channel(color.blue)
     }
 
-    @Test
-    fun `all ten canvas colors are tokens`() {
-        assertEquals(10, expected.size, "palette entries: ${expected.keys}")
-    }
-
-    @Test
-    fun `every MsgrColors value equals its canvas hex byte for byte`() {
-        expected.forEach { (name, pair) ->
-            val (color, hex) = pair
-            val actual = color.toArgb().toLong() and 0xFFFFFFFFL
-            assertEquals(hex, actual, "MsgrColors.$name is 0x${actual.toString(16).uppercase()}")
-        }
-    }
-
-    @Test
-    fun `every MsgrColors value equals the Color built from its canvas hex`() {
-        expected.forEach { (name, pair) ->
-            val color: Color = pair.first
-            assertEquals(Color(pair.second), color, "MsgrColors.$name is $color")
-        }
-    }
-
     private companion object {
         /** WCAG's 0.05 added to both luminances (ambient flare). */
         const val LUMINANCE_FLARE = 0.05
+
+        /** WCAG 1.4.3 (body text) and 1.4.11 (control boundaries). */
+        const val TEXT_CONTRAST = 4.5
+        const val CONTROL_CONTRAST = 3.0
+
+        /** A relative luminance above this reads as a light surface (DarkPalette.text, the dark ink, is ~0.86). */
+        const val LIGHT_LUMINANCE = 0.5
     }
 }

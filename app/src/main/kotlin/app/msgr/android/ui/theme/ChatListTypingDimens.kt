@@ -3,6 +3,8 @@ package app.msgr.android.ui.theme
 import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.Easing
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -32,8 +34,10 @@ import androidx.compose.ui.unit.dp
 // dot 3's at 300 ms of the row's clock, so ChatListTypingMotion starts each dot's keyframe at its 30 % crest instead of
 // at 0 %; in a running loop the motion is the CSS keyframe exactly, 150 ms apart, every 1.2 s.
 
-/** The typing text's colour: the theme accent (#C8F169 in the dark theme the app ships), as the artboard's --accent. */
-val MsgrColors.chatListTyping: Color get() = accent
+/** The typing text's colour: the active palette's accent (#C8F169 in the dark variant), as the artboard's --accent. */
+val MsgrColors.chatListTyping: Color
+    @Composable @ReadOnlyComposable
+    get() = accent
 
 /** The typing text: the list's 15 sp at weight 500, one line. */
 val MsgrTypography.chatListTyping: TextStyle get() = body.copy(fontWeight = FontWeight.Medium)

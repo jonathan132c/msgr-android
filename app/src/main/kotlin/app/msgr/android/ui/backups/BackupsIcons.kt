@@ -1,11 +1,10 @@
 package app.msgr.android.ui.backups
 
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import app.msgr.android.ui.theme.IconMask
 import app.msgr.android.ui.theme.MsgrDimens
 
 /** The Backups artboard's glyphs (24-unit viewport, 1.8 stroke), tinted by the Icon's color like PrivacyIcons. */
@@ -33,7 +32,7 @@ internal object BackupsIcons {
         paths.forEach { path ->
             builder.addPath(
                 pathData = addPathNodes(path),
-                stroke = SolidColor(Color.Black),
+                stroke = IconMask,
                 strokeLineWidth = STROKE,
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round,

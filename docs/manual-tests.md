@@ -1239,3 +1239,20 @@ Not yet run; nothing here is claimed by local checks.
    button size and fill, gaps and the 30 dp bottom offset match.
 9. Cross-repo: a reply and a ❤️ from an iOS (MSGR-23.6) build render on A as in 2-3, and A's render there — the
    `story-reply` / `story-reaction` vector bytes are the shared contract (desktop MSGR-23.7 pending its vectors).
+
+## MSGR-25.3-ANDROID — Light theme following the device setting on a real phone (pending)
+
+The instrumented proofs (ThemeFollowsSystemTest, LightModeWalkthroughTest) flip the emulator with `cmd uimode night`
+and measure captured pixels; they cannot judge the light palette by eye, the pre-Compose window frame, or a vendor's
+own dark-mode switch and schedule. One phone with this build, no Appearance choice ever made (none exists yet). Not yet
+run; nothing here is claimed by local checks.
+1. Settings > Display > Dark theme off, then cold-start msgr: the first frame and the chat list are light, the status
+   bar icons dark. Dark theme on, cold start: everything dark as before this change.
+2. With msgr open on a conversation, toggle Dark theme from the quick-settings tile and come back: the theme has
+   switched, the draft, scroll position and open screen are unchanged (no relaunch). Toggle back.
+3. In light mode walk the chat list, a conversation (incoming and sent bubbles, a quote, a voice note), its contact
+   profile, Settings > Privacy, Stories, Calls, the New message sheet, a folder delete sheet and the Block dialog: every
+   text and control is legible and nothing shows the dark background.
+4. In light mode the call screen, the photo viewer, the view-once viewer and the story viewer stay dark (by design), and
+   the username and safety-number QR codes still scan from a second phone.
+5. A Dark theme schedule (sunset to sunrise) crossing while msgr is open switches it live.

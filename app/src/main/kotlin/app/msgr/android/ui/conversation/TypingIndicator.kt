@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.IntOffset
 import app.msgr.android.R
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
+import app.msgr.android.ui.theme.MsgrPalette
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.core.conversation.ConversationFormat
 import kotlin.math.roundToInt
@@ -96,7 +97,7 @@ internal fun TypingRow(
                 Modifier
                     .alignBy(LastBaseline)
                     .weight(1f, fill = false)
-                    .then(if (clock == null) Modifier else Modifier.shimmer(clock)),
+                    .then(if (clock == null) Modifier else Modifier.shimmer(clock, MsgrColors.current)),
             )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(MsgrDimens.typingDotGap),
@@ -135,18 +136,21 @@ private fun TypingDot(
  * brush is built once per layout size (the band's width depends only on the text's width) and each frame only
  * translates it to the clock's offset, so a frame allocates no new gradient or shader.
  */
-private fun Modifier.shimmer(clock: State<Float>): Modifier {
+private fun Modifier.shimmer(
+    clock: State<Float>,
+    palette: MsgrPalette,
+): Modifier {
     val offscreen = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     return offscreen.drawWithCache {
         // Band-local: x 0 is the span's start. Both end stops are the base color, and the default clamp tiling
         // extends that base over the text outside the band, exactly as a gradient placed at the span would.
         val brush =
             Brush.horizontalGradient(
-                0f to MsgrColors.typingShimmerBase,
-                MsgrDimens.TYPING_SHIMMER_BAND_START to MsgrColors.typingShimmerBase,
-                MsgrDimens.TYPING_SHIMMER_BAND_MID to MsgrColors.typingShimmerHighlight,
-                MsgrDimens.TYPING_SHIMMER_BAND_END to MsgrColors.typingShimmerBase,
-                1f to MsgrColors.typingShimmerBase,
+                0f to palette.typingShimmerBase,
+                MsgrDimens.TYPING_SHIMMER_BAND_START to palette.typingShimmerBase,
+                MsgrDimens.TYPING_SHIMMER_BAND_MID to palette.typingShimmerHighlight,
+                MsgrDimens.TYPING_SHIMMER_BAND_END to palette.typingShimmerBase,
+                1f to palette.typingShimmerBase,
                 startX = 0f,
                 endX = MsgrDimens.TYPING_SHIMMER_SIZE * size.width,
             )

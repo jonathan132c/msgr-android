@@ -40,13 +40,14 @@ fun SafetyNumberQrCard(
         modifier
             .size(MsgrDimens.qrTileSize)
             .clip(RoundedCornerShape(MsgrDimens.qrTileCorner))
-            .background(MsgrColors.text)
+            .background(MsgrColors.qrTile)
             .semantics {
                 contentDescription = description
                 role = Role.Image
             }.testTag(SafetyNumberTags.QR)
             .padding(MsgrDimens.qrTilePadding),
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) { drawModules(matrix) }
+        val module = MsgrColors.qrModule
+        Canvas(modifier = Modifier.fillMaxSize()) { drawModules(matrix, module) }
     }
 }

@@ -25,7 +25,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -42,6 +41,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import app.msgr.android.ui.theme.DISABLED_CONTENT_ALPHA
+import app.msgr.android.ui.theme.IconMask
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrSwitchColors
@@ -314,7 +314,7 @@ internal object PrivacyIcons {
         .Builder(name, size, size, UNITS, UNITS)
         .addPath(
             pathData = addPathNodes(path),
-            stroke = SolidColor(Color.Black),
+            stroke = IconMask,
             strokeLineWidth = STROKE,
             strokeLineCap = StrokeCap.Round,
             strokeLineJoin = StrokeJoin.Round,

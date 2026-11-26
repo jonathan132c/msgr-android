@@ -1,11 +1,10 @@
 package app.msgr.android.ui.group
 
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import app.msgr.android.ui.theme.IconMask
 import app.msgr.android.ui.theme.MsgrDimens
 
 /**
@@ -68,7 +67,7 @@ internal object GroupIcons {
             paths.forEach { path ->
                 addPath(
                     pathData = addPathNodes(path),
-                    stroke = SolidColor(Color.Black),
+                    stroke = IconMask,
                     strokeLineWidth = STROKE,
                     strokeLineCap = StrokeCap.Round,
                     strokeLineJoin = StrokeJoin.Round,

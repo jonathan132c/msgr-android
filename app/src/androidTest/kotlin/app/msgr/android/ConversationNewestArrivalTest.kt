@@ -40,7 +40,6 @@ import app.msgr.android.ui.conversation.ConversationScreen
 import app.msgr.android.ui.conversation.ConversationTags
 import app.msgr.android.ui.conversation.ConversationUiState
 import app.msgr.android.ui.conversation.LocalConversationListState
-import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrTheme
 import app.msgr.core.conversation.ConversationFormat
 import app.msgr.core.messaging.MessageRow
@@ -275,9 +274,9 @@ class ConversationNewestArrivalTest {
         val image = pill.captureToImage().asAndroidBitmap()
         // Mid-width, an eighth down: inside the fully rounded shape and clear of the centred label.
         val fill = image.getPixel(image.width / 2, image.height / FILL_ROW_DIVISOR)
-        val accent = MsgrColors.accent.toArgb()
+        val accent = devicePalette().accent.toArgb()
         assertTrue("pill fill ${hex(fill)} is not the accent ${hex(accent)}", sameColor(fill, accent))
-        val ink = MsgrColors.onAccent.toArgb()
+        val ink = devicePalette().onAccent.toArgb()
         val pixels = IntArray(image.width * image.height)
         image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
         assertTrue("no pixel of the pill's label is the on-accent ink ${hex(ink)}", pixels.any { sameColor(it, ink) })

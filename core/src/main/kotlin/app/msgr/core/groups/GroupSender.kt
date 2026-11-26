@@ -91,12 +91,13 @@ class GroupSender(
         var record = store.group(groupId) ?: return GroupFailure.NotFound
         if (!canSend(record)) return GroupFailure.NotAllowed.also { logger?.warn(TAG, "group_send_not_allowed") }
         val padded = ContentCodec.encode(content)
+        val type = envelopeType(content)
         var outcome: GroupOutcome = GroupFailure.InvalidResponse
         for (attempt in 0..MAX_RETRIES) {
             val (distributed, failure) = distribute(record, timestamp)
             if (failure != null) return failure
             record = distributed
-            val step = attempt(record, padded, timestamp)
+            val step = attempt(record, padded, type, timestamp)
             outcome = step.outcome
             val repair = step.repair
             if (repair == null || attempt == MAX_RETRIES) break
@@ -114,6 +115,7 @@ class GroupSender(
     private fun attempt(
         record: GroupRecord,
         padded: ByteArray,
+        type: String,
         timestamp: Long,
     ): Attempt {
         val ciphertext =
@@ -127,7 +129,9 @@ class GroupSender(
             record.activeMembers
                 .filter { it.aci != selfAci }
                 .flatMap { member ->
-                    devices(member.aci).map { device -> envelope(SignalProtocolAddress(member.aci, device), content) }
+                    devices(member.aci).map { device ->
+                        envelope(SignalProtocolAddress(member.aci, device), type, content)
+                    }
                 }
         if (envelopes.isEmpty()) return Attempt(GroupOutcome.Done)
         val response =
@@ -163,14 +167,25 @@ class GroupSender(
 
     private fun envelope(
         address: SignalProtocolAddress,
+        type: String,
         content: String,
     ): GroupEnvelopeBody = GroupEnvelopeBody(
         address.name,
         address.deviceId,
         SessionCipher(protocol, address).remoteRegistrationId,
-        EnvelopeType.CIPHERTEXT,
+        type,
         content,
     )
+
+    /**
+     * Every item's `type` for [content]: a typing indicator is [EnvelopeType.TYPING] — the relay's push wake reads only
+     * this tag and wakes no one for it (MSGR-3.19-ANDROID, extended to the group route by MSGR-3.21-ANDROID); anything
+     * else stays [EnvelopeType.CIPHERTEXT]. Receivers route a group envelope by its groupId, never by this tag.
+     */
+    private fun envelopeType(content: Content): String = when (content) {
+        is Content.Typing -> EnvelopeType.TYPING
+        else -> EnvelopeType.CIPHERTEXT
+    }
 
     /** [aci]'s devices with a usable 1:1 session — the ones its sender-key distribution reached. */
     private fun devices(aci: String): List<Int> = (listOf(PRIMARY_DEVICE_ID) + protocol.getSubDeviceSessions(aci))

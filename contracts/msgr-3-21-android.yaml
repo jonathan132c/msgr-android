@@ -1,0 +1,35 @@
+# MSGR-3.21-ANDROID — the envelope `type` tag this client puts on every item of a PUT /v1/groups/{id}/messages batch.
+# MSGR-3.19-ANDROID made `typing` the relay's no-wake / no-alert signal for PUT /v1/messages/{aci}; the group route
+# kept `ciphertext` for a group typing indicator, so the relay saw it as an ordinary, notifiable message. This record
+# extends the same rule to the group route.
+#
+# Producer truth (core/.../groups/GroupSender.kt `envelopeType` → `attempt` → `envelope`; vocabulary EnvelopeType in
+# messaging/WireModels.kt):
+#   Content.Typing (started | stopped, with the group's groupId) → `typing` on EVERY member device's item
+#   anything else (text, reaction, edit, pin, timerUpdate, attachment, ...) → `ciphertext` on every item (unchanged)
+#   The GroupCipher ciphertext itself is unchanged: one encryption, the same bytes for every member device.
+#
+# Receive side (MessageReceiver.process): an envelope carrying a groupId is routed to the group half by that groupId
+# before its type is read, so a `typing`-tagged group envelope decrypts and applies exactly as before (TypingUpdated,
+# no row) — on this build and on older ones.
+#
+# Pinned by core/src/test/kotlin/app/msgr/core/groups/GroupTypingTest.kt
+#   `group typing started and stopped carry type typing on every item, while a group text stays ciphertext`:
+#   started and stopped batches → item types [typing, typing]; a group text → [ciphertext, ciphertext]; the member
+#   still processes both typing envelopes to TypingUpdated with no row.
+# Whether the deployed relay suppresses the wake/alert for a `typing` item on the GROUP route is relay behavior; the
+# live observation is a pending manual step (docs/manual-tests.md, docs/evidence/msgr-3-21-android.md), not claimed here.
+key: MSGR-3.21-ANDROID
+
+exposes:
+  - name: put-group-messages-envelope-type
+    type: mock
+    spec:
+      fields: [messages, "messages[].type"]
+      wire:
+        messages: {name: messages, nullable: false, optional: false}
+        messages[].type: {name: type, nullable: false, optional: false, enum: [ciphertext, typing]}
+
+# msgr-server's PUT /v1/groups/{id}/messages wake decision publishes no contract record in the instance store, and
+# preflight refuses a dependsOn naming an unpublished contract, so nothing is declared as a dependency.
+dependsOn: []

@@ -286,6 +286,21 @@ class MsgrColorsTest {
     }
 
     @Test
+    fun `the story viewer's status-bar icons are light exactly when its header chrome is the dark variant`() {
+        // MSGR-11.188-ANDROID: the icon rule cannot drift from the header rule beside it.
+        val darkVariant = StoryViewerDimens.headerColors(dark = true, overTextStory = false)
+        listOf(false, true).forEach { dark ->
+            listOf(false, true).forEach { overTextStory ->
+                val light = StoryViewerDimens.lightStatusBarIcons(dark, overTextStory)
+                val darkHeader = StoryViewerDimens.headerColors(dark, overTextStory) === darkVariant
+                assertEquals(darkHeader, light, "dark=$dark overTextStory=$overTextStory: light icons $light")
+            }
+        }
+        assertFalse(StoryViewerDimens.lightStatusBarIcons(dark = false, overTextStory = false), "light theme photo")
+        assertTrue(StoryViewerDimens.lightStatusBarIcons(dark = false, overTextStory = true), "light theme text story")
+    }
+
+    @Test
     fun `paletteFor picks the variant for a resolved appearance`() {
         assertTrue(paletteFor(dark = true) === DarkPalette, "paletteFor(true)")
         assertTrue(paletteFor(dark = false) === LightPalette, "paletteFor(false)")

@@ -48,6 +48,16 @@ internal object StoryViewerDimens {
     private val LightColors = StoryViewerColors(LightPalette)
 
     /**
+     * The header's colours (scrim, progress bars, name, position, controls). Over a text story the stage is the
+     * author's own saturated colour, which the scrim has nearly faded out of at the header row, so the header keeps
+     * the artboard's white chrome there in either theme, as [storyTextInk] does for the body; otherwise the theme's.
+     */
+    fun headerColors(
+        dark: Boolean,
+        overTextStory: Boolean,
+    ): StoryViewerColors = if (dark || overTextStory) DarkColors else LightColors
+
+    /**
      * A text story's body and caption ink: the author's own background colour (one of six saturated story colours)
      * is the content, not the theme, and white is what those six were chosen to carry.
      */

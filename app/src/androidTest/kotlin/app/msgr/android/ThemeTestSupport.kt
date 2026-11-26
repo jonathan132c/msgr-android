@@ -51,12 +51,22 @@ fun ImageBitmap.countArgb(argb: Int): Int {
     return count
 }
 
-/** The highest WCAG contrast any pixel of this image reaches against [background]: its most legible ink. */
+/**
+ * The highest WCAG contrast any pixel of this image reaches against [background]: its most legible ink. The
+ * background's luminance is computed once and each distinct colour's contrast once, so a full-screen capture costs one
+ * map lookup per pixel, not a luminance pair.
+ */
 fun ImageBitmap.bestContrastAgainst(background: Int): Double {
     val pixels = toPixelMap()
+    val backgroundLuminance = wcagLuminance(background)
+    val seen = HashMap<Int, Double>()
     var best = 1.0
     for (y in 0 until pixels.height) {
-        for (x in 0 until pixels.width) best = maxOf(best, wcagContrast(pixels[x, y].toArgb(), background))
+        for (x in 0 until pixels.width) {
+            val argb = pixels[x, y].toArgb()
+            val ratio = seen.getOrPut(argb) { contrastOfLuminances(wcagLuminance(argb), backgroundLuminance) }
+            if (ratio > best) best = ratio
+        }
     }
     return best
 }
@@ -65,10 +75,12 @@ fun ImageBitmap.bestContrastAgainst(background: Int): Double {
 fun wcagContrast(
     a: Int,
     b: Int,
-): Double {
-    val (dark, light) = listOf(wcagLuminance(a), wcagLuminance(b)).sorted()
-    return (light + 0.05) / (dark + 0.05)
-}
+): Double = contrastOfLuminances(wcagLuminance(a), wcagLuminance(b))
+
+private fun contrastOfLuminances(
+    a: Double,
+    b: Double,
+): Double = (maxOf(a, b) + 0.05) / (minOf(a, b) + 0.05)
 
 /** WCAG relative luminance of an ARGB colour (alpha ignored). */
 fun wcagLuminance(argb: Int): Double {

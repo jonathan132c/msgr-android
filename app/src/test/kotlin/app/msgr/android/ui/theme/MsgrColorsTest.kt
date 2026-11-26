@@ -271,6 +271,21 @@ class MsgrColorsTest {
     }
 
     @Test
+    fun `the story viewer header stays legible over every text story colour in both themes`() {
+        // A photo/video story's header keeps the theme's chrome (its scrim lifts a dark photo, checked above).
+        assertEquals(LightPalette.text, StoryViewerDimens.headerColors(dark = false, overTextStory = false).ink)
+        listOf(DarkPalette, LightPalette).forEach { palette ->
+            val header = StoryViewerDimens.headerColors(palette.isDark, overTextStory = true)
+            TEXT_STORY_BACKGROUNDS.forEach { argb ->
+                // The bare story colour: where the header row sits, the scrim has nearly faded out.
+                val ratio = contrast(header.ink, Color(argb))
+                val hex = Integer.toHexString(argb.toInt())
+                assertTrue(ratio >= TEXT_CONTRAST, "isDark=${palette.isDark}: header ink over #$hex is $ratio:1")
+            }
+        }
+    }
+
+    @Test
     fun `paletteFor picks the variant for a resolved appearance`() {
         assertTrue(paletteFor(dark = true) === DarkPalette, "paletteFor(true)")
         assertTrue(paletteFor(dark = false) === LightPalette, "paletteFor(false)")
@@ -300,5 +315,9 @@ class MsgrColorsTest {
 
         /** A relative luminance above this reads as a light surface (DarkPalette.text, the dark ink, is ~0.86). */
         const val LIGHT_LUMINANCE = 0.5
+
+        /** core Content.kt's six text-story colours (StoryJson accepts only these). */
+        val TEXT_STORY_BACKGROUNDS =
+            listOf(0xFF3E6B14, 0xFF1F5F8B, 0xFF6B3FA0, 0xFFB4532A, 0xFF1C2226, 0xFFA8325E)
     }
 }

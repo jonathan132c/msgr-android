@@ -1253,8 +1253,9 @@ run; nothing here is claimed by local checks.
 3. In light mode walk the chat list, a conversation (incoming and sent bubbles, a quote, a voice note), its contact
    profile, Settings > Privacy, Stories, Calls, the New message sheet, a folder delete sheet and the Block dialog: every
    text and control is legible and nothing shows the dark background.
-4. In light mode the call screen, the photo viewer, the view-once viewer and the story viewer stay dark (by design), and
-   the username and safety-number QR codes still scan from a second phone.
+4. In light mode the call screen, the photo viewer, the view-once viewer and the story viewer are light too (nothing
+   stays dark), a text story's header (name, position, Pause/More/Close, progress) stays white and legible on each of
+   the six story colours, and the username and safety-number QR codes still scan from a second phone.
 5. A Dark theme schedule (sunset to sunrise) crossing while msgr is open switches it live.
 
 ## MSGR-3.21-ANDROID — typing raises no notification on a backgrounded phone (pending)

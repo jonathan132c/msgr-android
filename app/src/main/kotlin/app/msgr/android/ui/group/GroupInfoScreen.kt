@@ -38,6 +38,11 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.addMembersGlyph
+import app.msgr.android.ui.theme.addMembersPillCorner
+import app.msgr.android.ui.theme.addMembersPillEnd
+import app.msgr.android.ui.theme.addMembersPillGap
+import app.msgr.android.ui.theme.addMembersPillStart
 import app.msgr.core.groups.GroupInfoState
 
 /**

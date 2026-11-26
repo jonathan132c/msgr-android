@@ -348,6 +348,10 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
+    // Story video (Apache-2.0): platform audio/video decoders, encrypted local DataSource, PlayerView only.
+    // No session service or exported component; media3-ui adds resources, no permission. Manifest checked by lane.
+    implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.ui)
     implementation(libs.androidx.navigation.compose)
     // MsgrHttp: the app's one HTTP client (registration now, every authenticated route later).
     implementation(libs.okhttp)

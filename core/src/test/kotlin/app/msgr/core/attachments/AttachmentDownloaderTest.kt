@@ -218,6 +218,19 @@ class AttachmentDownloaderTest {
     }
 
     @Test
+    fun `the shared pointer path still creates an encrypted sink for an empty ready chat attachment`() {
+        val uploaded = uploaded()
+        val encrypted = ByteArrayOutputStream()
+        val sealed = AttachmentCipher().encrypt(ByteArray(0).inputStream(), encrypted, uploaded.key, uploaded.nonce)
+        relay.storedBlobs[uploaded.attachmentId] = encrypted.toByteArray()
+        val empty = uploaded.copy(size = 0, digest = sealed.digest)
+        val result = downloader().download(received(empty))
+        assertEquals(mapOf(0 to AttachmentState.Ready), result, "empty attachment state")
+        assertEquals(listOf("m1" to 0), sink.opened, "empty ready attachment must have a file")
+        assertEquals(0, sink.held["m1" to 0]?.size(), "empty sink size")
+    }
+
+    @Test
     fun `a pointer whose id is not a single safe path segment is Failed without any request`() {
         val pointer = uploaded().copy(attachmentId = "../../keys/count?")
         val row = received(pointer)

@@ -84,9 +84,8 @@ internal suspend fun clearOnceOff(
 }
 
 /**
- * Where a story's downloaded attachment lives once the viewer (MSGR-23.5-ANDROID) fetches it: one file per story under
- * filesDir/stories, named by (author, timestamp). This ticket stores pointers only, so nothing writes here yet; expiry
- * and the Stories switch still delete the file, so the viewer inherits the deletion rule.
+ * Keystore-encrypted viewer files, named by (author, timestamp). Expiry and Privacy clear delete the same files;
+ * StoryMediaRuntime validates publication on the database writer so a late download cannot restore a deleted story.
  */
 object StoryFiles {
     /** The directory every story file lives in. */
@@ -96,7 +95,10 @@ object StoryFiles {
     fun fileFor(
         context: Context,
         story: StoredStory,
-    ): File = File(dir(context), "${story.authorAci}_${story.timestamp}")
+    ): File {
+        require(story.authorAci.isNotBlank() && story.authorAci.none { it == '/' || it == '\\' }) { "bad story author" }
+        return File(dir(context), "${story.authorAci}_${story.timestamp}")
+    }
 
     /** Deletes every one of [stories]' files that exists. */
     fun delete(

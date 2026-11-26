@@ -36,6 +36,15 @@ import app.msgr.android.R
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.addMembersBarBottom
+import app.msgr.android.ui.theme.addMembersDoneGap
+import app.msgr.android.ui.theme.addMembersDoneInnerGap
+import app.msgr.android.ui.theme.addMembersDoneTextWidth
+import app.msgr.android.ui.theme.addMembersDoneTick
+import app.msgr.android.ui.theme.addMembersDoneTile
+import app.msgr.android.ui.theme.addMembersDoneTileCorner
+import app.msgr.android.ui.theme.addMembersDoneTop
+import app.msgr.android.ui.theme.addMembersMoreHeight
 import app.msgr.core.groups.AddMembersRules
 
 // The AddMembers artboard's two overlays (MSGR-6.4-ANDROID): the confirm sheet and the done state, and the 52dp

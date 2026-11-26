@@ -47,6 +47,7 @@ import app.msgr.core.stories.StoredStory
 import app.msgr.core.stories.StoryFormat
 import app.msgr.core.stories.StoryOwner
 import app.msgr.core.stories.StoryRow
+import app.msgr.core.stories.StorySections
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
@@ -66,6 +67,7 @@ fun StoriesRoute(
     modifier: Modifier = Modifier,
     clock: () -> Long = System::currentTimeMillis,
     openDb: suspend (Context) -> MsgrDb? = ::openStoriesDb,
+    actions: StoriesActions = StoriesActions(),
 ) {
     val context = LocalContext.current.applicationContext
     var attempt by remember { mutableIntStateOf(0) }
@@ -85,7 +87,7 @@ fun StoriesRoute(
     when (val state = load) {
         Load.Opening -> StoriesScreen(ui = null, modifier = modifier)
         Load.Failed -> StoriesFailed(modifier) { attempt += 1 }
-        is Load.Open -> OpenStories(state, clock, modifier)
+        is Load.Open -> OpenStories(state, clock, modifier, actions)
     }
 }
 
@@ -94,6 +96,7 @@ private fun OpenStories(
     open: Load.Open,
     clock: () -> Long,
     modifier: Modifier,
+    actions: StoriesActions,
 ) {
     val source by remember(open) {
         open.db.stories.observe.combine(open.db.conversations.conversations) { stories, rows -> stories to rows }
@@ -106,7 +109,7 @@ private fun OpenStories(
         }
     }
     val ui = source?.let { (stories, rows) -> storiesUi(stories, rows, now, open.selfInitials) }
-    StoriesScreen(ui = ui, modifier = modifier)
+    StoriesScreen(ui = ui, modifier = modifier, actions = actions)
 }
 
 /**
@@ -119,15 +122,7 @@ internal fun storiesUi(
     now: Long,
     selfInitials: String,
 ): StoriesUi {
-    val people = rows.filter { it.kind == ConversationKind.Direct }.associateBy { it.peerAci }
-    val groups = rows.filter { it.kind == ConversationKind.Group }.associateBy { it.id }
-    val sections =
-        StoryFormat.sections(
-            stories,
-            now,
-            personTitle = { aci -> people[aci]?.title?.takeIf { it.isNotBlank() } ?: ContactTitle.UNKNOWN },
-            groupTitle = { id -> groups[id]?.title?.takeIf { it.isNotBlank() } ?: GroupRecord.UNTITLED },
-        )
+    val sections = storySections(stories, rows, now)
     fun ui(row: StoryRow): StoryRowUi {
         val key =
             when (val owner = row.owner) {
@@ -146,6 +141,18 @@ internal fun storiesUi(
         )
     }
     return StoriesUi(selfInitials, sections.fresh.map(::ui), sections.viewed.map(::ui))
+}
+
+/** Shared tab/viewer entry snapshot: titles, grouping and traversal order come from the same rule. */
+internal fun storySections(stories: List<StoredStory>, rows: List<ConversationRow>, now: Long): StorySections {
+    val people = rows.filter { it.kind == ConversationKind.Direct }.associateBy { it.peerAci }
+    val groups = rows.filter { it.kind == ConversationKind.Group }.associateBy { it.id }
+    return StoryFormat.sections(
+        stories,
+        now,
+        personTitle = { aci -> people[aci]?.title?.takeIf { it.isNotBlank() } ?: ContactTitle.UNKNOWN },
+        groupTitle = { id -> groups[id]?.title?.takeIf { it.isNotBlank() } ?: GroupRecord.UNTITLED },
+    )
 }
 
 /** An avatar's tint and ink: a group's is the group tile's orange; a person's one of the artboard's pairs, stable. */
@@ -206,7 +213,7 @@ private sealed interface Load {
     ) : Load
 }
 
-private suspend fun openStoriesDb(context: Context): MsgrDb? = try {
+internal suspend fun openStoriesDb(context: Context): MsgrDb? = try {
     withContext(MsgrDb.dispatcher) { MsgrDb.get(context) }
 } catch (e: CancellationException) {
     throw e

@@ -5,6 +5,9 @@ kotlin = "2.1.21"
 coreKtx = "1.16.0"
 activityCompose = "1.10.1"
 composeBom = "2025.06.01"
+# Story video: Media3 ExoPlayer/common/datasource/extractor/decoder (Apache-2.0, Google Maven).
+# Local encrypted DataSource only; no session service, HTTP module or native extension; media3-ui for PlayerView.
+media3 = "1.6.1"
 junit = "5.12.2"
 # Robolectric's JUnit 4 runner API (EPL-1.0), JVM tests only; Vintage supplies runtime execution on JUnit Platform.
 junit4 = "4.13.2"
@@ -89,6 +92,8 @@ ktlintGradle = "12.3.0"
 ktlint = "1.5.0"
 
 [libraries]
+androidx-media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", version.ref = "media3" }
+androidx-media3-ui = { group = "androidx.media3", name = "media3-ui", version.ref = "media3" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }

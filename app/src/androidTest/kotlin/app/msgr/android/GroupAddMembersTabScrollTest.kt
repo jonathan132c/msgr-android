@@ -21,6 +21,7 @@ import app.msgr.android.ui.group.AddMembersTags
 import app.msgr.android.ui.group.LocalAddMembersListState
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTheme
+import app.msgr.android.ui.theme.addMembersRowHeight
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule

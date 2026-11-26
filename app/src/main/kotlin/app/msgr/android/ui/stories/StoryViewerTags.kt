@@ -1,0 +1,46 @@
+package app.msgr.android.ui.stories
+
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.text.TextLayoutResult
+import app.msgr.android.BuildConfig
+import app.msgr.core.content.StoryFont
+import app.msgr.core.stories.StoryIdentity
+
+/** Stable screen nodes; progress bars intentionally have no semantics or test tags. */
+object StoryViewerTags {
+    const val ROOT = "storyViewer.root"
+    const val STAGE = "storyViewer.stage"
+    const val POSITION = "storyViewer.position"
+    const val AVATAR = "storyViewer.avatar"
+    const val PHOTO = "storyViewer.photo"
+    const val FAILURE = "storyViewer.failure"
+    const val LINK = "storyViewer.link"
+}
+
+/** Debug-only observation of committed playback/layout, for bounded held-clock tests without accessible bars. */
+internal object StoryViewerProbe {
+    var onFrame: ((StoryViewerFrame) -> Unit)? = null
+    var onBars: ((List<Rect>) -> Unit)? = null
+    var onTextLayout: ((StoryFont, TextLayoutResult) -> Unit)? = null
+
+    fun frame(frame: StoryViewerFrame) {
+        if (BuildConfig.DEBUG) onFrame?.invoke(frame)
+    }
+
+    fun bars(bars: List<Rect>) {
+        if (BuildConfig.DEBUG) onBars?.invoke(bars)
+    }
+
+    fun textLayout(font: StoryFont, result: TextLayoutResult) {
+        if (BuildConfig.DEBUG) onTextLayout?.invoke(font, result)
+    }
+}
+
+/** Observed only in debug tests, never persisted or logged. */
+data class StoryViewerFrame(
+    val identity: StoryIdentity,
+    val progress: Float,
+    val held: Boolean,
+    val paused: Boolean,
+    val started: Boolean,
+)

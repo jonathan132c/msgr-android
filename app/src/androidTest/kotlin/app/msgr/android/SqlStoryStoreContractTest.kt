@@ -48,6 +48,9 @@ class SqlStoryStoreContractTest : StoryStoreContractTest() {
     override fun markViewedSetsOnlyThatStory() = super.markViewedSetsOnlyThatStory()
 
     @Test
+    override fun viewedIsIdempotentIsolatedAndNeverRevivesMissingRows() = super.viewedIsIdempotentIsolatedAndNeverRevivesMissingRows()
+
+    @Test
     override fun expiryDeletesAtExpiresAtNotBefore() = super.expiryDeletesAtExpiresAtNotBefore()
 
     @Test
@@ -55,6 +58,9 @@ class SqlStoryStoreContractTest : StoryStoreContractTest() {
 
     @Test
     override fun deleteRemovesOnlyThatStory() = super.deleteRemovesOnlyThatStory()
+
+    @Test
+    override fun findReadsOnlyThatStory() = super.findReadsOnlyThatStory()
 
     private companion object {
         const val KEY_BYTES = 32

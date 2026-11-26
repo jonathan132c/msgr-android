@@ -49,6 +49,28 @@ abstract class StoryStoreContractTest {
         check(viewed == mapOf(T to true, T + 60_000 to false)) { "viewed flags $viewed" }
     }
 
+    /** Viewer compatibility: idempotent, key-isolated and metadata-preserving; never revives a deleted row. */
+    @Test
+    open fun viewedIsIdempotentIsolatedAndNeverRevivesMissingRows() {
+        val store = newStore()
+        store.insert(TEXT_STORY)
+        store.insert(TEXT_STORY.copy(authorAci = OTHER))
+        store.insert(PHOTO_STORY)
+        repeat(2) { store.markViewed(AUTHOR, T) }
+        check(store.all().first { it.authorAci == AUTHOR && it.timestamp == T } == TEXT_STORY.copy(viewed = true)) {
+            "viewing changed metadata: ${store.all()}"
+        }
+        check(store.all().first { it.authorAci == OTHER } == TEXT_STORY.copy(authorAci = OTHER)) {
+            "viewing changed another author's same-timestamp story"
+        }
+        check(store.all().first { it.timestamp == PHOTO_STORY.timestamp } == PHOTO_STORY) {
+            "viewing changed the attachment's pointer/metadata"
+        }
+        store.delete(AUTHOR, T)
+        store.markViewed(AUTHOR, T)
+        check(store.all().none { it.authorAci == AUTHOR && it.timestamp == T }) { "viewing revived a missing story" }
+    }
+
     @Test
     open fun expiryDeletesAtExpiresAtNotBefore() {
         val store = newStore().also { it.insert(TEXT_STORY) }.also { it.insert(PHOTO_STORY) }
@@ -88,6 +110,19 @@ abstract class StoryStoreContractTest {
         check(!again) { "a second delete of the same story reported a row" }
         val left = store.all().map { it.authorAci to it.timestamp }
         check(left == listOf(AUTHOR to T + 60_000, OTHER to T)) { "left $left" }
+    }
+
+    /** The story-media gate's keyed read: exactly the one (author_aci, timestamp) row, every field, or null. */
+    @Test
+    open fun findReadsOnlyThatStory() {
+        val store = newStore().also { it.insert(TEXT_STORY) }.also { it.insert(PHOTO_STORY) }
+        store.insert(TEXT_STORY.copy(authorAci = OTHER, caption = "other"))
+
+        check(store.find(AUTHOR, T + 60_000) == PHOTO_STORY) { "found ${store.find(AUTHOR, T + 60_000)}" }
+        check(store.find(OTHER, T)?.caption == "other") { "found ${store.find(OTHER, T)}" }
+        check(store.find(AUTHOR, T + 1) == null) { "found a missing timestamp" }
+        store.delete(AUTHOR, T)
+        check(store.find(AUTHOR, T) == null) { "found a deleted story" }
     }
 
     /** Fixtures shared with the :app subclass. */

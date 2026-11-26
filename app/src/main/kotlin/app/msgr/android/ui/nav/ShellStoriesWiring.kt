@@ -1,5 +1,6 @@
 package app.msgr.android.ui.nav
 
+import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -10,13 +11,32 @@ import androidx.navigation.NavDestination
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
+import app.msgr.android.ui.stories.StoriesActions
 import app.msgr.android.ui.stories.StoriesRoute
+import app.msgr.android.ui.stories.StoryViewerRoute
 
 // Shell pieces added by MSGR-23.2-ANDROID: the Stories tab, and the Stories switch's hold on the tab bar.
 
-/** The Stories tab ([StoriesRoute]); its rows open nothing until the viewer (MSGR-23.5-ANDROID) registers a route. */
-internal fun NavGraphBuilder.storiesDestinations() {
-    composable(MsgrRoutes.STORIES) { StoriesRoute() }
+/** Stories rows and the always-secure full-screen viewer share the shell's real navigation stack. */
+internal fun NavGraphBuilder.storiesDestinations(navController: NavHostController) {
+    composable(MsgrRoutes.STORIES) {
+        StoriesRoute(
+            actions = StoriesActions(onOpen = { id ->
+                navController.navigate(MsgrRoutes.STORY_VIEWER.replace("{rowId}", Uri.encode(id)))
+            }),
+        )
+    }
+    composable(MsgrRoutes.STORY_VIEWER) { entry ->
+        StoryViewerRoute(
+            rowId = entry.arguments?.getString(MsgrRoutes.STORY_ROW_ARG).orEmpty(),
+            lifecycle = entry.lifecycle,
+            onClose = { navController.popBackStack(MsgrRoutes.STORIES, inclusive = false) },
+            onGoToChat = { id ->
+                navController.popBackStack(MsgrRoutes.STORIES, inclusive = false)
+                navController.openConversation(id)
+            },
+        )
+    }
 }
 
 /** The bottom bar's tabs: every one, less Stories while the Stories switch is off. Pure, so the rule tests alone. */

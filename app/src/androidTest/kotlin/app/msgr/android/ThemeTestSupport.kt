@@ -16,9 +16,10 @@ import java.io.File
 import java.io.FileOutputStream
 
 /**
- * The palette MsgrTheme resolves on this device right now (MSGR-25.3-ANDROID): the device's light/dark setting, as no
- * appearance choice is ever saved by a test. Pixel assertions read their expected tokens here, so a suite passes on an
- * emulator image in either mode.
+ * The palette MsgrTheme resolves on this device right now (MSGR-25.3-ANDROID): the device's light/dark setting, which
+ * is what a test gets with no appearance choice saved — every suite starts from a fresh msgr.db. Only the MSGR-25.2
+ * Appearance suites save a choice, and they assert the exact palette they picked instead. Pixel assertions read their
+ * expected tokens here, so a suite passes on an emulator image in either mode.
  */
 fun devicePalette(): MsgrPalette = paletteFor(deviceIsDark())
 

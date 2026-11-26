@@ -18,6 +18,7 @@ import app.msgr.android.ui.nav.MsgrNavHost
 import app.msgr.android.ui.theme.MsgrTheme
 import app.msgr.android.ui.theme.SystemBarsFollowTheme
 import app.msgr.android.ui.theme.rememberResolvedDarkTheme
+import app.msgr.android.ui.theme.rememberSavedAppearance
 import app.msgr.core.groups.GroupLinks
 import kotlinx.coroutines.launch
 
@@ -41,7 +42,9 @@ class MainActivity : FragmentActivity() {
         setContent {
             // MSGR-25.3-ANDROID: the device's light/dark setting while no appearance is chosen. The manifest hands
             // uiMode changes to this activity, so a toggle recomposes here instead of recreating it.
-            val dark = rememberResolvedDarkTheme()
+            // MSGR-25.2-ANDROID: the Appearance setting's saved choice, followed live from msgr.db, so a pick in
+            // Settings re-themes this same activity at once; unread (null) resolves as System.
+            val dark = rememberResolvedDarkTheme(rememberSavedAppearance())
             SystemBarsFollowTheme(this, dark)
             MsgrTheme(dark = dark) {
                 MsgrNavHost()

@@ -1,5 +1,6 @@
 package app.msgr.android.ui.theme
 
+import app.msgr.core.settings.AppearanceSetting
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
@@ -29,5 +30,17 @@ class AppearanceResolutionTest {
             assertEquals(false, resolveDarkTheme(Appearance.Light, systemDark), "Light, device dark=$systemDark")
             assertEquals(true, resolveDarkTheme(Appearance.Dark, systemDark), "Dark, device dark=$systemDark")
         }
+    }
+
+    /** MSGR-25.2-ANDROID: the AC1 cases through the stored choice — each pick against the opposite device setting. */
+    @Test
+    fun `a saved Light or Dark choice beats the opposite device setting`() {
+        val light = AppearanceSetting.Light.toAppearance()
+        val dark = AppearanceSetting.Dark.toAppearance()
+        val system = AppearanceSetting.System.toAppearance()
+        assertEquals(false, resolveDarkTheme(light, systemDark = true), "Light picked, device dark")
+        assertEquals(true, resolveDarkTheme(dark, systemDark = false), "Dark picked, device light")
+        assertEquals(true, resolveDarkTheme(system, systemDark = true), "System, device dark")
+        assertEquals(false, resolveDarkTheme(system, systemDark = false), "System, device light")
     }
 }

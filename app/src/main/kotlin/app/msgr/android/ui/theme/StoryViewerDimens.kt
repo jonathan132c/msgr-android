@@ -58,6 +58,16 @@ internal object StoryViewerDimens {
     ): StoryViewerColors = if (dark || overTextStory) DarkColors else LightColors
 
     /**
+     * Whether the status-bar icons over the viewer are light (MSGR-11.188-ANDROID): exactly when [headerColors] picks
+     * the dark variant, so in light mode a text story's white chrome over the black scrim gets light icons beside it
+     * instead of the app-wide dark ones.
+     */
+    fun lightStatusBarIcons(
+        dark: Boolean,
+        overTextStory: Boolean,
+    ): Boolean = dark || overTextStory
+
+    /**
      * A text story's body and caption ink: the author's own background colour (one of six saturated story colours)
      * is the content, not the theme, and white is what those six were chosen to carry.
      */

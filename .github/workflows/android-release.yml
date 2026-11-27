@@ -22,8 +22,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # MSGR-17.10-ANDROID: the nightly runs the JVM unit-test gate only; a red `checks` fails `regression`,
+  # so `bundle` (and the Firebase distribution) never runs. Pinned by test/test_ui_schedule.py.
   regression:
     uses: ./.github/workflows/claude-quality-gate.yml
+    with:
+      skip-ui: true
 
   bundle:
     needs: regression

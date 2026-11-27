@@ -61,7 +61,7 @@ msgr-android/
 - Branding must be msgr's own — 'Signal' name/logos are trademarks; the client cannot federate with Signal's servers.
 - No android.util.Log / println / System.out outside app.msgr.android.log (detekt ForbiddenMethodCall, type-resolved); log via app.msgr.core.log.Logger with event names only.
 - MSGR_BASE_URL and MSGR_PUBLIC_BASE_URL must be https:// with a host (build fails otherwise); cleartext traffic is refused for every host.
-- Divergence to watch: README says CI runs the gate, but no .github/workflows/ exists in the repo yet; local.properties exists on disk but is gitignored and must never be committed.
+- CI lives in .github/workflows/ (claude-quality-gate.yml, android-release.yml, ui-regression-nightly.yml), pinned by test/test_ui_schedule.py and test/test_nightly_release.py; local.properties exists on disk but is gitignored and must never be committed.
 
 <!-- BEGIN gantry (generated inventory — kept in sync by /scaffold-bootstrap & /scaffold-update; do not hand-edit between these markers) -->
 
@@ -95,6 +95,10 @@ Report-only: runs the gate N times (default 8) with K busy-loop CPU hogs alive (
 Never assert on an asynchronous effect after a fixed sleep or right after the call that triggers it; wait on the effect's own signal (a promise the fake resolves, a pid exiting, a file appearing), bounded and named.
 
 <!-- END gantry -->
+
+## Nightly CI runs unit tests only (MSGR-17.10-ANDROID)
+
+claude-quality-gate.yml's `workflow_call` declares `skip-ui` (boolean, default false); `instrumented` (emulator + connectedDebugAndroidTest + the ui-regression receipt) runs only `if: ${{ !inputs.skip-ui }}`, so it still runs on the gate's own push/PR/dispatch events. Both nightly entries (android-release.yml `regression`, ui-regression-nightly.yml `full`) pass `skip-ui: true`: a nightly runs `checks` (`./gradlew build check`, never gated) and no UI job. `build` requires `checks` success always and `instrumented` skipped exactly under skip-ui (success otherwise), so red unit tests fail the nightly and block android-release's `bundle`. Pin: test/test_ui_schedule.py `nightly_ui_problems` + its mutant cases (a regeneration that drops `skip-ui: true` goes red). Evidence: docs/evidence/msgr-17-10-android.md; the completed-nightly observation is pending in docs/manual-tests.md.
 
 ## Encrypted 1:1 calling (MSGR-8.2-ANDROID)
 

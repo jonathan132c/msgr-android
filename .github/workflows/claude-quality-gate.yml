@@ -7,7 +7,16 @@ on:
     branches: [main]
   pull_request: {}
   workflow_dispatch: {}
-  workflow_call: {}
+  # MSGR-17.10-ANDROID: the nightly entries (android-release.yml, ui-regression-nightly.yml) pass
+  # skip-ui: true, so a nightly runs the JVM unit-test gate (`checks`) and no UI/instrumented job. On this
+  # workflow's own push/pull_request/workflow_dispatch events the input is unset and `instrumented` runs.
+  # Pinned by test/test_ui_schedule.py.
+  workflow_call:
+    inputs:
+      skip-ui:
+        type: boolean
+        default: false
+        description: Skip the instrumented (emulator) job; checks still runs and gates the result.
 
 permissions:
   contents: read
@@ -52,6 +61,7 @@ jobs:
           retention-days: 7
 
   instrumented:
+    if: ${{ !inputs.skip-ui }}
     env:
       UI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
       UI_TEST_MODE: ${{ github.event_name == 'pull_request' && 'focused' || 'full' }}
@@ -107,7 +117,11 @@ jobs:
     needs: [checks, instrumented]
     runs-on: ubuntu-latest
     steps:
+      # checks must pass on every event. instrumented must be skipped exactly when the caller passed
+      # skip-ui (a UI job that ran on a nightly fails loudly) and must pass otherwise (a skipped UI job on a
+      # PR or push still fails). Pinned by test/test_ui_schedule.py (MSGR-17.10).
       - name: Every required gate passed
         env:
           RESULTS: ${{ toJSON(needs) }}
-        run: python3 -c 'import json,os; r=json.loads(os.environ["RESULTS"]); assert r and all(v["result"] == "success" for v in r.values()), r'
+          SKIP_UI: ${{ inputs.skip-ui }}
+        run: python3 -c 'import json,os; r=json.loads(os.environ["RESULTS"]); skip=os.environ.get("SKIP_UI")=="true"; assert r["checks"]["result"]=="success", r; assert r["instrumented"]["result"]==("skipped" if skip else "success"), r'

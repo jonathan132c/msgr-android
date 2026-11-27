@@ -49,6 +49,42 @@ on the macOS host. Emulator: the Gradle managed device `mediumPhoneApi35` (Mediu
 
 The full gate, `./gradlew build check` plus the playbook's other phases, is run by the lane's Gate phase.
 
+## Review round 1: the two exit-1 receipts
+
+Both exit-1 receipts named in review (`ReactionBarAlignmentTest` once, `ReactionBarNarrowTest` once) ran every
+selected test green. The non-zero exit came from `:app:forceStopRelaunch`, which `app/build.gradle.kts` attaches as
+a `finalizedBy` to every `mediumPhoneApi35DebugAndroidTest` invocation, including one filtered to a single class:
+
+- the alignment run's own log: `mediumPhoneApi35_0 Tests 2/2 completed. (0 skipped) (0 failed)`, then
+  `force_stop_relaunch: red` and `Execution failed for task ':app:forceStopRelaunch'`. Its `stage` half of
+  `OnboardingForceStopTest` (MSGR-3.17) crashed with `java.lang.ArrayIndexOutOfBoundsException` in
+  `androidx.compose.runtime.SlotWriter.moveSlotGapTo` while the activity was destroyed;
+- the narrow run: the result XML holds `ReactionBarNarrowTest` `tests="2" failures="0" errors="0"`, and
+  `build/force-stop-relaunch.json` records `InAppSoundsForceStopTest` (MSGR-20.4) `red` with the same Compose
+  `SlotTable` crash on destroy.
+
+Neither force-stop proof composes `MessageMenu`, and this diff touches neither them nor the finalizer, so the
+reaction bar did not cause either exit. To exercise only the two classes, run them without the finalizer:
+
+```
+./gradlew :app:mediumPhoneApi35DebugAndroidTest --rerun -x :app:forceStopRelaunch \
+  -Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.ReactionBarAlignmentTest,app.msgr.android.ReactionBarNarrowTest \
+  --console=plain
+```
+
+Repair-round results:
+
+1. Phase `targeted`, the review's narrow argv (`./gradlew mediumPhoneApi35DebugAndroidTest
+   -Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.ReactionBarNarrowTest --console=plain`): exit 0,
+   `force_stop_relaunch: green`. The crash did not reproduce, so it is intermittent. The test task was up to date
+   from the earlier green XML.
+2. Phase `targeted`, the isolated command above with `--rerun`: exit 0, `Starting 4 tests on mediumPhoneApi35`,
+   `Tests 4/4 completed. (0 skipped) (0 failed)`. That is both `ReactionBarAlignmentTest` cases at 360dp and both
+   `ReactionBarNarrowTest` cases at 320dp, executed fresh.
+
+The intermittent Compose `SlotTable` crash in the force-stop proofs' `stage` halves belongs to those proofs. It is
+left out of this ticket, which changes only the reaction bar's inset.
+
 ## Diff scope
 
 - app/src/main/kotlin/app/msgr/android/ui/conversation/MessageMenu.kt — the width-conditional inset

@@ -97,13 +97,13 @@ class ReleaseNotesTests(unittest.TestCase):
         self.git('commit', '-q', '--allow-empty', '-m', subject)
         return self.git('rev-parse', 'HEAD')
 
-    def notes(self, previous, head, max_bytes=None):
+    def notes(self, previous, head, max_bytes=None, env=None):
         args = [sys.executable, str(ROOT / 'scripts/ci/release_notes.py'), '--repo', str(self.repo),
                 '--previous-sha', previous, '--head-sha', head, '--build-number', '42',
                 '--output', str(self.output)]
         if max_bytes:
             args += ['--max-bytes', str(max_bytes)]
-        result = subprocess.run(args, capture_output=True, text=True, check=False)
+        result = subprocess.run(args, capture_output=True, text=True, check=False, env=env)
         self.assertEqual(result.returncode, 0, result.stderr)
         text = self.output.read_text(encoding='utf-8')
         self.assertTrue(text.strip(), 'release notes must never be empty')
@@ -179,6 +179,39 @@ class ReleaseNotesTests(unittest.TestCase):
         self.assertIn('more changes (truncated to fit the 1000-byte release-notes limit).', text)
         self.assertIn('- Change number 59', text)
         self.assertIn('::warning::release notes: …and', stdout)
+
+    def seed_past_the_read_bound(self, count=120):
+        previous = self.commit('Base')
+        for index in range(count):
+            head = self.commit(f'Change {index:03d}')
+        return previous, head
+
+    def test_the_range_read_is_bounded_and_the_rest_only_counted(self):
+        """MSGR-11.194: git log reads at most max_bytes // 4 + 1 subjects; rev-list counts the rest."""
+        previous, head = self.seed_past_the_read_bound()
+        trace = Path(self.directory.name, 'git-trace.log')
+        self.notes(previous, head, max_bytes=400, env=dict(os.environ, GIT_TRACE=str(trace)))
+        calls = [line.split('git ', 1)[1] for line in trace.read_text().splitlines()
+                 if 'built-in: git ' in line]
+        logs = [call for call in calls if call.startswith('log ')]
+        self.assertEqual(len(logs), 1, calls)
+        self.assertIn('--max-count=101', logs[0].split(), logs)
+        counts = [call.split() for call in calls if call.startswith('rev-list ')]
+        self.assertTrue(any('--count' in call and '--first-parent' in call
+                            and f'{previous}..{head}' in call for call in counts), calls)
+
+    def test_changes_past_the_read_bound_are_counted_exactly(self):
+        previous, head = self.seed_past_the_read_bound()
+        text, stdout = self.notes(previous, head, max_bytes=400)
+        self.assertLessEqual(len(text.encode('utf-8')), 400, text)
+        self.assert_headers(text, head)
+        shown = [line for line in text.splitlines() if line.startswith('- ')]
+        self.assertTrue(shown, text)
+        self.assertEqual(shown[0], '- Change 119', text)
+        trailer = (f'…and {120 - len(shown)} more changes (truncated to fit the 400-byte'
+                   ' release-notes limit).')
+        self.assertTrue(text.endswith(trailer + '\n'), text)
+        self.assertIn(f'::warning::release notes: {trailer}', stdout)
 
     def test_release_workflow_sets_the_derived_notes(self):
         workflow = WORKFLOW.read_text()

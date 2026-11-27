@@ -140,6 +140,8 @@ fun ConversationRoute(
     // MSGR-5.12-ANDROID: the draft's link preview, offered only while Privacy's "Link previews" is on, in a 1:1 chat.
     val previews = rememberPreviewController(runtime, conversation, conversationId)
     val previewDraft by previews.draft.collectAsState()
+    // MSGR-29.1-ANDROID: this conversation's chat background, from msgr.db, and the photo picker that changes it.
+    val background = rememberChatBackground(conversationId, clock)
     val banner =
         PinnedBannerModel.of(
             extras.pins,
@@ -296,6 +298,10 @@ fun ConversationRoute(
 
             override fun onRemovePreview() = previews.remove()
 
+            override fun onChangeChatBackground() = background.change()
+
+            override fun onRemoveChatBackground() = background.remove()
+
             override fun onPin(
                 message: MessageRow,
                 unpin: Boolean,
@@ -351,6 +357,7 @@ fun ConversationRoute(
             // MSGR-8.7-ANDROID: the one call policy, shared with the Calls tab's callback buttons.
             callsEnabled = CallPolicy.canCall(conversation, safetyNumberChanged),
             peerAvatar = peerAvatar,
+            chatBackground = background.image,
         ),
         composer =
         composer.copy(

@@ -73,7 +73,8 @@ internal val outgoingShape =
 
 /**
  * One row of the message list, by kind: timer change, text bubble (with its link-preview card, MSGR-5.12-ANDROID:
- * [PreviewCard]), unsupported, or — MSGR-5.4-ANDROID — a voice note
+ * [PreviewCard]), one or two emoji drawn large without a bubble (MSGR-5.21-ANDROID: [EmojiBubble]), unsupported, or —
+ * MSGR-5.4-ANDROID — a voice note
  * ([VoiceBubble]), a view-once photo ([ViewOnceRow]) or photos and files ([AttachmentBubble]). Only dispatches.
  *
  * Every bubble opens its long-press menu (MSGR-5.6-ANDROID: reactions, Reply, Edit, Pin, Copy — also offered to
@@ -113,13 +114,12 @@ internal fun MessageItem(
     // Keyed on the message alone, reading the latest actions (as HoldToRecord does): the route rebuilds its actions
     // object on every recomposition, and a pointerInput keyed on it would restart mid-press.
     val current by rememberUpdatedState(actions)
+    val presses = LocalBubblePresses.current
     Column(
         modifier =
         Modifier
             .fillMaxWidth()
             .testTag(ConversationTags.message(message.id))
-            // Seen before a link or the retry tap inside the bubble can take the press (MSGR-5.10-ANDROID).
-            .pointerInput(message.id) { detectBubbleLongPress { current.onMessageMenu(message) } }
             .semantics {
                 customActions =
                     listOf(
@@ -131,12 +131,26 @@ internal fun MessageItem(
             },
         horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start,
     ) {
-        if (message.kind == MessageKind.Text) {
-            SwipeToReply(message, actions) { MessageContent(message, outgoing, state, format, actions) }
-        } else {
-            MessageContent(message, outgoing, state, format, actions)
+        // MSGR-29.1-ANDROID: the long-press sits on the bubble and its chips, not the full-width row, so the empty
+        // space beside a bubble is the chat background's and its long-press offers the background option.
+        Column(
+            modifier =
+            Modifier
+                .testTag(ConversationTags.bubble(message.id))
+                // Seen before a link or the retry tap inside the bubble can take the press (MSGR-5.10-ANDROID), and
+                // claimed, so the list's background long-press leaves this press to the bubble.
+                .pointerInput(message.id, presses) {
+                    detectBubbleLongPress(presses) { current.onMessageMenu(message) }
+                },
+            horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start,
+        ) {
+            if (message.kind == MessageKind.Text) {
+                SwipeToReply(message, actions) { MessageContent(message, outgoing, state, format, actions) }
+            } else {
+                MessageContent(message, outgoing, state, format, actions)
+            }
+            ReactionChips(message.id, state.reactions[message.id].orEmpty(), outgoing)
         }
-        ReactionChips(message.id, state.reactions[message.id].orEmpty(), outgoing)
     }
 }
 
@@ -157,7 +171,13 @@ private fun MessageContent(
         MessageKind.Voice -> VoiceBubble(message, outgoing, state.voice, actions)
         MessageKind.ViewOnce -> ViewOnceRow(message, outgoing, actions)
         MessageKind.Attachment -> AttachmentBubble(message, outgoing, state, format, actions)
-        else -> TextBubble(message, outgoing, state, format, actions)
+        // MSGR-5.21-ANDROID: one or two emoji alone render large without a bubble.
+        else ->
+            if (showsLargeEmoji(message)) {
+                EmojiBubble(message, outgoing, format, actions)
+            } else {
+                TextBubble(message, outgoing, state, format, actions)
+            }
     }
 }
 

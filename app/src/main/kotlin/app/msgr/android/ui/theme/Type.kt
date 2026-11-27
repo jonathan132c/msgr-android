@@ -55,6 +55,29 @@ object MsgrTypography {
             fontSize = 15.sp,
         )
 
+    /**
+     * The long-press menu's reaction emoji (MSGR-5.23-ANDROID): Hanken 400, 22.5sp — exactly 1.5x the 15sp [body] they
+     * rendered at before. Only the size differs from [body]; the line height stays the font's own, so the glyph box
+     * grows in proportion inside the 44dp targets.
+     */
+    val reactionEmoji =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.Normal,
+            fontSize = 22.5.sp,
+        )
+
+    /**
+     * An emoji-only message of one or two emoji (MSGR-5.21-ANDROID), drawn without a bubble: Hanken 400, 30sp — exactly
+     * 2x the 15sp [body] a text message uses. Only the size differs from [body]; the line height stays the font's own.
+     */
+    val emojiLarge =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.Normal,
+            fontSize = 30.sp,
+        )
+
     /** Secondary lines and timestamps: Hanken 400, 13sp. */
     val caption =
         TextStyle(

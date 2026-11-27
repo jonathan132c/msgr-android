@@ -3,6 +3,9 @@ package app.msgr.android.ui.conversation
 import app.msgr.android.ui.chatlist.ChatListTags
 
 /** Test tags for conversation-screen nodes that have no unique visible text to match on (MSGR-3.6-ANDROID). */
+// detekt TooManyFunctions: one per-message tag builder per tagged part of a row; splitting the object would scatter
+// the screen's tags across files.
+@Suppress("TooManyFunctions")
 object ConversationTags {
     /** The screen root: still the chat list's conversation tag, so opening a conversation from the list is proven. */
     const val ROOT = ChatListTags.CONVERSATION
@@ -119,4 +122,27 @@ object ConversationTags {
 
     /** A message row's tag: its id, so a test can find the row it seeded. */
     fun message(id: String): String = "conversation.message.$id"
+
+    /**
+     * Message [id]'s bubble with its reaction chips, inside the full-width [message] row: the area its long-press menu
+     * covers (MSGR-29.1-ANDROID); the row's space beside it belongs to the chat background.
+     */
+    fun bubble(id: String): String = "conversation.bubble.$id"
+
+    /** The large body of message [id] when it is one or two emoji, drawn without a bubble (MSGR-5.21-ANDROID). */
+    fun emojiBody(id: String): String = "conversation.emojiBody.$id"
+
+    /** The chat background photo behind the message list (MSGR-29.1-ANDROID), present only while one is set. */
+    const val CHAT_BACKGROUND = "conversation.chatBackground"
+
+    /** The message list's container, whose uncovered background takes the background long-press. */
+    const val BACKGROUND_AREA = "conversation.backgroundArea"
+
+    /** The header's three-dot overflow button and its menu (MSGR-29.1-ANDROID). */
+    const val OVERFLOW_BUTTON = "conversation.overflowButton"
+
+    const val OVERFLOW_MENU = "conversation.overflowMenu"
+
+    /** The change-chat-background sheet a background long-press opens (MSGR-29.1-ANDROID). */
+    const val BACKGROUND_OPTIONS = "conversation.backgroundOptions"
 }

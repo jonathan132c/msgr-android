@@ -326,10 +326,16 @@ object MsgrDimens {
     val reactionChipGap = 4.dp
     val reactionChipTop = 4.dp
 
-    /** The long-press menu sheet: 16dp inset, 20dp top corners, its quick-emoji bar 4dp apart. */
+    /** The long-press menu sheet: 16dp inset (bar sides: [reactionBarPadding]), 20dp top corners, rows 4dp apart. */
     val messageMenuPadding = 16.dp
     val messageMenuCorner = 20.dp
     val messageMenuGap = 4.dp
+
+    /**
+     * The reaction bar's narrow-sheet side inset (MSGR-5.23-ANDROID; since MSGR-11.192 below 340dp only, else 16dp):
+     * six 44dp emoji and "More reactions" (308dp) fit a 320dp phone (320 - 2 x 4 = 312dp; 16dp leaves only 288dp).
+     */
+    val reactionBarPadding = 4.dp
 
     /** The request bar's three buttons: 8dp apart. */
     val requestBarGap = 8.dp

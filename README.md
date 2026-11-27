@@ -19,26 +19,33 @@ Root: `settings.gradle.kts`, `build.gradle.kts`, `gradle.properties`,
 ./gradlew build check
 ```
 
-That single command is the gate. It is exactly what CI runs: it compiles both
-modules, runs the `:core` and `:app` JVM unit tests, runs Android lint with
-warnings as errors, runs detekt (`config/detekt/detekt.yml`, type-resolved) and
-ktlint on both modules, and assembles the debug and release APKs. A non-zero
-exit is red; fix it, do not bypass it.
+That single command runs the whole non-device gate: it compiles both
+modules, runs the `:core` and `:app` JVM unit tests and the unit-coverage
+floors, runs Android lint with warnings as errors, runs detekt
+(`config/detekt/detekt.yml`, type-resolved) and ktlint on both modules, and
+assembles the debug and release APKs. A non-zero exit is red; fix it, do not
+bypass it. CI runs the same work split into the phases of
+`.claude/gate-plan.json` (see `/quality-gate`): `check` without the unit-test
+tasks, then the unit suites and coverage as their own steps, so the lane's local
+gate can run only the unit tests a change touched and leave the whole suites to
+GitHub-hosted CI.
 
 CI additionally proves the detekt gate is live: it compiles the committed
 `config/detekt/fixtures/bad/BadLogUsage.kt` into `:app`'s debug source set with
 `./gradlew detekt -PdetektFixtures=true` and requires that run to FAIL naming
-the fixture. Instrumented tests (`app/src/androidTest`) need a device:
+the fixture. Instrumented tests (`app/src/androidTest`) need a device and never run in CI
+(not on PRs, pushes or nightlies; the lane's local gate runs them when a change
+touches their `paths` in `.claude/gate-plan.json`):
 `./gradlew :app:connectedDebugAndroidTest`, or a Gradle managed device —
 `./gradlew mediumPhoneApi35DebugAndroidTest` (Medium Phone, 411dp wide) or
 `./gradlew narrowPhoneApi35DebugAndroidTest` (Nexus One, 320dp wide, the width of
 CI's default emulator; MSGR-17.3). Run a layout assertion on both: a test that is
-green only on the wider screen can still be red in CI (ChatListFolderMenuNarrowTest
+green only on the wider screen can still be red on a 320dp phone (ChatListFolderMenuNarrowTest
 lays the chat list out 320dp wide on any device for exactly this). `./gradlew check`
 also runs `python3 -m unittest discover -s test -p 'test_ui_*.py'` (the root
 `uiScheduleCheck` task, MSGR-17.3). It keeps
 `android-release.yml` and `ui-regression-nightly.yml` scheduled and dispatchable,
-and keeps both on the full instrumented suite, which uploads its producer receipt.
+and keeps CI on every unit phase with no UI suite.
 
 Build properties (`gradle.properties`, overridable with `-P`):
 

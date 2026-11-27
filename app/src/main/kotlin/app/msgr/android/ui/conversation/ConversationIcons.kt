@@ -110,6 +110,10 @@ internal object ConversationIcons {
             "M9.5 9.5l5 5M14.5 9.5l-5 5",
         )
 
+    /** Header: the three-dot overflow menu (MSGR-29.1-ANDROID), round-capped dots in the header's stroke style. */
+    val more: ImageVector =
+        stroke("more", MsgrDimens.conversationGlyphSize, MORE_STROKE, "M12 5h.01M12 12h.01M12 19h.01")
+
     /** Reply chip: cancel. */
     val close: ImageVector = stroke("close", MsgrDimens.pinGlyphSize, STROKE, "M6 6l12 12M18 6L6 18")
 
@@ -119,6 +123,7 @@ internal object ConversationIcons {
     private const val VERIFIED_STROKE = 2.2f
     private const val TIMER_STROKE = 2f
     private const val SEND_STROKE = 2f
+    private const val MORE_STROKE = 2.6f
 
     private fun stroke(
         name: String,

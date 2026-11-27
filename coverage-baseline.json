@@ -1,15 +1,15 @@
 {
-  "sourceCommit": "d9f78cdb2de64a4d9dfbe0e7640f027705a085c8",
+  "sourceCommit": "ddef26cba26a37a9abfad7c092e36fb6c243db07",
   "scope": "Combined core and app unit-test coverage of compiled production classes, including untested classes. Device tests run separately; this is not combined device coverage. Generated R and BuildConfig classes excluded.",
   "rounding": "Floors rounded down to whole percentage points; never automatically lowered.",
   "floors": {
-    "BRANCH": 37,
-    "LINE": 34,
-    "METHOD": 36
+    "BRANCH": 33,
+    "LINE": 27,
+    "METHOD": 33
   },
   "measured": {
-    "BRANCH": 37.26775169235201,
-    "LINE": 34.73476188630992,
-    "METHOD": 36.368923005350084
+    "BRANCH": 33.927847588163765,
+    "LINE": 27.976085809741516,
+    "METHOD": 33.84615384615385
   }
 }

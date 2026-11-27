@@ -24,6 +24,13 @@ concurrency:
 jobs:
   # MSGR-17.10-ANDROID: the nightly runs the JVM unit-test gate only; a red `checks` fails `regression`,
   # so `bundle` (and the Firebase distribution) never runs. Pinned by test/test_ui_schedule.py.
+  # MSGR-11.189-ANDROID: review nit "the signed nightly APK reaches Firebase testers with no instrumented or
+  # security test in front of it" -- declined, skip-ui stays. (1) Unit-only nightlies are MSGR-17.10's reviewed
+  # design; test/test_ui_schedule.py requires skip-ui: true here and refuses any UI runner in this file, so
+  # adding one is a design reversal for its own ticket. (2) The security checks still gate `bundle` every
+  # night: `checks` runs lint, detekt, the R8 store-proxy read of the release APK, the detekt fixture and the
+  # coverage self-test, and a red `checks` fails `build`. No CI workflow runs the instrumented suite on any
+  # event; it runs only in the local lane gate, so the bundled APK has had no instrumented run in CI.
   regression:
     uses: ./.github/workflows/claude-quality-gate.yml
     with:

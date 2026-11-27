@@ -40,10 +40,10 @@ class MsgrMigrationsTest {
     }
 
     @Test
-    fun `0003 settings through 0020 the story quotes expiry index, contiguous`() {
+    fun `0003 settings through 0021 the chat backgrounds, contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals((1..20).toList(), versions, "shipped versions $versions")
+        assertEquals((1..21).toList(), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
         val fifth = MsgrMigrations.ALL[4]
@@ -77,8 +77,27 @@ class MsgrMigrationsTest {
         assertEquals(MsgrMigrations.STORIES, MsgrMigrations.ALL[17], "eighteenth migration ${MsgrMigrations.ALL[17]}")
         val nineteenth = MsgrMigrations.ALL[18]
         assertEquals(MsgrMigrations.STORY_QUOTES, nineteenth, "nineteenth migration $nineteenth")
-        assertEquals(MsgrMigrations.STORY_QUOTES_EXPIRY_INDEX, last, "last migration $last")
-        assertEquals(20, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        val twentieth = MsgrMigrations.ALL[19]
+        assertEquals(MsgrMigrations.STORY_QUOTES_EXPIRY_INDEX, twentieth, "twentieth migration $twentieth")
+        assertEquals(MsgrMigrations.CONVERSATION_BACKGROUNDS, last, "last migration $last")
+        assertEquals(21, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+    }
+
+    /**
+     * MSGR-29.1-ANDROID: each conversation's chat background as a NEW table keyed by the conversation, the image bytes
+     * inside SQLCipher; one CREATE TABLE that seeds nothing and edits no shipped migration.
+     */
+    @Test
+    fun `0021 creates conversation_backgrounds keyed by conversation without touching an older migration`() {
+        val statements = RecordingSql().also { MsgrMigrations.CONVERSATION_BACKGROUNDS.apply(it) }.statements
+        val ddl = statements.single().replace(Regex("\\s+"), " ")
+
+        assertTrue(ddl.startsWith("CREATE TABLE conversation_backgrounds ("), "0021 ran $statements")
+        listOf("conversation_id TEXT PRIMARY KEY", "image BLOB NOT NULL", "set_at INTEGER NOT NULL").forEach {
+            assertTrue(it in ddl, "0021 lacks '$it': $ddl")
+        }
+        assertEquals(21, MsgrMigrations.CONVERSATION_BACKGROUNDS.version, "0021's version")
+        assertTrue(statementsBefore(21).none { "conversation_backgrounds" in it }, "an older migration was edited")
     }
 
     /**

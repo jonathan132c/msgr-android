@@ -74,7 +74,7 @@ class ConversationReactionDismissTest {
      */
     private fun openMenu() {
         compose.waitUntil(ASYNC_TIMEOUT_MS) {
-            compose.onNodeWithTag(ConversationTags.message(CALL)).performTouchInput { longClick() }
+            compose.onNodeWithTag(ConversationTags.bubble(CALL)).performTouchInput { longClick() }
             compose.waitForIdle()
             compose.onAllNodes(hasTestTag(ConversationTags.MESSAGE_MENU)).fetchSemanticsNodes().isNotEmpty()
         }

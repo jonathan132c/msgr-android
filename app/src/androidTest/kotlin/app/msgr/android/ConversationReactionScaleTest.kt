@@ -62,7 +62,7 @@ class ConversationReactionScaleTest {
         // The route ignores a long press until its runtime has loaded, so the press repeats — bounded — until the
         // menu's own node appears.
         compose.waitUntil(ASYNC_TIMEOUT_MS) {
-            compose.onNodeWithTag(ConversationTags.message(CALL)).performTouchInput { longClick() }
+            compose.onNodeWithTag(ConversationTags.bubble(CALL)).performTouchInput { longClick() }
             compose.waitForIdle()
             compose.onAllNodes(hasTestTag(ConversationTags.MESSAGE_MENU)).fetchSemanticsNodes().isNotEmpty()
         }

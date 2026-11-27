@@ -29,7 +29,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -79,6 +81,8 @@ fun ConversationScreen(
     format: ConversationFormat,
     modifier: Modifier = Modifier,
 ) {
+    // MSGR-29.1-ANDROID: the change-chat-background sheet a long press on the list's background opens.
+    var backgroundOptions by rememberSaveable { mutableStateOf(false) }
     Box(modifier = modifier.fillMaxSize()) {
         Column(
             modifier =
@@ -90,7 +94,7 @@ fun ConversationScreen(
         ) {
             ConversationHeader(state, actions)
             state.pinned?.let { PinnedBannerRow(it, actions) }
-            MessageList(state, format, actions, Modifier.weight(1f))
+            MessageList(state, format, actions, Modifier.weight(1f)) { backgroundOptions = true }
             state.notice?.let { Notice(it) }
             val group = state.group
             when {
@@ -110,6 +114,9 @@ fun ConversationScreen(
         }
         // MSGR-5.6-ANDROID: the long-press menu over everything but the viewers.
         state.menu?.let { MessageMenu(it, actions) }
+        if (backgroundOptions) {
+            ChatBackgroundSheet(state.chatBackground != null, actions) { backgroundOptions = false }
+        }
         // MSGR-5.8-ANDROID: a normal photo's zoomable viewer, in this same window, so the list keeps its place.
         state.imageOpen?.let { ImageViewer(it, actions) }
         // MSGR-5.4-ANDROID: the view-once viewer covers the whole screen, in this same window.
@@ -157,6 +164,8 @@ private fun ConversationHeader(
         HeaderButton(ConversationIcons.phone, stringResource(R.string.conversation_voice_call), calls) {
             actions.onStartCall(video = false)
         }
+        // MSGR-29.1-ANDROID: the three-dot overflow menu (Change / Remove chat background).
+        ChatOverflowMenu(hasBackground = state.chatBackground != null, actions = actions)
     }
 }
 
@@ -257,13 +266,16 @@ private fun TitleColumn(
                 },
                 style = MsgrTypography.caption,
                 color = MsgrColors.muted,
+                // One line in the 56dp header, however narrow the overflow button (MSGR-29.1-ANDROID) leaves it.
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
 
 @Composable
-private fun HeaderButton(
+internal fun HeaderButton(
     icon: ImageVector,
     description: String,
     enabled: Boolean,
@@ -336,6 +348,7 @@ private fun MessageList(
     format: ConversationFormat,
     actions: ConversationActions,
     modifier: Modifier,
+    onBackgroundLongPress: () -> Unit,
 ) {
     val listState = LocalConversationListState.current ?: rememberLazyListState()
     // MSGR-3.10 / MSGR-21.4-ANDROID: what a new newest message does — scroll, or the pill's count; MSGR-21.1-ANDROID:
@@ -363,7 +376,8 @@ private fun MessageList(
             .first()
         actions.onReachedOldest()
     }
-    Box(modifier = modifier.fillMaxWidth()) {
+    // MSGR-29.1-ANDROID: the chat background under the rows, and a long press on it that no bubble claimed.
+    ChatBackgroundArea(state.chatBackground, onBackgroundLongPress, modifier.fillMaxWidth()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize().testTag(ConversationTags.LIST),
             state = listState,

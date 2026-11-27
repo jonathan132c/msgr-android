@@ -332,6 +332,20 @@ object MsgrMigrations {
             db.execSQL("CREATE INDEX message_story_quotes_by_expiry ON message_story_quotes (expires_at)")
         }
 
+    /**
+     * 0021 (MSGR-29.1-ANDROID): `conversation_backgrounds` — at most one row per conversation: the chat background the
+     * user picked, as re-encoded `image` bytes (bounded by ChatBackgroundStore.MAX_IMAGE_BYTES), and `set_at`. Kept
+     * only here, inside SQLCipher, so no photo the user chose for a chat sits on disk in plaintext; never sent or
+     * archived. Deleted with its conversation. Numbered after 0020 (MSGR-11.187), which shipped first.
+     */
+    val CONVERSATION_BACKGROUNDS =
+        Migration(21) { db ->
+            db.execSQL(
+                """CREATE TABLE conversation_backgrounds (
+                    conversation_id TEXT PRIMARY KEY, image BLOB NOT NULL, set_at INTEGER NOT NULL)""",
+            )
+        }
+
     /** Every migration, in order; what the app's database opens with. */
     val ALL: List<Migration> =
         listOf(
@@ -355,5 +369,6 @@ object MsgrMigrations {
             STORIES,
             STORY_QUOTES,
             STORY_QUOTES_EXPIRY_INDEX,
+            CONVERSATION_BACKGROUNDS,
         )
 }

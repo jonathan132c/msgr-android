@@ -12,11 +12,16 @@ import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
  * the release of a long press. So the press is watched on the Initial pass without consuming it; a press held past
  * the long-press timeout without moving calls [onLongPress] and then consumes the rest of that gesture, so the link
  * or retry underneath sees it cancelled instead of tapped. A tap, a scroll or a swipe-to-reply passes through as
- * before.
+ * before. Every press it watches is claimed in [presses] (MSGR-29.1-ANDROID), so the list's background long-press
+ * leaves it to this bubble.
  */
-internal suspend fun PointerInputScope.detectBubbleLongPress(onLongPress: () -> Unit) {
+internal suspend fun PointerInputScope.detectBubbleLongPress(
+    presses: BubblePresses?,
+    onLongPress: () -> Unit,
+) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        presses?.claim(down.id)
         var ended = false
         val slop = viewConfiguration.touchSlop
         withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {

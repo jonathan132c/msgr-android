@@ -1341,3 +1341,22 @@ AC2 — no changes since the previously distributed build:
 
 Expected: the header lines then `No changes since the previously distributed build (<sha>).`, a
 `::warning::release notes: No changes since …` annotation on the run, and the console notes are that text, never empty.
+
+## MSGR-29.1-ANDROID — chat background from the real photo picker, across a real force-stop (pending)
+
+ConversationBackgroundRouteTest answers the route's own PickVisualMedia launcher through a stub ActivityResultRegistry
+and restarts by closing the activity and msgr.db; it cannot show the system photo picker sheet, a true process kill,
+or how a photo looks behind the bubbles. One phone with this build and a few photos (one portrait, one with location).
+Not yet run; nothing here is claimed by local checks.
+1. Open a conversation with a few messages. Long-press the empty area beside them (no bubble): the "Chat background options" sheet
+   offers "Change chat background" only. Long-press a bubble: its reaction menu opens, never the sheet.
+2. Tap "Change chat background": the system photo picker opens showing photos only (no videos) and asks for no
+   permission. Pick the portrait photo: it fills the area behind the messages, upright; the header, the composer, every
+   bubble and its time stay on their own solid surfaces and read clearly. Repeat from the header's three-dot menu with
+   another photo: it replaces the first. Cancel the picker once: nothing changes.
+3. Open a different conversation: its background is the default.
+4. `adb shell am force-stop app.msgr.android`, relaunch, unlock if app lock is on, open the first conversation: the
+   photo is still its background.
+5. Long-press the background (or use the three-dot menu) → "Remove chat background": the default background returns,
+   and stays after another force-stop and relaunch. Delete that conversation from the chat list after setting a
+   background again: nothing of it remains (the row goes with the conversation, inside msgr.db).

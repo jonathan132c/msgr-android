@@ -217,6 +217,12 @@
     <string name="conversation_copy">Copy</string>
     <string name="conversation_copy_label">Message</string>
     <string name="conversation_close_menu">Close menu</string>
+    <!-- MSGR-29.1-ANDROID: the chat background, from the header's overflow menu or a long press on the background. -->
+    <string name="conversation_more_options">More options</string>
+    <string name="conversation_change_background">Change chat background</string>
+    <string name="conversation_remove_background">Remove chat background</string>
+    <string name="conversation_background_options">Chat background options</string>
+    <string name="conversation_background_failed">Couldn\'t use that photo as the chat background</string>
     <string name="conversation_editing">Editing message</string>
     <string name="conversation_cancel_edit">Cancel edit</string>
     <string name="conversation_save_edit">Save edit</string>

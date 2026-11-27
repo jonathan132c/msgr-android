@@ -957,6 +957,11 @@ Readback before merge, from the default branch at 2026-10-28:
   on 2026-10-28.
 - See `docs/evidence/msgr-17-3-android-nightly-config.json`.
 
+Note, 2026-11-26 (MSGR-17.10-ANDROID; the obligations above are unchanged): both nightly entries now call the gate
+with `skip-ui: true`, so their `instrumented` job is skipped and they upload neither `ui-regression-receipt-*` nor
+`instrumented-results`. The receipt and results downloads above can no longer be produced by a nightly dispatch; a
+push/PR run (or a dispatch) of `claude-quality-gate.yml` itself carries them. See the MSGR-17.10-ANDROID section.
+
 ## MSGR-3.20-ANDROID — Note to Self across a real process restart, and a linked sibling (PENDING)
 
 Protects: a registered account's pinned Note to Self opens from the chat list, a text sent there shows "Sent", and
@@ -1130,6 +1135,45 @@ live pass):
   investigation. If the canary goes red on one of them, record the run as a failure of AC2. Do not count it as a pass,
   and do not attribute it to this repair. See "Later nightly runs" in `docs/evidence/msgr-17-5-android.md`.
 - See `docs/evidence/msgr-17-5-android-nightly-config.json`.
+
+Note, 2026-11-26 (MSGR-17.10-ANDROID; the obligation above is unchanged): the nightly entries now call the gate
+with `skip-ui: true`, so a `ui-regression-nightly.yml` dispatch skips `full / instrumented` and uploads neither
+`ui-regression-receipt-*` nor `instrumented-results`. Steps 1-4 can no longer be produced by a nightly dispatch; a
+push/PR run (or a dispatch) of `claude-quality-gate.yml` itself carries them, and that workflow's own triggers were
+`disabled_manually` at the 2026-10-30 readback.
+
+## MSGR-17.10-ANDROID — nightly runs no UI suite (pending)
+
+Not yet run; nothing here is claimed by local checks. This needs the merged commit on main and GitHub Actions, so
+only an executed run records a pass. It is not required before opening the PR. Before merge, `test/test_ui_schedule.py`
+(`nightly_ui_problems`, in the gate's `check` phase via root `uiScheduleCheck`) checks the committed job graph: the
+gate's `workflow_call` input `skip-ui` (boolean, default false), `instrumented` gated by `if: ${{ !inputs.skip-ui }}`,
+no emulator/`*AndroidTest`/managed-device token in any other gate job or in either nightly entry, `checks` ungated and
+running `./gradlew build check`, `build` requiring `checks` success and `instrumented` skipped exactly under
+`skip-ui`, and both nightly entries passing `skip-ui: true`. Evidence: `docs/evidence/msgr-17-10-android.md`.
+
+Do not dispatch `android-release.yml` for this check: its `bundle` job distributes an APK to Firebase testers.
+
+Actions and commands (`<merge-sha>` = the merge commit on main):
+1. `gh workflow run ui-regression-nightly.yml --repo jonathan132c/msgr-android --ref main`.
+2. `gh run list --repo jonathan132c/msgr-android --workflow ui-regression-nightly.yml --branch main -L 1 --json databaseId,headSha,event,url`.
+   Then `gh run watch <run-id> --repo jonathan132c/msgr-android --exit-status`.
+3. `gh run view <run-id> --repo jonathan132c/msgr-android --json conclusion,headSha,jobs --jq '{conclusion,headSha,jobs:[.jobs[]|{name,conclusion}]}'`.
+4. `gh api repos/jonathan132c/msgr-android/actions/runs/<run-id>/artifacts --jq '[.artifacts[].name]'`.
+5. First scheduled run after merge:
+   `gh run list --repo jonathan132c/msgr-android --workflow ui-regression-nightly.yml --event schedule -L 1 --json databaseId,headSha,conclusion`,
+   then step 3 for that run (and the same for `android-release.yml`'s first scheduled run: `regression / instrumented`
+   skipped, `regression / checks` and `regression / build` success).
+6. `gh api repos/jonathan132c/msgr-android/actions/workflows/ui-regression-nightly.yml --jq '{state,path}'`, and the
+   same for `android-release.yml`.
+
+Expected observations:
+- `headSha` == `<merge-sha>` (or a later main commit for the scheduled run), run `conclusion` == `success`.
+- `full / checks` == `success`, `full / instrumented` == `skipped` (not `success`: skipped is the measured
+  discriminator), `full / build` == `success`.
+- The artifact list holds `unit-coverage` and NO `ui-regression-receipt-*` and NO `instrumented-results`.
+- The first scheduled run concludes `success` with `instrumented` skipped.
+- Both workflows report `state` == `active`.
 
 ## MSGR-21.4-ANDROID — "New messages" pill on a real phone (pending)
 

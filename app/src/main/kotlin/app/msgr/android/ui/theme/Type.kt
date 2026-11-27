@@ -67,6 +67,17 @@ object MsgrTypography {
             fontSize = 22.5.sp,
         )
 
+    /**
+     * An emoji-only message of one or two emoji (MSGR-5.21-ANDROID), drawn without a bubble: Hanken 400, 30sp — exactly
+     * 2x the 15sp [body] a text message uses. Only the size differs from [body]; the line height stays the font's own.
+     */
+    val emojiLarge =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.Normal,
+            fontSize = 30.sp,
+        )
+
     /** Secondary lines and timestamps: Hanken 400, 13sp. */
     val caption =
         TextStyle(

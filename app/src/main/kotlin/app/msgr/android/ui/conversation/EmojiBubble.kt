@@ -1,0 +1,69 @@
+package app.msgr.android.ui.conversation
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import app.msgr.android.ui.theme.MsgrColors
+import app.msgr.android.ui.theme.MsgrDimens
+import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.core.conversation.ConversationFormat
+import app.msgr.core.conversation.EmojiMessages
+import app.msgr.core.messaging.MessageKind
+import app.msgr.core.messaging.MessageRow
+import app.msgr.core.messaging.MessageStatus
+
+/**
+ * Whether [message] renders as [EmojiBubble] (MSGR-5.21-ANDROID): a text of one or two emoji only
+ * ([EmojiMessages.isLarge]). A message quoting another message or a story, or carrying a link preview, keeps the
+ * regular bubble, which those blocks need.
+ */
+internal fun showsLargeEmoji(message: MessageRow): Boolean = message.kind == MessageKind.Text &&
+    message.quote == null &&
+    message.storyQuote == null &&
+    message.linkPreview == null &&
+    EmojiMessages.isLarge(message.body)
+
+/**
+ * A one- or two-emoji message (MSGR-5.21-ANDROID), sent or received: the emoji at [MsgrTypography.emojiLarge], twice
+ * the regular text size, with NO bubble fill or shape behind them — not even the sent bubble's MSGR-21.1 composer-look
+ * entrance, whose offset, scale and fade still apply from the row outside. The meta line (time, and for a sent message
+ * Sending/Sent/Delivered/Read or "Not sent · tap to retry") stays under them in the muted ink, since there is no accent
+ * fill to sit on; a failed send stays a tap-to-retry target.
+ */
+@Composable
+internal fun EmojiBubble(
+    message: MessageRow,
+    outgoing: Boolean,
+    format: ConversationFormat,
+    actions: ConversationActions,
+) {
+    val failed = outgoing && message.status == MessageStatus.Failed
+    Column(
+        modifier =
+        Modifier
+            .widthIn(max = MsgrDimens.bubbleMaxWidth)
+            .clickable(enabled = failed, role = Role.Button) { actions.onRetry(message) }
+            .padding(horizontal = MsgrDimens.incomingBubbleHorizontal),
+        horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start,
+    ) {
+        Text(
+            text = message.body.orEmpty(),
+            style = MsgrTypography.emojiLarge,
+            color = MsgrColors.text,
+            modifier = Modifier.testTag(ConversationTags.emojiBody(message.id)),
+        )
+        Text(
+            text = if (outgoing) format.outgoingMeta(message) else format.incomingMeta(message),
+            style = MsgrTypography.meta,
+            color = MsgrColors.muted,
+            modifier = Modifier.align(Alignment.End),
+        )
+    }
+}

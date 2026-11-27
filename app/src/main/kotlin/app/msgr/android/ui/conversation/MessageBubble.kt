@@ -73,7 +73,8 @@ internal val outgoingShape =
 
 /**
  * One row of the message list, by kind: timer change, text bubble (with its link-preview card, MSGR-5.12-ANDROID:
- * [PreviewCard]), unsupported, or — MSGR-5.4-ANDROID — a voice note
+ * [PreviewCard]), one or two emoji drawn large without a bubble (MSGR-5.21-ANDROID: [EmojiBubble]), unsupported, or —
+ * MSGR-5.4-ANDROID — a voice note
  * ([VoiceBubble]), a view-once photo ([ViewOnceRow]) or photos and files ([AttachmentBubble]). Only dispatches.
  *
  * Every bubble opens its long-press menu (MSGR-5.6-ANDROID: reactions, Reply, Edit, Pin, Copy — also offered to
@@ -170,7 +171,13 @@ private fun MessageContent(
         MessageKind.Voice -> VoiceBubble(message, outgoing, state.voice, actions)
         MessageKind.ViewOnce -> ViewOnceRow(message, outgoing, actions)
         MessageKind.Attachment -> AttachmentBubble(message, outgoing, state, format, actions)
-        else -> TextBubble(message, outgoing, state, format, actions)
+        // MSGR-5.21-ANDROID: one or two emoji alone render large without a bubble.
+        else ->
+            if (showsLargeEmoji(message)) {
+                EmojiBubble(message, outgoing, format, actions)
+            } else {
+                TextBubble(message, outgoing, state, format, actions)
+            }
     }
 }
 

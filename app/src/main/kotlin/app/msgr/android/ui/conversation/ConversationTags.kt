@@ -129,6 +129,9 @@ object ConversationTags {
      */
     fun bubble(id: String): String = "conversation.bubble.$id"
 
+    /** The large body of message [id] when it is one or two emoji, drawn without a bubble (MSGR-5.21-ANDROID). */
+    fun emojiBody(id: String): String = "conversation.emojiBody.$id"
+
     /** The chat background photo behind the message list (MSGR-29.1-ANDROID), present only while one is set. */
     const val CHAT_BACKGROUND = "conversation.chatBackground"
 

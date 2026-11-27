@@ -43,6 +43,7 @@ import app.msgr.core.messaging.StoredReaction
  * reaction bar (six quick emoji and "More reactions", which opens the full picker), then Reply (texts only), Edit
  * (this account's own text inside 24 h), Pin / Unpin and Copy (texts only). Every target is at least 44dp. It is an
  * overlay in the conversation's window, so it holds Back itself: Back closes the menu, never the conversation.
+ * Since MSGR-5.23-ANDROID every emoji (bar and picker) renders at [MsgrTypography.reactionEmoji], 1.5x the old 15sp.
  */
 @Composable
 internal fun MessageMenu(
@@ -73,7 +74,8 @@ internal fun MessageMenu(
                 .fillMaxWidth()
                 .clip(SHEET_SHAPE)
                 .background(MsgrColors.surface)
-                .padding(MsgrDimens.messageMenuPadding)
+                // Sides per row (MSGR-5.23-ANDROID): the reaction bar's narrower inset fits a 320dp phone.
+                .padding(vertical = MsgrDimens.messageMenuPadding)
                 .testTag(ConversationTags.MESSAGE_MENU),
             verticalArrangement = Arrangement.spacedBy(MsgrDimens.messageMenuGap),
         ) {
@@ -97,7 +99,7 @@ private fun ReactionBar(
     actions: ConversationActions,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = MsgrDimens.reactionBarPadding),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -124,7 +126,12 @@ private fun EmojiPicker(
 ) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(MinTouchTarget),
-        modifier = Modifier.fillMaxWidth().heightIn(max = PICKER_MAX_HEIGHT).testTag(ConversationTags.EMOJI_PICKER),
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = MsgrDimens.messageMenuPadding)
+            .heightIn(max = PICKER_MAX_HEIGHT)
+            .testTag(ConversationTags.EMOJI_PICKER),
     ) {
         items(Reactions.ALL) { EmojiButton(it, menu, actions) }
     }
@@ -154,7 +161,7 @@ private fun EmojiButton(
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = emoji, style = MsgrTypography.body)
+        Text(text = emoji, style = MsgrTypography.reactionEmoji)
     }
 }
 
@@ -166,6 +173,7 @@ private fun MenuRow(
     Box(
         modifier =
         Modifier
+            .padding(horizontal = MsgrDimens.messageMenuPadding)
             .fillMaxWidth()
             .height(MinTouchTarget)
             .clip(RoundedCornerShape(MsgrDimens.composerControlCorner))

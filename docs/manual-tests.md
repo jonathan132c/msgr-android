@@ -1315,3 +1315,29 @@ route. Three phones on the live relay: A (this build, backgrounded, screen off),
 2. In the group, have B type for 20 s, stop, type again, then stop: A's shade stays empty, with no sound or vibration.
    Then B sends "two" in the group: A shows exactly one notification for it.
 3. Repeat 2 with A's app swiped away from recents (process killed): the same — only the text notifies.
+
+## MSGR-26.2-ANDROID — Firebase release notes list the changes since the previous build (pending)
+
+Not yet run; nothing here is claimed by local checks. Both observations need a real `android-release.yml` run on
+GitHub Actions, which distributes a signed APK to Firebase testers, so neither is dispatched for a check: read the
+next runs that happen anyway. Before merge, `test/test_nightly_release.py` (`ReleaseNotesTests`, run by the workflow's
+"Verify nightly release configuration checks" step) runs `scripts/ci/release_notes.py` against throwaway histories and
+pins the workflow wiring. Evidence: `docs/evidence/msgr-26-2-android.md`.
+
+AC1 — at least two changes since the previously distributed build:
+1. After two or more PRs merge to main, wait for the next scheduled run:
+   `gh run list --repo jonathan132c/msgr-android --workflow android-release.yml --event schedule -L 1 --json databaseId,headSha,conclusion`.
+2. `gh run view <run-id> --repo jonathan132c/msgr-android --log` and read the bundle job's
+   "Derive release notes since the previous distributed build" step: `Release notes set for this build:` then the notes.
+3. Firebase console → App Distribution → the release for build `<run-number>` → Release notes.
+
+Expected: the three header lines, `Changes since the previously distributed build (<prev-sha>):`, then exactly one
+`- <PR title>` bullet per PR merged since `<prev-sha>` (the previous successful run's `headSha`), newest first, with no
+`::warning::release notes:` line in the step log; the console shows the same text.
+
+AC2 — no changes since the previously distributed build:
+1. The first scheduled run after a day with no merge to main (its `headSha` equals the previous successful run's).
+2. Read the same step log and the console release notes.
+
+Expected: the header lines then `No changes since the previously distributed build (<sha>).`, a
+`::warning::release notes: No changes since …` annotation on the run, and the console notes are that text, never empty.

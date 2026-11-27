@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicReference
  * production theme wiring over msgr.db. The device's dark setting is pinned with `cmd uimode night`; the theme is
  * MEASURED from a capture (the dominant pixel must equal the exact palette background), and "immediately" / "live" is
  * checked apart from the colour: the same MainActivity instance and no further creation. AC2's real process kill is
- * AppearanceForceStopTest.
+ * AppearanceForceStopTest; AC4's real install-over upgrade is AppearanceUpgradeTest.
  */
 @RunWith(AndroidJUnit4::class)
 class AppearanceSettingTest {
@@ -151,8 +151,9 @@ class AppearanceSettingTest {
 
     @Test
     fun anUpgradedInstallWithNoChoiceShowsSystemSelectedAndFollowsTheDevice() {
-        // The data an install upgraded from a build without the setting carries: other settings rows, no appearance row
-        // (the settings table is free key/value, so no migration exists or is needed), reopened as a new launch would.
+        // Data level only, written by THIS build: other settings rows, no appearance row (the settings table is free
+        // key/value, so no migration exists or is needed), reopened as a new launch would. The real install-over of a
+        // base APK is AppearanceUpgradeTest, driven by scripts/device/upgrade_install.py.
         runBlocking {
             val settings = msgrDb().settings
             settings.put(SettingKeys.IN_APP_SOUNDS, "false")

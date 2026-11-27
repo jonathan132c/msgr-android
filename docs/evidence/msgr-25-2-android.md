@@ -57,3 +57,24 @@ are pending in docs/manual-tests.md.
 
 These instrumented cases were compiled, not run, in the repair step; they run in the gate's instrumented phase and
 `:app:forceStopRelaunch`.
+
+## Review round 2 — AC4 over a real install-over upgrade
+
+The finding: AppearanceSettingTest's "upgraded install" case wrote rows with the current build and reopened msgr.db,
+so no older APK ran and nothing was installed over it. It stays as a data-level supplement (comment reworded); the
+upgrade proof is now `scripts/device/upgrade_install.py` + `AppearanceUpgradeTest` (`stage` runs in the base app,
+`verify` in the upgraded one), described in CLAUDE.md's Appearance section.
+
+| Check | Command (via the kit's test_lifecycle.py wrapper) | Result |
+| --- | --- | --- |
+| Driver pins (base with AppearanceMirror refused, no `install -r` / an `install` without `-r` / a `pm clear` or `uninstall` between base install and verify / a changed firstInstallTime / an unmoved lastUpdateTime are red; the driver's own flow green) | `python3 test/test_ui_upgrade_install.py` (also in `./gradlew check`) | RED before the driver existed (8 errors, `FileNotFoundError: scripts/device/upgrade_install.py`); green after, 8 tests |
+| Real install-over on the emulator | `./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.AppearanceUpgradeTest && python3 scripts/device/upgrade_install.py --avd Medium_Phone_API_35 --receipt build/upgrade-install.json` | green, 2026-11-26 |
+
+Receipt fields of that run (build/upgrade-install.json): `baseSha` c4f3a99d3304ebf09e946e54d4d5c7a3e3754a8f (merge-base
+with origin/main), `baseApk` build/upgrade-base/app-debug-c4f3a99d3304.apk (no AppearanceMirror in its dex);
+`upgrade.base` firstInstallTime 2026-11-26 19:10:50, lastUpdateTime 19:10:50; `upgrade.baseFiles` msgr.db present,
+shared_prefs without msgr.appearance.xml; `upgrade.upgraded` firstInstallTime unchanged, lastUpdateTime 19:12:21;
+`upgradedDatabases` msgr.db; stage and verify each `OK (1 test)`; `result` green. This ticket adds no msgr.db
+migration, so the base's on-disk schema version equals this build's; what the run exercises is the base build's own
+msgr.db and settings rows opened by the upgraded app. The proof is not on the gate's instrumented phase (it builds a
+second tree); `:app:upgradeInstall` / `make upgrade-install` run it.

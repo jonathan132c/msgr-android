@@ -1316,14 +1316,15 @@ route. Three phones on the live relay: A (this build, backgrounded, screen off),
    Then B sends "two" in the group: A shows exactly one notification for it.
 3. Repeat 2 with A's app swiped away from recents (process killed): the same — only the text notifies.
 
-## MSGR-25.2-ANDROID — Appearance setting on a real phone, incl. a true upgrade install (pending)
+## MSGR-25.2-ANDROID — Appearance setting on a real phone (pending)
 
 The instrumented proofs (AppearanceSettingTest, AppearanceForceStopTest for Dark, AppearanceLightForceStopTest for
-Light) drive the emulator with `cmd uimode night`
-and measure captured pixels; AC4's upgrade case is simulated at the data level (settings rows without `appearance`).
-They cannot judge the first frame by eye or install a real older APK over this one. One phone. Not yet run; nothing
-here is claimed by local checks.
-1. Install the previous release, register, set Dark theme on in Settings > Display, then `adb install -r` this build
+Light) drive the emulator with `cmd uimode night` and measure captured pixels. AC4's upgrade case is proven on the
+emulator by a real install-over: scripts/device/upgrade_install.py installs an APK built from the merge-base with
+origin/main, runs AppearanceUpgradeTest#stage in it, `adb install -r`s this build over it and runs #verify (receipt
+build/upgrade-install.json). What stays manual: the first frame by eye, and an upgrade from a signed Play release on a
+real phone. One phone. Not yet run; nothing here is claimed by local checks.
+1. Install the previous release, register, set Dark theme on in Settings > Display, then install this build over it
    and open Settings > Appearance: System is selected and the app is dark; Dark theme off: the app turns light live.
 2. With the phone dark, pick Light: the app turns light at once on the same screen (no relaunch, the tab bar and the
    Appearance screen stay put). With the phone light, pick Dark: dark at once.

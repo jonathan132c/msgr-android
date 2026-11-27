@@ -49,22 +49,35 @@ def short(sha):
     return sha[:12]
 
 
-def fit(head, intro, bullets, max_bytes):
-    """Keep as many bullets as fit with the truncation sentence; return (lines, dropped)."""
-    def size(lines):
-        return len('\n'.join(lines).encode('utf-8')) + 1
+def read_bound(max_bytes):
+    """Most bullets the notes can ever hold: each "- <subject>" line costs at least 4 bytes."""
+    return max_bytes // 4 + 1
 
-    full = head + [intro] + bullets
-    if size(full) <= max_bytes:
-        return full, 0
-    kept = list(bullets)
+
+def fit(head, intro, bullets, max_bytes, total=None):
+    """Keep as many bullets as fit with the truncation sentence; return (lines, dropped).
+
+    ``total`` counts every change in the range, including ones never read into ``bullets``,
+    so the truncation sentence's count stays exact. Linear: each line's byte cost (its encoded
+    length plus its newline) is summed once and the tail is trimmed off a running total.
+    """
+    def cost(line):
+        return len(line.encode('utf-8')) + 1
+
+    total = len(bullets) if total is None else total
+    fixed = sum(cost(line) for line in head + [intro])
+    costs = [cost(bullet) for bullet in bullets]
+    kept_bytes = sum(costs)
+    if total == len(bullets) and fixed + kept_bytes <= max_bytes:
+        return head + [intro] + bullets, 0
+    kept = len(bullets)
     while True:
-        dropped = len(bullets) - len(kept)
+        dropped = total - kept
         trailer = TRUNCATED.format(count=dropped, plural='' if dropped == 1 else 's', limit=max_bytes)
-        lines = head + [intro] + kept + [trailer]
-        if size(lines) <= max_bytes or not kept:
-            return lines, dropped
-        kept.pop()
+        if fixed + kept_bytes + cost(trailer) <= max_bytes or not kept:
+            return head + [intro] + bullets[:kept] + [trailer], dropped
+        kept -= 1
+        kept_bytes -= costs[kept]
 
 
 def clip(text, max_bytes):
@@ -93,7 +106,16 @@ def build_notes(repo, previous, head_sha, build_number, max_bytes):
         lines = stated(NO_MARKER.format(
             reason=f'previous build commit {short(previous)} is not an ancestor of this build'))
     else:
-        ok, out, err = git(repo, 'log', '--first-parent', '--format=%s', f'{previous}..{head_sha}')
+        span = f'{previous}..{head_sha}'
+        bound = read_bound(max_bytes)
+        ok, out, err = git(repo, 'log', '--first-parent', '--format=%s', f'--max-count={bound}',
+                           span)
+        total = None
+        if ok and len(out.splitlines()) >= bound:
+            # Only subjects that could ever be shown are read; the rest of the range is counted.
+            ok, counted, err = git(repo, 'rev-list', '--count', '--first-parent', span)
+            if ok:
+                total = int(counted.strip())
         if not ok:
             lines = stated(GIT_FAILED.format(sha=short(previous), reason=err or 'unknown error'))
         else:
@@ -102,7 +124,8 @@ def build_notes(repo, previous, head_sha, build_number, max_bytes):
                 lines = stated(EMPTY_RANGE.format(sha=short(previous)))
             else:
                 bullets = [f'- {subject}' for subject in subjects]
-                lines, dropped = fit(head, INTRO.format(sha=short(previous)), bullets, max_bytes)
+                lines, dropped = fit(head, INTRO.format(sha=short(previous)), bullets, max_bytes,
+                                     total)
                 if dropped:
                     warnings.append(lines[-1])
     return clip('\n'.join(lines) + '\n', max_bytes), warnings

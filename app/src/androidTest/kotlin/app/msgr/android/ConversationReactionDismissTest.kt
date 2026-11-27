@@ -110,6 +110,16 @@ class ConversationReactionDismissTest {
     }
 
     /**
+     * Waits, bounded, until msgr.db holds exactly [expected] as this account's reactions on [CALL]. The reaction is
+     * written under the protocol lock (ConversationActionsRuntime.react → Messaging.protocolWork = PreKeySync.mutex),
+     * which every launch's pre-key refresh holds while it generates a fresh msgr.db's pool — 12-18 s on the emulator,
+     * longer than [ASYNC_TIMEOUT_MS] — so the store write, not the chip, is the signal to wait on first.
+     */
+    private fun awaitStored(expected: List<String>) {
+        compose.waitUntil(LAUNCH_PROTOCOL_WORK_MS) { storedOwnReactions() == expected }
+    }
+
+    /**
      * Checked right after the tap's frame settled, with no wait: the close is part of the selection gesture, not
      * something that follows the store write or the send.
      */
@@ -130,6 +140,7 @@ class ConversationReactionDismissTest {
         tapEmoji(reactWith(THUMBS_UP))
 
         assertMenuClosed("quick bar")
+        awaitStored(listOf(THUMBS_UP))
         awaitChip(THUMBS_UP)
         assertEquals("stored reaction", listOf(THUMBS_UP), storedOwnReactions())
     }
@@ -151,6 +162,7 @@ class ConversationReactionDismissTest {
         tapEmoji(removeReaction())
 
         assertMenuClosed("remove by re-tap")
+        awaitStored(emptyList())
         compose.awaitNoNode(hasTestTag(ConversationTags.reactions(CALL)))
         assertEquals("stored reaction", emptyList<String>(), storedOwnReactions())
     }
@@ -166,6 +178,7 @@ class ConversationReactionDismissTest {
         tapEmoji(reactWith(FIRE), within = ConversationTags.EMOJI_PICKER)
 
         assertMenuClosed("extended picker")
+        awaitStored(listOf(FIRE))
         awaitChip(FIRE)
         assertEquals("stored reaction", listOf(FIRE), storedOwnReactions())
     }
@@ -183,6 +196,9 @@ class ConversationReactionDismissTest {
         /** Mara's newest message in [ConversationFixture.messages]. */
         const val CALL = "call"
         const val THUMBS_UP = "👍"
+
+        /** Covers the launch pre-key refresh holding the protocol lock (12-18 s observed) plus the reaction's write. */
+        const val LAUNCH_PROTOCOL_WORK_MS = 60_000L
 
         /** U+1F525, in Reactions.ALL past the quick six. */
         val FIRE = String(Character.toChars(0x1F525))

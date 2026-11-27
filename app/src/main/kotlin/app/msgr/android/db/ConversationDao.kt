@@ -63,6 +63,15 @@ class ConversationDao internal constructor(
         sql.execSQL("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", arrayOf<Any?>(key, value))
     }
 
+    /**
+     * Drops a deleted conversation's chat background on the caller's thread, inside [delete]'s transaction
+     * (MSGR-29.1-ANDROID), so no orphaned image stays in msgr.db. MsgrDb sets it once to SqlChatBackgroundStore's, so
+     * that store stays its table's only writer; the default deletes the row directly, for a DAO built without one.
+     */
+    internal var dropBackground: (conversationId: String) -> Unit = { id ->
+        sql.execSQL("DELETE FROM conversation_backgrounds WHERE conversation_id = ?", arrayOf<Any?>(id))
+    }
+
     /** Every conversation, pinned first and then most recent first; re-emitted after every write. */
     val conversations: Flow<List<ConversationRow>> = version.map { onDb { sql.queryConversations() } }
 
@@ -129,13 +138,15 @@ class ConversationDao internal constructor(
     /**
      * Deletes [id] from this device only; nothing is sent to anyone. Deleting Note to Self also records its aci under
      * [SettingKeys.NOTE_TO_SELF_DELETED] in the same transaction (MSGR-11.88-ANDROID), so the runtime's seed
-     * ([seedSelfConversationNow]) no longer brings it back on the next launch.
+     * ([seedSelfConversationNow]) no longer brings it back on the next launch. Its chat background goes with it
+     * ([dropBackground], MSGR-29.1-ANDROID).
      */
     suspend fun delete(id: String) = write {
         sql.beginTransaction()
         try {
             val deletedSelf = conversationNow(id)?.takeIf { it.kind == ConversationKind.Self }
             sql.execSQL("DELETE FROM conversations WHERE id = ?", arrayOf<Any?>(id))
+            dropBackground(id)
             if (deletedSelf != null) {
                 putSetting(SettingKeys.NOTE_TO_SELF_DELETED, deletedSelf.peerAci ?: PEERLESS_SELF_DELETED)
             }

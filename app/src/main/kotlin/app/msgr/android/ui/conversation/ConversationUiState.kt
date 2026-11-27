@@ -112,6 +112,11 @@ data class ConversationUiState(
      */
     val peerAvatar: ImageBitmap? = null,
     /**
+     * This conversation's chat background, decoded (MSGR-29.1-ANDROID), drawn behind the message list; null for the
+     * default background.
+     */
+    val chatBackground: ImageBitmap? = null,
+    /**
      * The wall clock a story reply's quote is judged against at render time (MSGR-23.5-ANDROID): "Story no longer
      * available" once the quoted story's expiry passed. Injected so a test pins it.
      */
@@ -390,4 +395,12 @@ interface ConversationActions {
 
     /** The preview chip's "Remove preview": the draft sends text only and nothing more is fetched for this link. */
     fun onRemovePreview() = Unit
+
+    // MSGR-29.1-ANDROID: the chat background, from the overflow menu or the background long-press sheet. Defaulted.
+
+    /** "Change chat background": open the system photo picker; the chosen photo becomes this chat's background. */
+    fun onChangeChatBackground() = Unit
+
+    /** "Remove chat background": restore this chat's default background. */
+    fun onRemoveChatBackground() = Unit
 }

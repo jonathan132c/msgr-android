@@ -36,6 +36,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      actions: read   # MSGR-26.2: find the previous successful run, the previously distributed build
     env:
       FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
       FIREBASE_APP_ID: ${{ vars.FIREBASE_APP_ID }}
@@ -45,6 +46,8 @@ jobs:
       MSGR_BASE_URL: ${{ vars.MSGR_BASE_URL }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # MSGR-26.2: a shallow clone would make every release-notes range empty
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -140,10 +143,20 @@ jobs:
           project_id: ${{ env.FIREBASE_PROJECT_ID }}
       - name: Install Firebase CLI
         run: npm install --global --ignore-scripts firebase-tools@15.34.1
+      # MSGR-26.2-ANDROID: one bullet per first-parent change since the last successful run of this
+      # workflow (a run succeeds only once it distributed). A missing marker, an empty range or the
+      # notes limit is stated in the notes and as a ::warning::, never left as empty notes.
+      - name: Derive release notes since the previous distributed build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PREVIOUS=$(gh api "repos/${{ github.repository }}/actions/workflows/android-release.yml/runs?status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // empty') \
+            || { echo '::warning::could not read the previous successful Android Release run'; PREVIOUS=''; }
+          python3 scripts/ci/release_notes.py --repo . --previous-sha "$PREVIOUS" --head-sha "$GITHUB_SHA" \
+            --build-number "$GITHUB_RUN_NUMBER" --output "$RUNNER_TEMP/release-notes.txt"
       - name: Distribute nightly APK to Firebase testers
         run: |
-          printf 'msgr Android nightly\nBuild: %s\nCommit: %s\n' \
-            "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" > "$RUNNER_TEMP/release-notes.txt"
           firebase appdistribution:distribute "$RUNNER_TEMP/firebase-nightly.apk" \
             --project "$FIREBASE_PROJECT_ID" --app "$FIREBASE_APP_ID" \
             --groups "$FIREBASE_TESTER_GROUP" --release-notes-file "$RUNNER_TEMP/release-notes.txt" --non-interactive

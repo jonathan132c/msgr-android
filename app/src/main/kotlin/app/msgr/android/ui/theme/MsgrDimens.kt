@@ -332,8 +332,8 @@ object MsgrDimens {
     val messageMenuGap = 4.dp
 
     /**
-     * The reaction bar's side inset inside that sheet (MSGR-5.23-ANDROID): 4dp, not the sheet's 16dp, so six 44dp
-     * emoji and the 44dp "More reactions" (308dp) fit a 320dp phone (320 - 2 x 4 = 312dp; 16dp leaves only 288dp).
+     * The reaction bar's narrow-sheet side inset (MSGR-5.23-ANDROID; since MSGR-11.192 below 340dp only, else 16dp):
+     * six 44dp emoji and "More reactions" (308dp) fit a 320dp phone (320 - 2 x 4 = 312dp; 16dp leaves only 288dp).
      */
     val reactionBarPadding = 4.dp
 

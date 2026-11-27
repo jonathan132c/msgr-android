@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -74,7 +75,7 @@ internal fun MessageMenu(
                 .fillMaxWidth()
                 .clip(SHEET_SHAPE)
                 .background(MsgrColors.surface)
-                // Sides per row (MSGR-5.23-ANDROID): the reaction bar's narrower inset fits a 320dp phone.
+                // Sides per row (MSGR-5.23-ANDROID): the reaction bar's inset narrows below 340dp (MSGR-11.192).
                 .padding(vertical = MsgrDimens.messageMenuPadding)
                 .testTag(ConversationTags.MESSAGE_MENU),
             verticalArrangement = Arrangement.spacedBy(MsgrDimens.messageMenuGap),
@@ -98,23 +99,27 @@ private fun ReactionBar(
     menu: MessageMenuState,
     actions: ConversationActions,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = MsgrDimens.reactionBarPadding),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Reactions.QUICK.forEach { EmojiButton(it, menu, actions) }
-        val more = stringResource(R.string.conversation_more_emoji)
-        Box(
-            modifier =
-            Modifier
-                .size(MinTouchTarget)
-                .clip(RoundedCornerShape(MsgrDimens.composerControlCorner))
-                .clickable(role = Role.Button, onClick = actions::onOpenEmojiPicker)
-                .semantics { contentDescription = more },
-            contentAlignment = Alignment.Center,
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        // MSGR-11.192-ANDROID: the menu rows' 16dp wherever the bar fits inside it, 4dp only on narrower sheets.
+        val inset = if (maxWidth >= WIDE_BAR_MIN_WIDTH) MsgrDimens.messageMenuPadding else MsgrDimens.reactionBarPadding
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = inset),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(text = "+", style = MsgrTypography.bodyStrong, color = MsgrColors.text)
+            Reactions.QUICK.forEach { EmojiButton(it, menu, actions) }
+            val more = stringResource(R.string.conversation_more_emoji)
+            Box(
+                modifier =
+                Modifier
+                    .size(MinTouchTarget)
+                    .clip(RoundedCornerShape(MsgrDimens.composerControlCorner))
+                    .clickable(role = Role.Button, onClick = actions::onOpenEmojiPicker)
+                    .semantics { contentDescription = more },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(text = "+", style = MsgrTypography.bodyStrong, color = MsgrColors.text)
+            }
         }
     }
 }
@@ -225,6 +230,13 @@ internal fun ReactionChips(
 /** The sheet's rounded top. */
 private val SHEET_SHAPE =
     RoundedCornerShape(topStart = MsgrDimens.messageMenuCorner, topEnd = MsgrDimens.messageMenuCorner)
+
+/**
+ * The narrowest sheet whose reaction bar takes the menu rows' 16dp inset (MSGR-11.192-ANDROID): six quick emoji and
+ * "More reactions", seven 44dp targets, inside 16dp each side = 340dp. Narrower sheets (CI's 320dp phone) keep
+ * [MsgrDimens.reactionBarPadding] so every target stays 44dp.
+ */
+private val WIDE_BAR_MIN_WIDTH = MinTouchTarget * 7 + MsgrDimens.messageMenuPadding * 2
 
 /** The picker grid's tallest: five rows of 44dp targets, scrolling past that. */
 private val PICKER_MAX_HEIGHT = MinTouchTarget * 5

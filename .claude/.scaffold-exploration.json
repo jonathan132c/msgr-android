@@ -1,54 +1,57 @@
 {
   "schema_version": 1,
-  "head_sha": "8e8696a7e987ce0e8d2daef71f62e5e1f4e71aa4",
+  "head_sha": "d9f78cdb2de64a4d9dfbe0e7640f027705a085c8",
   "exploration": {
     "project_name": "msgr-android",
-    "description": "Native Android client (Kotlin, Jetpack Compose, libsignal-android from M1) for msgr, a Signal-style end-to-end-encrypted private messenger, split into a pure-JVM :core protocol/domain module and an :app Compose UI shell.",
     "primary_language": "Kotlin",
     "tech_stack": [
-      "Kotlin 2.1.21",
-      "Jetpack Compose (Compose BOM 2025.06.01, material3, foundation, Kotlin Compose compiler plugin)",
-      "Android Gradle Plugin 8.9.3 (compileSdk/targetSdk 35, minSdk 26)",
-      "Gradle 8.11.1 wrapper with Kotlin DSL and version catalog (gradle/libs.versions.toml)",
-      "androidx core-ktx 1.16.0, activity-compose 1.10.1",
-      "JUnit 5 (Jupiter 5.12.2) for :core JVM unit tests",
-      "Android lint (warningsAsErrors)",
-      "JDK 17 bytecode target (runs on JDK 17-23; CI intended on Temurin 21)",
-      "libsignal-android (planned from M1)",
-      "SQLCipher (planned local DB)",
-      "Android Keystore (device credentials)"
+      "Kotlin 2.1.21 (JVM target 17, allWarningsAsErrors)",
+      "Gradle 8.11.1 wrapper, Kotlin DSL, version catalog gradle/libs.versions.toml",
+      "Android Gradle Plugin 8.9.3 (minSdk 26, compile/targetSdk 35), Gradle Managed Devices (mediumPhoneApi35, narrowPhoneApi35)",
+      "Jetpack Compose (BOM 2025.06.01, Material3, navigation-compose)",
+      "libsignal-android / libsignal-client 0.86.5 (AGPL-3.0)",
+      "SQLCipher for Android 4.17.0 + androidx.sqlite",
+      "androidx.security-crypto (EncryptedSharedPreferences, EncryptedFile), Android Keystore",
+      "OkHttp 4.12.0 (+ mockwebserver/okhttp-tls in androidTest)",
+      "kotlinx-serialization-json, kotlinx-coroutines",
+      "Firebase Cloud Messaging + google-services plugin",
+      "androidx.work, lifecycle-process, biometric, CameraX + ML Kit barcode, ZXing, exifinterface",
+      "Stream prebuilt libwebrtc (1:1 calls)",
+      "JUnit 5 (Jupiter + Vintage), Robolectric, Mockito, AndroidX test runner / Compose UI test",
+      "detekt 1.23.8 (type-resolved), ktlint 1.5.0 via ktlint-gradle, Android lint (warningsAsErrors)",
+      "JaCoCo unit coverage (scripts/ci/coverage.py floors)",
+      "Python 3 stdlib gate/CI helpers (scripts/ci, scripts/gate, scripts/device, test/test_*.py)",
+      "GitHub Actions (claude-quality-gate.yml, android-release.yml, ui-regression-nightly.yml), reactivecircus/android-emulator-runner, Firebase App Distribution",
+      "Makefile convenience targets"
     ],
     "quality_gate": {
       "commands": [
-        "./gradlew build check",
-        "./gradlew :core:test",
-        "./gradlew :app:lintDebug",
-        "./gradlew :app:assembleDebug :app:assembleRelease"
+        "./gradlew build check --console=plain",
+        "python3 scripts/gate/r8-store-proxies.py",
+        "bash scripts/gate/detekt-fixture.sh",
+        "python3 scripts/ci/ui-tests.py --mode focused --receipt build/ui-selection.json -- ./gradlew mediumPhoneApi35DebugAndroidTest --console=plain"
       ],
-      "test_runner": "JUnit 5 via Gradle (:core:test, useJUnitPlatform)",
-      "linter": "Android lint (warningsAsErrors = true; GradleDependency and AndroidGradlePluginVersion disabled) plus Kotlin allWarningsAsErrors",
-      "type_checker": "Kotlin compiler (allWarningsAsErrors on both modules)"
+      "wrapper": null
     },
-    "source_layout": "msgr-android/\n├── settings.gradle.kts — includes :core and :app; FAIL_ON_PROJECT_REPOS, google()+mavenCentral() only\n├── build.gradle.kts — root plugin aliases (apply false)\n├── gradle.properties — JVM args, build cache, AndroidX, official Kotlin style\n├── gradle/libs.versions.toml — the version catalog (single source of dependency versions)\n├── gradle/wrapper/ — committed Gradle 8.11.1 wrapper\n├── core/ — plain Kotlin/JVM module: protocol + domain logic, NO Android dependency\n│   ├── build.gradle.kts — JVM 17, allWarningsAsErrors, JUnit Platform\n│   ├── src/main/kotlin/app/msgr/core/ — BuildInfo.kt (version constant); future libsignal/protocol code\n│   └── src/test/kotlin/app/msgr/core/ — JUnit 5 tests (BuildInfoTest.kt)\n├── app/ — Android application module (applicationId app.msgr.android)\n│   ├── build.gradle.kts — AGP config, minify on release, lint warningsAsErrors, depends on :core\n│   ├── src/main/AndroidManifest.xml — INTERNET only, allowBackup=false, backup/extraction rules\n│   ├── src/main/kotlin/app/msgr/android/ — MainActivity.kt (Compose entry point)\n│   └── src/main/res/ — strings, colors, launcher icon, xml/ backup + data-extraction exclusion rules\n├── docs/signal-blueprint.md — Signal feature/algorithm/protocol build guide (X3DH/PQXDH, Double Ratchet, Sesame, build order, AGPL cautions)\n└── .audit/ — architecture-audit scan output (inventory + draft module model)",
     "domains": [
       {
-        "name": "core",
-        "description": "Pure Kotlin/JVM protocol and domain module (:core) — the de-facto shared kernel the :app module depends on. Hosts BuildInfo.kt (hotspot; VERSION must stay semver and is asserted by BuildInfoTest) and, from M1, all libsignal-backed protocol logic (XEdDSA, PQXDH, Double Ratchet, Sesame per docs/signal-blueprint.md). Must never acquire an Android dependency so it stays unit-testable on the JVM with JUnit 5. Reviewers treat any hand-rolled cryptography, plaintext persistence, or android.* import here as blocking.",
+        "name": "core-protocol",
+        "description": "Pure Kotlin/JVM :core module: libsignal-backed messaging, content codec, schema migrations, attachments/backup/profile/group/device/calls/stories domain rules, store seams and their JUnit 5 + testFixtures contract tests.",
         "paths": [
           "core/",
           "docs/signal-blueprint.md"
         ]
       },
       {
-        "name": "android",
-        "description": "Android application shell (:app): Jetpack Compose UI, the manifest, resources, and the privacy-critical platform config. Hotspot: app/src/main/kotlin/app/msgr/android/MainActivity.kt (sole entry point, highest churn x size). Also owns AndroidManifest.xml (INTERNET-only permission, allowBackup=false), res/xml/data_extraction_rules.xml and full_backup_content.xml (exclude every domain from cloud backup and device transfer), and app/build.gradle.kts (release minify, lint warningsAsErrors, Kotlin allWarningsAsErrors). Future FLAG_SECURE screens, Keystore storage and SQLCipher wiring land here.",
+        "name": "android-app",
+        "description": ":app Android shell: Compose UI and navigation, manifest/permissions, SQLCipher msgr.db DAOs and single-writer dispatcher, Keystore credential storage, FLAG_SECURE screens, notifications/push/calls runtimes, resources, JVM and instrumented tests.",
         "paths": [
           "app/"
         ]
       },
       {
-        "name": "build",
-        "description": "Gradle build system and the gate: root settings/build scripts, version catalog, wrapper, and gradle.properties. settings.gradle.kts enforces FAIL_ON_PROJECT_REPOS with google()+mavenCentral() only and the :core/:app module set; libs.versions.toml is the single source of dependency versions. Changes here can silently weaken the gate (./gradlew build check) or introduce new dependency/supply-chain surface (e.g. libsignal AGPL implications).",
+        "name": "build-gate",
+        "description": "Gradle build and the gate definition: root/settings build scripts, version catalog, wrapper, gradle.properties, detekt/firebase config, Makefile, coverage baseline, and the GitHub Actions workflows (quality gate, nightly release, UI-regression nightly).",
         "paths": [
           "settings.gradle.kts",
           "build.gradle.kts",
@@ -56,39 +59,52 @@
           "gradle/",
           "gradlew",
           "gradlew.bat",
+          "config/",
+          "Makefile",
+          "coverage-baseline.json",
+          ".github/workflows/",
           ".gitignore",
           "README.md"
+        ]
+      },
+      {
+        "name": "gate-device-tooling",
+        "description": "Python/bash gate and device tooling: UI-test selection runner and policy, coverage floors, R8 store-proxy check, detekt signal-fixture pin, host-driven force-stop/relaunch proofs, flake hunt, and their stdlib unittest pins (run by the root uiScheduleCheck).",
+        "paths": [
+          "scripts/",
+          "test/"
+        ]
+      },
+      {
+        "name": "wire-contracts",
+        "description": "Cross-platform wire and byte contracts shared with iOS/server: published contract records plus the content-schema, safety-number and provisioning vector docs that :core tests read, link-preview fixture, manual-test procedures and per-ticket evidence.",
+        "paths": [
+          "contracts/",
+          "docs/"
         ]
       }
     ],
     "key_invariants": [
-      "The gate is exactly `./gradlew build check` (compile both modules, :core unit tests, Android lint warnings-as-errors, debug+release APKs); a non-zero exit is red — fix it, never bypass it.",
-      ":core is plain Kotlin/JVM with NO Android dependency (no android.*/androidx.* imports, no Android plugin) so it unit-tests on the JVM without an emulator; dependency direction is :app -> :core only, never the reverse.",
-      "All message content is end-to-end encrypted on device via libsignal; the server only ever relays ciphertext. Do not hand-roll protocol cryptography — the blueprint explicitly says reuse libsignal (accepting AGPL) rather than reimplement.",
-      "Nothing message-related is written to disk in plaintext; the local database will be SQLCipher.",
-      "Device credentials (identity keys, registration secrets) live only in Android-Keystore-backed storage.",
-      "The app requests no permission beyond INTERNET; android:allowBackup=false and data_extraction_rules.xml / full_backup_content.xml exclude every domain from cloud backup and device transfer.",
-      "Sensitive screens set FLAG_SECURE to block screenshots.",
-      "Kotlin allWarningsAsErrors is on in both modules and Android lint runs with warningsAsErrors; only GradleDependency and AndroidGradlePluginVersion are disabled (network-dependent freshness checks) — do not widen the disable list to silence real findings.",
-      "Dependency versions live only in gradle/libs.versions.toml; settings.gradle.kts uses RepositoriesMode.FAIL_ON_PROJECT_REPOS with google()+mavenCentral() only.",
-      "JVM/bytecode target is 17 in both modules (toolchain must run on JDK 17-23).",
-      "BuildInfo.VERSION is semver (asserted by BuildInfoTest) and should track app versionName (0.1.0).",
-      "Branding must be msgr's own — 'Signal' name/logos are trademarks; the client cannot federate with Signal's servers.",
-      "Divergence to watch: README says CI runs the gate, but no .github/workflows/ exists in the repo yet; local.properties exists on disk but is gitignored and must never be committed."
-    ],
-    "conventions": [
-      "Kotlin official code style (kotlin.code.style=official); package roots app.msgr.core and app.msgr.android.",
-      "Gradle Kotlin DSL with version-catalog plugin aliases (alias(libs.plugins.*)) and library accessors (libs.*); no inline version strings in module build files.",
-      "JUnit 5 tests with backtick-quoted descriptive test names, assertion messages carrying the actual value.",
-      "KDoc one-line summaries on public objects explaining why (e.g. 'Pure JVM so it tests without an emulator').",
-      "Compose UI via setContent in a ComponentActivity; trailing commas in multi-line argument lists.",
-      "Explanatory comments on non-obvious config (lint disable reason, backup-rule XML headers).",
-      "Compose BOM via platform() for Compose artifact versions."
-    ],
-    "entry_points": [
-      "app/src/main/kotlin/app/msgr/android/MainActivity.kt (LAUNCHER activity, app.msgr.android)",
-      "core/src/main/kotlin/app/msgr/core/BuildInfo.kt (core public API: BuildInfo.VERSION)",
-      "./gradlew build check (the gate)"
+      "The gate is the four-phase manifest in .claude/gate-plan.json: `./gradlew build check` (compile, :core + :app unit tests, detekt, ktlintCheck, lint warnings-as-errors, debug + release APKs, coverageCheck, uiScheduleCheck), the R8 store-proxy check, the detekt bad-fixture signal pin, and the instrumented managed-device suite; never split `check` into per-task phases, never add -x test, never bypass a red.",
+      ":core is plain Kotlin/JVM with NO Android dependency (no android.*/androidx.* imports, no Android plugin); dependency direction is :app -> :core only.",
+      "All message content is end-to-end encrypted on device via libsignal; the server relays ciphertext only. Never hand-roll protocol cryptography.",
+      "Nothing message-related is written to disk in plaintext: msgr.db is SQLCipher keyed by a Keystore-wrapped 32-byte key; attachments are EncryptedFiles; the only exception is the short-lived voice recording, deleted on send/cancel and swept at process start.",
+      "Every protocol-store call goes through MsgrDb.withStore (single-writer dispatcher); schema changes are a NEW numbered Migration, never an edit to a shipped one.",
+      "Device credentials live only in Android-Keystore-backed storage (DeviceCredentialStore is the sole reader of msgr.device); the only exception is the in-memory identity key for one device link, sealed before sending, never persisted or logged.",
+      "The manifest permission set is exactly the documented list (INTERNET, biometric, POST_NOTIFICATIONS, CAMERA, RECORD_AUDIO, READ_CONTACTS, call foreground-service/full-screen-intent/audio settings, FCM and androidx.work merged entries, FOREGROUND_SERVICE_DATA_SYNC) and nothing else; android:allowBackup=false and backup/data-extraction rules exclude every domain.",
+      "A push carries no content (only data[\"wake\"] is read); profiles never carry a phone number; contact discovery sends number hashes only, never raw numbers or contact names.",
+      "Sensitive screens set FLAG_SECURE (view-once and image viewers always).",
+      "Kotlin allWarningsAsErrors and Android lint warningsAsErrors stay on; the lint disable list is exactly GradleDependency and AndroidGradlePluginVersion; detekt.yml is never loosened.",
+      "Dependency versions live only in gradle/libs.versions.toml (libs.* accessors, no inline versions); settings.gradle.kts keeps RepositoriesMode.FAIL_ON_PROJECT_REPOS with google() + mavenCentral() only; every new dependency states its license and supply-chain surface.",
+      "JVM/bytecode target is 17 in both modules; toolchain must run on JDK 17-23.",
+      "No android.util.Log / println / System.out outside app.msgr.android.log (detekt ForbiddenMethodCall); log via app.msgr.core.log.Logger with event names only, never message content, SDP, candidates or credentials; release builds log nothing.",
+      "MSGR_BASE_URL and MSGR_PUBLIC_BASE_URL must be https:// with a host; cleartext traffic is refused for every host, debug included.",
+      "BuildInfo.VERSION is semver (BuildInfoTest) and tracks the app versionName.",
+      "Branding is msgr's own: no Signal name or logos; the client never federates with Signal's servers.",
+      "Cross-platform byte contracts (docs/content-schema.md, safety-number.md, provisioning.md vectors, contracts/*.yaml) are shared with iOS and read by tests; a wire change updates the contract and vectors together.",
+      "Source files above 800 lines fail the gate (500 warns); split rather than grow a capped file (e.g. MsgrDimens.kt).",
+      "Never assert on an asynchronous effect after a fixed sleep; wait on the effect's own bounded signal. A fix test must be red against the pre-fix code.",
+      "local.properties and app/google-services.json stay gitignored and are never committed; a signed release refuses the placeholder Firebase config."
     ],
     "has_first_class_js": false
   }

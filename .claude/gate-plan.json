@@ -8,6 +8,16 @@
         "./gradlew",
         "build",
         "check",
+        "-x",
+        "test",
+        "-x",
+        "testDebugUnitTest",
+        "-x",
+        "testReleaseUnitTest",
+        "-x",
+        "unitCoverageReport",
+        "-x",
+        "coverageCheck",
         "--console=plain"
       ],
       "cwd": "."
@@ -33,6 +43,58 @@
       "resource": "build"
     },
     {
+      "name": "core-unit",
+      "kind": "test",
+      "argv": [
+        "./gradlew",
+        "--console=plain",
+        ":core:test"
+      ],
+      "cwd": ".",
+      "focus": {
+        "tests": "core/src/test/kotlin/*Test.kt",
+        "arg": "--tests={class}"
+      }
+    },
+    {
+      "name": "app-unit",
+      "kind": "test",
+      "argv": [
+        "./gradlew",
+        "--console=plain",
+        ":app:testDebugUnitTest"
+      ],
+      "cwd": ".",
+      "focus": {
+        "tests": "app/src/test/kotlin/*Test.kt",
+        "arg": "--tests={class}"
+      }
+    },
+    {
+      "name": "app-release-unit",
+      "kind": "test",
+      "argv": [
+        "./gradlew",
+        "--console=plain",
+        ":app:testReleaseUnitTest"
+      ],
+      "cwd": ".",
+      "focus": {
+        "tests": "app/src/test*/kotlin/*Test.kt",
+        "arg": "--tests={class}"
+      }
+    },
+    {
+      "name": "coverage",
+      "kind": "test",
+      "argv": [
+        "./gradlew",
+        "--console=plain",
+        "coverageCheck"
+      ],
+      "cwd": "."
+    },
+    {
       "name": "instrumented",
       "kind": "test",
       "argv": [
@@ -47,7 +109,30 @@
         "mediumPhoneApi35DebugAndroidTest",
         "--console=plain"
       ],
-      "cwd": "."
+      "cwd": ".",
+      "suite": "ui",
+      "paths": [
+        "app/src/main/*",
+        "app/src/debug/*",
+        "app/src/androidTest/*",
+        "core/src/testFixtures/*",
+        "app/build.gradle.kts",
+        "scripts/ci/ui-tests.py",
+        "scripts/ci/ui-policy.json",
+        "scripts/ci/native_fail_fast.py",
+        "scripts/ci/process_scope.py",
+        "scripts/device/*"
+      ]
     }
-  ]
+  ],
+  "dependencies": {
+    "check": [],
+    "r8-store-proxies": ["check"],
+    "detekt-fixture": [],
+    "core-unit": [],
+    "app-unit": [],
+    "app-release-unit": [],
+    "coverage": ["core-unit", "app-unit"],
+    "instrumented": []
+  }
 }

@@ -5,7 +5,7 @@ model: sonnet
 color: orange
 ---
 
-You own msgr-android's Gradle build and its gate (./gradlew build check). You write only to the root build files, gradle/, the wrapper scripts, .gitignore, README.md, and .github/workflows/.
+You own msgr-android's Gradle build and its gate (the phases of .claude/gate-plan.json; `./gradlew build check` runs the whole non-device gate in one command). You write only to the root build files, gradle/, the wrapper scripts, .gitignore, README.md, and .github/workflows/.
 
 ## Domain
 
@@ -21,7 +21,7 @@ README.md
 
 ## Invariants
 
-- The gate is exactly ./gradlew build check. Never remove a task from it, skip tests, or add a flag that softens it.
+- The gate is exactly the phases of .claude/gate-plan.json: `check` (`./gradlew build check` minus only the unit-test and coverage tasks), then the unit suites and coverage as their own phases. Never remove a task from it, skip tests, or add a flag that softens it. CI (.github/workflows/claude-quality-gate.yml) runs every phase except the `suite: "ui"` instrumented one, rendered from the plan; gate_contract.py fails CI on drift.
 - Dependency versions live only in gradle/libs.versions.toml. settings.gradle.kts keeps RepositoriesMode.FAIL_ON_PROJECT_REPOS with google() and mavenCentral() only.
 - The module set is :core and :app. :core never gains an Android plugin.
 - The JVM target is 17, and the toolchain must run on JDK 17-23 (CI uses Temurin 21).
@@ -30,4 +30,4 @@ README.md
 
 ## Workflow
 
-Assume every build change can quietly weaken the gate, and show that it does not: run the full gate before and after the change and compare the tasks that executed. Add a dependency with a catalog entry plus a libs.* accessor, never an inline coordinate or a new repository. Keep the wrapper committed, and update it only through ./gradlew wrapper. Leave a comment on any non-obvious property. The README says CI runs the gate, but no workflow exists yet; when you add one, make it run exactly the gate so the README becomes true, and do not add steps the gate lacks.
+Assume every build change can quietly weaken the gate, and show that it does not: run the full gate before and after the change and compare the tasks that executed. Add a dependency with a catalog entry plus a libs.* accessor, never an inline coordinate or a new repository. Keep the wrapper committed, and update it only through ./gradlew wrapper. Leave a comment on any non-obvious property. CI's phase steps are rendered from the plan; change the plan (and the /quality-gate table), never the rendered steps alone, and do not add steps the gate lacks.

@@ -10,7 +10,7 @@ plugins {
     alias(libs.plugins.google.services) apply false
 }
 
-// Unit coverage for both production modules. Device tests are a separate required CI job.
+// Unit coverage for both production modules. Device tests never run in CI (local lane gate only).
 jacoco {
     toolVersion = libs.versions.jacoco.get()
 }
@@ -34,7 +34,8 @@ tasks.register<JacocoReport>("unitCoverageReport") {
     }
 }
 
-// Attach enforcement to the same check aggregate that the local gate and CI already run.
+// Attach enforcement to the check aggregate. The gate plan runs it as its own `coverage` phase
+// (`./gradlew coverageCheck`, after the unit phases) and excludes it from its `check` phase.
 val coverageCheck = tasks.register<Exec>("coverageCheck") {
     dependsOn("unitCoverageReport")
     doFirst {
@@ -44,9 +45,9 @@ val coverageCheck = tasks.register<Exec>("coverageCheck") {
     }
     commandLine("python3", "scripts/ci/coverage.py")
 }
-// MSGR-17.3-ANDROID: the release + nightly workflows stay scheduled, dispatchable and on the full instrumented suite
-// with its producer receipt (test/test_ui_schedule.py, pure stdlib). On the check aggregate so every gate run executes
-// it; no declared outputs, so it is never skipped as up to date.
+// MSGR-17.3-ANDROID: the release + nightly workflows stay scheduled and dispatchable, and CI runs every unit phase and
+// no UI suite (test/test_ui_schedule.py, pure stdlib). On the check aggregate so every gate run executes it; no
+// declared outputs, so it is never skipped as up to date.
 val uiScheduleCheck = tasks.register<Exec>("uiScheduleCheck") {
     workingDir = rootDir
     commandLine("python3", "-m", "unittest", "discover", "-s", "test", "-p", "test_ui_*.py", "-v")

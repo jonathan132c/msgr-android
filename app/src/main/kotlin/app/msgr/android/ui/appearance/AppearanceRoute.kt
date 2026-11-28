@@ -26,8 +26,9 @@ import kotlinx.coroutines.withContext
  * is saved — fresh and upgraded installs alike) and stores a pick through [app.msgr.core.settings.Settings]; the write
  * re-themes the app at once because MainActivity follows the same row. The pick shows as selected while it is written
  * and is dropped again if the write fails. If msgr.db cannot be opened the screen shows System selected — what
- * MainActivity's `savedAppearance(null)` themes the app as — instead of an endless disabled loading state. [open] is
- * the msgr.db open seam (a test passes a failing one).
+ * MainActivity's `savedAppearance(null)` themes the app as — instead of an endless nothing-selected loading state, with
+ * every row disabled, since no pick could be stored (MSGR-11.199-ANDROID: they used to look tappable while a tap did
+ * nothing). [open] is the msgr.db open seam (a test passes a failing one).
  */
 @Composable
 fun AppearanceRoute(
@@ -46,7 +47,9 @@ fun AppearanceRoute(
     val scope = rememberCoroutineScope()
     AppearanceScreen(
         selected = if (stored == null) null else pending ?: stored,
+        enabled = settings != null,
         onSelect = { choice ->
+            // The rows are disabled while settings is null; this guard only keeps the write total.
             val target = settings ?: return@AppearanceScreen
             pending = choice
             // Started at once and finished even if Back leaves the screen mid-write, so a pick is never lost.
@@ -73,7 +76,7 @@ private sealed interface AppearanceLoad {
 
     /**
      * The stored choice, read from [settings]. After a failed open [settings] is null and the binding reads System —
-     * what the app is themed as — and no pick can be stored.
+     * what the app is themed as — and no pick can be stored, so the rows are drawn disabled.
      */
     data class Read(
         val settings: Settings?,

@@ -76,7 +76,30 @@ app.msgr.android.ui.conversation.LargeEmojiTextTest --tests app.msgr.android.ui.
 Artifacts: `app/build/outputs/androidTest-results/managedDevice/debug/mediumPhoneApi35/`,
 `app/build/reports/tests/testDebugUnitTest/`.
 
-## Not run here (the lane's gate)
+## Lane gate (AC2)
 
-`./gradlew build check …`, r8-store-proxies, detekt-fixture, the full unit suites, coverageCheck and the focused
-instrumented phase (`scripts/ci/ui-tests.py --mode focused`) are the lane's gate step.
+The lane's gate ran every `.claude/gate-plan.json` phase in this worktree at head `784e6c27` (clean tree, base
+`81f59250`), each through `test_lifecycle.py run`:
+
+| Phase | Argv | Repair gate 1 | Repair gate 2 |
+|---|---|---|---|
+| file-size | gantry `source_size.py --root .` | exit 0 | exit 0 |
+| check | `./gradlew build check -x test -x testDebugUnitTest -x testReleaseUnitTest -x unitCoverageReport -x coverageCheck --console=plain` | exit 0 | exit 0 |
+| r8-store-proxies | `python3 scripts/gate/r8-store-proxies.py` | exit 0 | exit 0 |
+| detekt-fixture | `bash scripts/gate/detekt-fixture.sh` | exit 0 | exit 0 |
+| app-unit-changed | `./gradlew --console=plain :app:testDebugUnitTest --tests=LargeEmojiTextTest` | exit 0 | exit 0 |
+| app-release-unit-changed | `./gradlew --console=plain :app:testReleaseUnitTest --tests=LargeEmojiTextTest` | exit 0 | exit 0 |
+| instrumented | `python3 scripts/ci/ui-tests.py --mode focused --receipt build/ui-selection.json -- ./gradlew mediumPhoneApi35DebugAndroidTest --console=plain` | exit 1 (below) | exit 0 |
+
+core-unit, app-unit, app-release-unit and coverage are deferred by the lane's narrow gate (only the unit tests a
+ticket adds or changes run locally); hosted CI's `checks` job runs all four on the PR head, green.
+
+The instrumented phase is the full phase argv (no `-x forceStopRelaunch`), not the AC1 single-class run. Its
+selection fell back to 60 classes (`test-inventory-needs-policy-update`, plus `EmojiBubbleDimens.kt` and
+`LargeEmojiTextTest.kt` unmapped), `ConversationEmojiBubbleTest` among them; repair gate 2 completed in 341 s, exit 0.
+
+Repair gate 1's one red, on the same head and tree: `LinkPreviewRoundTripTest >
+aRemovedAutomaticPreviewIsNotFetchedAgainAndSendsTextOnly` — `ComposeTimeoutException: Condition still not satisfied
+after 20000 ms` at 148/309 tests, 0 assertion failures before it. This ticket does not touch link previews (the diff
+is EmojiBubble.kt, EmojiBubbleDimens.kt and their tests), and the same class passed in repair gate 2 with no code
+change, so it is a timing flake on the shared emulator, not a behavior change.

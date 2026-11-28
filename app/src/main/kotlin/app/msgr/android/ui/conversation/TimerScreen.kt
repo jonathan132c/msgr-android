@@ -99,6 +99,7 @@ fun TimerScreen(
             title = if (conversation) R.string.timer_title else R.string.timer_default_title,
             back = if (conversation) R.string.timer_back else R.string.timer_default_back,
             onBack = actions::onBack,
+            backTag = TimerTags.BACK,
         )
         Column(
             modifier = Modifier.padding(horizontal = MsgrDimens.screenHorizontalPadding),
@@ -124,11 +125,16 @@ fun TimerScreen(
     }
 }
 
+/**
+ * A settings picker's header: the back button (tagged [backTag]) and the [title] heading. Shared with the Appearance
+ * screen (MSGR-11.199-ANDROID), so both pickers keep one header.
+ */
 @Composable
-private fun TimerHeader(
+internal fun TimerHeader(
     @StringRes title: Int,
     @StringRes back: Int,
     onBack: () -> Unit,
+    backTag: String,
 ) {
     Row(
         modifier =
@@ -144,7 +150,7 @@ private fun TimerHeader(
             Modifier
                 .size(MsgrDimens.backButtonSize)
                 .clickable(role = Role.Button, onClick = onBack)
-                .testTag(TimerTags.BACK),
+                .testTag(backTag),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -204,9 +210,9 @@ private fun TimerOptionsCard(
     }
 }
 
-/** The artboard's 1px rule between rows, in the screen background color. */
+/** The artboard's 1px rule between rows, in the screen background color (also the Appearance screen's). */
 @Composable
-private fun RowDivider() {
+internal fun RowDivider() {
     Box(
         modifier =
         Modifier

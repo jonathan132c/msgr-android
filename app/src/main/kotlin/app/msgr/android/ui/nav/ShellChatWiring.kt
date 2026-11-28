@@ -22,6 +22,8 @@ import app.msgr.android.calls.CallRequest
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.log.MsgrLogger
 import app.msgr.android.net.MsgrHttp
+import app.msgr.android.ui.appearance.AppearanceRoute
+import app.msgr.android.ui.appearance.AppearanceTags
 import app.msgr.android.ui.backups.BackupsRoute
 import app.msgr.android.ui.chatlist.NewMessageSheet
 import app.msgr.android.ui.chatlist.rememberConversationDao
@@ -222,7 +224,10 @@ internal fun NavGraphBuilder.conversationDestinations(navController: NavHostCont
     }
 }
 
-/** The Settings tab and its Profile and Privacy → Username destinations, registered inside [MsgrShell]'s NavHost. */
+/**
+ * The Settings tab and its Profile, Privacy → Username and Appearance (MSGR-25.2-ANDROID) destinations, registered
+ * inside [MsgrShell]'s NavHost.
+ */
 internal fun NavGraphBuilder.settingsDestinations(navController: NavHostController) {
     composable(MsgrRoutes.SETTINGS) {
         TabTitleScreen(TopLevelTab.Settings.label) {
@@ -236,7 +241,17 @@ internal fun NavGraphBuilder.settingsDestinations(navController: NavHostControll
                 onClick = { navController.navigate(MsgrRoutes.SETTINGS_PRIVACY) },
                 modifier = Modifier.testTag(PrivacyTags.SETTINGS_PRIVACY_ROW),
             )
+            // MSGR-25.2-ANDROID: System / Light / Dark.
+            NavRow(
+                label = stringResource(R.string.settings_appearance_row),
+                onClick = { navController.navigate(MsgrRoutes.SETTINGS_APPEARANCE) },
+                modifier = Modifier.testTag(AppearanceTags.SETTINGS_APPEARANCE_ROW),
+            )
         }
+    }
+    // "Back to settings" pops back to the Settings tab, like the system Back.
+    composable(MsgrRoutes.SETTINGS_APPEARANCE) {
+        AppearanceRoute(onBack = { navController.popBackStack() })
     }
     // "Back to chats" does what it says; the system Back still pops to the Settings tab.
     composable(MsgrRoutes.SETTINGS_PRIVACY) {

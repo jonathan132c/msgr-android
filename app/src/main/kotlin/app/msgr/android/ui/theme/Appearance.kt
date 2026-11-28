@@ -4,9 +4,9 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 
 /**
- * The app's appearance choice (MSGR-25.3-ANDROID). Nothing stores a choice yet: the later Appearance setting will
- * persist one, and until then every install — fresh or upgraded from the dark-only build — has none, which means
- * [System].
+ * The app's appearance choice (MSGR-25.3-ANDROID). Since MSGR-25.2-ANDROID the Appearance setting persists one in
+ * msgr.db (:core AppearanceSetting, mapped in AppearanceState.kt); an install with none saved — fresh or upgraded —
+ * means [System].
  */
 enum class Appearance { System, Light, Dark }
 

@@ -80,6 +80,8 @@ internal object InAppBannerFeed {
                 previews = previews,
                 fallbackTitle = reaction.title,
             )
-        return InAppBannerController.state.offer(arrival, locked = AppLockController.lock.locked.value)
+        // message = false: the reaction's text shows as the latest, but it is not counted as a message.
+        val locked = AppLockController.lock.locked.value
+        return InAppBannerController.state.offer(arrival, locked = locked, message = false)
     }
 }

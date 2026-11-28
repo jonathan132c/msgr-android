@@ -1386,12 +1386,14 @@ Local tests prove the client half: the receiver signals only a peer's new or cha
 account authored (core ReactionReceiveSignalTest), the notifier and banner compose "<name> liked your comment / photo /
 file" on the device from the decrypted reaction (app MessageNotifierReactionTest, NotificationGateTest), and a reaction
 drained by a content-free wake posts it while its relay traffic carries no name, text or emoji in plaintext
-(ReactionNotificationTest; banner: InAppBannerReactionTest). They cannot show a real FCM push or the lock screen. Two
+(ReactionNotificationTest, incl. the user's own reaction synced from a sibling device; banner: InAppBannerReactionTest).
+They cannot show a real FCM push, a real linked tablet or the lock screen. Two
 phones on the live relay: A (this build) and B (this build), a 1:1 chat between them. Not yet run; nothing here is
 claimed by local checks.
 1. A sends B a text, a photo and a PDF, then backgrounds msgr (screen off). B reacts to each: A shows "<B's name> liked
-   your comment", then "… liked your photo", then "… liked your file", each titled with B's name, one notification for
-   the chat (each replaces the last). On A's lock screen each shows only "msgr" / "New message".
+   your comment", then "… liked your photo", then "… liked your file", each titled with B's profile name (also when A
+   gave B a nickname), one reaction notification for the chat (each replaces the last), shown beside — never replacing
+   — an unread message notification from B. On A's lock screen each shows only "msgr" / "New message".
 2. B changes one reaction to another emoji: A notifies again. B removes it, then adds it again: the remove is silent,
    the add notifies. B reacts to a message B sent: A shows nothing.
 3. A, on a linked tablet, reacts to B's message and to A's own message: A's phone shows nothing.

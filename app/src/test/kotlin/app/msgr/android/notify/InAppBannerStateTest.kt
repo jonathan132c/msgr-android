@@ -39,6 +39,21 @@ class InAppBannerStateTest {
     }
 
     @Test
+    fun `a reaction shows as the latest text but is not counted as a message`() {
+        state.offer(mara("coffee at 4?"), locked = false)
+        state.offer(mara("Mara Okafor liked your comment"), locked = false, message = false)
+
+        val afterMessage = state.banner.value
+        assertEquals(1, afterMessage?.count, "count after a message and a reaction")
+        assertEquals(BannerBody.Single("Mara Okafor liked your comment"), afterMessage?.body, "body")
+
+        state.dismiss()
+        state.offer(mara("Mara Okafor liked your comment"), locked = false, message = false)
+        state.offer(mara("see you"), locked = false)
+        assertEquals(BannerBody.Single("see you"), state.banner.value?.body, "a reaction then one message")
+    }
+
+    @Test
     fun `a message from another chat replaces it, count reset`() {
         state.offer(mara(), locked = false)
         state.offer(mara(), locked = false)

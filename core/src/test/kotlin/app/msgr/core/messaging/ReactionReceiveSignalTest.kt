@@ -124,6 +124,33 @@ class ReactionReceiveSignalTest {
         assertEquals(listOf(ReceiveResult.Ignored), onTablet, "the synced own reaction on device 2")
     }
 
+    @Test
+    fun `only a peer's set on another author's message reads the previous reaction`() {
+        val store = InMemoryMessageStore()
+        var reads = 0
+        val counting =
+            object : MessageStore by store {
+                override fun reactions(messageIds: Collection<String>): Map<String, List<StoredReaction>> {
+                    reads += 1
+                    return store.reactions(messageIds)
+                }
+            }
+        val chat = store.directConversation(MARA, now)
+        val mine = MessageRow("m1", chat.id, SELF, sentAt = T0, body = "lunch?", status = MessageStatus.Sent)
+        store.insertMessage(mine, incoming = false)
+        val mutations = MessageMutations(counting, clock)
+        val set = Content.Reaction(T0, SELF, THUMBS_UP)
+
+        mutations.applyReaction(chat.id, MARA, set.copy(remove = true))
+        mutations.applyReaction(chat.id, SELF, set)
+        mutations.applyReaction(chat.id, MARA, set, detectChange = false)
+        assertEquals(0, reads, "reads by a remove, a reaction to the reactor's own message and an own send")
+
+        val peerSet = mutations.applyReaction(chat.id, MARA, set.copy(emoji = HEART))
+        assertEquals(1, reads, "reads by a peer's set")
+        assertEquals(MutationResult.Reacted(mine.id, SELF), peerSet, "the peer's set")
+    }
+
     private companion object {
         const val T0 = 1_700_000_000_000L
         const val SELF = "00000000-0000-4000-8000-00000000000a"

@@ -29,7 +29,7 @@ internal object ReactionNotice {
     /**
      * The arrival for [stored], or null when it must not notify: the reacted row is gone, the user did not author it
      * or reacted themself ([NotificationGate.reactionNotifies], re-checked over the stored row), or the reactor's 1:1
-     * conversation — whose title is the reactor's name — is not the row's.
+     * conversation is not the row's. The title is the reactor's profile name ([title]).
      */
     // detekt ReturnCount: three guards (row gone, not the user's message, not the reactor's chat).
     @Suppress("ReturnCount")
@@ -44,10 +44,20 @@ internal object ReactionNotice {
             withContext(MsgrDb.dispatcher) { runtime.conversations.conversationNow(target.conversationId) }
                 ?.takeIf { it.peerAci == stored.reactorAci }
                 ?: return null
-        val title =
-            ChatListFormat.displayTitle(conversation).ifBlank { context.getString(R.string.notification_generic_title) }
+        val profileName = withContext(MsgrDb.dispatcher) { runtime.db.profiles.contact(stored.reactorAci)?.name }
+        val title = title(profileName, ChatListFormat.displayTitle(conversation))
+            .ifBlank { context.getString(R.string.notification_generic_title) }
         return ReactionArrival(conversation, title, text(context, NotificationGate.reactionTarget(target), title))
     }
+
+    /**
+     * The ticket's title: the reactor's decrypted profile name — not a nickname or address-book name the chat may be
+     * titled by — and the chat's [displayTitle] only when no profile name is known (no shared profile key yet).
+     */
+    fun title(
+        profileName: String?,
+        displayTitle: String,
+    ): String = profileName?.trim()?.takeIf { it.isNotEmpty() } ?: displayTitle
 
     /**
      * The system notification for [stored] — the conversation id it is posted under and what it may show — or null

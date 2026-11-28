@@ -13,6 +13,7 @@ import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.ReceiveResult
 import app.msgr.core.messaging.StoredAttachment
+import app.msgr.core.profile.ContactProfile
 import app.msgr.core.settings.Settings
 import app.msgr.core.settings.SettingsStorage
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,7 +38,8 @@ import org.robolectric.annotation.Config
 /**
  * MSGR-19.4-ANDROID: the real MessageNotifier.onOutcome — the door LiveDelivery.bridge hands every processed envelope
  * to — turns a peer's reaction to a message the user sent ([ReceiveResult.ReactionStored]) into "<name> liked your
- * comment / photo / file", titled with the reactor's conversation title, on messages_v2; the privacy rule still makes
+ * comment / photo / file", titled with the reactor's profile name (the chat's stored title when none is known), on
+ * messages_v2 beside, never replacing, an unread message notification of the same chat; the privacy rule still makes
  * it "New message"; a reaction to the peer's own message, the user's own reaction and an edit post nothing. With an
  * activity resumed the same text goes to the in-app banner instead. Only msgr.db's collaborators are mocked.
  */
@@ -67,6 +69,8 @@ class MessageNotifierReactionTest {
         Mockito.`when`(runtime.conversations.conversationNow(CONVERSATION)).thenReturn(
             ConversationRow(id = CONVERSATION, peerAci = PEER, title = TITLE),
         )
+        // No profile known by default: the title falls back to the chat's stored title.
+        Mockito.`when`(runtime.db.profiles.contact(anyString())).thenReturn(null)
         MessageNotifier.createChannel(context)
         manager.cancelAll()
     }
@@ -122,6 +126,37 @@ class MessageNotifierReactionTest {
         val public = notification.publicVersion.extras
         assertEquals("public title", "msgr", public.getString(Notification.EXTRA_TITLE))
         assertEquals("public text", "New message", public.getString(Notification.EXTRA_TEXT))
+    }
+
+    @Test
+    fun `the title is the reactor's profile name, not a nickname the chat is titled by`() {
+        Mockito.`when`(runtime.db.profiles.contact(PEER)).thenReturn(ContactProfile(PEER, name = PROFILE_NAME))
+
+        runBlocking { MessageNotifier.onOutcome(context, runtime, reacted(MINE_TEXT), foreground = false) }
+
+        val extras = posted()?.extras
+        assertEquals("title", PROFILE_NAME, extras?.getString(Notification.EXTRA_TITLE))
+        assertEquals("text", "$PROFILE_NAME liked your comment", extras?.getString(Notification.EXTRA_TEXT))
+    }
+
+    @Test
+    fun `a reaction posts beside an unread message notification, and redactShown and cancel cover both`() {
+        runBlocking {
+            val message = EnvelopeOutcome.Ack(ReceiveResult.Stored(THEIRS, false))
+            MessageNotifier.onOutcome(context, runtime, message, foreground = false)
+            MessageNotifier.onOutcome(context, runtime, reacted(MINE_TEXT), foreground = false)
+        }
+
+        val texts = manager.activeNotifications.map { it.notification.extras.getString(Notification.EXTRA_TEXT) }
+        assertEquals("both shown", setOf("lunch?", "$TITLE liked your comment"), texts.toSet())
+        assertEquals("tags", setOf(CONVERSATION), manager.activeNotifications.map { it.tag }.toSet())
+
+        MessageNotifier.redactShown(context)
+        val redacted = manager.activeNotifications.map { it.notification.extras.getString(Notification.EXTRA_TEXT) }
+        assertEquals("redacted", listOf("New message", "New message"), redacted)
+
+        MessageNotifier.cancel(context, CONVERSATION)
+        assertEquals("after cancel", 0, manager.activeNotifications.size)
     }
 
     @Test
@@ -222,6 +257,7 @@ class MessageNotifierReactionTest {
         const val THEIRS = "theirs"
         const val CONVERSATION = "c1"
         const val TITLE = "Mara"
+        const val PROFILE_NAME = "Mara Okafor"
 
         // A literal pins the system contract independently of MessageNotifier's constants.
         const val CHANNEL = "messages_v2"

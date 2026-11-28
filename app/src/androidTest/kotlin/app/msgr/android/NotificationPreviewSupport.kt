@@ -152,12 +152,17 @@ class MailboxServer(
 /**
  * A fresh install of a peer that writes to THIS device (the seeded account, device 1) over a real libsignal session:
  * its first message is a PQXDH pre-key message built from a bundle whose private keys live in msgr.db, so the app
- * decrypts it on device exactly as it would a relayed one.
+ * decrypts it on device exactly as it would a relayed one. MSGR-19.4-ANDROID: [sibling] builds instead another device of
+ * THIS account (the seeded aci and identity key, device [deviceId]), whose envelopes the app reads as its own.
  */
-class Peer {
+class Peer private constructor(
     /** The peer's account id; one conversation per peer, so one notification per peer. */
-    val aci: String = UUID.randomUUID().toString()
-    private val identity = IdentityKeyPair.generate()
+    val aci: String,
+    private val identity: IdentityKeyPair,
+    private val deviceId: Int,
+) {
+    constructor() : this(UUID.randomUUID().toString(), IdentityKeyPair.generate(), 1)
+
     private val store = TofuInMemorySignalProtocolStore(identity, PEER_REGISTRATION_ID)
     private val device = SignalProtocolAddress(SERVED_ACI, 1)
 
@@ -290,16 +295,19 @@ class Peer {
         val guid = UUID.randomUUID().toString()
         val group = groupId?.let { ""","groupId":"$it"""" }.orEmpty()
         val json =
-            """{"guid":"$guid","type":"$type","sourceAci":"$aci","sourceDeviceId":1,""" +
+            """{"guid":"$guid","type":"$type","sourceAci":"$aci","sourceDeviceId":$deviceId,""" +
                 """"timestamp":$timestamp,"content":"$content"$group}"""
         return guid to json
     }
 
     /** This peer's own device address: the name its sender key is held under on both sides. */
-    private val self: SignalProtocolAddress get() = SignalProtocolAddress(aci, 1)
+    private val self: SignalProtocolAddress get() = SignalProtocolAddress(aci, deviceId)
 
-    private companion object {
-        const val PEER_REGISTRATION_ID = 3030
+    companion object {
+        private const val PEER_REGISTRATION_ID = 3030
+
+        /** Device [deviceId] of THIS account: the seeded aci and its identity key, as a linked device holds them. */
+        fun sibling(deviceId: Int = 2): Peer = Peer(SERVED_ACI, seededIdentity, deviceId)
     }
 }
 

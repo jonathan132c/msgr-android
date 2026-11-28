@@ -14,9 +14,9 @@
 
 ## Decisions
 
-- **Title source.** The title is the reactor's direct conversation's display title — the ONE title rule
-  (ContactTitle: nickname → profile name → username → address-book name → "Unknown"), as every other notification
-  surface. A strict "profile name" reading would bypass a local nickname; review may overrule.
+- **Title source.** The title is the reactor's decrypted profile name (contacts.name, `ReactionNotice.title`), as AC1
+  says, even when the chat is titled by a nickname; only with no profile name known (no shared profile key yet) does it
+  fall back to the chat's display title. Review round 1 overruled the first build, which used the display title.
 - **Who is notified.** Re-derived twice: core emits `ReactionStored` only for a target authored by this account and a
   reactor that is not this account; :app re-checks both against the stored row (`reactionNotifies`) and requires the
   conversation's peer to be the reactor, so the title is the reactor's name.
@@ -24,16 +24,19 @@
   `MessageChanged`; a changed emoji notifies again.
 - **Kinds.** Text → "liked your comment"; an Attachment whose first pointer is an image (GIF included) → "liked your
   photo"; any other attachment, a voice note and a view-once photo (its content stays secret) → "liked your file".
-- **One notification per conversation.** The reaction posts under the conversation's tag and id 1, replacing (and
-  being replaced by) a message notification in the same chat, so `cancel` (expiry) and `redactShown` (previews off)
-  cover it. A separate tag would escape both.
+- **Its own notification in the conversation.** The reaction posts under the conversation's tag with id 2, so it never
+  replaces an unread message's notification (id 1); a newer reaction replaces the older one. `cancel` (expiry) and
+  `redactShown` (previews off) cover both ids (review round 1).
 - **Privacy parity.** App lock or previews off → "msgr" / "New message"; the lock-screen version is always generic.
   The system notification has no mute check today, for messages or reactions alike; the banner keeps
   InAppBannerGate's mute rule.
 - **No in-app tone** for a reaction (the ticket names none; a reaction is not a message). The system channel still
   sounds when backgrounded.
-- **Banner grouping.** The banner's per-chat grouping is unchanged: a reaction after a message in the same chat
-  counts as one more arrival ("2 new messages · <latest>").
+- **Banner grouping.** A reaction shows as the banner's latest text but is not counted as a message
+  (`InAppBannerState.offer(message = false)`), so "N new messages" stays the number of messages (review round 1).
+- **One read only when it matters.** `applyReaction` reads the reactor's previous emoji only for a set (never a
+  remove), on another author's message, and not for this account's own sends (`detectChange = false` from
+  MessageActions.react) (review round 1).
 - **Out of scope.** Group chats have no reaction path (GroupReceiver applies none); story reactions go to
   StoryReactionInbound and never produce `ReactionStored` (pinned).
 
@@ -41,14 +44,27 @@
 
 | AC | Proof |
 | --- | --- |
-| AC1 | instrumented `ReactionNotificationTest.aReactionToTheUsersTextThroughAContentFreeWakePostsLikedYourComment`; app JVM `MessageNotifierReactionTest` |
+| AC1 | instrumented `ReactionNotificationTest.aReactionToTheUsersTextThroughAContentFreeWakePostsLikedYourComment` (Mara's profile name stored, chat titled by a nickname); app JVM `MessageNotifierReactionTest` |
 | AC2 | instrumented `ReactionNotificationTest.aReactionToTheUsersPhotoOrFileNamesIt`; `NotificationGateTest` kind matrix |
 | AC3 | instrumented `InAppBannerReactionTest` (both cases); `MessageNotifierReactionTest` banner cases |
 | AC4 | `ReactionNotificationTest` AC1 case: push data is exactly `wake`, and no relay request or response carries the name, the composed text or the emoji, while the posted notification shows the composed text |
-| AC5 | `ReactionNotificationTest.aReactionToAMessageTheUserDidNotAuthorOrARemovedOneRaisesNoNotification` (with a positive control in the same test); own reaction: core `ReactionReceiveSignalTest` (sentSync → Ignored), `MessageNotifierReactionTest`, `NotificationGateTest` |
+| AC5 | `ReactionNotificationTest.aReactionToAMessageTheUserDidNotAuthorOrARemovedOneRaisesNoNotification` (with a positive control in the same test); own reaction driven: `ReactionNotificationTest.theUsersOwnReactionFromTheirOtherDeviceRaisesNoNotification`; also core `ReactionReceiveSignalTest` (sentSync → Ignored), `MessageNotifierReactionTest`, `NotificationGateTest` |
 
-The user's own reaction arriving from another of this account's devices cannot be driven by the instrumented Peer
-(a different account); it is a sentSync, pinned at the receiver (Ignored) and at the notifier (reactor = self).
+The user's own reaction is driven as it arrives: `Peer.sibling()` is device 2 of this account (the seeded aci and
+identity key), which syncs the reaction as a sentSync through the content-free wake, as MessageSender's SelfSync does;
+a synced text through the same channel is stored first, so the sibling's envelopes demonstrably decrypt.
+
+## Review round 1
+
+- Pre-fix red: app JVM `MessageNotifierReactionTest`, 9 tests, 2 failed — "title expected:<Mara[ Okafor]> but
+  was:<Mara[]>" (profile name vs the chat's nickname title) and "both shown expected:<[lunch?, Mara liked your
+  comment]> but was:<[Mara liked your comment]>" (the reaction replaced the unread message's notification).
+- New: `InAppBannerStateTest` reaction-count case, core `ReactionReceiveSignalTest` read-count case.
+- Post-fix, AVD Medium_Phone_API_35 (`connectedDebugAndroidTest`, ReactionNotificationTest + InAppBannerReactionTest):
+  6 tests, 5 passed — incl. the AC1 profile-name case and the new own-reaction (sibling sentSync) case. One failed:
+  `aReactionToTheUsersPhotoOrFileNamesIt` ran first in the cold process and its first wake's ack wait saw no relay
+  request at all ("the relay received no ack for the envelope: []"); that test's body is unchanged this round. A
+  warm-up drain in `@Before` crashed the instrumentation process and was reverted. The lane's gate reruns the suite.
 
 ## Pre-fix reds
 

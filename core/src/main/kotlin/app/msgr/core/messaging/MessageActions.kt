@@ -47,7 +47,9 @@ class MessageActions(
             emoji ?: messages.reactions(listOf(target.id))[target.id]?.firstOrNull { it.authorAci == selfAci }?.emoji
                 ?: return MessageActionResult.Done(sent = false)
         val reaction = Content.Reaction(target.sentAt, target.senderAci, removing, remove = emoji == null)
-        return when (val applied = mutations.applyReaction(target.conversationId, selfAci, reaction)) {
+        // detectChange = false: this account's own reaction never notifies, so its previous emoji is not read.
+        val applied = mutations.applyReaction(target.conversationId, selfAci, reaction, detectChange = false)
+        return when (applied) {
             is MutationResult.Dropped -> MessageActionResult.Refused(applied.reason)
             is MutationResult.Applied, is MutationResult.Reacted -> send(target.conversationId, reaction)
         }

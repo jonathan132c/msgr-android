@@ -123,8 +123,9 @@ object MessageNotifier {
      *
      * MSGR-19.4-ANDROID: a peer's reaction to a message the user sent ([NotificationGate.reactionCandidate]) posts
      * "<name> liked your comment / photo / file" ([ReactionNotice.notice]) through the SAME privacy rule, public
-     * version and per-conversation tag as a message, so app lock / previews off show "New message" and [cancel] /
-     * [redactShown] cover it too.
+     * version and per-conversation tag as a message, so app lock / previews off show "New message". It has its own id
+     * under that tag ([REACTION_NOTIFICATION_ID]), so it never replaces an unread message's notification; [cancel] and
+     * [redactShown] cover both ids.
      */
     // detekt ReturnCount: five guards (banner instead, a reaction, not a background text, row gone, not incoming).
     @Suppress("ReturnCount")
@@ -140,7 +141,7 @@ object MessageNotifier {
         }
         NotificationGate.reactionCandidate(outcome, foreground)?.let { stored ->
             ReactionNotice.notice(context, runtime, stored)?.let { (conversationId, notice) ->
-                post(context, conversationId, notice)
+                post(context, conversationId, notice, id = REACTION_NOTIFICATION_ID)
             }
             return
         }
@@ -164,13 +165,15 @@ object MessageNotifier {
      * Removes [conversationId]'s notification, if one is showing (MSGR-11.26-ANDROID): the expiry job calls it for
      * every conversation it deleted messages from, because the notification may still show a deleted body in the
      * shade. There is one notification per conversation, so this also removes it when it announced a newer message
-     * that has no timer — accepted: an expired body staying readable is worse than a notification gone early.
+     * that has no timer — accepted: an expired body staying readable is worse than a notification gone early. The
+     * conversation's reaction notification (MSGR-19.4-ANDROID) goes with it.
      */
     fun cancel(
         context: Context,
         conversationId: String,
     ) {
-        NotificationManagerCompat.from(context).cancel(conversationId, NOTIFICATION_ID)
+        val manager = NotificationManagerCompat.from(context)
+        NOTIFICATION_IDS.forEach { manager.cancel(conversationId, it) }
     }
 
     /**
@@ -185,11 +188,11 @@ object MessageNotifier {
     fun redactShown(context: Context) {
         val shown = context.getSystemService(NotificationManager::class.java)?.activeNotifications.orEmpty()
         shown
-            .filter { it.id == NOTIFICATION_ID && it.notification.channelId == CHANNEL_ID }
+            .filter { it.id in NOTIFICATION_IDS && it.notification.channelId == CHANNEL_ID }
             .forEach { posted ->
                 val conversationId = posted.tag ?: return@forEach
                 val postedAt = posted.notification.`when`
-                if (!post(context, conversationId, IncomingNotice.Generic, redactedAt = postedAt)) {
+                if (!post(context, conversationId, IncomingNotice.Generic, redactedAt = postedAt, id = posted.id)) {
                     cancel(context, conversationId)
                 }
             }
@@ -198,13 +201,15 @@ object MessageNotifier {
     /**
      * Posts [notice] for [conversationId]; false when the system would not show it (no grant, or turned off).
      * [redactedAt] marks a re-post that replaces a notification already shown ([redactShown]): it keeps that original
-     * time and does not alert a second time.
+     * time and does not alert a second time. [id] is the notification's id under the conversation's tag: a message's
+     * [NOTIFICATION_ID] or a reaction's [REACTION_NOTIFICATION_ID].
      */
     private fun post(
         context: Context,
         conversationId: String,
         notice: IncomingNotice,
         redactedAt: Long? = null,
+        id: Int = NOTIFICATION_ID,
     ): Boolean {
         // API 33+ needs the runtime POST_NOTIFICATIONS grant; the user can also turn notifications off entirely.
         val granted =
@@ -240,8 +245,8 @@ object MessageNotifier {
                 .setVisibility(visibility)
                 .setPublicVersion(lockScreen)
                 .build()
-        // One notification per conversation: a newer message replaces the older one.
-        manager.notify(conversationId, NOTIFICATION_ID, notification)
+        // One message notification per conversation (a newer message replaces the older one), and one reaction one.
+        manager.notify(conversationId, id, notification)
         return true
     }
 
@@ -276,4 +281,8 @@ object MessageNotifier {
     }
 
     private const val NOTIFICATION_ID = 1
+
+    /** MSGR-19.4-ANDROID: a reaction's id under the conversation's tag, apart from its message notification. */
+    private const val REACTION_NOTIFICATION_ID = 2
+    private val NOTIFICATION_IDS = listOf(NOTIFICATION_ID, REACTION_NOTIFICATION_ID)
 }

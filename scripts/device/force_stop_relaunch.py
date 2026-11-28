@@ -12,7 +12,9 @@ PROOFS this driver runs the test class's two halves as separate `am instrument` 
 Proofs: MSGR-3.17-ANDROID AC5 (OnboardingForceStopTest: onboarding completed -> Chats with no onboarding step and the
 msgr.device flag), MSGR-3.20-ANDROID AC1 (NoteToSelfForceStopTest: a text sent to Note to Self -> still Sent, still the
 chat-list preview, not re-sent), MSGR-20.4-ANDROID AC1 (InAppSoundsForceStopTest: In-app sounds turned off from
-Privacy -> still off in Privacy, in msgr.db and at the tones' gate). The app's data is cleared before and after each proof (`pm clear`) whatever the
+Privacy -> still off in Privacy, in msgr.db and at the tones' gate), MSGR-25.2-ANDROID AC2 (AppearanceForceStopTest:
+Appearance set to Dark with the device light -> still dark at launch and Dark selected; AppearanceLightForceStopTest:
+Light with the device dark -> still light at launch and Light selected). The app's data is cleared before and after each proof (`pm clear`) whatever the
 outcome. On its own `--avd` emulator the driver first disables the image's unused background apps; on any device it
 AOT-compiles both APKs after install. Before each proof it waits (bounded) for consecutive quiet samples — CPU busy,
 available memory and no dex2oat — and warns by name when the device never settles. A stage killed by a startup ANR
@@ -79,6 +81,10 @@ PROOFS = (
      'pidFile': 'msgr-3-20-force-stop.pid'},
     {'ticket': 'MSGR-20.4-ANDROID', 'criterion': 'AC1', 'testClass': f'{PACKAGE}.InAppSoundsForceStopTest',
      'pidFile': 'msgr-20-4-force-stop.pid'},
+    {'ticket': 'MSGR-25.2-ANDROID', 'criterion': 'AC2', 'testClass': f'{PACKAGE}.AppearanceForceStopTest',
+     'pidFile': 'msgr-25-2-force-stop.pid'},
+    {'ticket': 'MSGR-25.2-ANDROID', 'criterion': 'AC2', 'testClass': f'{PACKAGE}.AppearanceLightForceStopTest',
+     'pidFile': 'msgr-25-2-light-force-stop.pid'},
 )
 # The system's own lines on why an app process went away (ActivityManager kills/ANRs, lmkd, the events log).
 KILL_TAGS = ('ActivityManager:I', 'ActivityTaskManager:W', 'am_kill:I', 'am_proc_died:I', 'am_anr:I', 'am_crash:I',
@@ -413,7 +419,8 @@ def main():
     target.add_argument('--avd', help='boot this AVD headless and read-only for the run, then shut it down')
     parser.add_argument('--port', type=int, default=5580, help='console port for --avd (serial emulator-PORT)')
     parser.add_argument('--receipt', default=str(ROOT / 'build/force-stop-relaunch.json'))
-    parser.add_argument('--only', choices=[p['ticket'] for p in PROOFS], help='run just this ticket\'s proof')
+    parser.add_argument('--only', choices=list(dict.fromkeys(p['ticket'] for p in PROOFS)),
+                        help='run just this ticket\'s proofs')
     args = parser.parse_args()
     proofs = [p for p in PROOFS if args.only in (None, p['ticket'])]
     sdk = sdk_dir()

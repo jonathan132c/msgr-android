@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MSGR-25.2-ANDROID: the Appearance setting, in its own file so strings.xml does not keep growing. -->
+<resources>
+    <string name="settings_appearance_row">Appearance</string>
+    <string name="appearance_title">Appearance</string>
+    <string name="appearance_back">Back to settings</string>
+    <string name="appearance_intro">Choose how msgr looks. System follows your phone\'s light or dark setting.</string>
+    <string name="appearance_options">Appearance</string>
+    <string name="appearance_system">System</string>
+    <string name="appearance_light">Light</string>
+    <string name="appearance_dark">Dark</string>
+</resources>

@@ -100,6 +100,33 @@ object SettingKeys {
      * across launches; an explicit open of the own account, or a sentSync naming it, recreates the row and clears it.
      */
     const val NOTE_TO_SELF_DELETED = "note_to_self_deleted"
+
+    /**
+     * The app's Appearance choice (MSGR-25.2-ANDROID): "system", "light" or "dark" ([AppearanceSetting]). Missing or
+     * unparseable reads as system, so a fresh install and one upgraded from a build without the setting both follow
+     * the device with no migration.
+     */
+    const val APPEARANCE = "appearance"
+}
+
+/**
+ * The Appearance setting's stored choice (MSGR-25.2-ANDROID); stored as the lowercase name. It lives here, not beside
+ * :app's theme resolver, because :core cannot import :app — :app maps it onto its own Appearance for resolveDarkTheme.
+ */
+enum class AppearanceSetting {
+    System,
+    Light,
+    Dark,
+    ;
+
+    /** The stored form ("system", "light", "dark"). */
+    val stored: String get() = name.lowercase(Locale.ROOT)
+
+    /** Parsing of the stored form. */
+    companion object {
+        /** The value stored as [value], or null when it names none. */
+        fun fromStored(value: String?): AppearanceSetting? = entries.firstOrNull { it.stored == value }
+    }
 }
 
 /** Who sees this account's phone number in what the app shares; stored as the lowercase name. */
@@ -180,6 +207,8 @@ data class PrivacySettings(
     val inAppSounds: Boolean = true,
     /** Stories (MSGR-23.2-ANDROID): the tab, the stored stories and incoming story envelopes; on by default. */
     val stories: Boolean = true,
+    /** Appearance (MSGR-25.2-ANDROID): System by default — no choice saved means follow the device. */
+    val appearance: AppearanceSetting = AppearanceSetting.System,
 ) {
     /** True while secure backups are on. */
     val backupsOn: Boolean get() = backupTier != null
@@ -215,6 +244,7 @@ data class PrivacySettings(
             linkPreviews = rows.bool(SettingKeys.LINK_PREVIEWS, DEFAULTS.linkPreviews),
             inAppSounds = rows.bool(SettingKeys.IN_APP_SOUNDS, DEFAULTS.inAppSounds),
             stories = rows.bool(SettingKeys.STORIES, DEFAULTS.stories),
+            appearance = AppearanceSetting.fromStored(rows[SettingKeys.APPEARANCE]) ?: DEFAULTS.appearance,
         )
 
         /** The stored backup tiers; anything else (including "") reads as off. */
@@ -288,6 +318,9 @@ class Settings(
     /** stories (default on, MSGR-23.2-ANDROID): the Stories tab and incoming stories. */
     val stories: Flow<Boolean> = field { it.stories }
 
+    /** appearance (default System, MSGR-25.2-ANDROID): the theme choice MainActivity follows live. */
+    val appearance: Flow<AppearanceSetting> = field { it.appearance }
+
     /** find_by_number_synced: the value the server last accepted, or null before the first sync (MSGR-2.8-ANDROID). */
     val findByNumberSynced: Flow<FindByNumber?> =
         storage.values.map { FindByNumber.fromStored(it[SettingKeys.FIND_BY_NUMBER_SYNCED]) }.distinctUntilChanged()
@@ -335,6 +368,9 @@ class Settings(
 
     /** Sets stories (MSGR-23.2-ANDROID); the caller also clears the stories table when it turns off. */
     suspend fun setStories(on: Boolean) = storage.putBoolean(SettingKeys.STORIES, on)
+
+    /** Sets appearance (MSGR-25.2-ANDROID); the running app re-themes from the [appearance] flow, no relaunch. */
+    suspend fun setAppearance(value: AppearanceSetting) = storage.put(SettingKeys.APPEARANCE, value.stored)
 
     /** Records the server's registration lock state after a successful PUT (true) or DELETE (false). */
     suspend fun setRegistrationLock(on: Boolean) = storage.putBoolean(SettingKeys.REGISTRATION_LOCK, on)

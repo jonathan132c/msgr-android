@@ -341,6 +341,22 @@ val forceStopRelaunch =
     }
 tasks.matching { it.name == "mediumPhoneApi35DebugAndroidTest" }.configureEach { finalizedBy(forceStopRelaunch) }
 
+// MSGR-25.2-ANDROID AC4's upgrade half: scripts/device/upgrade_install.py builds the base APK from the merge-base with
+// origin/main (no Appearance setting), installs it, runs AppearanceUpgradeTest#stage in it, `adb install -r`s this
+// build over it with no `pm clear`, then runs #verify. Same target property as forceStopRelaunch; not on the gate's
+// instrumented phase (it builds a second tree). Receipt: build/upgrade-install.json.
+tasks.register<Exec>("upgradeInstall") {
+    group = "verification"
+    description = "MSGR-25.2 AC4: base APK installed and run, this build installed over it with adb install -r, verify."
+    dependsOn("assembleDebug", "assembleDebugAndroidTest")
+    workingDir = rootDir
+    commandLine(
+        listOf("python3", "scripts/device/upgrade_install.py") + forceStopTarget +
+            listOf("--receipt", "build/upgrade-install.json"),
+    )
+    doFirst { environment("ANDROID_HOME", androidSdkDir.get().asFile.absolutePath) }
+}
+
 dependencies {
     implementation(project(":core"))
     implementation(libs.androidx.core.ktx)

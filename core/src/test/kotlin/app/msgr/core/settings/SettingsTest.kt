@@ -265,6 +265,34 @@ class SettingsTest {
         assertEquals(true, settings.stories.now(), "flow after on")
     }
 
+    /**
+     * MSGR-25.2-ANDROID: appearance reads System with no row (a fresh install, and an install upgraded from a build
+     * that never wrote the key — no migration), round-trips all three choices across a rebuilt Settings, and junk reads
+     * as System.
+     */
+    @Test
+    fun `appearance defaults to System, persists each choice across a rebuilt Settings, and junk reads as System`() {
+        val storage = MapStorage()
+        val settings = Settings(storage)
+        val upgraded = Settings(MapStorage(mapOf(SettingKeys.IN_APP_SOUNDS to "false", SettingKeys.STORIES to "true")))
+
+        assertEquals("appearance", SettingKeys.APPEARANCE, "the stored key never changes once shipped")
+        assertEquals(AppearanceSetting.System, settings.appearance.now(), "fresh install")
+        assertEquals(AppearanceSetting.System, upgraded.appearance.now(), "upgraded install with other rows only")
+        assertEquals(AppearanceSetting.System, PrivacySettings.DEFAULTS.appearance, "DEFAULTS")
+        AppearanceSetting.entries.forEach { choice ->
+            runBlocking { settings.setAppearance(choice) }
+            val stored = storage.rows.value[SettingKeys.APPEARANCE]
+            assertEquals(choice.name.lowercase(), stored, "stored form for $choice: ${storage.rows.value}")
+            assertEquals(choice, settings.appearance.now(), "flow after $choice")
+            assertEquals(choice, Settings(MapStorage(storage.rows.value)).appearance.now(), "relaunch after $choice")
+        }
+        val garbage = Settings(MapStorage(mapOf(SettingKeys.APPEARANCE to "Dark"))).privacy.now()
+        val missing = Settings(MapStorage(mapOf(SettingKeys.APPEARANCE to null))).privacy.now()
+        assertEquals(AppearanceSetting.System, garbage.appearance, "unparseable 'Dark' reads as System: $garbage")
+        assertEquals(AppearanceSetting.System, missing.appearance, "a null row reads as System: $missing")
+    }
+
     @Test
     fun `a negative default timer is refused`() {
         val settings = Settings(MapStorage())

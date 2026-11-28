@@ -1316,6 +1316,25 @@ route. Three phones on the live relay: A (this build, backgrounded, screen off),
    Then B sends "two" in the group: A shows exactly one notification for it.
 3. Repeat 2 with A's app swiped away from recents (process killed): the same — only the text notifies.
 
+## MSGR-25.2-ANDROID — Appearance setting on a real phone (pending)
+
+The instrumented proofs (AppearanceSettingTest, AppearanceForceStopTest for Dark, AppearanceLightForceStopTest for
+Light) drive the emulator with `cmd uimode night` and measure captured pixels. AC4's upgrade case is proven on the
+emulator by a real install-over: scripts/device/upgrade_install.py installs an APK built from the merge-base with
+origin/main, runs AppearanceUpgradeTest#stage in it, `adb install -r`s this build over it and runs #verify (receipt
+build/upgrade-install.json). What stays manual: the first frame by eye, and an upgrade from a signed Play release on a
+real phone. One phone. Not yet run; nothing here is claimed by local checks.
+1. Install the previous release, register, set Dark theme on in Settings > Display, then install this build over it
+   and open Settings > Appearance: System is selected and the app is dark; Dark theme off: the app turns light live.
+2. With the phone dark, pick Light: the app turns light at once on the same screen (no relaunch, the tab bar and the
+   Appearance screen stay put). With the phone light, pick Dark: dark at once.
+3. With Dark picked and the phone light, swipe msgr away from recents and cold-start it: the chat list is dark (note
+   whether the pre-Compose window frame flashes light first — the window theme can only follow the phone; the first
+   Compose frame is already dark, from the synchronous `msgr.appearance` mirror) and
+   Appearance shows Dark selected. Same with Light picked and the phone dark.
+4. Pick System, then toggle Dark theme from the quick-settings tile while msgr shows a conversation: the theme
+   switches live, the draft and scroll position unchanged.
+
 ## MSGR-26.2-ANDROID — Firebase release notes list the changes since the previous build (pending)
 
 Not yet run; nothing here is claimed by local checks. Both observations need a real `android-release.yml` run on

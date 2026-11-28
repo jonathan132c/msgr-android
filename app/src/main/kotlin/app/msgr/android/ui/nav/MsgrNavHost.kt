@@ -167,6 +167,9 @@ object MsgrRoutes {
     /** Settings → Profile (MSGR-2.8-ANDROID): name, about and photo. */
     const val SETTINGS_PROFILE = "settings/profile"
 
+    /** Settings → Appearance (MSGR-25.2-ANDROID): System / Light / Dark; under "settings/" like Profile. */
+    const val SETTINGS_APPEARANCE = "settings/appearance"
+
     /** Find contacts (MSGR-2.8-ANDROID), from the New-message sheet; under "chats/" so the Chats tab stays selected. */
     const val FIND_CONTACTS = "chats/find-contacts"
 

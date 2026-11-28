@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.annotation.VisibleForTesting
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
+import app.msgr.android.device.AppearanceMirror
 import app.msgr.android.device.DeviceCredentialStore
 import app.msgr.android.log.MsgrLogger
 import app.msgr.core.db.MsgrMigrations
@@ -165,6 +166,8 @@ class MsgrDb private constructor(
                 context.applicationContext.deleteDatabase(NAME)
                 DeviceCredentialStore.get(context).removeWrappedDbKey()
                 DbKey.deleteWrappingKey()
+                // MSGR-25.2-ANDROID: the appearance row's synchronous copy goes with the database it mirrors.
+                AppearanceMirror.clearForTest(context)
             }
         }
 

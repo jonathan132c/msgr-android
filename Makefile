@@ -1,4 +1,4 @@
-.PHONY: gate ui-test ui-full ui-narrow force-stop-relaunch
+.PHONY: gate ui-test ui-full ui-narrow force-stop-relaunch upgrade-install
 UI_TEST_MODE ?= focused
 # MSGR-17.3-ANDROID: the class whose card-left pin only discriminates below 330dp (CI's default emulator is 320dp).
 NARROW_UI_CLASS ?= app.msgr.android.ChatListFolderMenuTest
@@ -29,3 +29,8 @@ ui-narrow:
 FORCE_STOP_TARGET ?= --avd Medium_Phone_API_35
 force-stop-relaunch:
 	./gradlew :app:forceStopRelaunch "-PmsgrForceStopTarget=$(FORCE_STOP_TARGET)" --console=plain
+
+# MSGR-25.2-ANDROID AC4: a real `adb install -r` of this build over one built from the merge-base with origin/main.
+# Receipt: build/upgrade-install.json.
+upgrade-install:
+	./gradlew :app:upgradeInstall "-PmsgrForceStopTarget=$(FORCE_STOP_TARGET)" --console=plain

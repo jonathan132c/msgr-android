@@ -78,28 +78,38 @@ Artifacts: `app/build/outputs/androidTest-results/managedDevice/debug/mediumPhon
 
 ## Lane gate (AC2)
 
-The lane's gate ran every `.claude/gate-plan.json` phase in this worktree at head `784e6c27` (clean tree, base
-`81f59250`), each through `test_lifecycle.py run`:
+Every required `.claude/gate-plan.json` phase was re-run in this worktree at head `7bee223e` (the merge of origin/main
+onto `3a1c5649`; base `81f59250`), each with the plan's exact argv, unfiltered, through the kit's
+`test_lifecycle.py run --phase <name>`. The phase names below are the plan's names. Repair attempt 4 changes only this
+section, so the code those runs cover is the code at the pushed head. These are lane-wrapper runs, not the engine
+gate's scoped receipts: the lane's own Gate step records those.
 
-| Phase | Argv | Repair gate 1 | Repair gate 2 |
-|---|---|---|---|
-| file-size | gantry `source_size.py --root .` | exit 0 | exit 0 |
-| check | `./gradlew build check -x test -x testDebugUnitTest -x testReleaseUnitTest -x unitCoverageReport -x coverageCheck --console=plain` | exit 0 | exit 0 |
-| r8-store-proxies | `python3 scripts/gate/r8-store-proxies.py` | exit 0 | exit 0 |
-| detekt-fixture | `bash scripts/gate/detekt-fixture.sh` | exit 0 | exit 0 |
-| app-unit-changed | `./gradlew --console=plain :app:testDebugUnitTest --tests=LargeEmojiTextTest` | exit 0 | exit 0 |
-| app-release-unit-changed | `./gradlew --console=plain :app:testReleaseUnitTest --tests=LargeEmojiTextTest` | exit 0 | exit 0 |
-| instrumented | `python3 scripts/ci/ui-tests.py --mode focused --receipt build/ui-selection.json -- ./gradlew mediumPhoneApi35DebugAndroidTest --console=plain` | exit 1 (below) | exit 0 |
+| Phase (receipt) | Argv | Result |
+|---|---|---|
+| check | `./gradlew build check -x test -x testDebugUnitTest -x testReleaseUnitTest -x unitCoverageReport -x coverageCheck --console=plain` | exit 0, BUILD SUCCESSFUL in 7m 42s (incl. uiScheduleCheck) |
+| r8-store-proxies | `python3 scripts/gate/r8-store-proxies.py` | exit 0, "8 proxied store interfaces survive R8 intact in app/build/outputs/apk/release/app-release-unsigned.apk" |
+| detekt-fixture | `bash scripts/gate/detekt-fixture.sh` | exit 0, "OK: detekt fails on the fixture, naming file and line" |
+| app-unit | `./gradlew --console=plain :app:testDebugUnitTest` | exit 0, BUILD SUCCESSFUL in 1m 6s |
+| app-release-unit | `./gradlew --console=plain :app:testReleaseUnitTest` | exit 0, BUILD SUCCESSFUL in 2m 43s |
+| instrumented | `python3 scripts/ci/ui-tests.py --mode focused --receipt build/ui-selection.json -- ./gradlew mediumPhoneApi35DebugAndroidTest --console=plain` | run 1: exit 1 — 309/309 tests passed (0 failed, 0 skipped), then `:app:forceStopRelaunch` red; run 2: exit 0 — `mediumPhoneApi35DebugAndroidTest` UP-TO-DATE (run 1's green results), `:app:forceStopRelaunch` green (build/force-stop-relaunch.json), BUILD SUCCESSFUL in 13m 43s |
 
-core-unit, app-unit, app-release-unit and coverage are deferred by the lane's narrow gate (only the unit tests a
-ticket adds or changes run locally); hosted CI's `checks` job runs all four on the PR head, green.
+The plan requires `instrumented` because the diff touches `app/src/main/*` and `app/src/androidTest/*`. Both runs
+used the full argv, with `forceStopRelaunch` included. This is not the AC1 single-class run. The selection fell back
+to 60 classes (`test-inventory-needs-policy-update`; `EmojiBubbleDimens.kt` and `LargeEmojiTextTest.kt` unmapped).
+`ConversationEmojiBubbleTest` was among them.
 
-The instrumented phase is the full phase argv (no `-x forceStopRelaunch`), not the AC1 single-class run. Its
-selection fell back to 60 classes (`test-inventory-needs-policy-update`, plus `EmojiBubbleDimens.kt` and
-`LargeEmojiTextTest.kt` unmapped), `ConversationEmojiBubbleTest` among them; repair gate 2 completed in 341 s, exit 0.
+Run 1's one red was in the force-stop driver, not in a test. `OnboardingForceStopTest`'s `stage` half crashed before
+it published its pid. The crash was `java.lang.ArrayIndexOutOfBoundsException: length=1280; index=-56` at
+`androidx.compose.runtime.SlotWriter.moveSlotGapTo`, thrown during `CompositionImpl.dispose` from
+`Activity.performDestroy`. That is the onboarding screen; this diff does not touch it. The phase was re-run once,
+unchanged. Gradle kept the instrumented task UP-TO-DATE, so run 2 re-executed only `forceStopRelaunch`, and its four
+proofs (MSGR-3.17, 3.20, 20.4 and 25.2, stage and verify) all passed. The run 1 crash is recorded here as observed,
+not as fixed.
 
-Repair gate 1's one red, on the same head and tree: `LinkPreviewRoundTripTest >
-aRemovedAutomaticPreviewIsNotFetchedAgainAndSendsTextOnly` — `ComposeTimeoutException: Condition still not satisfied
-after 20000 ms` at 148/309 tests, 0 assertion failures before it. This ticket does not touch link previews (the diff
-is EmojiBubble.kt, EmojiBubbleDimens.kt and their tests), and the same class passed in repair gate 2 with no code
-change, so it is a timing flake on the shared emulator, not a behavior change.
+No narrow `*-changed` phase is counted toward AC2. The plan has no such phase, and app-unit and app-release-unit above
+ran their whole suites. core-unit and coverage are not required for this diff, because it changes nothing under
+`core/`. Hosted CI's `checks` job ran both on the PR head and they were green.
+
+An earlier gate run at `784e6c27` had one red: `LinkPreviewRoundTripTest >
+aRemovedAutomaticPreviewIsNotFetchedAgainAndSendsTextOnly` failed with a 20 s `ComposeTimeoutException` at 148/309.
+That class passed in the full `instrumented` run above, and this diff does not touch link previews.

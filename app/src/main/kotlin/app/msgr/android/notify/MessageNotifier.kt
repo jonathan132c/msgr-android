@@ -120,8 +120,13 @@ object MessageNotifier {
      * Posts a notification for [outcome] when [NotificationGate] says it is a text received in the background. While
      * an activity is resumed (MSGR-19.1-ANDROID) the message goes to the in-app banner INSTEAD ([InAppBannerFeed]) and
      * nothing is posted; with no activity resumed this is exactly the background path it always was.
+     *
+     * MSGR-19.4-ANDROID: a peer's reaction to a message the user sent ([NotificationGate.reactionCandidate]) posts
+     * "<name> liked your comment / photo / file" ([ReactionNotice.notice]) through the SAME privacy rule, public
+     * version and per-conversation tag as a message, so app lock / previews off show "New message" and [cancel] /
+     * [redactShown] cover it too.
      */
-    // detekt ReturnCount: four guards (banner instead, not a background text, row gone, not an incoming text).
+    // detekt ReturnCount: five guards (banner instead, a reaction, not a background text, row gone, not incoming).
     @Suppress("ReturnCount")
     suspend fun onOutcome(
         context: Context,
@@ -131,6 +136,12 @@ object MessageNotifier {
     ) {
         if (InAppBannerController.state.activityResumed) {
             InAppBannerFeed.offer(context, runtime, outcome)
+            return
+        }
+        NotificationGate.reactionCandidate(outcome, foreground)?.let { stored ->
+            ReactionNotice.notice(context, runtime, stored)?.let { (conversationId, notice) ->
+                post(context, conversationId, notice)
+            }
             return
         }
         val id = NotificationGate.candidate(outcome, foreground) ?: return

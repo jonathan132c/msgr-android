@@ -8,6 +8,7 @@ import app.msgr.android.privacy.AppLockController
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.messaging.EnvelopeOutcome
+import app.msgr.core.messaging.ReceiveResult
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
@@ -20,7 +21,7 @@ import kotlinx.coroutines.withContext
  */
 internal object InAppBannerFeed {
     /** Offers [outcome]'s message to [InAppBannerController]; true when a banner now stands for it. */
-    // detekt ReturnCount: four guards (not a stored envelope, row gone, not an incoming text, chat gone).
+    // detekt ReturnCount: five guards (a reaction, not a stored envelope, row gone, not an incoming text, chat gone).
     @Suppress("ReturnCount")
     suspend fun offer(
         context: Context,
@@ -28,6 +29,8 @@ internal object InAppBannerFeed {
         outcome: EnvelopeOutcome,
     ): Boolean {
         // foreground = false: the candidate rule without its background-only guard, which this path replaces.
+        val reaction = NotificationGate.reactionCandidate(outcome, foreground = false)
+        if (reaction != null) return offerReaction(context, runtime, reaction)
         val id = NotificationGate.candidate(outcome, foreground = false) ?: return false
         val row = withContext(MsgrDb.dispatcher) { runtime.dao.message(id) } ?: return false
         if (!NotificationGate.notifies(row, runtime.selfAci)) return false
@@ -52,6 +55,31 @@ internal object InAppBannerFeed {
                 fallbackTitle = context.getString(R.string.notification_generic_title),
             )
         // MSGR-11.128-ANDROID: read the lock again, not [locked] — the app may have locked during the privacy read.
+        return InAppBannerController.state.offer(arrival, locked = AppLockController.lock.locked.value)
+    }
+
+    /**
+     * MSGR-19.4-ANDROID: a peer's reaction to a message the user sent shows the banner with the SAME title and
+     * "<name> liked your …" text as its notification ([ReactionNotice]), through the same [InAppBannerGate] rules
+     * (lock, call screen, the reacted chat on top, muted) and previews setting. No in-app tone: a reaction is not a
+     * message, and the ticket names none.
+     */
+    private suspend fun offerReaction(
+        context: Context,
+        runtime: MessagingRuntime,
+        stored: ReceiveResult.ReactionStored,
+    ): Boolean {
+        val reaction = ReactionNotice.resolve(context, runtime, stored) ?: return false
+        val previews = runtime.db.privacy.privacy
+            .first()
+            .notificationPreviews
+        val arrival =
+            InAppBannerGate.arrival(
+                conversation = reaction.conversation,
+                body = reaction.text,
+                previews = previews,
+                fallbackTitle = reaction.title,
+            )
         return InAppBannerController.state.offer(arrival, locked = AppLockController.lock.locked.value)
     }
 }

@@ -491,6 +491,11 @@
     <string name="notification_channel_messages">Messages</string>
     <string name="notification_generic_title">msgr</string>
     <string name="notification_new_message">New message</string>
+    <!-- MSGR-19.4-ANDROID: a contact reacted to a message this account sent; %1$s is the reactor's title. Composed on
+         the device after decryption; the in-app banner shows the same text. -->
+    <string name="notification_reaction_comment">%1$s liked your comment</string>
+    <string name="notification_reaction_photo">%1$s liked your photo</string>
+    <string name="notification_reaction_file">%1$s liked your file</string>
     <!-- Profile (MSGR-2.8-ANDROID): name, about and photo, encrypted so only contacts holding the key can read them. -->
     <string name="settings_profile_row">Profile</string>
     <string name="profile_title">Profile</string>

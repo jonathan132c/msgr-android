@@ -285,7 +285,8 @@ class MessageReceiver(
 
     /**
      * A reaction, edit or pin from [source]: applied in [source]'s conversation only, never one it would create —
-     * with no conversation there is no target, so it is dropped like any unknown target.
+     * with no conversation there is no target, so it is dropped like any unknown target. MSGR-19.4-ANDROID: a new or
+     * changed emoji on a message THIS account authored is [ReceiveResult.ReactionStored]; the rest MessageChanged.
      */
     private fun mutation(
         source: String,
@@ -303,10 +304,12 @@ class MessageReceiver(
                 content is Content.Pin -> pins.apply(conversation.id, content)
                 else -> MutationResult.Dropped(DropReason.UnknownTarget)
             }
-        return if (result is MutationResult.Applied) {
-            ReceiveResult.MessageChanged(result.messageId)
-        } else {
-            ReceiveResult.Dropped
+        return when {
+            result is MutationResult.Reacted && result.targetAuthorAci == selfAci && source != selfAci ->
+                ReceiveResult.ReactionStored(result.messageId, source)
+            result is MutationResult.Reacted -> ReceiveResult.MessageChanged(result.messageId)
+            result is MutationResult.Applied -> ReceiveResult.MessageChanged(result.messageId)
+            else -> ReceiveResult.Dropped
         }
     }
 

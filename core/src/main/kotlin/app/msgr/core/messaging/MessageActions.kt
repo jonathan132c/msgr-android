@@ -49,7 +49,7 @@ class MessageActions(
         val reaction = Content.Reaction(target.sentAt, target.senderAci, removing, remove = emoji == null)
         return when (val applied = mutations.applyReaction(target.conversationId, selfAci, reaction)) {
             is MutationResult.Dropped -> MessageActionResult.Refused(applied.reason)
-            is MutationResult.Applied -> send(target.conversationId, reaction)
+            is MutationResult.Applied, is MutationResult.Reacted -> send(target.conversationId, reaction)
         }
     }
 
@@ -59,7 +59,8 @@ class MessageActions(
         body: String,
     ): MessageActionResult = when (val applied = mutations.applyEdit(target, selfAci, body)) {
         is MutationResult.Dropped -> MessageActionResult.Refused(applied.reason)
-        is MutationResult.Applied -> send(target.conversationId, Content.Edit(target.sentAt, body))
+        is MutationResult.Applied, is MutationResult.Reacted ->
+            send(target.conversationId, Content.Edit(target.sentAt, body))
     }
 
     /** Pins [target] (evicting the oldest past three), or unpins it when [unpin]. */
@@ -70,7 +71,7 @@ class MessageActions(
         val pin = Content.Pin(target.sentAt, target.senderAci, unpin)
         return when (val applied = pins.apply(target.conversationId, pin)) {
             is MutationResult.Dropped -> MessageActionResult.Refused(applied.reason)
-            is MutationResult.Applied -> send(target.conversationId, pin)
+            is MutationResult.Applied, is MutationResult.Reacted -> send(target.conversationId, pin)
         }
     }
 

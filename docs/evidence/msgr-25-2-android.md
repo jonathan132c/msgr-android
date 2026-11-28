@@ -78,3 +78,22 @@ shared_prefs without msgr.appearance.xml; `upgrade.upgraded` firstInstallTime un
 migration, so the base's on-disk schema version equals this build's; what the run exercises is the base build's own
 msgr.db and settings rows opened by the upgraded app. The proof is not on the gate's instrumented phase (it builds a
 second tree); `:app:upgradeInstall` / `make upgrade-install` run it.
+
+## Review round 3 — the AC3 live-toggle and AC4 no-choice receipts that exited 1
+
+The finding: the verify runs `verify:ac3:system-live-toggle-instrumented` (+ rerun) and
+`verify:ac4:no-choice-system-default-instrumented` exited 1 with `screen background is #fff5f7f4, not #ff0f1315` right
+after a mid-session `cmd uimode night yes` (AppearanceSettingTest, `awaitScreenBackground` at
+AppearanceTestSupport.kt:57, bound `ASYNC_TIMEOUT_MS` = 10 s).
+
+| Observation | Source | Result |
+| --- | --- | --- |
+| The same three AppearanceSettingTest methods (+ ThemeFollowsSystemTest's live toggle) on the gate's managed device, pre-change | `./gradlew :app:mediumPhoneApi35DebugAndroidTest --rerun -x forceStopRelaunch -P…class=…` | green, 4/4 (also green in the round-3 gate's instrumented phase, 03:28 UTC) |
+| The failing receipt's logcat (cold-booted `-read-only -no-snapshot` Play image, no settle) | `app/build/outputs/androidTest-results/connected/…/logcat-…withSystemSaved….txt` | `night` reached system_server and the launcher at 21:02:26.7 (`configDiff={CONFIG_UI_MODE}`); the app's render thread logged `app_time_stats: max=22759ms` and then `max=23785ms` (2 frames in 24 s) while Play installs and dex2oat ran; the 10 s wait expired at 21:02:50.9 |
+| The verify command re-run, pre-change | the receipt's `/bin/sh -c '… -no-snapshot … connectedDebugAndroidTest …'` | exit 1 before any test: `Instrumentation run failed due to Process crashed.` — the unsettled image, not the assertion; the light-after-toggle red itself was not reproduced here |
+
+Change (test side only; the production theme path is unchanged): `THEME_SWITCH_TIMEOUT_MS` (60 s, or the
+`asyncTimeoutMs` argument if larger) bounds `awaitScreenBackground`, whose failure now also prints the app
+configuration's night flag; `awaitAppNightMode(dark)` waits for that flag — the toggle's own signal — after every
+mid-session `night.set` in AppearanceSettingTest and AppearanceUpgradeTest, so a miss says whether the configuration
+never arrived or arrived and was not drawn. Cause status: unproven (inferred from the receipt's frame timings).

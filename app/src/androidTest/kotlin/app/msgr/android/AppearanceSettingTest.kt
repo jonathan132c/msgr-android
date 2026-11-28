@@ -134,10 +134,12 @@ class AppearanceSettingTest {
             compose.awaitScreenBackground(light, "System, device light")
 
             night.set(dark = true)
+            compose.awaitAppNightMode(dark = true)
             compose.awaitScreenBackground(dark, "System, after `cmd uimode night yes`")
             assertFalse("status bar icons stayed dark after the live switch", lightStatusBarIcons(scenario))
 
             night.set(dark = false)
+            compose.awaitAppNightMode(dark = false)
             compose.awaitScreenBackground(light, "System, after `cmd uimode night no`")
             assertTrue("status bar icons stayed light after switching back", lightStatusBarIcons(scenario))
         }
@@ -172,6 +174,7 @@ class AppearanceSettingTest {
             assertSelectedOnly(Appearance.System)
             compose.awaitScreenBackground(light, "$install, device light")
             night.set(dark = true)
+            compose.awaitAppNightMode(dark = true)
             compose.awaitScreenBackground(dark, "$install, device dark")
             assertSelectedOnly(Appearance.System)
         }

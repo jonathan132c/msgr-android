@@ -95,6 +95,7 @@ class AppearanceUpgradeTest {
             assertSelectedOnly(Appearance.System)
             compose.awaitScreenBackground(LightPalette.background.toArgb(), "upgraded install, device light")
             night.set(dark = true)
+            compose.awaitAppNightMode(dark = true)
             compose.awaitScreenBackground(DarkPalette.background.toArgb(), "upgraded install, device dark")
             assertSelectedOnly(Appearance.System)
         }

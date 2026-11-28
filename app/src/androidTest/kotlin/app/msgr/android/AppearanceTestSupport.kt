@@ -41,6 +41,27 @@ fun storedAppearanceRow(): String? = runBlocking { msgrDb().settings.values.firs
 /** The colour most pixels of the screen have: its measured background. */
 fun ComposeTestRule.screenBackground(): Int = onRoot().captureToImage().dominantArgb()
 
+/**
+ * The bound for a re-theme to reach the screen: the configuration change (or msgr.db write), the recomposition, a new
+ * frame and a full-screen capture. Review round 3: on a cold-booted, unsettled Play emulator (the verify runs') the
+ * app's render thread logged frames 23 s apart while `cmd uimode night yes` had already reached system_server and the
+ * launcher, so the 10 s [ASYNC_TIMEOUT_MS] expired before the dark frame was drawn — on the gate's managed device the
+ * same tests pass. A correct background ends the wait at once; only a real miss costs the full bound.
+ */
+val THEME_SWITCH_TIMEOUT_MS: Long = maxOf(ASYNC_TIMEOUT_MS, 60_000L)
+
+/**
+ * Waits (bounded) until the app's own configuration reports night mode [dark]: the device toggle's signal, read where
+ * MainActivity's `isSystemInDarkTheme` reads it, so a theme wait after it measures drawing, not delivery.
+ */
+fun ComposeTestRule.awaitAppNightMode(dark: Boolean) {
+    try {
+        waitUntil(THEME_SWITCH_TIMEOUT_MS) { deviceIsDark() == dark }
+    } catch (timeout: ComposeTimeoutException) {
+        throw AssertionError("the app's configuration never reported night mode $dark", timeout)
+    }
+}
+
 /** Waits (bounded) until the measured screen background is [argb]; each recomposition is its own signal. */
 fun ComposeTestRule.awaitScreenBackground(
     argb: Int,
@@ -48,12 +69,14 @@ fun ComposeTestRule.awaitScreenBackground(
 ) {
     var last = 0
     try {
-        waitUntil(ASYNC_TIMEOUT_MS) {
+        waitUntil(THEME_SWITCH_TIMEOUT_MS) {
             last = screenBackground()
             last == argb
         }
     } catch (timeout: ComposeTimeoutException) {
-        val message = "$what: screen background is #${Integer.toHexString(last)}, not #${Integer.toHexString(argb)}"
+        val message =
+            "$what: screen background is #${Integer.toHexString(last)}, not #${Integer.toHexString(argb)} " +
+                "(app configuration night mode: ${deviceIsDark()})"
         throw AssertionError(message, timeout)
     }
 }

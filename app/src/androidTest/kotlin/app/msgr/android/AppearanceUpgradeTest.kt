@@ -2,8 +2,6 @@ package app.msgr.android
 
 import android.os.Process
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -92,21 +90,14 @@ class AppearanceUpgradeTest {
         assertEquals("the base build's In-app sounds row", "false", storedSetting(SettingKeys.IN_APP_SOUNDS))
         ActivityScenario.launch(MainActivity::class.java).use {
             compose.openAppearance()
-            assertSelectedOnly(Appearance.System)
+            compose.assertSelectedOnly(Appearance.System)
             compose.awaitScreenBackground(LightPalette.background.toArgb(), "upgraded install, device light")
             night.set(dark = true)
             compose.awaitAppNightMode(dark = true)
             compose.awaitScreenBackground(DarkPalette.background.toArgb(), "upgraded install, device dark")
-            assertSelectedOnly(Appearance.System)
+            compose.assertSelectedOnly(Appearance.System)
         }
         assertEquals("opening Appearance wrote an appearance row", null, storedAppearanceRow())
-    }
-
-    private fun assertSelectedOnly(choice: Appearance) {
-        Appearance.entries.forEach { option ->
-            val row = compose.onNode(appearanceRow(option))
-            if (option == choice) row.assertIsSelected() else row.assertIsNotSelected()
-        }
     }
 
     private companion object {

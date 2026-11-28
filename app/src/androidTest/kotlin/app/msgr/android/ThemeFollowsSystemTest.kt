@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.Application
 import android.os.Bundle
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -51,24 +50,11 @@ class ThemeFollowsSystemTest {
     /** The shell settled: the Chats tab is drawn (the tab bar waits for msgr.db, MSGR-11.154-ANDROID). */
     private fun awaitShell() = compose.awaitNode(hasText("Chats") and hasClickAction())
 
-    private fun shellBackground(): Int = compose.onRoot().captureToImage().dominantArgb()
-
-    /** Waits (bounded) until the measured shell background is [argb]; a recomposition is its own signal. */
+    /** AppearanceTestSupport's measured-background wait, at this suite's own 10 s bound. */
     private fun awaitBackground(
         argb: Int,
         what: String,
-    ) {
-        var last = 0
-        try {
-            compose.waitUntil(ASYNC_TIMEOUT_MS) {
-                last = shellBackground()
-                last == argb
-            }
-        } catch (timeout: ComposeTimeoutException) {
-            val message = "$what: shell background is #${Integer.toHexString(last)}, not #${Integer.toHexString(argb)}"
-            throw AssertionError(message, timeout)
-        }
-    }
+    ) = compose.awaitScreenBackground(argb, what, ASYNC_TIMEOUT_MS)
 
     @Test
     fun withTheSystemDarkSettingOffTheAppLaunchesInTheLightTheme() {

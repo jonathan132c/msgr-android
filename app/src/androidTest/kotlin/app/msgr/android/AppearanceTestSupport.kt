@@ -5,6 +5,8 @@ import android.app.Application
 import android.os.Bundle
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
@@ -18,7 +20,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import java.util.concurrent.atomic.AtomicInteger
 
-// MSGR-25.2-ANDROID: shared by AppearanceSettingTest and AppearanceForceStopTest.
+// MSGR-25.2-ANDROID: shared by the Appearance tests (and, MSGR-11.199-ANDROID, ThemeFollowsSystemTest's wait).
 
 /** A radio row of the Appearance screen, once the stored choice has loaded (rows are disabled until then). */
 fun appearanceRow(choice: Appearance): SemanticsMatcher = hasTestTag(AppearanceTags.option(choice)) and isEnabled()
@@ -33,6 +35,14 @@ fun ComposeTestRule.openAppearance() {
     onNode(hasTestTag(AppearanceTags.SETTINGS_APPEARANCE_ROW)).performClick()
     awaitNode(heading("Appearance"))
     awaitNode(appearanceRow(Appearance.System))
+}
+
+/** Asserts [choice] is the one Appearance row drawn selected (the stored choice must have loaded). */
+fun ComposeTestRule.assertSelectedOnly(choice: Appearance) {
+    Appearance.entries.forEach { option ->
+        val row = onNode(appearanceRow(option))
+        if (option == choice) row.assertIsSelected() else row.assertIsNotSelected()
+    }
 }
 
 /** msgr.db's stored appearance row, or null while none was ever written. */
@@ -62,14 +72,18 @@ fun ComposeTestRule.awaitAppNightMode(dark: Boolean) {
     }
 }
 
-/** Waits (bounded) until the measured screen background is [argb]; each recomposition is its own signal. */
+/**
+ * Waits (bounded by [timeoutMs]) until the measured screen background is [argb]; each recomposition is its own signal.
+ * ThemeFollowsSystemTest passes its own 10 s [ASYNC_TIMEOUT_MS] bound.
+ */
 fun ComposeTestRule.awaitScreenBackground(
     argb: Int,
     what: String,
+    timeoutMs: Long = THEME_SWITCH_TIMEOUT_MS,
 ) {
     var last = 0
     try {
-        waitUntil(THEME_SWITCH_TIMEOUT_MS) {
+        waitUntil(timeoutMs) {
             last = screenBackground()
             last == argb
         }

@@ -2,8 +2,6 @@ package app.msgr.android
 
 import android.app.Activity
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onRoot
@@ -80,13 +78,6 @@ class AppearanceSettingTest {
 
     private fun select(choice: Appearance) = compose.onNode(appearanceRow(choice)).performClick()
 
-    private fun assertSelectedOnly(choice: Appearance) {
-        Appearance.entries.forEach { option ->
-            val row = compose.onNode(appearanceRow(option))
-            if (option == choice) row.assertIsSelected() else row.assertIsNotSelected()
-        }
-    }
-
     @Test
     fun selectingLightWhileTheDeviceIsDarkSwitchesToTheLightThemeImmediately() {
         night.set(dark = true)
@@ -98,7 +89,7 @@ class AppearanceSettingTest {
             select(Appearance.Light)
 
             compose.awaitScreenBackground(light, "after picking Light with the device dark")
-            assertSelectedOnly(Appearance.Light)
+            compose.assertSelectedOnly(Appearance.Light)
             assertEquals("stored appearance", "light", storedAppearanceRow())
             assertEquals("dark background pixels after Light", 0, compose.onRoot().captureToImage().countArgb(dark))
             assertTrue("status bar icons not dark on the picked light theme", lightStatusBarIcons(scenario))
@@ -116,7 +107,7 @@ class AppearanceSettingTest {
             select(Appearance.Dark)
 
             compose.awaitScreenBackground(dark, "after picking Dark with the device light")
-            assertSelectedOnly(Appearance.Dark)
+            compose.assertSelectedOnly(Appearance.Dark)
             assertEquals("stored appearance", "dark", storedAppearanceRow())
             assertEquals("light background pixels after Dark", 0, compose.onRoot().captureToImage().countArgb(light))
             assertFalse("status bar icons dark on the picked dark theme", lightStatusBarIcons(scenario))
@@ -129,7 +120,7 @@ class AppearanceSettingTest {
         runBlocking { msgrDb().privacy.setAppearance(AppearanceSetting.System) }
         inOneActivity { scenario ->
             compose.openAppearance()
-            assertSelectedOnly(Appearance.System)
+            compose.assertSelectedOnly(Appearance.System)
             assertEquals("stored appearance", "system", storedAppearanceRow())
             compose.awaitScreenBackground(light, "System, device light")
 
@@ -171,12 +162,12 @@ class AppearanceSettingTest {
     private fun assertNoChoiceFollowsTheDevice(install: String) {
         inOneActivity {
             compose.openAppearance()
-            assertSelectedOnly(Appearance.System)
+            compose.assertSelectedOnly(Appearance.System)
             compose.awaitScreenBackground(light, "$install, device light")
             night.set(dark = true)
             compose.awaitAppNightMode(dark = true)
             compose.awaitScreenBackground(dark, "$install, device dark")
-            assertSelectedOnly(Appearance.System)
+            compose.assertSelectedOnly(Appearance.System)
         }
     }
 }

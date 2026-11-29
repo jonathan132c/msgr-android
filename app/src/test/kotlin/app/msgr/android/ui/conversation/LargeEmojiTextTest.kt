@@ -17,6 +17,13 @@ class LargeEmojiTextTest {
     }
 
     @Test
+    fun `Kotlin whitespace between emoji collapses to one space`() {
+        val body = "\u00A0😊\u001C\u00A0❤️\u001C"
+        assertEquals(2, EmojiMessages.emojiCount(body), "the stored body still counts as two emoji")
+        assertEquals("😊 ❤️", largeEmojiText(body))
+    }
+
+    @Test
     fun `a single space between emoji and a clean body are kept`() {
         assertEquals("😂 ❤️", largeEmojiText("😂 ❤️"))
         assertEquals("👍🏽❤️", largeEmojiText("👍🏽❤️"))

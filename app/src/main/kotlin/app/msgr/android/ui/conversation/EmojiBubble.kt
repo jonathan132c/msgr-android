@@ -37,14 +37,23 @@ internal fun showsLargeEmoji(message: MessageRow): Boolean = message.kind == Mes
     message.linkPreview == null &&
     EmojiMessages.isLarge(message.body)
 
-private val WHITESPACE_RUN = Regex("\\s+")
-
 /**
  * The text [EmojiBubble] draws for [body] (MSGR-11.197-ANDROID): [EmojiMessages] skips whitespace when it counts, so
  * leading and trailing whitespace is dropped and any run between the emoji (a newline included) becomes one space —
  * never a blank 30sp line. Render-only: classification still reads the stored body unchanged.
  */
-internal fun largeEmojiText(body: String?): String = body.orEmpty().trim().replace(WHITESPACE_RUN, " ")
+internal fun largeEmojiText(body: String?): String = buildString {
+    var spacePending = false
+    for (character in body.orEmpty()) {
+        if (character.isWhitespace()) {
+            spacePending = isNotEmpty()
+        } else {
+            if (spacePending) append(' ')
+            append(character)
+            spacePending = false
+        }
+    }
+}
 
 /**
  * A one- or two-emoji message (MSGR-5.21-ANDROID), sent or received: the emoji at [MsgrTypography.emojiLarge], twice

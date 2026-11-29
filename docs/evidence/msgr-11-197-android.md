@@ -13,9 +13,9 @@ Device runs use the Gradle managed device `mediumPhoneApi35` (Medium Phone, API 
   - nit 1 — the meta line (time/status, or "Not sent · tap to retry") is drawn on its own `MsgrColors.surface2`
     rounded pill, End-aligned under the emoji, so a MSGR-29.1 chat background photo never shows straight behind the
     muted ink. The Column's retry `clickable`, width cap, padding and the `emojiBody` tag are unchanged.
-  - nit 2 — the body Text draws `largeEmojiText(body)`: trimmed, and every whitespace run between the emoji (a newline
-    included) collapsed to one space, so no blank 30sp line or leading/trailing gap is drawn. `remember(message.body)`
-    reuses the normalized text when delivery status changes.
+  - nit 2 — `largeEmojiText(body)` uses Kotlin's whitespace definition, like the classifier. It drops leading and
+    trailing whitespace and collapses each interior run to one space. `remember(message.body)` reuses the normalized
+    text when delivery status changes.
 - `app/.../ui/theme/EmojiBubbleDimens.kt` (new): `MsgrDimens.emojiMetaCorner` (9dp), `emojiMetaHorizontal` (8dp),
   `emojiMetaVertical` (2dp) — a sibling file, as MsgrDimens.kt is past the 500-line warning.
 
@@ -36,10 +36,11 @@ Device runs use the Gradle managed device `mediumPhoneApi35` (Medium Phone, API 
     pixel 2px before the meta text's leading edge, at its mid-height, is `surface2` and not the screen background.
   - `aWhitespacePaddedEmojiBodyDrawsOnOneLine` — body `" 😂\n❤️ "`, found by `ConversationTags.emojiBody`: 30sp, ONE
     line, measured 2x (±3px) `"😂 ❤️"` laid out at `body`.
-- `app/src/test/.../ui/conversation/LargeEmojiTextTest.kt` (JVM): the drawn text for padded/newline bodies, a single
-  inner space kept, a null body; and that the stored padded body still counts as 2.
-- `test/test_ui_emoji_policy.py` checks that each of the two emoji paths selects `ConversationEmojiBubbleTest`
-  alongside the required default tests, with no coverage gap for the path.
+- `app/src/test/.../ui/conversation/LargeEmojiTextTest.kt` (JVM) covers padded and newline-separated bodies, a clean
+  body, a null body, and a run of U+001C plus U+00A0 between emoji. The padded bodies still classify as two emoji.
+- `test/test_ui_emoji_policy.py` runs the focused runner and native launcher up to the Gradle launch for each isolated
+  emoji path, with and without its mapping. It checks the exact class filter at the launch boundary and verifies
+  that the mapping clears the path's coverage gap.
 
 ## Results
 
@@ -105,6 +106,13 @@ The earlier wrapper runs covered `7bee223e`. The saved diff-scope check covered 
 the selector receipt recorded a completed instrumented run with exit 1. `OnboardingForceStopTest.stage` had
 crashed during Compose teardown before publishing its PID.
 
-The selector receipt at `65efcc7` lists two unmapped paths, `EmojiBubbleDimens.kt` and `LargeEmojiTextTest.kt`.
-The policy now maps each to `ConversationEmojiBubbleTest`. The receipt also lists an independent inventory gap,
-and the existing conversation rule selects other test classes for changes to `EmojiBubble.kt`.
+For either isolated emoji path, the selector test shows that the unmapped case records a coverage gap and keeps
+the smoke and always-run classes. Mapping the path adds `ConversationEmojiBubbleTest` to that selection. For the
+ticket diff, the existing conversation rule for `EmojiBubble.kt` already selects that class.
+
+The [runner](../../scripts/ci/ui-tests.py) keeps `mode=focused` for `unmapped-or-shared` and appends the
+`-Pandroid.testInstrumentationRunnerArguments.class` filter. The [native launcher](../../scripts/ci/native_fail_fast.py)
+passes that command to `ProcessScope.launch`, where the test captures it. The completed
+`build/ui-selection.json` receipt at `62c38c73` records exit 0, a 60-class Gradle filter, and `unmapped-or-shared`
+coverage gaps for `scripts/ci/ui-policy.json` and `test/test_ui_emoji_policy.py`. Coverage gaps remain pending for the
+full suite. An explicit full run omits the filter.

@@ -5,6 +5,6 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M54,30a24,18 0,1 0,0 36a24,18 0,1 0,0 -36z" />
+        android:fillColor="@color/ic_launcher_bubble"
+        android:pathData="M54,30 C67.25,30 78,38.06 78,48 C78,57.94 67.25,66 54,66 C50.50,66 47.03,65.42 43.86,64.31 L32,72 L37.03,60.73 C32.53,57.35 30,52.77 30,48 C30,38.06 40.75,30 54,30 Z" />
 </vector>

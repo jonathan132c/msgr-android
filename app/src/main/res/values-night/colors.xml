@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <color name="ic_launcher_background">#0F1315</color>
+    <color name="ic_launcher_bubble">#FFFFFF</color>
     <!-- DarkPalette.background (MSGR-25.3-ANDROID). -->
     <color name="window_background">#0F1315</color>
 </resources>

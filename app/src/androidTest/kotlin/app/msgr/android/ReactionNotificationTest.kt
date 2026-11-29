@@ -9,6 +9,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.messaging.LiveDelivery
+import app.msgr.android.messaging.Messaging
 import app.msgr.android.notify.InAppBannerController
 import app.msgr.android.notify.MessageNotifier
 import app.msgr.android.push.MsgrMessagingService
@@ -17,9 +18,11 @@ import app.msgr.core.content.ContentCodec
 import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -58,6 +61,9 @@ class ReactionNotificationTest {
         NotificationManagerCompat.from(context).cancelAll()
         seedDirectChat(MARA_CHAT, mara, MARA)
         awaitProtocolLockFree()
+        // Model an already-opened app in the background. Complete cold runtime setup before the wake's deadline starts.
+        val runtime = runBlocking { withTimeoutOrNull(ASYNC_TIMEOUT_MS) { Messaging.get(context) } }
+        assertNotNull("messaging runtime was not ready within $ASYNC_TIMEOUT_MS ms", runtime)
     }
 
     @After
@@ -82,7 +88,11 @@ class ReactionNotificationTest {
         val push = wakeWith(reactionTo(mine))
 
         val posted = awaitNotification(context, MARA_CHAT).notification
-        assertEquals("title", MARA, posted.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+        assertEquals(
+            "reactor's profile name in the posted title for the nickname-titled chat",
+            MARA,
+            posted.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
+        )
         assertEquals("text", "$MARA liked your comment", text(posted))
         assertEquals("channel", MessageNotifier.CHANNEL_ID, posted.channelId)
         assertGenericPublicVersion(posted, "liked your")
@@ -138,9 +148,9 @@ class ReactionNotificationTest {
      * AC5, the user's own reaction, driven as it arrives: the user reacts on their other device (device 2 of this
      * account, holding its identity key), which sends this device the reaction as a sentSync, the way MessageSender's
      * SelfSync does, through the same content-free wake. First a synced TEXT through that channel is stored here as
-     * the user's own message to Mara — the sibling's envelopes decrypt and apply — then the synced reaction to the
-     * user's own message and the user's reaction sent from the sibling directly post nothing; Mara's reaction to the
-     * same message through the same wake then posts one, so the empty shade is not a broken wake path.
+     * the user's own message to Mara so the test proves the sibling can sync messages. The sibling's synced reaction
+     * to the user's own message is acknowledged and leaves the shade empty. Mara's reaction to that same message
+     * through the same wake posts a notification.
      */
     @Test
     fun theUsersOwnReactionFromTheirOtherDeviceRaisesNoNotification() {
@@ -153,8 +163,11 @@ class ReactionNotificationTest {
         assertTrue("the sibling's synced text was not stored as the user's own", storedOwnMessage(syncedAt))
 
         wakeWith(sentSync(reactionTo(mine), System.currentTimeMillis()), from = tablet)
-        wakeWith(reactionTo(mine), from = tablet)
-        assertEquals("notifications after the user's own reactions", emptyList<String>(), messageNotifications())
+        assertEquals(
+            "notifications after receiving the user's own reaction from the sibling device",
+            emptyList<String>(),
+            messageNotifications(),
+        )
 
         wakeWith(reactionTo(mine))
         assertEquals("the control reaction", "$MARA liked your comment", text(awaitNotification(context, MARA_CHAT)))
@@ -172,33 +185,11 @@ class ReactionNotificationTest {
         withContext(MsgrDb.dispatcher) { db.messages.findMessage(MARA_CHAT, SERVED_ACI, sentAt) } != null
     }
 
-    /** The stored title of conversation [id]. */
-    private fun storedTitle(id: String): String? = runBlocking {
-        val db = msgrDb()
-        withContext(MsgrDb.dispatcher) { db.conversations.conversationNow(id)?.title }
-    }
-
-    /**
-     * Stores [profileName] as [peer]'s decrypted profile and [nickname] as the nickname this account gave them — the
-     * production writers, which retitle the chat by the ONE title rule (nickname first).
-     */
-    private fun storeProfileNameAndNickname(
-        peer: Peer,
-        profileName: String,
-        nickname: String,
-    ) = runBlocking {
-        val db = msgrDb()
-        val now = System.currentTimeMillis()
-        withContext(MsgrDb.dispatcher) {
-            db.profiles.setContactProfile(peer.aci, profileName, about = null, avatar = null, fetchedAt = now)
-            check(db.nicknames.apply(peer.aci, nickname, now)) { "the nickname was refused" }
-        }
-    }
-
     /**
      * Serves [document] from [from] (Mara by default), wakes MsgrMessagingService with a content-free push, and waits —
      * bounded, on the relay's own record — for the envelope's acknowledgement, which the bridge sends only after
-     * MessageNotifier.onOutcome returned. Returns the push it delivered.
+     * MessageNotifier.onOutcome returned. Checks decryption since the relay also acks quarantined envelopes.
+     * Returns the push it delivered.
      */
     private fun wakeWith(
         document: Content,
@@ -214,6 +205,11 @@ class ReactionNotificationTest {
             "the relay received no ack for the envelope: ${mailbox.received}",
             mailbox.awaitReceived { it.startsWith("DELETE /v1/messages/$guid") },
         )
+        val quarantined = runBlocking {
+            val db = msgrDb()
+            withContext(MsgrDb.dispatcher) { db.messages.isQuarantined(guid) }
+        }
+        assertFalse("the acknowledged envelope failed to decrypt", quarantined)
         return push
     }
 

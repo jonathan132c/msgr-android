@@ -79,6 +79,8 @@ internal object InAppBannerFeed {
                 body = reaction.text,
                 previews = previews,
                 fallbackTitle = reaction.title,
+                // The notification's own title (the reactor's profile name first), not the chat's display title.
+                titleOverride = reaction.title,
             )
         // message = false: the reaction's text shows as the latest, but it is not counted as a message.
         val locked = AppLockController.lock.locked.value

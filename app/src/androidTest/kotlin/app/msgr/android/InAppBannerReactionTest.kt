@@ -61,6 +61,32 @@ class InAppBannerReactionTest {
         }
     }
 
+    /**
+     * AC3's "same title" where the chat's display title is not the profile name: Mara's chat is titled by the
+     * nickname this account gave her, so the banner — like the notification — is titled with her profile name.
+     */
+    @Test
+    fun inANicknameTitledChatTheBannerIsTitledWithTheReactorsProfileName() {
+        seedDirectChat(MARA_CHAT, mara, MARA)
+        seedDirectChat(DAD_CHAT, dad, "Dad")
+        storeProfileNameAndNickname(mara, MARA, MARA_NICKNAME)
+        assertEquals("the chat's stored title", MARA_NICKNAME, storedTitle(MARA_CHAT))
+        val mine = seedMessage(MARA_CHAT)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.awaitNode(chatRow(DAD_CHAT))
+            compose.onNode(chatRow(DAD_CHAT)).performClick()
+            compose.awaitNode(hasTestTag(ConversationTags.ROOT))
+            compose.waitUntil(ASYNC_TIMEOUT_MS) {
+                InAppBannerController.state.screen.topConversationId == DAD_CHAT
+            }
+
+            mailbox.drainFrom(mara, reactionTo(mine))
+
+            compose.awaitBanner()
+            compose.assertBanner(MARA, "$MARA liked your comment")
+        }
+    }
+
     @Test
     fun inTheReactedChatNoBannerShows() {
         seedDirectChat(MARA_CHAT, mara, MARA)
@@ -88,5 +114,6 @@ class InAppBannerReactionTest {
         const val MARA_CHAT = "c-mara"
         const val DAD_CHAT = "c-dad"
         const val MARA = "Mara Okafor"
+        const val MARA_NICKNAME = "Coach M"
     }
 }

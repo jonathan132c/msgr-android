@@ -46,7 +46,7 @@
 | --- | --- |
 | AC1 | instrumented `ReactionNotificationTest.aReactionToTheUsersTextThroughAContentFreeWakePostsLikedYourComment` (Mara's profile name stored, chat titled by a nickname); app JVM `MessageNotifierReactionTest` |
 | AC2 | instrumented `ReactionNotificationTest.aReactionToTheUsersPhotoOrFileNamesIt`; `NotificationGateTest` kind matrix |
-| AC3 | instrumented `InAppBannerReactionTest` (both cases); `MessageNotifierReactionTest` banner cases |
+| AC3 | instrumented `InAppBannerReactionTest` (all three cases, incl. the nickname-titled chat); app JVM `InAppBannerGateTest` title-override case; `MessageNotifierReactionTest` banner cases |
 | AC4 | `ReactionNotificationTest` AC1 case: push data is exactly `wake`, and no relay request or response carries the name, the composed text or the emoji, while the posted notification shows the composed text |
 | AC5 | `ReactionNotificationTest.aReactionToAMessageTheUserDidNotAuthorOrARemovedOneRaisesNoNotification` (with a positive control in the same test); own reaction driven: `ReactionNotificationTest.theUsersOwnReactionFromTheirOtherDeviceRaisesNoNotification`; also core `ReactionReceiveSignalTest` (sentSync → Ignored), `MessageNotifierReactionTest`, `NotificationGateTest` |
 
@@ -65,6 +65,20 @@ a synced text through the same channel is stored first, so the sibling's envelop
   `aReactionToTheUsersPhotoOrFileNamesIt` ran first in the cold process and its first wake's ack wait saw no relay
   request at all ("the relay received no ack for the envelope: []"); that test's body is unchanged this round. A
   warm-up drain in `@Before` crashed the instrumentation process and was reverted. The lane's gate reruns the suite.
+
+## Review round 2
+
+- Cause: `InAppBannerFeed.offerReaction` passed the reactor's profile name only as `fallbackTitle`, and
+  `InAppBannerGate.arrival` titles with `ChatListFormat.displayTitle(conversation)` first, so in a nickname-titled chat
+  the banner read "Coach M" while the notification (and the banner's own body) said "Mara Okafor".
+- Pre-fix red: app JVM `InAppBannerGateTest` with a case calling `arrival` exactly as `offerReaction` did (chat titled
+  "Coach M", `fallbackTitle = "Mara Okafor"`): 10 tests, 1 failed — the title assertion (InAppBannerGateTest.kt:120).
+- Fix: `arrival` takes an optional `titleOverride` (default null, so messages are unchanged); `offerReaction` passes
+  `reaction.title`. Post-fix: `InAppBannerGateTest` (override and blank-override case) and
+  `MessageNotifierReactionTest` green; `:app:compileDebugAndroidTestKotlin`, `:app:ktlintCheck`, `:app:detekt` green.
+- New instrumented `InAppBannerReactionTest.inANicknameTitledChatTheBannerIsTitledWithTheReactorsProfileName`
+  (profile name + nickname stored through the production writers, now shared in ReactionTestSupport); its device run
+  is the lane gate's instrumented phase and is not claimed here.
 
 ## Pre-fix reds
 

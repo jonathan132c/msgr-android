@@ -106,6 +106,32 @@ class InAppBannerGateTest {
     }
 
     @Test
+    fun `a reaction's title overrides a nickname-titled chat's display title`() {
+        val nicknamed = ConversationRow(id = MARA, title = "Coach M", peerAci = PEER)
+
+        val reaction =
+            InAppBannerGate.arrival(
+                nicknamed,
+                body = "Mara Okafor liked your comment",
+                previews = true,
+                fallbackTitle = "msgr",
+                titleOverride = "Mara Okafor",
+            )
+        val blank =
+            InAppBannerGate.arrival(
+                nicknamed,
+                body = "hi",
+                previews = true,
+                fallbackTitle = "msgr",
+                titleOverride = " ",
+            )
+
+        assertEquals("Mara Okafor", reaction.title, "the reactor's profile name, as the notification")
+        assertEquals("Mara Okafor liked your comment", reaction.text, "the composed reaction text")
+        assertEquals("Coach M", blank.title, "a blank override keeps the display title")
+    }
+
+    @Test
     fun `the body is the text, New message, or the grouped forms`() {
         assertEquals(BannerBody.Single("hi"), InAppBannerGate.body(1, "hi"), "one, previews on")
         assertEquals(BannerBody.NewMessage, InAppBannerGate.body(1, null), "one, previews off")

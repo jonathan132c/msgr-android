@@ -92,6 +92,29 @@ fun storedReactions(messageId: String): List<StoredReaction> = runBlocking {
 }
 
 /**
+ * Stores [profileName] as [peer]'s decrypted profile and [nickname] as the nickname this account gave them — the
+ * production writers, which retitle the chat by the ONE title rule (nickname first).
+ */
+fun storeProfileNameAndNickname(
+    peer: Peer,
+    profileName: String,
+    nickname: String,
+) = runBlocking {
+    val db = msgrDb()
+    val now = System.currentTimeMillis()
+    withContext(MsgrDb.dispatcher) {
+        db.profiles.setContactProfile(peer.aci, profileName, about = null, avatar = null, fetchedAt = now)
+        check(db.nicknames.apply(peer.aci, nickname, now)) { "the nickname was refused" }
+    }
+}
+
+/** The stored title of conversation [id]. */
+fun storedTitle(id: String): String? = runBlocking {
+    val db = msgrDb()
+    withContext(MsgrDb.dispatcher) { db.conversations.conversationNow(id)?.title }
+}
+
+/**
  * Serves [document] from [peer] as ciphertext and drains the mailbox once on the calling thread, as a socket or wake
  * drain does: decrypted on this device and handed to MessageNotifier before this returns.
  */

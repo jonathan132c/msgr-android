@@ -496,6 +496,7 @@
     <string name="notification_reaction_comment">%1$s liked your comment</string>
     <string name="notification_reaction_photo">%1$s liked your photo</string>
     <string name="notification_reaction_file">%1$s liked your file</string>
+    <string name="notification_reaction_unknown_actor">Someone</string>
     <!-- Profile (MSGR-2.8-ANDROID): name, about and photo, encrypted so only contacts holding the key can read them. -->
     <string name="settings_profile_row">Profile</string>
     <string name="profile_title">Profile</string>

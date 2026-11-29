@@ -7,6 +7,7 @@ import app.msgr.android.messaging.MessagingRuntime
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.live.IncomingNotice
+import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.ReceiveResult
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -29,24 +30,42 @@ internal object ReactionNotice {
     /**
      * The arrival for [stored], or null when it must not notify: the reacted row is gone, the user did not author it
      * or reacted themself ([NotificationGate.reactionNotifies], re-checked over the stored row), or the reactor's 1:1
-     * conversation is not the row's. The title is the reactor's profile name ([title]).
+     * conversation is not the row's. The title prefers the reactor's profile name.
      */
-    // detekt ReturnCount: three guards (row gone, not the user's message, not the reactor's chat).
-    @Suppress("ReturnCount")
     suspend fun resolve(
         context: Context,
         runtime: MessagingRuntime,
         stored: ReceiveResult.ReactionStored,
     ): ReactionArrival? {
+        val (conversation, target) = eligibleTarget(runtime, stored) ?: return null
+        return preview(context, runtime, stored.reactorAci, conversation, target)
+    }
+
+    // detekt ReturnCount: three guards (row gone, not the user's message, not the reactor's chat).
+    @Suppress("ReturnCount")
+    private suspend fun eligibleTarget(
+        runtime: MessagingRuntime,
+        stored: ReceiveResult.ReactionStored,
+    ): Pair<ConversationRow, MessageRow>? {
         val target = withContext(MsgrDb.dispatcher) { runtime.dao.message(stored.messageId) } ?: return null
         if (!NotificationGate.reactionNotifies(target, stored.reactorAci, runtime.selfAci)) return null
         val conversation =
             withContext(MsgrDb.dispatcher) { runtime.conversations.conversationNow(target.conversationId) }
                 ?.takeIf { it.peerAci == stored.reactorAci }
                 ?: return null
-        val profileName = withContext(MsgrDb.dispatcher) { runtime.db.profiles.contact(stored.reactorAci)?.name }
+        return conversation to target
+    }
+
+    private suspend fun preview(
+        context: Context,
+        runtime: MessagingRuntime,
+        reactorAci: String,
+        conversation: ConversationRow,
+        target: MessageRow,
+    ): ReactionArrival {
+        val profileName = withContext(MsgrDb.dispatcher) { runtime.db.profiles.contact(reactorAci)?.name }
         val title = title(profileName, ChatListFormat.displayTitle(conversation))
-            .ifBlank { context.getString(R.string.notification_generic_title) }
+            .ifBlank { context.getString(R.string.notification_reaction_unknown_actor) }
         return ReactionArrival(conversation, title, text(context, NotificationGate.reactionTarget(target), title))
     }
 
@@ -61,24 +80,32 @@ internal object ReactionNotice {
 
     /**
      * The system notification for [stored] — the conversation id it is posted under and what it may show — or null
-     * when [resolve] refuses it. The text goes through the SAME [IncomingNotice] rule as a message, on one snapshot of
-     * msgr.db's settings: "New message" under the app lock or with previews off.
+     * when the reaction is ineligible. With app lock on or previews off, skip building a personalized preview and
+     * use the same generic copy as a message.
      */
     suspend fun notice(
         context: Context,
         runtime: MessagingRuntime,
         stored: ReceiveResult.ReactionStored,
     ): Pair<String, IncomingNotice>? {
-        val arrival = resolve(context, runtime, stored) ?: return null
-        val privacy = runtime.db.privacy.privacy.first()
+        val (conversation, target) = eligibleTarget(runtime, stored) ?: return null
+        val privacy = runtime.db.privacy.privacy
+        val initialPrivacy = privacy.first()
         val notice =
-            IncomingNotice.noticeFor(
-                appLock = privacy.appLock,
-                previews = privacy.notificationPreviews,
-                senderTitle = arrival.title,
-                body = arrival.text,
-            )
-        return arrival.conversation.id to notice
+            if (initialPrivacy.appLock || !initialPrivacy.notificationPreviews) {
+                IncomingNotice.Generic
+            } else {
+                val arrival = preview(context, runtime, stored.reactorAci, conversation, target)
+                // A setting may have changed while the profile lookup suspended.
+                val currentPrivacy = privacy.first()
+                IncomingNotice.noticeFor(
+                    appLock = currentPrivacy.appLock,
+                    previews = currentPrivacy.notificationPreviews,
+                    senderTitle = arrival.title,
+                    body = arrival.text,
+                )
+            }
+        return conversation.id to notice
     }
 
     /** "<name> liked your comment / photo / file". */

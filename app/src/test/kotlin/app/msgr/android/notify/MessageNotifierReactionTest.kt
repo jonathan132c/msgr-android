@@ -190,6 +190,43 @@ class MessageNotifierReactionTest {
             assertEquals("title, app lock", "msgr", locked?.getString(Notification.EXTRA_TITLE))
             assertEquals("text, app lock", "New message", locked?.getString(Notification.EXTRA_TEXT))
         }
+        verify(runtime.db.profiles, never()).contact(PEER)
+    }
+
+    @Test
+    fun `disabling previews during the profile lookup posts only New message`() {
+        assertGenericAfterProfileLookup { setNotificationPreviews(false) }
+    }
+
+    @Test
+    fun `enabling app lock during the profile lookup posts only New message`() {
+        assertGenericAfterProfileLookup { setAppLock(true) }
+    }
+
+    private fun assertGenericAfterProfileLookup(restrictPrivacy: suspend Settings.() -> Unit) {
+        Mockito.`when`(runtime.db.profiles.contact(PEER)).thenAnswer {
+            runBlocking { settings.restrictPrivacy() }
+            ContactProfile(PEER, name = PROFILE_NAME)
+        }
+
+        runBlocking { MessageNotifier.onOutcome(context, runtime, reacted(MINE_TEXT), foreground = false) }
+
+        val extras = posted()?.extras
+        assertEquals("title after the privacy change", "msgr", extras?.getString(Notification.EXTRA_TITLE))
+        assertEquals("text after the privacy change", "New message", extras?.getString(Notification.EXTRA_TEXT))
+    }
+
+    @Test
+    fun `a reaction from an unnamed contact uses a neutral actor`() {
+        Mockito.`when`(runtime.conversations.conversationNow(CONVERSATION)).thenReturn(
+            ConversationRow(id = CONVERSATION, peerAci = PEER, title = " "),
+        )
+
+        runBlocking { MessageNotifier.onOutcome(context, runtime, reacted(MINE_TEXT), foreground = false) }
+
+        val extras = posted()?.extras
+        assertEquals("title", "Someone", extras?.getString(Notification.EXTRA_TITLE))
+        assertEquals("text", "Someone liked your comment", extras?.getString(Notification.EXTRA_TEXT))
     }
 
     @Test

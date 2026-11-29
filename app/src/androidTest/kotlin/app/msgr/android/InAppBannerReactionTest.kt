@@ -17,7 +17,8 @@ import org.junit.runner.RunWith
 /**
  * MSGR-19.4-ANDROID AC3 on a device: MainActivity over msgr.db, open on Dad's chat; Mara's reaction to a text this
  * account sent her, served by the TLS relay stand-in as ciphertext and decrypted by the drain, raises the in-app
- * banner with the same title and "<name> liked your comment" a backgrounded app would post — and no notification.
+ * banner with the same title and "<name> liked your comment" a backgrounded app would post, even after grouped
+ * messages from Mara — and no notification.
  * With Mara's own chat on top it raises nothing. The banner's 4 s life is on InAppBannerRule's pinned clock, so no
  * wait can outlive it; every wait is on its own signal (the node, the drain's return), never a sleep.
  */
@@ -41,7 +42,7 @@ class InAppBannerReactionTest {
     private val dad = Peer()
 
     @Test
-    fun onAnotherChatAReactionToTheUsersMessageShowsTheBannerWithTheSameTitleAndText() {
+    fun onAnotherChatAReactionReplacesTheGroupedMessageBannerWithTheSameTitleAndTextAsTheNotification() {
         seedDirectChat(MARA_CHAT, mara, MARA)
         seedDirectChat(DAD_CHAT, dad, "Dad")
         val mine = seedMessage(MARA_CHAT)
@@ -53,10 +54,20 @@ class InAppBannerReactionTest {
                 InAppBannerController.state.screen.topConversationId == DAD_CHAT
             }
 
+            mailbox.deliverFrom(mara, "first message")
+            compose.awaitBanner()
+            val second = "second message"
+            mailbox.deliverFrom(mara, second)
+            val grouped =
+                targetContext().resources.getQuantityString(R.plurals.in_app_banner_count_latest, 2, 2, second)
+            awaitBannerBody(grouped)
+            compose.assertBanner(MARA, grouped)
+
             mailbox.drainFrom(mara, reactionTo(mine))
 
-            compose.awaitBanner()
-            compose.assertBanner(MARA, "$MARA liked your comment")
+            val reaction = "$MARA liked your comment"
+            awaitBannerBody(reaction)
+            compose.assertBanner(MARA, reaction)
             assertEquals("message notifications while the banner shows", emptyList<String>(), messageNotifications())
         }
     }
@@ -107,6 +118,12 @@ class InAppBannerReactionTest {
             assertNull("banner offered over Mara's own chat", InAppBannerController.state.banner.value)
             assertEquals("banners over Mara's own chat", 0, compose.bannerCount())
             assertEquals("message notifications", emptyList<String>(), messageNotifications())
+        }
+    }
+
+    private fun awaitBannerBody(body: String) {
+        compose.waitUntil(ASYNC_TIMEOUT_MS) {
+            runCatching { compose.bannerTexts().lastOrNull() == body }.getOrDefault(false)
         }
     }
 

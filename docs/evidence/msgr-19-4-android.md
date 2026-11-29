@@ -16,7 +16,8 @@
 
 - **Title source.** The title is the reactor's decrypted profile name (contacts.name, `ReactionNotice.title`), as AC1
   says, even when the chat is titled by a nickname; only with no profile name known (no shared profile key yet) does it
-  fall back to the chat's display title. Review round 1 overruled the first build, which used the display title.
+  fall back to the chat's display title. When neither supplies a name, the reaction copy uses "Someone".
+  Review round 1 overruled the first build, which used the display title.
 - **Who is notified.** Re-derived twice: core emits `ReactionStored` only for a target authored by this account and a
   reactor that is not this account; :app re-checks both against the stored row (`reactionNotifies`) and requires the
   conversation's peer to be the reactor, so the title is the reactor's name.
@@ -28,12 +29,14 @@
   replaces an unread message's notification (id 1); a newer reaction replaces the older one. `cancel` (expiry) and
   `redactShown` (previews off) cover both ids (review round 1).
 - **Privacy parity.** App lock or previews off → "msgr" / "New message"; the lock-screen version is always generic.
+  When either setting already requires generic copy, the system notification skips the profile lookup. Otherwise it
+  reads privacy again after the lookup to honor a change made while the lookup was in progress.
   The system notification has no mute check today, for messages or reactions alike; the banner keeps
   InAppBannerGate's mute rule.
 - **No in-app tone** for a reaction (the ticket names none; a reaction is not a message). The system channel still
   sounds when backgrounded.
-- **Banner grouping.** A reaction shows as the banner's latest text but is not counted as a message
-  (`InAppBannerState.offer(message = false)`), so "N new messages" stays the number of messages (review round 1).
+- **Banner grouping.** A reaction replaces the banner with standalone copy (`InAppBannerState.offer(message = false)`).
+  The next message starts a new count at one.
 - **One read only when it matters.** `applyReaction` reads the reactor's previous emoji only for a set (never a
   remove), on another author's message, and not for this account's own sends (`detectChange = false` from
   MessageActions.react) (review round 1).
@@ -46,8 +49,8 @@
 | --- | --- |
 | AC1 | instrumented `ReactionNotificationTest.aReactionToTheUsersTextThroughAContentFreeWakePostsLikedYourComment` (Mara's profile name stored, chat titled by a nickname); app JVM `MessageNotifierReactionTest` |
 | AC2 | instrumented `ReactionNotificationTest.aReactionToTheUsersPhotoOrFileNamesIt`; `NotificationGateTest` kind matrix |
-| AC3 | instrumented `InAppBannerReactionTest` (all three cases, incl. the nickname-titled chat); app JVM `InAppBannerGateTest` title-override case; `MessageNotifierReactionTest` banner cases |
-| AC4 | `ReactionNotificationTest` AC1 case: push data is exactly `wake`, and no relay request or response carries the name, the composed text or the emoji, while the posted notification shows the composed text |
+| AC3 | instrumented `InAppBannerReactionTest` (grouped message banner replacement, nickname-titled chat, and suppression in the reacted chat); app JVM `InAppBannerStateTest`, `InAppBannerGateTest`, and `MessageNotifierReactionTest` banner cases |
+| AC4 | `ReactionNotificationTest` AC1 case checks the `wake`-only push, the posted copy, and the absence of plaintext in raw relay traffic and decoded JSON strings. `relayPrivacyCheckDetectsJsonEscapedReactions` exercises the assertion with an escaped emoji. App JVM `MessageNotifierReactionTest` covers on-device copy. |
 | AC5 | `ReactionNotificationTest.aReactionToAMessageTheUserDidNotAuthorOrARemovedOneRaisesNoNotification` (with a positive control in the same test); own reaction driven: `ReactionNotificationTest.theUsersOwnReactionFromTheirOtherDeviceRaisesNoNotification`; also core `ReactionReceiveSignalTest` (sentSync → Ignored), `MessageNotifierReactionTest`, `NotificationGateTest` |
 
 The user's own reaction is driven as it arrives: `Peer.sibling()` is device 2 of this account (the seeded aci and
@@ -79,6 +82,37 @@ a synced text through the same channel is stored first, so the sibling's envelop
 - New instrumented `InAppBannerReactionTest.inANicknameTitledChatTheBannerIsTitledWithTheReactorsProfileName`
   (profile name + nickname stored through the production writers, now shared in ReactionTestSupport); its device run
   is the lane gate's instrumented phase and is not claimed here.
+
+## Grouped banner follow-up
+
+- Pre-fix, Gantry `app-unit` selected `InAppBannerStateTest.reactionReplacesGroupedMessageBannerWithItsOwnCopy`.
+  It exited 1 at the reaction-body assertion with `expected: <Single> but was: <Grouped(2)>`.
+- Post-fix, Gantry `app-unit` passed both `InAppBannerStateTest` and `MessageNotifierReactionTest` in separate runs.
+  The managed device compiled the instrumented tests and passed all three `InAppBannerReactionTest` cases.
+  The Gantry instrumented command exited 1 in the `forceStopRelaunch` finalizer after `AppearanceLightForceStopTest`
+  timed out waiting for PixelCopy.
+- Gantry `instrumented` for `ReactionNotificationTest` exited 0. All four cases passed, including the content-free
+  wake, and the `forceStopRelaunch` finalizer passed on that run.
+
+## Reaction privacy follow-up
+
+- Gantry `app-unit` selected `MessageNotifierReactionTest`. Before the fix, the unnamed-contact test failed at the
+  title assertion and the generic-notification test recorded an unexpected profile lookup. After the fix, all ten
+  cases passed.
+- On `mediumPhoneApi35`, all five `ReactionNotificationTest` cases passed, including the distinct profile and chat
+  names, the sibling-device reaction, and the JSON-escaped emoji control.
+- The next repair added two `MessageNotifierReactionTest` cases that change privacy during the profile lookup. Before
+  the fix, both expected `msgr` and received `Mara Okafor`. After rereading privacy, all 12 notifier cases passed.
+  The selected `ReactionNotificationTest` ran again on `mediumPhoneApi35` with five passes and zero failures.
+
+## AC4 verification after the lint repair
+
+- Gantry `check` reproduced `standard:condition-wrapping` in `ReactionNotificationTest.kt` and exited 1. It exited
+  0 after the raw plaintext check was moved into an early return, with the decoded JSON check and regression intact.
+- Gantry `app-unit` selected `MessageNotifierReactionTest` and exited 0. Gradle reused its up-to-date result of 12
+  passing tests for the on-device notification copy and privacy settings.
+- Gantry `instrumented` selected `ReactionNotificationTest` and exited 0. It compiled the Android tests and all five
+  cases passed on `mediumPhoneApi35`, including the content-free wake and the JSON-escaped emoji control.
 
 ## Pre-fix reds
 

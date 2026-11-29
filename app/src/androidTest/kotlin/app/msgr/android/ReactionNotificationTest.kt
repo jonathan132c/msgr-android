@@ -19,6 +19,7 @@ import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONTokener
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -99,7 +100,24 @@ class ReactionNotificationTest {
         assertEquals("wake push data", mapOf("wake" to "1"), push.data)
         val wire = mailbox.served + mailbox.received
         listOf(MARA, MARA_NICKNAME, "liked your", REACTION_EMOJI).forEach { plaintext ->
-            assertTrue("'$plaintext' crossed the relay", wire.none { plaintext in it })
+            assertTrue("'$plaintext' crossed the relay", wire.none { containsPlaintext(it, plaintext) })
+        }
+    }
+
+    @Test
+    fun relayPrivacyCheckDetectsJsonEscapedReactions() {
+        val escaped = """{"reaction":"\ud83d\udc4f"}"""
+        assertTrue("a JSON-escaped reaction is readable on the relay", containsPlaintext(escaped, REACTION_EMOJI))
+    }
+
+    /** Relay records include raw request lines and headers as well as JSON bodies. */
+    private fun containsPlaintext(
+        wire: String,
+        plaintext: String,
+    ): Boolean {
+        if (plaintext in wire) return true
+        return jsonStrings.findAll(wire).any { match ->
+            (JSONTokener(match.value).nextValue() as? String)?.contains(plaintext) == true
         }
     }
 
@@ -234,5 +252,6 @@ class ReactionNotificationTest {
         const val MARA_CHAT = "c-mara"
         const val MARA = "Mara Okafor"
         const val MARA_NICKNAME = "Coach M"
+        val jsonStrings = Regex("""["](?:[^"\\\x00-\x1F]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*["]""")
     }
 }

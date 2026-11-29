@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -70,7 +71,7 @@ internal fun EmojiBubble(
         horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start,
     ) {
         Text(
-            text = largeEmojiText(message.body),
+            text = remember(message.body) { largeEmojiText(message.body) },
             style = MsgrTypography.emojiLarge,
             color = MsgrColors.text,
             modifier = Modifier.testTag(ConversationTags.emojiBody(message.id)),

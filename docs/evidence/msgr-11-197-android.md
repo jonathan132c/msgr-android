@@ -4,8 +4,8 @@ Both nits are addressed in the diff (none declined). The ticket's line anchors (
 not exist — the file was 70 lines; the body Text was lines 56-61 and the meta Text 62-67. The fix targets the nits'
 substance.
 
-Every command ran through the kit's `test_lifecycle.py run` controller, cwd = the worktree, on a macOS host; device
-runs use the Gradle managed device `mediumPhoneApi35` (Medium Phone, API 35).
+The original rendering checks ran through the kit's `test_lifecycle.py run` controller in the worktree on macOS.
+Device runs use the Gradle managed device `mediumPhoneApi35` (Medium Phone, API 35).
 
 ## Change
 
@@ -14,7 +14,8 @@ runs use the Gradle managed device `mediumPhoneApi35` (Medium Phone, API 35).
     rounded pill, End-aligned under the emoji, so a MSGR-29.1 chat background photo never shows straight behind the
     muted ink. The Column's retry `clickable`, width cap, padding and the `emojiBody` tag are unchanged.
   - nit 2 — the body Text draws `largeEmojiText(body)`: trimmed, and every whitespace run between the emoji (a newline
-    included) collapsed to one space, so no blank 30sp line or leading/trailing gap is drawn.
+    included) collapsed to one space, so no blank 30sp line or leading/trailing gap is drawn. `remember(message.body)`
+    reuses the normalized text when delivery status changes.
 - `app/.../ui/theme/EmojiBubbleDimens.kt` (new): `MsgrDimens.emojiMetaCorner` (9dp), `emojiMetaHorizontal` (8dp),
   `emojiMetaVertical` (2dp) — a sibling file, as MsgrDimens.kt is past the 500-line warning.
 
@@ -37,6 +38,8 @@ runs use the Gradle managed device `mediumPhoneApi35` (Medium Phone, API 35).
     line, measured 2x (±3px) `"😂 ❤️"` laid out at `body`.
 - `app/src/test/.../ui/conversation/LargeEmojiTextTest.kt` (JVM): the drawn text for padded/newline bodies, a single
   inner space kept, a null body; and that the stored padded body still counts as 2.
+- `test/test_ui_emoji_policy.py` checks that each of the two emoji paths selects `ConversationEmojiBubbleTest`
+  alongside the required default tests, with no coverage gap for the path.
 
 ## Results
 
@@ -78,38 +81,30 @@ Artifacts: `app/build/outputs/androidTest-results/managedDevice/debug/mediumPhon
 
 ## Lane gate (AC2)
 
-Every required `.claude/gate-plan.json` phase was re-run in this worktree at head `7bee223e` (the merge of origin/main
-onto `3a1c5649`; base `81f59250`), each with the plan's exact argv, unfiltered, through the kit's
-`test_lifecycle.py run --phase <name>`. The phase names below are the plan's names. Repair attempt 4 changes only this
-section, so the code those runs cover is the code at the pushed head. These are lane-wrapper runs, not the engine
-gate's scoped receipts: the lane's own Gate step records those.
+AC2 is pending a full worktree gate and diff-scope verification on the final revision. The eight phases in
+`.claude/gate-plan.json` are `check`, `r8-store-proxies`, `detekt-fixture`, `core-unit`, `app-unit`,
+`app-release-unit`, `coverage`, and `instrumented`. The `coverage` phase runs `./gradlew --console=plain coverageCheck`
+over both modules, and the instrumented phase includes `forceStopRelaunch`. The delivery lane records the gate receipts
+for the final revision.
 
-| Phase (receipt) | Argv | Result |
-|---|---|---|
-| check | `./gradlew build check -x test -x testDebugUnitTest -x testReleaseUnitTest -x unitCoverageReport -x coverageCheck --console=plain` | exit 0, BUILD SUCCESSFUL in 7m 42s (incl. uiScheduleCheck) |
-| r8-store-proxies | `python3 scripts/gate/r8-store-proxies.py` | exit 0, "8 proxied store interfaces survive R8 intact in app/build/outputs/apk/release/app-release-unsigned.apk" |
-| detekt-fixture | `bash scripts/gate/detekt-fixture.sh` | exit 0, "OK: detekt fails on the fixture, naming file and line" |
-| app-unit | `./gradlew --console=plain :app:testDebugUnitTest` | exit 0, BUILD SUCCESSFUL in 1m 6s |
-| app-release-unit | `./gradlew --console=plain :app:testReleaseUnitTest` | exit 0, BUILD SUCCESSFUL in 2m 43s |
-| instrumented | `python3 scripts/ci/ui-tests.py --mode focused --receipt build/ui-selection.json -- ./gradlew mediumPhoneApi35DebugAndroidTest --console=plain` | run 1: exit 1 — 309/309 tests passed (0 failed, 0 skipped), then `:app:forceStopRelaunch` red; run 2: exit 0 — `mediumPhoneApi35DebugAndroidTest` UP-TO-DATE (run 1's green results), `:app:forceStopRelaunch` green (build/force-stop-relaunch.json), BUILD SUCCESSFUL in 13m 43s |
+The repair's Gantry `coverage` check ran `./gradlew --console=plain coverageCheck` in this worktree at `62c38c73`
+with the staged review fixes. It exited 0. Gradle validated the existing test compilation and test results for
+`:core` and `:app` debug. The combined report measured 37.28% branch, 34.48% line and 35.69% method coverage.
 
-The plan requires `instrumented` because the diff touches `app/src/main/*` and `app/src/androidTest/*`. Both runs
-used the full argv, with `forceStopRelaunch` included. This is not the AC1 single-class run. The selection fell back
-to 60 classes (`test-inventory-needs-policy-update`; `EmojiBubbleDimens.kt` and `LargeEmojiTextTest.kt` unmapped).
-`ConversationEmojiBubbleTest` was among them.
+An earlier `check` phase passed all 24 `uiScheduleCheck` tests, including the new emoji policy test, and exited 1 at
+`:app:compileReleaseKotlin` with unresolved references. The focused release check
+(`./gradlew --console=plain :app:testReleaseUnitTest --tests app.msgr.android.ui.conversation.LargeEmojiTextTest`)
+then compiled release Kotlin and release unit tests and passed both cases. This repair's focused release check
+exited 0 with the compilation and both test results up to date.
 
-Run 1's one red was in the force-stop driver, not in a test. `OnboardingForceStopTest`'s `stage` half crashed before
-it published its pid. The crash was `java.lang.ArrayIndexOutOfBoundsException: length=1280; index=-56` at
-`androidx.compose.runtime.SlotWriter.moveSlotGapTo`, thrown during `CompositionImpl.dispose` from
-`Activity.performDestroy`. That is the onboarding screen; this diff does not touch it. The phase was re-run once,
-unchanged. Gradle kept the instrumented task UP-TO-DATE, so run 2 re-executed only `forceStopRelaunch`, and its four
-proofs (MSGR-3.17, 3.20, 20.4 and 25.2, stage and verify) all passed. The run 1 crash is recorded here as observed,
-not as fixed.
+The repair's Gantry `instrumented` check for `app.msgr.android.ConversationEmojiBubbleTest` on `mediumPhoneApi35`
+exited 0. Gradle reused the current Android test compilation and the report with five passing cases. The
+`forceStopRelaunch` finalizer ran all five relaunch proofs successfully (`build/force-stop-relaunch.json`).
 
-No narrow `*-changed` phase is counted toward AC2. The plan has no such phase, and app-unit and app-release-unit above
-ran their whole suites. core-unit and coverage are not required for this diff, because it changes nothing under
-`core/`. Hosted CI's `checks` job ran both on the PR head and they were green.
+The earlier wrapper runs covered `7bee223e`. The saved diff-scope check covered `65efcc7`. At that revision,
+the selector receipt recorded a completed instrumented run with exit 1. `OnboardingForceStopTest.stage` had
+crashed during Compose teardown before publishing its PID.
 
-An earlier gate run at `784e6c27` had one red: `LinkPreviewRoundTripTest >
-aRemovedAutomaticPreviewIsNotFetchedAgainAndSendsTextOnly` failed with a 20 s `ComposeTimeoutException` at 148/309.
-That class passed in the full `instrumented` run above, and this diff does not touch link previews.
+The selector receipt at `65efcc7` lists two unmapped paths, `EmojiBubbleDimens.kt` and `LargeEmojiTextTest.kt`.
+The policy now maps each to `ConversationEmojiBubbleTest`. The receipt also lists an independent inventory gap,
+and the existing conversation rule selects other test classes for changes to `EmojiBubble.kt`.

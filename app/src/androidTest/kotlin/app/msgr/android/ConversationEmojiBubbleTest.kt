@@ -102,6 +102,8 @@ class ConversationEmojiBubbleTest {
                     MessageItem(row, state, format, actions)
                     // The same body at the regular message size, the reference the large size is measured against.
                     Text(text = row.body.orEmpty(), style = MsgrTypography.body, modifier = Modifier.testTag(REFERENCE))
+                    // MSGR-11.197: the padded body's emoji as the large layout should draw them, at the regular size.
+                    Text(PADDED_DRAWN, style = MsgrTypography.body, modifier = Modifier.testTag(PADDED_REFERENCE))
                 }
             }
         }
@@ -215,6 +217,56 @@ class ConversationEmojiBubbleTest {
         assertEquals("retries after a tap on the failed emoji", 1, retries.get())
     }
 
+    /**
+     * MSGR-11.197-ANDROID: with no bubble fill, the meta line (and a failed send's "Not sent · tap to retry") sits on
+     * its own surface2 pill, so a chat background photo (MSGR-29.1) never shows straight behind the muted ink. The
+     * pixel probed is just outside the meta text's leading edge, inside the pill's horizontal padding.
+     */
+    @Test
+    fun theMetaLineAndNotSentSitOnTheirOwnSurface() {
+        show()
+        val rows =
+            listOf(true, false).flatMap { sent -> listOf(ONE, TWO).map { body -> message(body, sent) } } +
+                message(ONE, outgoing = true, status = MessageStatus.Failed)
+        for (next in rows) {
+            showRow(next)
+            val meta = if (outgoing()) format.outgoingMeta(row) else format.incomingMeta(row)
+            val label = "${if (outgoing()) "sent" else "received"} '${row.body}' ${row.status}"
+            val bounds = compose.onNode(
+                hasText(meta) and hasAnyAncestor(hasTestTag(ConversationTags.bubble(ID))),
+                useUnmergedTree = true,
+            ).fetchSemanticsNode().boundsInRoot
+            val fixture = compose.onNodeWithTag(FIXTURE)
+            val origin = fixture.fetchSemanticsNode().boundsInRoot.topLeft
+            val pixel = fixture.captureToImage().toPixelMap()[
+                (bounds.left - EDGE_PX - origin.x).toInt(),
+                (bounds.center.y - origin.y).toInt(),
+            ]
+            assertColor(devicePalette().surface2, pixel, "$label: pixel beside the meta text (its pill)")
+            assertTrue("$label: meta drawn straight on the background", !sameColor(devicePalette().background, pixel))
+        }
+    }
+
+    /**
+     * MSGR-11.197-ANDROID: whitespace around and between large emoji (which EmojiMessages skips when counting) is not
+     * drawn at 30sp — the body is one line, measured twice the same emoji laid out at [MsgrTypography.body].
+     */
+    @Test
+    fun aWhitespacePaddedEmojiBodyDrawsOnOneLine() {
+        row = message(PADDED, outgoing = true)
+        show()
+        val layout = layoutOf(compose.onNodeWithTag(ConversationTags.emojiBody(ID), useUnmergedTree = true))
+        assertEquals("padded body font size", 30.sp, layout.layoutInput.style.fontSize)
+        assertEquals("padded body lines (drawn '${layout.layoutInput.text}')", 1, layout.lineCount)
+        val reference = layoutOf(compose.onNodeWithTag(PADDED_REFERENCE, useUnmergedTree = true))
+        val (large, regular) = layout.size to reference.size
+        assertTrue(
+            "padded body measured ${large.width}x${large.height}px is not twice ${regular.width}x${regular.height}px",
+            abs(large.width - 2 * regular.width) <= SIZE_SLACK_PX &&
+                abs(large.height - 2 * regular.height) <= SIZE_SLACK_PX,
+        )
+    }
+
     private fun sameColor(
         expected: Color,
         actual: Color,
@@ -244,6 +296,9 @@ class ConversationEmojiBubbleTest {
         const val TWO = "👍🏽❤️"
         const val THREE = "😂😂❤️"
         const val MIXED = "hi 🙂"
+        const val PADDED = " 😂\n❤️ "
+        const val PADDED_DRAWN = "😂 ❤️"
+        const val PADDED_REFERENCE = "emoji.bubble.padded.reference"
         const val FIXTURE = "emoji.bubble.fixture"
         const val REFERENCE = "emoji.bubble.reference"
         const val INSET_DP = 32

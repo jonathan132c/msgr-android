@@ -44,6 +44,15 @@
   "features": [
     {
       "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/theme/EmojiBubbleDimens.kt",
+        "app/src/test/kotlin/app/msgr/android/ui/conversation/LargeEmojiTextTest.kt"
+      ],
+      "tests": [
+        "app.msgr.android.ConversationEmojiBubbleTest"
+      ]
+    },
+    {
+      "paths": [
         "app/src/main/kotlin/app/msgr/android/ui/conversation/*LinkPreview*.kt",
         "app/src/main/kotlin/app/msgr/android/ui/conversation/*Links*.kt"
       ],

@@ -10,6 +10,17 @@ sealed interface MutationResult {
         val messageId: String,
     ) : MutationResult
 
+    /**
+     * MSGR-19.4-ANDROID: a reaction (not a remove) newly set or changed its author's emoji on message [messageId],
+     * whose author is [targetAuthorAci] (someone other than the reactor). A replayed identical emoji, a reaction to the
+     * reactor's own message and a send with detectChange off are [Applied], so they never read as new. Both fields
+     * required: the receiver decides from [targetAuthorAci] whether the reaction is to this account's own message.
+     */
+    data class Reacted(
+        val messageId: String,
+        val targetAuthorAci: String,
+    ) : MutationResult
+
     /** Refused for [reason]; nothing changed and nothing is kept to retry later. */
     data class Dropped(
         val reason: DropReason,
@@ -51,21 +62,37 @@ class MessageMutations(
     private val clock: () -> Long,
     private val logger: Logger? = null,
 ) {
-    /** Applies [reaction] by [reactorAci] in [conversationId]. */
+    /**
+     * Applies [reaction] by [reactorAci] in [conversationId]: [MutationResult.Reacted] when it set a new or different
+     * emoji (MSGR-19.4-ANDROID), [MutationResult.Applied] for a remove or the emoji [reactorAci] already had there.
+     * The reactor's previous emoji is read only when it can matter: a set (never a remove), with [detectChange] (false
+     * for this account's own sends, which never notify), on a message someone other than [reactorAci] wrote.
+     */
     fun applyReaction(
         conversationId: String,
         reactorAci: String,
         reaction: Content.Reaction,
+        detectChange: Boolean = true,
     ): MutationResult {
         val target =
             messages.findMessage(conversationId, reaction.targetAuthorAci, reaction.targetTimestamp)
                 ?: return drop(DropReason.UnknownTarget)
-        if (reaction.remove) {
-            messages.removeReaction(target.id, reactorAci)
-        } else {
-            messages.putReaction(target.id, reactorAci, reaction.emoji)
-        }
-        return MutationResult.Applied(target.id)
+        val changed =
+            if (reaction.remove) {
+                messages.removeReaction(target.id, reactorAci)
+                false
+            } else {
+                val reads = detectChange && target.senderAci != reactorAci
+                val before =
+                    if (reads) {
+                        messages.reactions(listOf(target.id))[target.id]?.firstOrNull { it.authorAci == reactorAci }
+                    } else {
+                        null
+                    }
+                messages.putReaction(target.id, reactorAci, reaction.emoji)
+                reads && before?.emoji != reaction.emoji
+            }
+        return if (changed) MutationResult.Reacted(target.id, target.senderAci) else MutationResult.Applied(target.id)
     }
 
     /**

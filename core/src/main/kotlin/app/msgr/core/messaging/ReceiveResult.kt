@@ -57,6 +57,18 @@ sealed interface ReceiveResult {
     ) : ReceiveResult
 
     /**
+     * MSGR-19.4-ANDROID: peer [reactorAci]'s reaction newly set or changed its emoji on message [messageId], which THIS
+     * account authored — the one reaction :app may raise a notification for. A replayed identical emoji, a remove, a
+     * reaction to someone else's message and this account's own reactions stay [MessageChanged] (or are ignored), so
+     * nothing re-notifies. Ids only, never the emoji. Both fields required: a path that forgot the reactor could not
+     * re-check "never for the user's own reaction".
+     */
+    data class ReactionStored(
+        val messageId: String,
+        val reactorAci: String,
+    ) : ReceiveResult
+
+    /**
      * A reaction, edit or pin that does not apply (MSGR-5.6-ANDROID): an unknown target, an edit from someone other
      * than the author or past 24 h. Dropped — nothing stored, nothing queued for later — and logged as an event only.
      */

@@ -85,7 +85,9 @@ internal object InAppBannerGate {
 
     /**
      * The arrival for a message reading [body] in [conversation], read right after the message was stored: the title is
-     * the conversation's display title ([fallbackTitle] when it has none yet), a mention of this user is the
+     * [titleOverride] when one is given and not blank (MSGR-19.4: a reaction's title is the reactor's profile name, the
+     * same as its notification, even in a chat titled by a nickname), else the conversation's display title
+     * ([fallbackTitle] when it has none yet); a mention of this user is the
      * conversation's preview_meta `mention` the group receiver just wrote, and the text follows the
      * notification_previews setting ([previews]) through the SAME [IncomingNotice] rule MessageNotifier uses. The app
      * lock is passed as off: a locked app never shows a banner ([shows]), and an unlocked one is already on screen.
@@ -95,8 +97,11 @@ internal object InAppBannerGate {
         body: String?,
         previews: Boolean,
         fallbackTitle: String,
+        titleOverride: String? = null,
     ): BannerArrival {
-        val title = ChatListFormat.displayTitle(conversation).ifBlank { fallbackTitle }
+        val title =
+            titleOverride?.takeIf { it.isNotBlank() }
+                ?: ChatListFormat.displayTitle(conversation).ifBlank { fallbackTitle }
         val notice = IncomingNotice.noticeFor(appLock = false, previews = previews, senderTitle = title, body = body)
         return BannerArrival(
             conversationId = conversation.id,

@@ -39,6 +39,23 @@ class InAppBannerStateTest {
     }
 
     @Test
+    fun reactionReplacesGroupedMessageBannerWithItsOwnCopy() {
+        state.offer(mara("first"), locked = false)
+        state.offer(mara("second"), locked = false)
+        assertEquals(BannerBody.Grouped(2, "second"), state.banner.value?.body, "body before the reaction")
+
+        state.offer(mara("Mara Okafor liked your comment"), locked = false, message = false)
+
+        val afterReaction = state.banner.value
+        assertEquals(BannerBody.Single("Mara Okafor liked your comment"), afterReaction?.body, "reaction body")
+        assertEquals(0, afterReaction?.count, "reaction count")
+
+        state.offer(mara("see you"), locked = false)
+        assertEquals(1, state.banner.value?.count, "count after the next message")
+        assertEquals(BannerBody.Single("see you"), state.banner.value?.body, "a reaction then one message")
+    }
+
+    @Test
     fun `a message from another chat replaces it, count reset`() {
         state.offer(mara(), locked = false)
         state.offer(mara(), locked = false)

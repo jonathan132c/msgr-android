@@ -108,6 +108,10 @@ abstract class MessageNotifierReactionFixture {
     protected inner class QueuedShade {
         private val queuedManager = mock(NotificationManager::class.java)
         private val queue = mutableListOf<Triple<String, Int, Notification>>()
+
+        /** Runs inside every notify before it is queued, on the posting thread (MSGR-11.203-ANDROID: a held post). */
+        @Volatile
+        var onNotify: () -> Unit = {}
         val context =
             object : ContextWrapper(this@MessageNotifierReactionFixture.context) {
                 override fun getSystemService(name: String): Any? = if (name == Context.NOTIFICATION_SERVICE) {
@@ -124,6 +128,7 @@ abstract class MessageNotifierReactionFixture {
             }
             Mockito.`when`(queuedManager.activeNotifications).thenAnswer { manager.activeNotifications }
             Mockito.doAnswer { call ->
+                onNotify()
                 queue += Triple(call.getArgument(0), call.getArgument(1), call.getArgument(2))
                 null
             }.`when`(queuedManager).notify(anyString(), anyInt(), any(Notification::class.java))

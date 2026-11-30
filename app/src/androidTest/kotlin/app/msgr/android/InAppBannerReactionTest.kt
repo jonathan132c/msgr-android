@@ -17,8 +17,8 @@ import org.junit.runner.RunWith
 /**
  * MSGR-19.4-ANDROID AC3 on a device: MainActivity over msgr.db, open on Dad's chat; Mara's reaction to a text this
  * account sent her, served by the TLS relay stand-in as ciphertext and decrypted by the drain, raises the in-app
- * banner with the same title and "<name> liked your comment" a backgrounded app would post, even after grouped
- * messages from Mara — and no notification.
+ * banner with the same title and "<name> liked your comment" a backgrounded app would post — after grouped messages
+ * from Mara as their latest text, keeping their count (MSGR-11.203-ANDROID) — and no notification.
  * With Mara's own chat on top it raises nothing. The banner's 4 s life is on InAppBannerRule's pinned clock, so no
  * wait can outlive it; every wait is on its own signal (the node, the drain's return), never a sleep.
  */
@@ -42,7 +42,7 @@ class InAppBannerReactionTest {
     private val dad = Peer()
 
     @Test
-    fun onAnotherChatAReactionReplacesTheGroupedMessageBannerWithTheSameTitleAndTextAsTheNotification() {
+    fun onAnotherChatAReactionUpdatesTheGroupedMessageBannerWithTheSameTitleAndTextAsTheNotification() {
         seedDirectChat(MARA_CHAT, mara, MARA)
         seedDirectChat(DAD_CHAT, dad, "Dad")
         val mine = seedMessage(MARA_CHAT)
@@ -65,7 +65,14 @@ class InAppBannerReactionTest {
 
             mailbox.drainFrom(mara, reactionTo(mine))
 
-            val reaction = "$MARA liked your comment"
+            // MSGR-11.203-ANDROID: the reaction is the latest text; the banner still stands for Mara's two messages.
+            val reaction =
+                targetContext().resources.getQuantityString(
+                    R.plurals.in_app_banner_count_latest,
+                    2,
+                    2,
+                    "$MARA liked your comment",
+                )
             awaitBannerBody(reaction)
             compose.assertBanner(MARA, reaction)
             assertEquals("message notifications while the banner shows", emptyList<String>(), messageNotifications())

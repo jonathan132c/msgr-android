@@ -7,7 +7,8 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * The one banner on screen (MSGR-19.1-ANDROID): which conversation, its title, how many messages it stands for
- * (0 for a reaction alone, MSGR-19.4-ANDROID) and the latest arrival's text (null: previews off or no text).
+ * (a reaction counts none: 0 for a reaction alone, MSGR-19.4-ANDROID, and over the same chat's messages their count
+ * stays, MSGR-11.203-ANDROID) and the latest arrival's text (null: previews off or no text).
  * [shownAt] changes on every show or update, so the host restarts its life and keys the slide-in on [conversationId].
  * Never printed: it carries a name and message text.
  */
@@ -58,7 +59,8 @@ internal class InAppBannerState(
     /**
      * Shows [arrival] when [InAppBannerGate.shows] allows it over the current [screen] ([locked]: the app lock wants
      * authentication); true when a banner now stands for it. Nothing is shown otherwise, and an earlier banner stays.
-     * [message] false (MSGR-19.4-ANDROID: a reaction) replaces the banner with its own text and starts a fresh count.
+     * [message] false (MSGR-19.4-ANDROID: a reaction) shows its own text as the latest without counting a message: it
+     * keeps the count of a banner already standing for the same chat's messages (MSGR-11.203-ANDROID), else 0.
      */
     fun offer(
         arrival: BannerArrival,
@@ -69,7 +71,8 @@ internal class InAppBannerState(
         val at = now()
         val shown = current.value
         val before = if (shown?.conversationId == arrival.conversationId) shown.count else 0
-        val count = if (message) before + 1 else 0
+        // A reaction keeps the same chat's message count (MSGR-11.203-ANDROID); before is 0 for a fresh or other chat.
+        val count = if (message) before + 1 else before
         current.value =
             InAppBannerModel(
                 conversationId = arrival.conversationId,

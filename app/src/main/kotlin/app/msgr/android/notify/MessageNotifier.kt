@@ -179,26 +179,46 @@ object MessageNotifier {
     /**
      * Posts [stored]'s reaction notification (MSGR-19.4-ANDROID). Its privacy settings are read while suspended, so a
      * preview is posted only when no [redactShown] ran since the read began (the generic copy otherwise), and the
-     * check and the post happen under [redactionLock]. Muting is checked again after the preview was prepared: mute
-     * writes run on this same dispatcher, so nothing can mute the chat between that check and the post.
+     * check and the post happen under [redactionLock]. Muting is checked again after the preview was prepared.
+     *
+     * MSGR-11.203-ANDROID: only the msgr.db reads run on its single-writer dispatcher, each a short hop; the post
+     * (binder IPC, under [redactionLock], which the main thread also takes) runs off it, so message writes are never
+     * queued behind the notification service. A mute can therefore land between that check and the post, so once
+     * posted the chat is read again and a reaction posted into a chat muted meanwhile is cancelled: no mute keeps one.
      */
     private suspend fun postReaction(
         context: Context,
         runtime: MessagingRuntime,
         stored: ReceiveResult.ReactionStored,
-    ) = withContext(MsgrDb.dispatcher) {
+    ) {
         val version = synchronized(redactionLock) { redactionVersion }
-        val (conversationId, notice) = ReactionNotice.notice(context, runtime, stored) ?: return@withContext
-        if (runtime.conversations.conversationNow(conversationId)?.muted != false) return@withContext
-        synchronized(redactionLock) {
-            val copy = if (version == redactionVersion) notice else IncomingNotice.Generic
-            val posted = post(context, conversationId, copy, REACTION_NOTIFICATION_ID)
-            if (posted && copy is IncomingNotice.Detailed) {
-                detailedReactions += conversationId
-            } else {
+        val (conversationId, notice) = ReactionNotice.notice(context, runtime, stored) ?: return
+        if (mutedNow(runtime, conversationId)) return
+        val posted =
+            synchronized(redactionLock) {
+                val copy = if (version == redactionVersion) notice else IncomingNotice.Generic
+                val posted = post(context, conversationId, copy, REACTION_NOTIFICATION_ID)
+                if (posted && copy is IncomingNotice.Detailed) {
+                    detailedReactions += conversationId
+                } else {
+                    detailedReactions -= conversationId
+                }
+                posted
+            }
+        if (posted && mutedNow(runtime, conversationId)) {
+            synchronized(redactionLock) {
                 detailedReactions -= conversationId
+                NotificationManagerCompat.from(context).cancel(conversationId, REACTION_NOTIFICATION_ID)
             }
         }
+    }
+
+    /** Whether [conversationId] is muted (or gone), read in one short hop onto msgr.db's single-writer dispatcher. */
+    private suspend fun mutedNow(
+        runtime: MessagingRuntime,
+        conversationId: String,
+    ): Boolean = withContext(MsgrDb.dispatcher) {
+        runtime.conversations.conversationNow(conversationId)?.muted != false
     }
 
     /**

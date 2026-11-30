@@ -39,7 +39,7 @@ class InAppBannerStateTest {
     }
 
     @Test
-    fun reactionReplacesGroupedMessageBannerWithItsOwnCopy() {
+    fun `a reaction over a grouped banner keeps its message count and shows as the latest text`() {
         state.offer(mara("first"), locked = false)
         state.offer(mara("second"), locked = false)
         assertEquals(BannerBody.Grouped(2, "second"), state.banner.value?.body, "body before the reaction")
@@ -47,12 +47,39 @@ class InAppBannerStateTest {
         state.offer(mara("Mara Okafor liked your comment"), locked = false, message = false)
 
         val afterReaction = state.banner.value
-        assertEquals(BannerBody.Single("Mara Okafor liked your comment"), afterReaction?.body, "reaction body")
-        assertEquals(0, afterReaction?.count, "reaction count")
+        assertEquals(2, afterReaction?.count, "count after the reaction")
+        assertEquals(BannerBody.Grouped(2, "Mara Okafor liked your comment"), afterReaction?.body, "reaction body")
+    }
+
+    // MSGR-11.203-ANDROID: before, the reaction zeroed the count and the next message read 1.
+    @Test
+    fun `a message after a reaction over a grouped banner counts every message`() {
+        state.offer(mara("first"), locked = false)
+        state.offer(mara("second"), locked = false)
+        state.offer(mara("Mara Okafor liked your comment"), locked = false, message = false)
 
         state.offer(mara("see you"), locked = false)
-        assertEquals(1, state.banner.value?.count, "count after the next message")
-        assertEquals(BannerBody.Single("see you"), state.banner.value?.body, "a reaction then one message")
+
+        val count = state.banner.value?.count
+        assertEquals(3, count, "count after the next message: $count")
+        assertEquals(BannerBody.Grouped(3, "see you"), state.banner.value?.body, "body after the next message")
+    }
+
+    @Test
+    fun `a reaction with no banner showing, or from another chat, starts at count 0`() {
+        state.offer(mara("Mara Okafor liked your comment"), locked = false, message = false)
+        assertEquals(0, state.banner.value?.count, "a reaction alone")
+        assertEquals(BannerBody.Single("Mara Okafor liked your comment"), state.banner.value?.body, "alone body")
+
+        state.offer(dad(), locked = false)
+        state.offer(dad(), locked = false)
+        state.offer(mara("Mara Okafor liked your photo"), locked = false, message = false)
+
+        val shown = state.banner.value
+        assertEquals(MARA, shown?.conversationId, "the other chat's reaction replaced the banner")
+        assertEquals(0, shown?.count, "count after another chat's reaction")
+        state.offer(mara("hi"), locked = false)
+        assertEquals(1, state.banner.value?.count, "a message after a reaction alone")
     }
 
     @Test

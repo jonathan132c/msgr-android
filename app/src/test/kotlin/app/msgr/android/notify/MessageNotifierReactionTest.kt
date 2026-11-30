@@ -2,14 +2,20 @@ package app.msgr.android.notify
 
 import android.app.Application
 import android.app.Notification
+import app.msgr.android.db.MsgrDb
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.messaging.EnvelopeOutcome
 import app.msgr.core.messaging.ReceiveResult
 import app.msgr.core.profile.ContactProfile
 import app.msgr.core.settings.Settings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.ArgumentMatchers.anyString
@@ -18,6 +24,9 @@ import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * MSGR-19.4-ANDROID: the real MessageNotifier.onOutcome — the door LiveDelivery.bridge hands every processed envelope
@@ -193,6 +202,71 @@ class MessageNotifierReactionTest : MessageNotifierReactionFixture() {
         assertNull("a reaction prepared before the chat was muted must not alert", posted())
     }
 
+    // MSGR-11.203-ANDROID: the post (binder IPC) no longer holds msgr.db's single-writer dispatcher.
+    @Test
+    fun `the single-writer dispatcher is free while the reaction posts`() {
+        val shade = QueuedShade()
+        val held = HeldPost(shade)
+
+        val probe =
+            held.whilePosting {
+                withTimeoutOrNull(PROBE_BOUND_MS) { withContext(MsgrDb.dispatcher) { "ran" } }
+            }
+
+        assertEquals("a msgr.db hop while the reaction post is held", "ran", probe)
+        assertEquals("posted once released", "$TITLE liked your comment", shade.queuedText())
+    }
+
+    // MSGR-11.203-ANDROID: the guarantee the old dispatcher-wide hold bought — a muted chat keeps no reaction.
+    @Test
+    fun `a mute landing while the reaction posts leaves no reaction notification`() {
+        val openChat = ConversationRow(id = CONVERSATION, peerAci = PEER, title = TITLE)
+        val currentChat = AtomicReference(openChat)
+        Mockito.`when`(runtime.conversations.conversationNow(CONVERSATION)).thenAnswer { currentChat.get() }
+        val shade = QueuedShade()
+        val held = HeldPost(shade)
+
+        val muted =
+            held.whilePosting {
+                withTimeoutOrNull(PROBE_BOUND_MS) {
+                    withContext(MsgrDb.dispatcher) { currentChat.set(openChat.copy(muted = true)) }
+                }
+            }
+
+        assertEquals("the mute landed while the post was held", Unit, muted)
+        assertNull("a reaction notification left after the mute", shade.queuedText())
+    }
+
+    /** Holds [shade]'s notify open on the posting thread until [whilePosting]'s block has run (bounded either way). */
+    private inner class HeldPost(
+        private val shade: QueuedShade,
+    ) {
+        private val entered = CountDownLatch(1)
+        private val release = CountDownLatch(1)
+
+        init {
+            shade.onNotify = {
+                entered.countDown()
+                release.await(HOLD_BOUND_MS, TimeUnit.MILLISECONDS)
+            }
+        }
+
+        fun <T> whilePosting(block: suspend () -> T): T = runBlocking {
+            val posting =
+                launch(Dispatchers.IO) {
+                    MessageNotifier.onOutcome(shade.context, runtime, reacted(MINE_TEXT), foreground = false)
+                }
+            try {
+                val reached = withContext(Dispatchers.IO) { entered.await(HOLD_BOUND_MS, TimeUnit.MILLISECONDS) }
+                assertTrue("the reaction reached its post", reached)
+                block()
+            } finally {
+                release.countDown()
+                posting.join()
+            }
+        }
+    }
+
     @Test
     fun `a reaction from an unnamed contact uses a neutral actor`() {
         Mockito.`when`(runtime.conversations.conversationNow(CONVERSATION)).thenReturn(
@@ -249,5 +323,13 @@ class MessageNotifierReactionTest : MessageNotifierReactionFixture() {
         runBlocking { MessageNotifier.onOutcome(context, runtime, reacted(MINE_TEXT), foreground = true) }
 
         assertNull("banner", InAppBannerController.state.banner.value)
+    }
+
+    private companion object {
+        /** How long a msgr.db hop may wait while the post is held; pre-fix it never runs, so this bound fails it. */
+        const val PROBE_BOUND_MS = 2_000L
+
+        /** The most a held post or the wait for it may take, so a broken run fails instead of hanging the suite. */
+        const val HOLD_BOUND_MS = 10_000L
     }
 }

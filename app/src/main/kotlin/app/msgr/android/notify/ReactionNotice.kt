@@ -80,15 +80,16 @@ internal object ReactionNotice {
 
     /**
      * The system notification for [stored] — the conversation id it is posted under and what it may show — or null
-     * when the reaction is ineligible. With app lock on or previews off, skip building a personalized preview and
-     * use the same generic copy as a message.
+     * when the reaction is ineligible or the conversation is muted. With app lock on or previews off, skip building
+     * a personalized preview and use the same generic copy as a message.
      */
     suspend fun notice(
         context: Context,
         runtime: MessagingRuntime,
         stored: ReceiveResult.ReactionStored,
     ): Pair<String, IncomingNotice>? {
-        val (conversation, target) = eligibleTarget(runtime, stored) ?: return null
+        val (conversation, target) =
+            eligibleTarget(runtime, stored)?.takeUnless { (conversation, _) -> conversation.muted } ?: return null
         val privacy = runtime.db.privacy.privacy
         val initialPrivacy = privacy.first()
         val notice =

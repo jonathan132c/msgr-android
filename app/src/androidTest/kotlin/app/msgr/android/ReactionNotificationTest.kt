@@ -88,7 +88,7 @@ class ReactionNotificationTest {
 
         val push = wakeWith(reactionTo(mine))
 
-        val posted = awaitNotification(context, MARA_CHAT).notification
+        val posted = awaitComment().notification
         assertEquals(
             "reactor's profile name in the posted title for the nickname-titled chat",
             MARA,
@@ -152,14 +152,14 @@ class ReactionNotificationTest {
         assertEquals("notifications after a reaction to Mara's message", emptyList<String>(), messageNotifications())
 
         wakeWith(reactionTo(mine))
-        awaitNotification(context, MARA_CHAT)
+        awaitComment()
         NotificationManagerCompat.from(context).cancelAll()
         wakeWith(reactionTo(mine, remove = true))
         assertTrue("the remove was not applied", storedReactions(mine.id).isEmpty())
         assertEquals("notifications after a removed reaction", emptyList<String>(), messageNotifications())
 
         wakeWith(reactionTo(mine))
-        assertEquals("the control reaction", "$MARA liked your comment", text(awaitNotification(context, MARA_CHAT)))
+        assertEquals("the control reaction", "$MARA liked your comment", text(awaitComment()))
     }
 
     /**
@@ -188,7 +188,7 @@ class ReactionNotificationTest {
         )
 
         wakeWith(reactionTo(mine))
-        assertEquals("the control reaction", "$MARA liked your comment", text(awaitNotification(context, MARA_CHAT)))
+        assertEquals("the control reaction", "$MARA liked your comment", text(awaitComment()))
     }
 
     /** [inner] as this account's other device syncs what it sent to Mara (MessageSender's SelfSync shape). */
@@ -230,6 +230,8 @@ class ReactionNotificationTest {
         assertFalse("the acknowledged envelope failed to decrypt", quarantined)
         return push
     }
+
+    private fun awaitComment() = awaitNotification(context, MARA_CHAT) { text(it) == "$MARA liked your comment" }
 
     private fun text(notification: Notification): String? = notification.extras
         .getCharSequence(Notification.EXTRA_TEXT)

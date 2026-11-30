@@ -31,8 +31,13 @@
 - **Privacy parity.** App lock or previews off → "msgr" / "New message"; the lock-screen version is always generic.
   When either setting already requires generic copy, the system notification skips the profile lookup. Otherwise it
   reads privacy again after the lookup to honor a change made while the lookup was in progress.
-  The system notification has no mute check today, for messages or reactions alike; the banner keeps
-  InAppBannerGate's mute rule.
+- **Redaction race.** `MessageNotifier.redactShown` and the reaction post share one lock. A reaction remembers the
+  redaction count from before its privacy read and posts only the generic copy when a redaction ran since. A preview
+  this process posted that Android has accepted but not yet listed in activeNotifications is cancelled by tag (the
+  cancel is ordered after the post), so a redaction scan cannot miss it.
+- **Mute.** A muted conversation posts no reaction notification, in the shade or the in-app banner. The notifier
+  checks mute again after preparing the preview, on the dispatcher that also writes mute, so a mute during the
+  profile lookup suppresses it.
 - **No in-app tone** for a reaction (the ticket names none; a reaction is not a message). The system channel still
   sounds when backgrounded.
 - **Banner grouping.** A reaction replaces the banner with standalone copy (`InAppBannerState.offer(message = false)`).
@@ -104,6 +109,25 @@ a synced text through the same channel is stored first, so the sibling's envelop
 - The next repair added two `MessageNotifierReactionTest` cases that change privacy during the profile lookup. Before
   the fix, both expected `msgr` and received `Mara Okafor`. After rereading privacy, all 12 notifier cases passed.
   The selected `ReactionNotificationTest` ran again on `mediumPhoneApi35` with five passes and zero failures.
+- The two new notifier cases covered shade redaction after the final privacy snapshot and a background reaction in a
+  muted conversation. Before the fix, the first exposed the reactor's profile name and the second posted a notification.
+  After the fix, Gantry `app-unit` compiled the app's unit tests and all 14 `MessageNotifierReactionTest` cases passed.
+  Gantry `instrumented` compiled the Android tests and all five `ReactionNotificationTest` cases passed on
+  `mediumPhoneApi35`.
+
+## Review: a pending preview vs a privacy change, and mute
+
+- Earlier repair rounds tracked each reaction submission across process death (JobScheduler, alarms, persisted
+  submission IDs, dismiss receivers). That machinery is gone: it kept failing source readiness on new edge cases,
+  and the two review threads ask for less — no preview left in the shade after previews are turned off, and no
+  alert in a muted chat. A process killed between the previews-off write and the redaction is the same gap message
+  notifications have had since MSGR-11.39; it is not addressed here.
+- New app JVM `MessageNotifierReactionTest` case "a redaction revokes a reaction preview Android accepted but has
+  not listed yet" (`QueuedShade`: posts wait in a queue while activeNotifications stays empty). Against a mutant
+  without the cancel of unlisted previews it failed: "a preview still queued after the redaction expected null".
+  With the fix all 16 cases passed, with MessageNotifierTypingTest, MessageNotifierChannelUpgradeTest,
+  MessageNotifierInAppSoundsIndependenceTest, MsgrSettingsStoreTest, `:app:compileDebugAndroidTestKotlin`,
+  `:app:ktlintCheck` and `:app:detekt`.
 
 ## AC4 verification after the lint repair
 

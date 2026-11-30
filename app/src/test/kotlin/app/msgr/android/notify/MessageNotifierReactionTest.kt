@@ -1,38 +1,22 @@
 package app.msgr.android.notify
 
-import android.Manifest
 import android.app.Application
 import android.app.Notification
-import android.app.NotificationManager
-import app.msgr.android.messaging.MessagingRuntime
 import app.msgr.core.chatlist.ConversationRow
-import app.msgr.core.content.AttachmentPointer
-import app.msgr.core.messaging.AttachmentState
 import app.msgr.core.messaging.EnvelopeOutcome
-import app.msgr.core.messaging.MessageKind
-import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.ReceiveResult
-import app.msgr.core.messaging.StoredAttachment
 import app.msgr.core.profile.ContactProfile
 import app.msgr.core.settings.Settings
-import app.msgr.core.settings.SettingsStorage
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mockito
-import org.mockito.Mockito.RETURNS_DEEP_STUBS
-import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -45,73 +29,7 @@ import org.robolectric.annotation.Config
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
-class MessageNotifierReactionTest {
-    private lateinit var context: Application
-    private lateinit var manager: NotificationManager
-    private lateinit var runtime: MessagingRuntime
-    private lateinit var settings: Settings
-
-    @Before
-    fun background() {
-        context = RuntimeEnvironment.getApplication()
-        manager = context.getSystemService(NotificationManager::class.java)
-        shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        InAppBannerController.state.activityResumed = false
-        InAppBannerController.state.dismiss()
-        settings = Settings(MemorySettingsStorage())
-        runtime = mock(MessagingRuntime::class.java, RETURNS_DEEP_STUBS)
-        Mockito.`when`(runtime.selfAci).thenReturn(SELF)
-        Mockito.`when`(runtime.db.privacy).thenReturn(settings)
-        stubRow(MINE_TEXT, row(MINE_TEXT, SELF))
-        stubRow(MINE_PHOTO, row(MINE_PHOTO, SELF, MessageKind.Attachment, "image/jpeg"))
-        stubRow(MINE_FILE, row(MINE_FILE, SELF, MessageKind.Attachment, "application/pdf"))
-        stubRow(THEIRS, row(THEIRS, PEER))
-        Mockito.`when`(runtime.conversations.conversationNow(CONVERSATION)).thenReturn(
-            ConversationRow(id = CONVERSATION, peerAci = PEER, title = TITLE),
-        )
-        // No profile known by default: the title falls back to the chat's stored title.
-        Mockito.`when`(runtime.db.profiles.contact(anyString())).thenReturn(null)
-        MessageNotifier.createChannel(context)
-        manager.cancelAll()
-    }
-
-    @After
-    fun clear() {
-        manager.cancelAll()
-        InAppBannerController.state.activityResumed = false
-        InAppBannerController.state.onScreen(BannerScreen())
-        InAppBannerController.state.dismiss()
-    }
-
-    private fun stubRow(
-        id: String,
-        row: MessageRow,
-    ) {
-        Mockito.`when`(runtime.dao.message(id)).thenReturn(row)
-    }
-
-    private fun row(
-        id: String,
-        sender: String,
-        kind: MessageKind = MessageKind.Text,
-        contentType: String? = null,
-    ): MessageRow {
-        val attachments =
-            contentType?.let {
-                val pointer = AttachmentPointer("a-$id", ByteArray(32), ByteArray(12), ByteArray(32), 10, it)
-                listOf(StoredAttachment(0, pointer, AttachmentState.Ready))
-            } ?: emptyList()
-        val body = if (kind == MessageKind.Text) "lunch?" else null
-        return MessageRow(id, CONVERSATION, sender, sentAt = 1, body = body, kind = kind, attachments = attachments)
-    }
-
-    private fun reacted(
-        messageId: String,
-        reactor: String = PEER,
-    ) = EnvelopeOutcome.Ack(ReceiveResult.ReactionStored(messageId, reactor))
-
-    private fun posted(): Notification? = manager.activeNotifications.singleOrNull()?.notification
-
+class MessageNotifierReactionTest : MessageNotifierReactionFixture() {
     @Test
     fun `a backgrounded reaction to the user's text posts the reactor's title and liked your comment`() {
         runBlocking { MessageNotifier.onOutcome(context, runtime, reacted(MINE_TEXT), foreground = false) }
@@ -217,6 +135,65 @@ class MessageNotifierReactionTest {
     }
 
     @Test
+    fun `a shade redaction after the privacy snapshot also redacts the pending reaction`() {
+        Mockito.`when`(runtime.db.profiles.contact(PEER)).thenAnswer {
+            storage.afterRead = {
+                settings.setNotificationPreviews(false)
+                MessageNotifier.redactShown(context)
+                assertNull("nothing in the shade when redaction scanned it", posted())
+            }
+            ContactProfile(PEER, name = PROFILE_NAME)
+        }
+
+        runBlocking { MessageNotifier.onOutcome(context, runtime, reacted(MINE_TEXT), foreground = false) }
+
+        val extras = posted()?.extras
+        assertEquals("title after shade redaction", "msgr", extras?.getString(Notification.EXTRA_TITLE))
+        assertEquals("text after shade redaction", "New message", extras?.getString(Notification.EXTRA_TEXT))
+    }
+
+    @Test
+    fun `a redaction revokes a reaction preview Android accepted but has not listed yet`() {
+        Mockito.`when`(runtime.db.profiles.contact(PEER)).thenReturn(ContactProfile(PEER, name = PROFILE_NAME))
+        val shade = QueuedShade()
+
+        runBlocking { MessageNotifier.onOutcome(shade.context, runtime, reacted(MINE_TEXT), foreground = false) }
+        assertEquals("the queued preview", "$PROFILE_NAME liked your comment", shade.queuedText())
+        assertNull("listed in the shade before the redaction", posted())
+        runBlocking { settings.setNotificationPreviews(false) }
+        MessageNotifier.redactShown(shade.context)
+
+        assertNull("a preview still queued after the redaction", shade.queuedText())
+    }
+
+    @Test
+    fun `a background reaction in a muted conversation posts nothing`() {
+        Mockito.`when`(runtime.conversations.conversationNow(CONVERSATION)).thenReturn(
+            ConversationRow(id = CONVERSATION, peerAci = PEER, title = TITLE, muted = true),
+        )
+
+        runBlocking { MessageNotifier.onOutcome(context, runtime, reacted(MINE_TEXT), foreground = false) }
+
+        assertNull("muted reaction notification", posted())
+        verify(runtime.db.profiles, never()).contact(PEER)
+    }
+
+    @Test
+    fun `muting during the profile lookup suppresses the pending reaction`() {
+        val openChat = ConversationRow(id = CONVERSATION, peerAci = PEER, title = TITLE)
+        var currentChat = openChat
+        Mockito.`when`(runtime.conversations.conversationNow(CONVERSATION)).thenAnswer { currentChat }
+        Mockito.`when`(runtime.db.profiles.contact(PEER)).thenAnswer {
+            currentChat = openChat.copy(muted = true)
+            ContactProfile(PEER, name = PROFILE_NAME)
+        }
+
+        runBlocking { MessageNotifier.onOutcome(context, runtime, reacted(MINE_TEXT), foreground = false) }
+
+        assertNull("a reaction prepared before the chat was muted must not alert", posted())
+    }
+
+    @Test
     fun `a reaction from an unnamed contact uses a neutral actor`() {
         Mockito.`when`(runtime.conversations.conversationNow(CONVERSATION)).thenReturn(
             ConversationRow(id = CONVERSATION, peerAci = PEER, title = " "),
@@ -272,31 +249,5 @@ class MessageNotifierReactionTest {
         runBlocking { MessageNotifier.onOutcome(context, runtime, reacted(MINE_TEXT), foreground = true) }
 
         assertNull("banner", InAppBannerController.state.banner.value)
-    }
-
-    private class MemorySettingsStorage : SettingsStorage {
-        override val values = MutableStateFlow<Map<String, String?>>(emptyMap())
-
-        override suspend fun put(
-            key: String,
-            value: String,
-        ) {
-            values.value = values.value + (key to value)
-        }
-    }
-
-    private companion object {
-        const val SELF = "00000000-0000-4000-8000-00000000000a"
-        const val PEER = "00000000-0000-4000-8000-00000000000b"
-        const val MINE_TEXT = "mine-text"
-        const val MINE_PHOTO = "mine-photo"
-        const val MINE_FILE = "mine-file"
-        const val THEIRS = "theirs"
-        const val CONVERSATION = "c1"
-        const val TITLE = "Mara"
-        const val PROFILE_NAME = "Mara Okafor"
-
-        // A literal pins the system contract independently of MessageNotifier's constants.
-        const val CHANNEL = "messages_v2"
     }
 }

@@ -22,6 +22,7 @@ import app.msgr.android.db.MsgrDb
 import app.msgr.android.messaging.MessagingRuntime
 import app.msgr.core.live.IncomingNotice
 import app.msgr.core.messaging.EnvelopeOutcome
+import app.msgr.core.messaging.ReceiveResult
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
@@ -47,6 +48,22 @@ object MessageNotifier {
 
     /** The MainActivity extra naming the conversation a tapped notification opens. */
     const val EXTRA_CONVERSATION_ID = "app.msgr.android.extra.CONVERSATION_ID"
+
+    /**
+     * Held while a reaction is posted, cancelled or redacted (MSGR-19.4-ANDROID), so a redaction never runs between
+     * a reaction's last privacy check and its post.
+     */
+    private val redactionLock = Any()
+
+    /** Bumped by every [redactShown]; a reaction prepared under an older value posts only the generic copy. */
+    private var redactionVersion = 0L
+
+    /**
+     * Conversations whose reaction notification this process last posted with a preview. Android can accept a post
+     * before it lists the notification in activeNotifications, so [redactShown] revokes these by tag even when its
+     * snapshot does not show them yet. Guarded by [redactionLock].
+     */
+    private val detailedReactions = mutableSetOf<String>()
 
     /**
      * Creates (or updates) the "Messages" channel and deletes the legacy one; idempotent, called on every app start
@@ -125,7 +142,7 @@ object MessageNotifier {
      * "<name> liked your comment / photo / file" ([ReactionNotice.notice]) through the SAME privacy rule, public
      * version and per-conversation tag as a message, so app lock / previews off show "New message". It has its own id
      * under that tag ([REACTION_NOTIFICATION_ID]), so it never replaces an unread message's notification; [cancel] and
-     * [redactShown] cover both ids.
+     * [redactShown] cover both ids. A muted chat posts no reaction notification.
      */
     // detekt ReturnCount: five guards (banner instead, a reaction, not a background text, row gone, not incoming).
     @Suppress("ReturnCount")
@@ -140,9 +157,7 @@ object MessageNotifier {
             return
         }
         NotificationGate.reactionCandidate(outcome, foreground)?.let { stored ->
-            ReactionNotice.notice(context, runtime, stored)?.let { (conversationId, notice) ->
-                post(context, conversationId, notice, id = REACTION_NOTIFICATION_ID)
-            }
+            postReaction(context, runtime, stored)
             return
         }
         val id = NotificationGate.candidate(outcome, foreground) ?: return
@@ -162,6 +177,31 @@ object MessageNotifier {
     }
 
     /**
+     * Posts [stored]'s reaction notification (MSGR-19.4-ANDROID). Its privacy settings are read while suspended, so a
+     * preview is posted only when no [redactShown] ran since the read began (the generic copy otherwise), and the
+     * check and the post happen under [redactionLock]. Muting is checked again after the preview was prepared: mute
+     * writes run on this same dispatcher, so nothing can mute the chat between that check and the post.
+     */
+    private suspend fun postReaction(
+        context: Context,
+        runtime: MessagingRuntime,
+        stored: ReceiveResult.ReactionStored,
+    ) = withContext(MsgrDb.dispatcher) {
+        val version = synchronized(redactionLock) { redactionVersion }
+        val (conversationId, notice) = ReactionNotice.notice(context, runtime, stored) ?: return@withContext
+        if (runtime.conversations.conversationNow(conversationId)?.muted != false) return@withContext
+        synchronized(redactionLock) {
+            val copy = if (version == redactionVersion) notice else IncomingNotice.Generic
+            val posted = post(context, conversationId, copy, REACTION_NOTIFICATION_ID)
+            if (posted && copy is IncomingNotice.Detailed) {
+                detailedReactions += conversationId
+            } else {
+                detailedReactions -= conversationId
+            }
+        }
+    }
+
+    /**
      * Removes [conversationId]'s notification, if one is showing (MSGR-11.26-ANDROID): the expiry job calls it for
      * every conversation it deleted messages from, because the notification may still show a deleted body in the
      * shade. There is one notification per conversation, so this also removes it when it announced a newer message
@@ -171,7 +211,8 @@ object MessageNotifier {
     fun cancel(
         context: Context,
         conversationId: String,
-    ) {
+    ): Unit = synchronized(redactionLock) {
+        detailedReactions -= conversationId
         val manager = NotificationManagerCompat.from(context)
         NOTIFICATION_IDS.forEach { manager.cancel(conversationId, it) }
     }
@@ -184,32 +225,43 @@ object MessageNotifier {
      * a tap still opens that conversation and its original time is kept; it never sounds or pops up again. One that
      * cannot be re-posted (permission revoked, notifications off) is removed instead, like [cancel] (MSGR-11.26).
      * Only this channel's per-conversation notifications are touched, never the backup or call ones.
+     *
+     * MSGR-19.4-ANDROID: reaction notifications are redacted the same way. A reaction this process posted with a
+     * preview that Android does not list yet is cancelled (the cancel is queued after its post), and any reaction
+     * still being prepared posts the generic copy ([postReaction]).
      */
-    fun redactShown(context: Context) {
-        val shown = context.getSystemService(NotificationManager::class.java)?.activeNotifications.orEmpty()
-        shown
-            .filter { it.id in NOTIFICATION_IDS && it.notification.channelId == CHANNEL_ID }
-            .forEach { posted ->
-                val conversationId = posted.tag ?: return@forEach
-                val postedAt = posted.notification.`when`
-                if (!post(context, conversationId, IncomingNotice.Generic, redactedAt = postedAt, id = posted.id)) {
-                    cancel(context, conversationId)
-                }
+    fun redactShown(context: Context): Unit = synchronized(redactionLock) {
+        redactionVersion++
+        val shown =
+            context
+                .getSystemService(NotificationManager::class.java)
+                ?.activeNotifications
+                .orEmpty()
+                .filter { it.id in NOTIFICATION_IDS && it.notification.channelId == CHANNEL_ID && it.tag != null }
+        val listedReactions = shown.filter { it.id == REACTION_NOTIFICATION_ID }.mapNotNull { it.tag }.toSet()
+        val manager = NotificationManagerCompat.from(context)
+        (detailedReactions - listedReactions).forEach { manager.cancel(it, REACTION_NOTIFICATION_ID) }
+        detailedReactions.clear()
+        shown.forEach { posted ->
+            val conversationId = posted.tag ?: return@forEach
+            val postedAt = posted.notification.`when`
+            if (!post(context, conversationId, IncomingNotice.Generic, posted.id, redactedAt = postedAt)) {
+                cancel(context, conversationId)
             }
+        }
     }
 
     /**
-     * Posts [notice] for [conversationId]; false when the system would not show it (no grant, or turned off).
-     * [redactedAt] marks a re-post that replaces a notification already shown ([redactShown]): it keeps that original
-     * time and does not alert a second time. [id] is the notification's id under the conversation's tag: a message's
-     * [NOTIFICATION_ID] or a reaction's [REACTION_NOTIFICATION_ID].
+     * Posts [notice] for [conversationId] under [id] (a message or, MSGR-19.4-ANDROID, a reaction); false when the
+     * system would not show it (no grant, or turned off). [redactedAt] marks a re-post that replaces a notification
+     * already shown ([redactShown]): it keeps that original time and does not alert a second time.
      */
     private fun post(
         context: Context,
         conversationId: String,
         notice: IncomingNotice,
-        redactedAt: Long? = null,
         id: Int = NOTIFICATION_ID,
+        redactedAt: Long? = null,
     ): Boolean {
         // API 33+ needs the runtime POST_NOTIFICATIONS grant; the user can also turn notifications off entirely.
         val granted =
@@ -245,44 +297,45 @@ object MessageNotifier {
                 .setVisibility(visibility)
                 .setPublicVersion(lockScreen)
                 .build()
-        // One message notification per conversation (a newer message replaces the older one), and one reaction one.
+        // One notification per conversation and kind: a newer message (or reaction) replaces the older one.
         manager.notify(conversationId, id, notification)
         return true
     }
 
-    private fun builder(
-        context: Context,
-        conversationId: String,
-    ): NotificationCompat.Builder = NotificationCompat
-        .Builder(context, CHANNEL_ID)
-        .setSmallIcon(R.drawable.ic_stat_message)
-        .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-        .setPriority(NotificationCompat.PRIORITY_HIGH)
-        .setAutoCancel(true)
-        .setContentIntent(openIntent(context, conversationId))
-
-    /** Opens MainActivity on [conversationId]; immutable, so no receiver can rewrite where it goes. */
-    private fun openIntent(
-        context: Context,
-        conversationId: String,
-    ): PendingIntent {
-        val intent =
-            Intent(context, MainActivity::class.java)
-                .putExtra(EXTRA_CONVERSATION_ID, conversationId)
-                .addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
-                )
-        return PendingIntent.getActivity(
-            context,
-            conversationId.hashCode(),
-            intent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-    }
-
     private const val NOTIFICATION_ID = 1
 
-    /** MSGR-19.4-ANDROID: a reaction's id under the conversation's tag, apart from its message notification. */
+    /** A conversation's reaction notification (MSGR-19.4-ANDROID), beside its message notification. */
     private const val REACTION_NOTIFICATION_ID = 2
     private val NOTIFICATION_IDS = listOf(NOTIFICATION_ID, REACTION_NOTIFICATION_ID)
+}
+
+// Outside the object since MSGR-19.4-ANDROID's reaction path, which keeps MessageNotifier under detekt's function cap.
+private fun builder(
+    context: Context,
+    conversationId: String,
+): NotificationCompat.Builder = NotificationCompat
+    .Builder(context, MessageNotifier.CHANNEL_ID)
+    .setSmallIcon(R.drawable.ic_stat_message)
+    .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+    .setPriority(NotificationCompat.PRIORITY_HIGH)
+    .setAutoCancel(true)
+    .setContentIntent(openIntent(context, conversationId))
+
+/** Opens MainActivity on [conversationId]; immutable, so no receiver can rewrite where it goes. */
+private fun openIntent(
+    context: Context,
+    conversationId: String,
+): PendingIntent {
+    val intent =
+        Intent(context, MainActivity::class.java)
+            .putExtra(MessageNotifier.EXTRA_CONVERSATION_ID, conversationId)
+            .addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
+            )
+    return PendingIntent.getActivity(
+        context,
+        conversationId.hashCode(),
+        intent,
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
 }

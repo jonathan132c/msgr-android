@@ -818,4 +818,11 @@
         <item quantity="one">%1$d unread</item>
         <item quantity="other">%1$d unread</item>
     </plurals>
+    <!-- MSGR-28.3-ANDROID: the conversation picker shown after msgr is chosen in another app's share sheet. -->
+    <string name="share_picker_title">Send to</string>
+    <string name="share_picker_empty">No chats to send to yet.</string>
+    <string name="share_picker_cancel">Cancel</string>
+    <!-- MSGR-28.3-ANDROID: msgr.db could not be opened for the picker; "Try again" opens it again. -->
+    <string name="share_picker_failed">Could not load your chats</string>
+    <string name="share_picker_retry">Try again</string>
 </resources>

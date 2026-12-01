@@ -119,6 +119,27 @@
                     android:host="g"
                     android:scheme="msgr" />
             </intent-filter>
+            <!-- Share sheet (MSGR-28.3-ANDROID). Exposes only this: another app's ACTION_SEND of plain text (a URL
+                 arrives as text) offers msgr in the system share sheet, and choosing it makes MainActivity read
+                 EXTRA_TEXT - non-blank, at most 64 KiB, checked by share/PendingShare - and, once the shell is
+                 unlocked, ask which conversation it goes to. The text is placed in that chat's composer; nothing is
+                 sent until the user taps Send. No permission is added and nothing is written to disk. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <!-- Share sheet (MSGR-28.3-ANDROID). Exposes only this: another app's ACTION_SEND of one image/* offers msgr
+                 in the share sheet; MainActivity reads only EXTRA_STREAM, and only a content: Uri (no file:, no
+                 other scheme), readable through the sender's temporary URI grant alone - no storage or media
+                 permission is added. The photo opens in the chosen chat's attachment preview sheet and leaves the
+                 device only through the normal encrypted attachment send; no plaintext copy is written. Single
+                 items only: no ACTION_SEND_MULTIPLE. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
         </activity>
         <!-- FCM wake (MSGR-3.7-ANDROID): exported=false, so only Google Play services' delivery (via firebase-messaging's
              permission-guarded receiver, inside this app) reaches it; no other app can start it. -->

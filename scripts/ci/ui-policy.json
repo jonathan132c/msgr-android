@@ -229,6 +229,15 @@
     },
     {
       "paths": [
+        "app/src/main/kotlin/app/msgr/android/share/**",
+        "app/src/main/kotlin/app/msgr/android/ui/share/**"
+      ],
+      "tests": [
+        "app.msgr.android.Share*"
+      ]
+    },
+    {
+      "paths": [
         "app/src/main/kotlin/app/msgr/android/ui/restore/**"
       ],
       "tests": [

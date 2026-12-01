@@ -3,12 +3,14 @@ package app.msgr.android.ui.share
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -40,12 +42,15 @@ internal fun shareTargets(rows: List<ConversationRow>): List<ConversationRow> = 
 /**
  * The share-sheet conversation picker (MSGR-28.3-ANDROID): a bottom sheet listing [targets] by title, each row at
  * least [MinTouchTarget] tall. A tap hands the conversation's id to [onPick]; Cancel, Back or the scrim call
- * [onDismiss]. Stateless: [targets] is null while msgr.db opens.
+ * [onDismiss]. Stateless: [targets] is null while msgr.db opens (a spinner) and, once its open [failed], the sheet
+ * says so with a Try again row that calls [onRetry].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SharePickerSheet(
     targets: List<ConversationRow>?,
+    failed: Boolean,
+    onRetry: () -> Unit,
     onPick: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -64,6 +69,7 @@ internal fun SharePickerSheet(
                 color = MsgrColors.text,
                 modifier = Modifier.semantics { heading() },
             )
+            if (targets == null) PickerLoad(failed, onRetry)
             if (targets != null && targets.isEmpty()) {
                 Text(
                     text = stringResource(R.string.share_picker_empty),
@@ -90,6 +96,33 @@ internal fun SharePickerSheet(
             )
         }
     }
+}
+
+/** The picker before its rows are read: a spinner while msgr.db opens, or after a [failed] open, Try again. */
+@Composable
+private fun ColumnScope.PickerLoad(
+    failed: Boolean,
+    onRetry: () -> Unit,
+) {
+    if (!failed) {
+        CircularProgressIndicator(
+            color = MsgrColors.accent,
+            modifier = Modifier.align(Alignment.CenterHorizontally).testTag(ShareTags.LOADING),
+        )
+        return
+    }
+    Text(
+        text = stringResource(R.string.share_picker_failed),
+        style = MsgrTypography.body,
+        color = MsgrColors.muted,
+        modifier = Modifier.testTag(ShareTags.FAILED),
+    )
+    PickerRow(
+        label = stringResource(R.string.share_picker_retry),
+        tag = ShareTags.RETRY,
+        color = MsgrColors.accent,
+        onClick = onRetry,
+    )
 }
 
 /** One tappable line of the picker, 44dp+ tall. */

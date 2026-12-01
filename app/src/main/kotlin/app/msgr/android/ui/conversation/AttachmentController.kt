@@ -162,28 +162,42 @@ internal class AttachmentController(
             send(listOf(uri), viewOnce = false)
             return
         }
-        picked = PickedPhoto(uri)
-        scope.launch {
-            val preview = decodePicked(uri)
-            picked = picked?.takeIf { it.uri == uri }?.copy(preview = preview) ?: picked
-        }
+        preview(uri)
     }
 
     /**
      * A photo shared from another app (MSGR-28.3-ANDROID) opens in the preview sheet exactly like a picked one, and
      * is read only by that preview's in-memory decode and the encrypted send. Unlike the photo picker's result, the
      * provider's own type must be image/...: anything else (a video, a file, a type the provider will not tell) is
-     * dropped, never sent without the sheet.
+     * never sent without the sheet, and says it could not be attached. The provider can be any app, cold or slow, so
+     * its type is asked for once, on IO, never on the main thread.
      */
     fun onSharedImage(uri: Uri) {
-        val type =
-            try {
-                context.contentResolver.getType(uri)
-            } catch (e: SecurityException) {
-                MsgrLogger.error(TAG, "shared_image_type_refused", e)
-                null
+        scope.launch {
+            val type =
+                withContext(Dispatchers.IO) {
+                    try {
+                        context.contentResolver.getType(uri)
+                    } catch (e: SecurityException) {
+                        MsgrLogger.error(TAG, "shared_image_type_refused", e)
+                        null
+                    }
+                }
+            if (isSharedImage(type)) {
+                preview(uri)
+            } else {
+                Toast.makeText(context, R.string.conversation_attachment_failed, Toast.LENGTH_SHORT).show()
             }
-        if (type.orEmpty().lowercase().startsWith(IMAGE)) onPickedMedia(uri)
+        }
+    }
+
+    /** Opens the preview sheet on photo [uri] and decodes its preview in memory, off the main thread. */
+    private fun preview(uri: Uri) {
+        picked = PickedPhoto(uri)
+        scope.launch {
+            val preview = decodePicked(uri)
+            picked = picked?.takeIf { it.uri == uri }?.copy(preview = preview) ?: picked
+        }
     }
 
     /** The document picker returned [uri]: sent at once. */
@@ -409,3 +423,9 @@ internal fun rememberAttachmentController(
 }
 
 private const val ANY_TYPE = "*/*"
+
+/**
+ * Whether a shared Uri's provider [type] is a photo the preview sheet takes (MSGR-28.3-ANDROID): image/... in any
+ * case.
+ */
+internal fun isSharedImage(type: String?): Boolean = type.orEmpty().lowercase().startsWith("image/")

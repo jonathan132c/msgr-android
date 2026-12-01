@@ -822,4 +822,7 @@
     <string name="share_picker_title">Send to</string>
     <string name="share_picker_empty">No chats to send to yet.</string>
     <string name="share_picker_cancel">Cancel</string>
+    <!-- MSGR-28.3-ANDROID: msgr.db could not be opened for the picker; "Try again" opens it again. -->
+    <string name="share_picker_failed">Could not load your chats</string>
+    <string name="share_picker_retry">Try again</string>
 </resources>

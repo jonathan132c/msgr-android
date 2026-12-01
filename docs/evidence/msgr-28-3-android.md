@@ -114,3 +114,22 @@ logged `ChooserActivity: onTargetSelected() returned true` exactly once. The lif
 ("command exited while owned descendants were still running", a Gradle/emulator descendant), so that receipt counts
 as incomplete, not as a green gate. Phase `share-chooser-lint` (`:app:detekt :app:ktlintCheck
 :app:compileDebugAndroidTestKotlin`) exited 0.
+
+### 7. Review round 1
+
+- AC1: the review's two `verify:ac1:share-sheet-flow-gmd` receipts exited 1. Re-running the exact argv on this
+  worktree's unchanged head (5f0450c) ran 5 tests with 0 failed and printed `BUILD SUCCESSFUL`, so that failure was not
+  reproduced here; the share classes were run again after the fixes below.
+- A shared photo's provider type is asked for once, on IO (`AttachmentController.onSharedImage`), never on the main
+  thread, and the preview opens directly instead of asking `getType` again through `onPickedMedia`.
+- A shared Uri that is not an image, has no type, or whose type is refused now shows "Couldn't open attachment"
+  instead of opening an empty composer silently (`isSharedImage`, app JVM SharedImageTypeTest).
+- The picker opens msgr.db itself (`ShareEffects`, over the shared `openConversationDao`): a spinner while it opens,
+  "Could not load your chats" with Try again after a failed open (`ShareTags.LOADING` / `FAILED` / `RETRY`;
+  instrumented SharePickerStatesTest).
+- After the fixes: `:app:compileDebugUnitTestKotlin :app:compileDebugAndroidTestKotlin :app:ktlintCheck :app:detekt
+  :app:lintDebug` and `:app:testDebugUnitTest --tests …SharedImageTypeTest` exited 0. The first device run of the four
+  Share* classes had 9 of 10 green: SharePickerStatesTest's empty-list case looked up the sheet before any compose
+  root was registered ("No compose hierarchies found"). The test now hosts the sheet over a surface and waits, bounded,
+  for that root. The re-run of ShareFlowTest, ShareSheetDriveTest, SharePickerStatesTest and SharePlaintextLeakTest
+  ran 10 tests with 0 failed and printed `BUILD SUCCESSFUL`.

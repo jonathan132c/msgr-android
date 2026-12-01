@@ -5,10 +5,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import app.msgr.android.db.ConversationDao
 import app.msgr.android.share.PendingShare
-import app.msgr.android.ui.chatlist.rememberConversationDao
+import app.msgr.android.ui.chatlist.openConversationDao
 import app.msgr.core.chatlist.ConversationRow
 import kotlinx.coroutines.flow.flowOf
 
@@ -23,16 +28,32 @@ internal fun ShareEffects(onOpenConversation: (String) -> Unit) {
     val share by PendingShare.share.collectAsState()
     val waiting = share?.takeIf { it.conversationId == null }
     if (waiting != null) {
-        val dao = rememberConversationDao()
+        val context = LocalContext.current.applicationContext
+        var attempt by remember { mutableIntStateOf(0) }
+        // null while msgr.db opens; a failed open is its own state with Try again, never an empty sheet for good.
+        val load by produceState<ShareLoad?>(initialValue = null, context, attempt) {
+            value = null
+            value = openConversationDao(context, "share_db_open_failed")?.let(ShareLoad::Ready) ?: ShareLoad.Failed
+        }
+        val dao = (load as? ShareLoad.Ready)?.dao
         val rows by remember(dao) {
             dao?.conversations ?: flowOf(null)
         }.collectAsState(initial = null as List<ConversationRow>?)
         SharePickerSheet(
             targets = rows?.let(::shareTargets),
+            failed = load == ShareLoad.Failed,
+            onRetry = { attempt++ },
             onPick = { id -> if (PendingShare.choose(waiting, id)) onOpenConversation(id) },
             onDismiss = { PendingShare.consume(waiting) },
         )
     }
+}
+
+/** The picker's msgr.db open: [Ready] with its DAO, or [Failed]. */
+private sealed interface ShareLoad {
+    data class Ready(val dao: ConversationDao) : ShareLoad
+
+    data object Failed : ShareLoad
 }
 
 /**

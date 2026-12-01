@@ -1400,3 +1400,24 @@ claimed by local checks.
 4. A opens msgr on a different chat and B reacts to A's text: the in-app banner shows the same title and text, with no
    tone and no shade entry; with B's chat open instead, nothing shows.
 5. Privacy → "Show message previews in notifications" off, B reacts: A shows "msgr" / "New message".
+
+## MSGR-28.3-ANDROID — sharing into msgr from real apps (pending)
+
+ShareFlowTest, SharePlaintextLeakTest and ShareSheetDriveTest prove the share on the emulator: the production filters,
+msgr chosen inside the real system chooser for text, a URL and a photo (by the chooser's accessibility click, since the
+API 35 image drops injected touches into the chooser), the picker, the composer handoff and the encrypted send, with
+no plaintext copy on disk. They cannot show real third-party senders (their own MIME labels, URI grants and chooser
+layouts), a finger tap, app lock in the sender's task, or a real recipient. Two phones on the live relay: A (this build) and B, a 1:1 chat between them.
+Not yet run; nothing here is claimed by local checks.
+1. On A, open the gallery (Google Photos or Files), pick one photo, tap Share: msgr is listed. Choose it: the "Send to"
+   picker lists A's chats (no blocked chat, no message request). Pick B: the photo shows in the preview sheet with
+   "View once"; tap Send. B receives the photo; it carries no location.
+2. In Chrome on A, open any page, Share → msgr → B: the page's URL is in the composer, unchanged and unsent. Edit it
+   if you like, tap Send: B receives it as a normal text (with a link preview if Link previews is on).
+3. From Keep or Messages, share plain text → msgr → B: the exact text is in the composer; Send delivers it.
+4. Turn app lock on, lock A, share from Chrome: the lock prompt shows before the picker, in the sender's task. Cancel
+   the picker once: nothing is sent and msgr opens no chat.
+5. With msgr already open on a chat, share from the gallery: the picker shows; after the send, Back returns to the
+   sending app. Reopening msgr from Recents does not ask again.
+6. After steps 1-3, `adb shell run-as app.msgr.android ls -R cache files` and `adb shell ls -R
+   /sdcard/Android/data/app.msgr.android` show no copy of the photo or text outside files/attachments (ciphertext).

@@ -26,6 +26,7 @@ import app.msgr.android.notify.MessageSounds
 import app.msgr.android.ui.chatlist.rememberConversationDao
 import app.msgr.android.ui.chatlist.rememberTypingSnapshot
 import app.msgr.android.ui.registration.SecureWindow
+import app.msgr.android.ui.share.ReceiveShare
 import app.msgr.core.calls.CallPolicy
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.chatlist.ConversationKind
@@ -339,6 +340,9 @@ fun ConversationRoute(
                 }
             }
         }
+    // MSGR-28.3-ANDROID: content shared from another app arrives in this composer (a photo in the preview sheet); the
+    // user still taps Send, so every gate above and the normal encrypted send apply.
+    ReceiveShare(conversationId, resumed, onText = actions::onComposerChange, onImage = attachments::onSharedImage)
     ConversationScreen(
         state =
         uiState(conversation, messages, runtime?.selfAci.orEmpty(), peerTyping, safetyNumberChanged).copy(

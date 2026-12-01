@@ -169,6 +169,23 @@ internal class AttachmentController(
         }
     }
 
+    /**
+     * A photo shared from another app (MSGR-28.3-ANDROID) opens in the preview sheet exactly like a picked one, and
+     * is read only by that preview's in-memory decode and the encrypted send. Unlike the photo picker's result, the
+     * provider's own type must be image/...: anything else (a video, a file, a type the provider will not tell) is
+     * dropped, never sent without the sheet.
+     */
+    fun onSharedImage(uri: Uri) {
+        val type =
+            try {
+                context.contentResolver.getType(uri)
+            } catch (e: SecurityException) {
+                MsgrLogger.error(TAG, "shared_image_type_refused", e)
+                null
+            }
+        if (type.orEmpty().lowercase().startsWith(IMAGE)) onPickedMedia(uri)
+    }
+
     /** The document picker returned [uri]: sent at once. */
     fun onPickedFile(uri: Uri?) {
         if (uri != null) send(listOf(uri), viewOnce = false)

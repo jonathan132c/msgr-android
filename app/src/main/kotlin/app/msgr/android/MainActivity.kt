@@ -13,6 +13,7 @@ import app.msgr.android.notify.InAppBannerController
 import app.msgr.android.notify.MessageNotifier
 import app.msgr.android.notify.PendingOpen
 import app.msgr.android.privacy.AppLockController
+import app.msgr.android.share.PendingShare
 import app.msgr.android.ui.group.PendingJoin
 import app.msgr.android.ui.nav.MsgrNavHost
 import app.msgr.android.ui.theme.MsgrTheme
@@ -27,7 +28,7 @@ import kotlinx.coroutines.launch
  * FragmentActivity (still a ComponentActivity, so setContent and edge-to-edge are unchanged) because the app lock's
  * BiometricPrompt hosts on one (MSGR-3.8-ANDROID). A tapped message notification (MSGR-3.7-ANDROID) arrives as an
  * extra, handed to [PendingOpen] for the shell to act on; a group invite link (MSGR-6.2-ANDROID) is handed to
- * [PendingJoin] the same way.
+ * [PendingJoin] the same way, and content from another app's share sheet (MSGR-28.3-ANDROID) to [PendingShare].
  */
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -86,6 +87,11 @@ class MainActivity : FragmentActivity() {
         if (intent?.action == Intent.ACTION_VIEW) {
             intent.dataString?.let { GroupLinks.linkId(it, BuildConfig.MSGR_PUBLIC_BASE_URL) }?.let(PendingJoin::join)
         }
+        // MSGR-28.3-ANDROID: text, a URL or one photo from another app's share sheet. PendingShare validates it and is
+        // the one owner of the handoff; the shell asks which conversation once it is on screen (after any unlock). A
+        // task reopened from Recents replays its base intent: a past share is not offered again.
+        val fromHistory = intent != null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (intent?.action == Intent.ACTION_SEND && !fromHistory) PendingShare.offer(intent)
         // MSGR-8.2-ANDROID: a call notification's Answer or tap opens the call screen (an unknown value opens nothing).
         // This activity is exported: Answer needs the notification's per-process token, any other sender only shows.
         // A task reopened from Recents replays its base intent (possibly a past Answer): it opens no call.
@@ -93,7 +99,7 @@ class MainActivity : FragmentActivity() {
             .fromExtra(
                 intent?.getStringExtra(CallLaunch.EXTRA_CALL_ACTION),
                 intent?.getStringExtra(CallLaunch.EXTRA_CALL_TOKEN),
-                fromHistory = intent != null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0,
+                fromHistory = fromHistory,
             )?.let(CallLaunch::request)
     }
 }

@@ -61,6 +61,7 @@ import app.msgr.android.ui.registration.PhoneScreen
 import app.msgr.android.ui.registration.RegistrationLockScreen
 import app.msgr.android.ui.registration.SecureWindowWhen
 import app.msgr.android.ui.restore.RestoreRoute
+import app.msgr.android.ui.share.ShareEffects
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
@@ -405,6 +406,8 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
     if (composing) NewConversation(navController, onClose = { composing = false })
     NotificationEffects(navController)
     GroupJoinEffects(navController)
+    // MSGR-28.3-ANDROID: content from another app's share sheet asks which conversation it goes to.
+    ShareEffects(onOpenConversation = { id -> navController.openConversation(id) })
     CallLaunchEffect(navController)
 }
 

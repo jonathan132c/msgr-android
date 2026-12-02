@@ -18,6 +18,12 @@ concurrency:
 
 jobs:
   full:
+    # A called workflow may not request more than its caller grants: the gate's update-branch job declares
+    # write permissions (it exits at once on this scheduled run), so the call must allow them or it fails at startup.
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
     uses: ./.github/workflows/claude-quality-gate.yml
     with:
       skip-ui: true

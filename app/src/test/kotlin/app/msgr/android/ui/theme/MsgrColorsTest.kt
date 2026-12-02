@@ -3,6 +3,7 @@ package app.msgr.android.ui.theme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
+import app.msgr.android.ui.username.qrShareColors
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -245,6 +246,20 @@ class MsgrColorsTest {
                 val ratio = contrast(pair.first, pair.second)
                 assertTrue(ratio >= TEXT_CONTRAST, "$name $pairName is $ratio:1")
             }
+        }
+    }
+
+    /**
+     * The QR card's "Share link" button draws its own pair over the fade; the deleted onAccent/accent light pair was
+     * its only check, so the pair the button actually renders is checked here in both themes.
+     */
+    @Test
+    fun `the QR card's Share label reaches 4 point 5 to 1 on its button in both themes`() {
+        listOf(DarkPalette, LightPalette).forEach { palette ->
+            val name = if (palette.isDark) "dark" else "light"
+            val share = qrShareColors(palette)
+            val ratio = contrast(share.label, share.container)
+            assertTrue(ratio >= TEXT_CONTRAST, "$name Share label ${share.label} on ${share.container} is $ratio:1")
         }
     }
 

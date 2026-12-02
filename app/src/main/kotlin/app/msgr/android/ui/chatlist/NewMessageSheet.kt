@@ -1,6 +1,5 @@
 package app.msgr.android.ui.chatlist
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -25,16 +23,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import app.msgr.android.R
+import app.msgr.android.ui.common.ActionRow
 import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
@@ -166,25 +163,14 @@ private fun FindContactsRow(onClick: () -> Unit) {
     SheetRow(R.string.chat_list_find_contacts, ChatListTags.FIND_CONTACTS, onClick)
 }
 
-/** An accent action row of the sheet ("Find contacts", "New group" — MSGR-6.2-ANDROID), 44dp+ tall. */
+/** An accent action row of the sheet ("Find contacts", "New group" — MSGR-6.2-ANDROID): the shared [ActionRow]. */
 @Composable
 private fun SheetRow(
     label: Int,
     tag: String,
     onClick: () -> Unit,
 ) {
-    Text(
-        text = stringResource(label),
-        style = MsgrTypography.bodyStrong,
-        color = MsgrColors.accent,
-        modifier =
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = MinTouchTarget)
-            .clickable(role = Role.Button, onClick = onClick)
-            .wrapContentHeight(Alignment.CenterVertically)
-            .testTag(tag),
-    )
+    ActionRow(label = stringResource(label), tag = tag, onClick = onClick)
 }
 
 @Composable

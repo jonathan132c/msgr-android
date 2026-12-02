@@ -1,13 +1,10 @@
 package app.msgr.android.ui.share
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
@@ -17,13 +14,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import app.msgr.android.R
+import app.msgr.android.ui.common.ActionRow
 import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
@@ -80,7 +76,7 @@ internal fun SharePickerSheet(
             }
             LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f, fill = false)) {
                 items(targets.orEmpty(), key = { it.id }) { row ->
-                    PickerRow(
+                    ActionRow(
                         label = ChatListFormat.displayTitle(row),
                         tag = ShareTags.row(row.id),
                         color = MsgrColors.text,
@@ -88,7 +84,7 @@ internal fun SharePickerSheet(
                     )
                 }
             }
-            PickerRow(
+            ActionRow(
                 label = stringResource(R.string.share_picker_cancel),
                 tag = ShareTags.CANCEL,
                 color = MsgrColors.accent,
@@ -117,32 +113,10 @@ private fun ColumnScope.PickerLoad(
         color = MsgrColors.muted,
         modifier = Modifier.testTag(ShareTags.FAILED),
     )
-    PickerRow(
+    ActionRow(
         label = stringResource(R.string.share_picker_retry),
         tag = ShareTags.RETRY,
         color = MsgrColors.accent,
         onClick = onRetry,
-    )
-}
-
-/** One tappable line of the picker, 44dp+ tall. */
-@Composable
-private fun PickerRow(
-    label: String,
-    tag: String,
-    color: Color,
-    onClick: () -> Unit,
-) {
-    Text(
-        text = label,
-        style = MsgrTypography.bodyStrong,
-        color = color,
-        modifier =
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = MinTouchTarget)
-            .clickable(role = Role.Button, onClick = onClick)
-            .wrapContentHeight(Alignment.CenterVertically)
-            .testTag(tag),
     )
 }

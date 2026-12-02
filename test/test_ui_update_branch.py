@@ -1,8 +1,8 @@
 """Pin the quality gate's `update-branch` job: a behind pull request is brought up to date before the suite runs.
 
 Strict branch protection re-runs CI after every update-branch, so a suite run on a behind head is spent twice. The
-gate's first job merges the base into a behind pull request branch, dispatches the gate on the updated head and
-cancels itself; every refusal leaves the branch alone and the suite runs as before. This pins the parts whose loss
+gate's first job merges the base into a behind pull request branch, approves the pull_request run GitHub parks for
+that push (a workflow_dispatch run's checks never reach the PR's status rollup) and cancels itself; every refusal leaves the branch alone and the suite runs as before. This pins the parts whose loss
 would be silent: it is the first job, `checks` waits for it with no condition (nothing is ever skipped), it holds
 exactly the three write scopes it needs and never checks out pull request code, it acts only on a same-repository
 pull_request run's first attempt, passes values through env rather than `${{ }}` in the script, and binds the
@@ -59,6 +59,11 @@ def update_branch_problems(gate_text, callers):
     script = text.split("        run: |", 1)[-1]
     if "${{" in script:
         problems.append("update-branch interpolates an expression into its script")
+    if "actions/runs/$id/approve" not in text:
+        problems.append("update-branch does not approve the parked pull_request run")
+    # A workflow_dispatch run's checks never reach the pull request's status rollup, so the lane would see no CI.
+    if "gh workflow run" in text:
+        problems.append("update-branch dispatches a run the pull request cannot see")
     checks = job_block(gate_text, "checks")
     if "    needs: [update-branch]" not in checks:
         problems.append("checks does not wait for update-branch")
@@ -129,6 +134,13 @@ class UpdateBranchJobTest(unittest.TestCase):
     def test_wider_update_branch_permissions_are_red(self):
         problems = self.problems(gate=self.mutate(self.gate, "      actions: write\n", "      actions: write\n      packages: write\n"))
         self.assertTrue(any(p.startswith("update-branch permissions are") for p in problems), problems)
+
+    def test_dispatching_instead_of_approving_is_red(self):
+        problems = self.problems(gate=self.mutate(self.gate, 'gh api -X POST "repos/$GH_REPO/actions/runs/$id/approve"',
+                                                  'gh workflow run "$WORKFLOW_FILE" --ref "$HEAD_REF"'))
+        self.assertIn("update-branch does not approve the parked pull_request run", problems)
+        self.assertIn("update-branch dispatches a run the pull request cannot see", problems)
+
 
 if __name__ == "__main__":
     unittest.main()

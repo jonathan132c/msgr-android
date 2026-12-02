@@ -13,14 +13,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -29,7 +29,9 @@ import app.msgr.android.R
 import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
+import app.msgr.android.ui.theme.MsgrSwitchVisual
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentFillBrush
 
 /**
  * "Add attachment"'s menu (MSGR-5.4-ANDROID): "Photos & videos" opens the system photo picker (PickVisualMedia) and
@@ -45,8 +47,9 @@ internal fun AttachMenu(actions: ConversationActions) {
             .testTag(ConversationTags.ATTACH_MENU),
         horizontalArrangement = Arrangement.spacedBy(MsgrDimens.composerGap),
     ) {
-        SheetButton(R.string.conversation_attach_media, MsgrColors.surface, MsgrColors.text, actions::onPickMedia)
-        SheetButton(R.string.conversation_attach_file, MsgrColors.surface, MsgrColors.text, actions::onPickFile)
+        val surface = SolidColor(MsgrColors.surface)
+        SheetButton(R.string.conversation_attach_media, surface, MsgrColors.text, actions::onPickMedia)
+        SheetButton(R.string.conversation_attach_file, surface, MsgrColors.text, actions::onPickFile)
     }
 }
 
@@ -94,22 +97,13 @@ internal fun PickedSheet(
                 color = MsgrColors.text,
                 modifier = Modifier.weight(1f),
             )
-            Switch(
-                checked = picked.viewOnce,
-                onCheckedChange = null,
-                colors =
-                SwitchDefaults.colors(
-                    checkedThumbColor = MsgrColors.onAccent,
-                    checkedTrackColor = MsgrColors.accent,
-                    uncheckedThumbColor = MsgrColors.muted,
-                    uncheckedTrackColor = MsgrColors.surface2,
-                ),
-            )
+            // The shared switch drawing: an on track is the accent fade (MSGR-27.11-ANDROID).
+            MsgrSwitchVisual(checked = picked.viewOnce)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(MsgrDimens.composerGap)) {
             val cancel = R.string.conversation_attach_cancel
-            SheetButton(cancel, MsgrColors.surface2, MsgrColors.text, actions::onCancelPicked)
-            SheetButton(R.string.conversation_send, MsgrColors.accent, MsgrColors.onAccent, actions::onSendPicked)
+            SheetButton(cancel, SolidColor(MsgrColors.surface2), MsgrColors.text, actions::onCancelPicked)
+            SheetButton(R.string.conversation_send, accentFillBrush(), MsgrColors.onAccent, actions::onSendPicked)
         }
     }
 }
@@ -118,7 +112,7 @@ internal fun PickedSheet(
 @Composable
 private fun SheetButton(
     label: Int,
-    background: Color,
+    background: Brush,
     ink: Color,
     onClick: () -> Unit,
 ) {

@@ -19,8 +19,9 @@ class MsgrColorsTest {
             "border" to (DarkPalette.border to 0xFF2A3338),
             "text" to (DarkPalette.text to 0xFFEEF1EC),
             "muted" to (DarkPalette.muted to 0xFF9BA7A6),
-            "accent" to (DarkPalette.accent to 0xFFC8F169),
-            "onAccent" to (DarkPalette.onAccent to 0xFF111A00),
+            // MSGR-27.11-ANDROID: the blue accent of DesignSystem.dc.html replaced the canvas lime.
+            "accent" to (DarkPalette.accent to 0xFF7DBDF8),
+            "onAccent" to (DarkPalette.onAccent to 0xFF061A2E),
             "warn" to (DarkPalette.warn to 0xFFFFB199),
             // The Username artboard's warning card (MSGR-3.9-ANDROID).
             "warnSurface" to (DarkPalette.warnSurface to 0xFF2A1A14),
@@ -28,12 +29,13 @@ class MsgrColorsTest {
 
     @Test
     fun `the Conversation artboard's colors are tokens, byte for byte`() {
-        // #2B3A1C tile, #2E3D0A meta on accent, rgba(17,26,0,0.12) quote block, #4A565B idle waveform.
+        // The tile is the accent-soft tint, the meta on the fade onAccentMuted, the quote block onAccent at 0.12
+        // (MSGR-27.11-ANDROID); #4A565B idle waveform.
         val conversation =
             mapOf(
-                "avatarTile" to (DarkPalette.avatarTile to 0xFF2B3A1CL),
-                "onAccentMuted" to (DarkPalette.onAccentMuted to 0xFF2E3D0AL),
-                "quoteOnAccent" to (DarkPalette.quoteOnAccent to 0x1F111A00L),
+                "avatarTile" to (DarkPalette.avatarTile to 0xFF14263AL),
+                "onAccentMuted" to (DarkPalette.onAccentMuted to 0xFF0E2A47L),
+                "quoteOnAccent" to (DarkPalette.quoteOnAccent to 0x1F061A2EL),
                 "waveformIdle" to (DarkPalette.waveformIdle to 0xFF4A565BL),
                 // MSGR-5.4-ANDROID: the view-once viewer's full black backdrop.
                 "viewerBackground" to (DarkPalette.viewerBackground to 0xFF000000L),
@@ -124,8 +126,6 @@ class MsgrColorsTest {
     fun `the light palette's filled pairs reach 4 point 5 to 1`() {
         val pairs =
             mapOf(
-                "onAccent on accent" to (LightPalette.onAccent to LightPalette.accent),
-                "onAccentMuted on accent" to (LightPalette.onAccentMuted to LightPalette.accent),
                 "onWarn on warn" to (LightPalette.onWarn to LightPalette.warn),
                 "warn on warnSurface" to (LightPalette.warn to LightPalette.warnSurface),
                 "warn on destructiveSurface" to (LightPalette.warn to LightPalette.destructiveSurface),
@@ -179,9 +179,91 @@ class MsgrColorsTest {
     fun `the light quote blocks stay visible on their bubbles`() {
         // A translucent block must actually change the bubble it sits on, or the quote has no edge.
         val onSurface = LightPalette.quoteOnSurface.compositeOver(LightPalette.surface2)
-        val onAccent = LightPalette.quoteOnAccent.compositeOver(LightPalette.accent)
+        // A sent bubble is the fade (MSGR-27.11-ANDROID): the block must mark both of its stops.
+        val onAccent1 = LightPalette.quoteOnAccent.compositeOver(LightPalette.accent1)
+        val onAccent2 = LightPalette.quoteOnAccent.compositeOver(LightPalette.accent2)
         assertTrue(onSurface != LightPalette.surface2, "quoteOnSurface leaves surface2 unchanged")
-        assertTrue(onAccent != LightPalette.accent, "quoteOnAccent leaves accent unchanged")
+        assertTrue(onAccent1 != LightPalette.accent1, "quoteOnAccent leaves accent1 unchanged")
+        assertTrue(onAccent2 != LightPalette.accent2, "quoteOnAccent leaves accent2 unchanged")
+    }
+
+    // MSGR-27.11-ANDROID: the blue accent family and its fade.
+
+    /** AC6: every accent-family token equals DesignSystem.dc.html's hex, in both themes. */
+    @Test
+    fun `every accent family token equals its design system hex in both themes`() {
+        val spec =
+            linkedMapOf(
+                "dark accent" to (DarkPalette.accent to 0xFF7DBDF8L),
+                "dark accent1" to (DarkPalette.accent1 to 0xFFA3D1FAL),
+                "dark accent2" to (DarkPalette.accent2 to 0xFF509BE6L),
+                "dark onAccent" to (DarkPalette.onAccent to 0xFF061A2EL),
+                "dark onAccentMuted" to (DarkPalette.onAccentMuted to 0xFF0E2A47L),
+                "dark accentSoft" to (DarkPalette.accentSoft to 0xFF14263AL),
+                "dark accentHover" to (DarkPalette.accentHover to 0xFFC4E4FFL),
+                "light accent" to (LightPalette.accent to 0xFF185A98L),
+                "light accent1" to (LightPalette.accent1 to 0xFF8CC4F7L),
+                "light accent2" to (LightPalette.accent2 to 0xFF4C99E6L),
+                "light onAccent" to (LightPalette.onAccent to 0xFF04213DL),
+                "light onAccentMuted" to (LightPalette.onAccentMuted to 0xFF0E2A47L),
+                "light accentSoft" to (LightPalette.accentSoft to 0xFFE1EFFCL),
+                "light accentHover" to (LightPalette.accentHover to 0xFF154F86L),
+            )
+        spec.forEach { (name, pair) ->
+            val actual = pair.first.toArgb().toLong() and 0xFFFFFFFFL
+            assertEquals(pair.second, actual, "$name is 0x${actual.toString(16).uppercase()}")
+        }
+    }
+
+    /** AC3: the old soft tints and alpha variants now derive from the blue family, so no green value survives. */
+    @Test
+    fun `the derived accent tints follow the blue family in both themes`() {
+        listOf(DarkPalette, LightPalette).forEach { palette ->
+            val name = if (palette.isDark) "dark" else "light"
+            assertEquals(palette.accentSoft, palette.avatarTile, "$name avatarTile")
+            assertEquals(palette.accentSoft, palette.timerSelectedRow, "$name timerSelectedRow")
+            assertEquals(palette.accentSoft, palette.tierSelected, "$name tierSelected")
+            assertEquals(palette.accent.copy(alpha = 0x73 / 255f), palette.chipMenuRing, "$name chipMenuRing")
+            assertEquals(palette.onAccent.copy(alpha = 0x1F / 255f), palette.quoteOnAccent, "$name quoteOnAccent")
+        }
+    }
+
+    /** AC2: ink on both fade stops, and the flat accent on the background, reach 4.5:1 in both themes. */
+    @Test
+    fun `onAccent and onAccentMuted on both fade stops and accent on the background reach 4 point 5 to 1`() {
+        listOf(DarkPalette, LightPalette).forEach { palette ->
+            val name = if (palette.isDark) "dark" else "light"
+            val pairs =
+                mapOf(
+                    "onAccent on accent1" to (palette.onAccent to palette.accent1),
+                    "onAccent on accent2" to (palette.onAccent to palette.accent2),
+                    "onAccentMuted on accent1" to (palette.onAccentMuted to palette.accent1),
+                    "onAccentMuted on accent2" to (palette.onAccentMuted to palette.accent2),
+                    "accent on background" to (palette.accent to palette.background),
+                )
+            pairs.forEach { (pairName, pair) ->
+                val ratio = contrast(pair.first, pair.second)
+                assertTrue(ratio >= TEXT_CONTRAST, "$name $pairName is $ratio:1")
+            }
+        }
+    }
+
+    /** AC2's failure boundary: the light theme's old white fill ink fails on the fade, so the matrix is live. */
+    @Test
+    fun `the old white light ink fails on the light fade`() {
+        val ratio = contrast(Color.White, LightPalette.accent1)
+        assertTrue(ratio < TEXT_CONTRAST, "white on light accent1 is $ratio:1")
+    }
+
+    /** AC6: Material's scheme maps primary to the flat accent and onPrimary to onAccent in both themes. */
+    @Test
+    fun `the Material scheme's primary is accent and onPrimary is onAccent in both themes`() {
+        listOf(DarkPalette, LightPalette).forEach { palette ->
+            val name = if (palette.isDark) "dark" else "light"
+            val scheme = materialColorScheme(palette)
+            assertEquals(palette.accent, scheme.primary, "$name primary is ${scheme.primary}")
+            assertEquals(palette.onAccent, scheme.onPrimary, "$name onPrimary is ${scheme.onPrimary}")
+        }
     }
 
     /**

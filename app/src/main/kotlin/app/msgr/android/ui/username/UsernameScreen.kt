@@ -47,6 +47,9 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentButtonColors
+import app.msgr.android.ui.theme.accentFill
+import app.msgr.android.ui.theme.accentFillBrush
 import app.msgr.core.settings.FindByNumber
 import app.msgr.core.username.UsernameRules
 import java.util.Locale
@@ -310,15 +313,12 @@ private fun PrimaryButton(
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(MsgrDimens.actionButtonCorner),
-        colors =
-        ButtonDefaults.buttonColors(
-            containerColor = MsgrColors.accent,
-            contentColor = MsgrColors.onAccent,
-        ),
+        colors = accentButtonColors(),
         modifier =
         Modifier
             .fillMaxWidth()
             .heightIn(min = MinTouchTarget)
+            .accentFill(accentFillBrush(), RoundedCornerShape(MsgrDimens.actionButtonCorner), enabled)
             .testTag(tag),
     ) {
         Text(text = text, style = MsgrTypography.bodyStrong)

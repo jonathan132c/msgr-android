@@ -38,6 +38,7 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentFillBrush
 import app.msgr.core.calls.CallSnapshot
 import app.msgr.core.calls.CallState
 import kotlinx.coroutines.flow.flowOf
@@ -93,7 +94,7 @@ internal fun ReturnToCallBanner(route: String?) {
         modifier =
         Modifier
             .fillMaxWidth()
-            .background(MsgrColors.accent)
+            .background(accentFillBrush())
             .statusBarsPadding()
             .heightIn(min = MinTouchTarget)
             .clickable(onClickLabel = label, role = Role.Button) { CallLaunch.request(CallRequest.Show) }

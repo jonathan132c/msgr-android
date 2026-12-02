@@ -41,6 +41,7 @@ import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.STORIES_FOOTER_LINE_HEIGHT
 import app.msgr.android.ui.theme.STORIES_VIEWED_ALPHA
+import app.msgr.android.ui.theme.accentFillBrush
 import app.msgr.android.ui.theme.storiesAvatarSize
 import app.msgr.android.ui.theme.storiesBadgeBorder
 import app.msgr.android.ui.theme.storiesBadgeOffset
@@ -268,7 +269,7 @@ private fun PlusBadge(modifier: Modifier) {
             .offset(x = MsgrDimens.storiesBadgeOffset, y = MsgrDimens.storiesBadgeOffset)
             .size(MsgrDimens.storiesBadgeSize)
             .clip(RoundedCornerShape(MsgrDimens.storiesBadgeRadius))
-            .background(MsgrColors.accent)
+            .background(accentFillBrush())
             .border(
                 MsgrDimens.storiesBadgeBorder,
                 MsgrColors.surface,

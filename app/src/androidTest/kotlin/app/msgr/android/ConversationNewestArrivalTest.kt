@@ -273,9 +273,12 @@ class ConversationNewestArrivalTest {
 
         val image = pill.captureToImage().asAndroidBitmap()
         // Mid-width, an eighth down: inside the fully rounded shape and clear of the centred label.
-        val fill = image.getPixel(image.width / 2, image.height / FILL_ROW_DIVISOR)
-        val accent = devicePalette().accent.toArgb()
-        assertTrue("pill fill ${hex(fill)} is not the accent ${hex(accent)}", sameColor(fill, accent))
+        val x = image.width / 2
+        val y = image.height / FILL_ROW_DIVISOR
+        val fill = image.getPixel(x, y)
+        // MSGR-27.11-ANDROID: the pill is the accent fade; the expected colour is the fade at this very pixel.
+        val fade = fadeArgb(devicePalette(), image.width, image.height, x, y)
+        assertTrue("pill fill ${hex(fill)} is not the accent fade ${hex(fade)}", nearColor(fill, fade))
         val ink = devicePalette().onAccent.toArgb()
         val pixels = IntArray(image.width * image.height)
         image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)

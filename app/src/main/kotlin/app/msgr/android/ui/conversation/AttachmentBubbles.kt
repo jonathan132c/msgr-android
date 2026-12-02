@@ -39,6 +39,7 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentFillOr
 import app.msgr.core.conversation.ConversationFormat
 import app.msgr.core.messaging.AttachmentState
 import app.msgr.core.messaging.MessageRow
@@ -112,7 +113,7 @@ internal fun AttachmentBubble(
         Modifier
             .widthIn(max = MsgrDimens.bubbleMaxWidth)
             .clip(if (outgoing) outgoingShape else incomingShape)
-            .background(if (outgoing) MsgrColors.accent else MsgrColors.surface2)
+            .background(accentFillOr(outgoing, MsgrColors.surface2))
             .padding(MsgrDimens.outgoingBubblePadding),
         verticalArrangement = Arrangement.spacedBy(MsgrDimens.outgoingBubbleGap),
     ) {

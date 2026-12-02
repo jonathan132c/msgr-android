@@ -89,7 +89,8 @@ const val STORIES_FOOTER_LINE_HEIGHT = 1.45f
 val MsgrPalette.storiesLineStrong: Color get() = if (isDark) LINE_STRONG else LIGHT_LINE_STRONG
 
 /** The avatar tints and inks the artboard pairs (tint-green/accent, tint-orange/warn, tint-purple/ink-purple, ...). */
-val MsgrPalette.storiesTintGreen: Color get() = if (isDark) TINT_GREEN else LIGHT_TINT_GREEN
+// The artboard's tint-green paired the old lime accent; since MSGR-27.11-ANDROID it is the accent's soft tint.
+val MsgrPalette.storiesTintGreen: Color get() = accentSoft
 val MsgrPalette.storiesTintOrange: Color get() = if (isDark) TINT_ORANGE else LIGHT_TINT_ORANGE
 val MsgrPalette.storiesTintPurple: Color get() = if (isDark) TINT_PURPLE else LIGHT_TINT_PURPLE
 val MsgrPalette.storiesInkPurple: Color get() = if (isDark) INK_PURPLE else LIGHT_INK_PURPLE
@@ -149,7 +150,6 @@ private val FOOTER_TOP = 12.dp
 private val FOOTER_GAP = 8.dp
 private val LOCK_SIZE = 16.dp
 private val LINE_STRONG = Color(0xFF4A565B)
-private val TINT_GREEN = Color(0xFF2B3A1C)
 private val TINT_ORANGE = Color(0xFF3A2A1C)
 private val TINT_PURPLE = Color(0xFF2E1F3A)
 private val INK_PURPLE = Color(0xFFD8B4F5)
@@ -159,7 +159,6 @@ private val RAISED = Color(0xFF1F262A)
 
 // The light variant (MSGR-25.3-ANDROID): the same roles re-derived for a light surface, as ColorsLight.kt does.
 private val LIGHT_LINE_STRONG = Color(0xFF9AA5A1)
-private val LIGHT_TINT_GREEN = Color(0xFFE3EFD0)
 private val LIGHT_TINT_ORANGE = Color(0xFFF6E3D3)
 private val LIGHT_TINT_PURPLE = Color(0xFFEDE1F7)
 private val LIGHT_INK_PURPLE = Color(0xFF5E2D85)

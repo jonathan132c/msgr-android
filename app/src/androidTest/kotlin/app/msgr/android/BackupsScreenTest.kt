@@ -5,7 +5,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -190,14 +189,14 @@ class BackupsScreenTest {
         }
 
         val turnOn = compose.onNode(hasTestTag(BackupsTags.TURN_ON))
-        val disabled = turnOn.assertIsNotEnabled().fillPixel()
+        val (disabled, _) = turnOn.assertIsNotEnabled().fadeFillPixel(devicePalette())
         acknowledged = true
         compose.waitForIdle()
-        val enabled = turnOn.assertIsEnabled().fillPixel()
+        // MSGR-27.11-ANDROID: the enabled fill is the accent fade at the sampled pixel.
+        val (enabled, fade) = turnOn.assertIsEnabled().fadeFillPixel(devicePalette())
 
-        val accent = devicePalette().accent.toArgb()
-        assertTrue("enabled fill ${hex(enabled)} is not the accent ${hex(accent)}", sameColor(enabled, accent))
-        assertFalse("disabled fill ${hex(disabled)} still the full accent ${hex(accent)}", sameColor(disabled, accent))
+        assertTrue("enabled fill ${hex(enabled)} is not the accent fade ${hex(fade)}", nearColor(enabled, fade))
+        assertFalse("disabled fill ${hex(disabled)} still the full accent fade ${hex(fade)}", nearColor(disabled, fade))
     }
 
     @Test

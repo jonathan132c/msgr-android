@@ -88,7 +88,12 @@ class RestoreScreenTest {
         node(BackupsTags.RESTORE_SUBMIT).assertDoesNotExist()
         val start = width(BackupsTags.RESTORE_START)
         assertEquals("Not now is not as wide as Restore from backup", start, width(BackupsTags.RESTORE_SKIP), 0.5f)
-        assertFill(BackupsTags.RESTORE_START, devicePalette().accent.toArgb(), "Restore from backup (shared accent)")
+        // MSGR-27.11-ANDROID: the shared primary is the accent fade, so its fill pixel is the fade at that point.
+        val (startFill, expectedFade) = node(BackupsTags.RESTORE_START).fadeFillPixel(devicePalette())
+        assertTrue(
+            "Restore from backup fill ${hex(startFill)} is not the fade's ${hex(expectedFade)}",
+            nearColor(startFill, expectedFade),
+        )
         assertFill(BackupsTags.RESTORE_SKIP, devicePalette().surface2.toArgb(), "Not now (shared surface2)")
 
         node(BackupsTags.RESTORE_START).performClick()
@@ -104,9 +109,8 @@ class RestoreScreenTest {
         node(BackupsTags.RESTORE_SUBMIT).assert(hasText("Restore")).assert(button).assertIsNotEnabled().performClick()
         compose.waitForIdle()
         assertEquals("a disabled Restore reported: $calls", emptyList<String>(), calls.toList())
-        val fill = node(BackupsTags.RESTORE_SUBMIT).fillPixel()
-        val accent = devicePalette().accent.toArgb()
-        assertFalse("a disabled Restore keeps the full accent fill ${hex(fill)}", sameColor(fill, accent))
+        val (fill, fullFade) = node(BackupsTags.RESTORE_SUBMIT).fadeFillPixel(devicePalette())
+        assertFalse("a disabled Restore keeps the full accent fill ${hex(fill)}", nearColor(fill, fullFade))
         node(BackupsTags.RESTORE_START).assertDoesNotExist()
     }
 

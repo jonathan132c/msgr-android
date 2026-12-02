@@ -50,6 +50,7 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentFillOr
 import app.msgr.android.ui.theme.addMembersBarBottom
 import app.msgr.android.ui.theme.addMembersBarGap
 import app.msgr.android.ui.theme.addMembersBarTop
@@ -366,17 +367,21 @@ internal fun PersonTile(
     }
 }
 
-/** The row's 24dp box: an accent fill with the tick when checked, a ring otherwise. Drawing only. */
+/**
+ * The row's 24dp box: the accent fade (MSGR-27.11-ANDROID) with the tick when checked, a ring otherwise. Drawing
+ * only; also New group's candidate rows.
+ */
 @Composable
-private fun CheckBox(checked: Boolean) {
+internal fun CheckBox(checked: Boolean) {
     val shape = RoundedCornerShape(MsgrDimens.addMembersBoxCorner)
+    val fill = accentFillOr(checked, MsgrColors.background)
     Box(
         modifier =
         Modifier
             .size(MsgrDimens.addMembersBox)
             .clip(shape)
-            .background(if (checked) MsgrColors.accent else MsgrColors.background)
-            .border(MsgrDimens.addMembersBoxBorder, if (checked) MsgrColors.accent else MsgrColors.checkboxOff, shape),
+            .background(fill)
+            .border(MsgrDimens.addMembersBoxBorder, accentFillOr(checked, MsgrColors.checkboxOff), shape),
         contentAlignment = Alignment.Center,
     ) {
         if (checked) {

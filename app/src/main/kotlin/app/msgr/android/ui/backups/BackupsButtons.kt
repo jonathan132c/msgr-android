@@ -18,6 +18,7 @@ import app.msgr.android.ui.theme.DISABLED_CONTENT_ALPHA
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentFillBrush
 
 // The Backups artboard's two button styles (MSGR-9.2-ANDROID), kept apart from BackupsScreen only for the file-size
 // gate: the accent "Turn on backups" and the surface2 "Password manager" / "Print or write down". The restore screen
@@ -26,7 +27,10 @@ import app.msgr.android.ui.theme.MsgrTypography
 // In both, alpha comes BEFORE background (MSGR-11.30-ANDROID): a graphics layer only affects what is drawn after it in
 // the chain, so the other order dimmed the label but left the fill at full strength — disabled, yet looking tappable.
 
-/** The full-width accent button: 52dp, 18dp corners; fill and label dimmed and disabled unless [enabled]. */
+/**
+ * The full-width accent button: 52dp, 18dp corners, filled with the shared accent fade (MSGR-27.11-ANDROID); fill and
+ * label dimmed and disabled unless [enabled].
+ */
 @Composable
 internal fun PrimaryButton(
     label: String,
@@ -40,7 +44,7 @@ internal fun PrimaryButton(
             .fillMaxWidth()
             .heightIn(min = MsgrDimens.primaryButtonHeight)
             .alpha(if (enabled) 1f else DISABLED_CONTENT_ALPHA)
-            .background(MsgrColors.accent, RoundedCornerShape(MsgrDimens.primaryButtonCorner))
+            .background(accentFillBrush(), RoundedCornerShape(MsgrDimens.primaryButtonCorner))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .testTag(tag),
         contentAlignment = Alignment.Center,

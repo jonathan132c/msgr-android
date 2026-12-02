@@ -42,6 +42,9 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentButtonColors
+import app.msgr.android.ui.theme.accentFill
+import app.msgr.android.ui.theme.accentFillBrush
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.profile.ProfileCipher
 import app.msgr.core.profile.ProfileField
@@ -147,9 +150,13 @@ fun ProfileScreen(
             Button(
                 onClick = actions::onSave,
                 enabled = state.canSave,
-                colors =
-                ButtonDefaults.buttonColors(containerColor = MsgrColors.accent, contentColor = MsgrColors.onAccent),
-                modifier = Modifier.fillMaxWidth().heightIn(min = MinTouchTarget).testTag(ProfileTags.SAVE),
+                colors = accentButtonColors(),
+                modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = MinTouchTarget)
+                    .accentFill(accentFillBrush(), ButtonDefaults.shape, state.canSave)
+                    .testTag(ProfileTags.SAVE),
             ) {
                 Text(text = stringResource(R.string.profile_save), style = MsgrTypography.bodyStrong)
             }

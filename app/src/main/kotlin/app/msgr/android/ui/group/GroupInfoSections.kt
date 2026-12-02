@@ -16,14 +16,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,7 +48,7 @@ import app.msgr.android.R
 import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
-import app.msgr.android.ui.theme.MsgrSwitchColors
+import app.msgr.android.ui.theme.MsgrSwitchVisual
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.core.conversation.ConversationFormat
 import app.msgr.core.groups.GroupInfoState
@@ -186,7 +185,12 @@ private fun InvitePanel(
 ) {
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = MsgrDimens.groupRowPadding)) {
         Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = MinTouchTarget).testTag(GroupInfoTags.INVITE_APPROVAL),
+            modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = MinTouchTarget)
+                .toggleable(value = approval, role = Role.Switch, onValueChange = actions::onApproval)
+                .testTag(GroupInfoTags.INVITE_APPROVAL),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -195,17 +199,8 @@ private fun InvitePanel(
                 color = MsgrColors.text,
                 modifier = Modifier.weight(1f),
             )
-            Switch(
-                checked = approval,
-                onCheckedChange = actions::onApproval,
-                colors =
-                SwitchDefaults.colors(
-                    checkedTrackColor = MsgrSwitchColors.trackOn,
-                    checkedThumbColor = MsgrSwitchColors.knobOn,
-                    uncheckedTrackColor = MsgrSwitchColors.trackOff,
-                    uncheckedThumbColor = MsgrSwitchColors.knobOff,
-                ),
-            )
+            // The shared switch drawing: Material's Switch cannot take the accent fade (MSGR-27.11-ANDROID).
+            MsgrSwitchVisual(checked = approval)
         }
         inviteUrl?.let {
             Text(

@@ -42,6 +42,7 @@ import app.msgr.android.ui.conversation.ConversationIcons
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentFillBrush
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.chatlist.ChatTimeFormatter
 import app.msgr.core.chatlist.ConversationKind
@@ -226,7 +227,11 @@ private fun PreviewLine(
             row.unreadCount > 0 -> {
                 val count = row.unreadCount
                 val description = pluralStringResource(R.plurals.chat_list_unread_badge_description, count, count)
-                Badge(text = count.toString(), description = description.takeIf { describe })
+                Badge(
+                    text = count.toString(),
+                    description = description.takeIf { describe },
+                    modifier = Modifier.testTag(ChatListTags.unreadBadge(row.id)),
+                )
             }
         }
     }
@@ -262,15 +267,16 @@ private fun typingRowDescription(
 private fun Badge(
     text: String,
     description: String?,
+    modifier: Modifier = Modifier,
 ) {
     Box(
         modifier =
-        Modifier
+        modifier
             .clearAndSetSemantics { description?.let { contentDescription = it } }
             .heightIn(min = MsgrDimens.badgeSize)
             .widthIn(min = MsgrDimens.badgeSize)
             .clip(RoundedCornerShape(MsgrDimens.badgeCorner))
-            .background(MsgrColors.accent)
+            .background(accentFillBrush())
             .padding(horizontal = MsgrDimens.badgeHorizontalPadding),
         contentAlignment = Alignment.Center,
     ) {

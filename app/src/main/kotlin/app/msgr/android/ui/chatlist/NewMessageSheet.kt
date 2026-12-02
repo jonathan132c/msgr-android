@@ -2,6 +2,7 @@ package app.msgr.android.ui.chatlist
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -26,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -37,6 +39,9 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentButtonColors
+import app.msgr.android.ui.theme.accentFill
+import app.msgr.android.ui.theme.accentFillBrush
 import app.msgr.core.chatlist.NewMessageInput
 import app.msgr.core.chatlist.NewMessageTarget
 import app.msgr.core.username.UsernameFailure
@@ -46,14 +51,22 @@ import kotlinx.coroutines.launch
 /** The accent "New message" FAB from the Main artboard (56dp, above the tab bar). */
 @Composable
 fun NewMessageFab(onClick: () -> Unit) {
+    val shape = RoundedCornerShape(MsgrDimens.fabCorner)
     FloatingActionButton(
         onClick = onClick,
-        shape = RoundedCornerShape(MsgrDimens.fabCorner),
-        containerColor = MsgrColors.accent,
+        shape = shape,
+        // A transparent container with the accent fade drawn as the content's own 56dp fill (MSGR-27.11-ANDROID),
+        // so the FAB's elevation shadow stays beneath an opaque fill; same size.
+        containerColor = Color.Transparent,
         contentColor = MsgrColors.onAccent,
         modifier = Modifier.size(MsgrDimens.fabSize),
     ) {
-        Icon(imageVector = ChatListIcons.pen, contentDescription = stringResource(R.string.chat_list_new_message))
+        Box(
+            modifier = Modifier.size(MsgrDimens.fabSize).accentFill(accentFillBrush(), shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(imageVector = ChatListIcons.pen, contentDescription = stringResource(R.string.chat_list_new_message))
+        }
     }
 }
 
@@ -192,12 +205,12 @@ private fun StartButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        colors =
-        ButtonDefaults.buttonColors(
-            containerColor = MsgrColors.accent,
-            contentColor = MsgrColors.onAccent,
-        ),
-        modifier = Modifier.fillMaxWidth().heightIn(min = MinTouchTarget),
+        colors = accentButtonColors(),
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = MinTouchTarget)
+            .accentFill(accentFillBrush(), ButtonDefaults.shape, enabled),
     ) {
         Text(text = stringResource(R.string.chat_list_new_message_start), style = MsgrTypography.bodyStrong)
     }

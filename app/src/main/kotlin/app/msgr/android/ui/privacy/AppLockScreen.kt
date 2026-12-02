@@ -40,6 +40,9 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentButtonColors
+import app.msgr.android.ui.theme.accentFill
+import app.msgr.android.ui.theme.accentFillBrush
 import android.provider.Settings as DeviceSettings
 
 /**
@@ -149,14 +152,11 @@ private fun LockContent(
             onClick = onUnlock,
             enabled = available,
             shape = RoundedCornerShape(MsgrDimens.lockButtonCorner),
-            colors =
-            ButtonDefaults.buttonColors(
-                containerColor = MsgrColors.accent,
-                contentColor = MsgrColors.onAccent,
-            ),
+            colors = accentButtonColors(),
             modifier =
             Modifier
                 .heightIn(min = MinTouchTarget)
+                .accentFill(accentFillBrush(), RoundedCornerShape(MsgrDimens.lockButtonCorner), available)
                 .testTag(PrivacyTags.LOCK_UNLOCK),
         ) { Text(stringResource(R.string.app_lock_unlock), style = MsgrTypography.bodyStrong) }
         if (!available) {

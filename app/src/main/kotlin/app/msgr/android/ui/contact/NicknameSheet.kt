@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
@@ -43,6 +44,7 @@ import app.msgr.android.ui.theme.DISABLED_CONTENT_ALPHA
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentFillBrush
 import app.msgr.android.ui.theme.contactProfileRowMinHeight
 import app.msgr.android.ui.theme.nicknameButtonCorner
 import app.msgr.android.ui.theme.nicknameButtonGap
@@ -137,14 +139,14 @@ fun NicknameSheet(
             Column(verticalArrangement = Arrangement.spacedBy(MsgrDimens.nicknameButtonGap)) {
                 SheetButton(
                     label = stringResource(R.string.nickname_save),
-                    container = MsgrColors.accent,
+                    container = accentFillBrush(),
                     content = MsgrColors.onAccent,
                     tag = ContactProfileTags.NICKNAME_SAVE,
                     enabled = NicknameRules.canSave(text, current),
                 ) { onSave(text) }
                 SheetButton(
                     label = stringResource(R.string.nickname_cancel),
-                    container = MsgrColors.surface2,
+                    container = SolidColor(MsgrColors.surface2),
                     content = MsgrColors.text,
                     tag = ContactProfileTags.NICKNAME_CANCEL,
                     onClick = onDismiss,
@@ -152,7 +154,7 @@ fun NicknameSheet(
                 if (current != null) {
                     SheetButton(
                         label = stringResource(R.string.nickname_remove),
-                        container = MsgrColors.surface,
+                        container = SolidColor(MsgrColors.surface),
                         content = MsgrColors.warn,
                         tag = ContactProfileTags.NICKNAME_REMOVE,
                         onClick = onRemove,
@@ -254,7 +256,7 @@ private fun PreviewCard(name: String) {
 @Composable
 private fun SheetButton(
     label: String,
-    container: Color,
+    container: Brush,
     content: Color,
     tag: String,
     enabled: Boolean = true,

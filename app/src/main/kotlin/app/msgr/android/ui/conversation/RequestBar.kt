@@ -25,6 +25,9 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentButtonColors
+import app.msgr.android.ui.theme.accentFill
+import app.msgr.android.ui.theme.accentFillBrush
 
 /**
  * What stands in for the composer in a message request (MSGR-5.6-ANDROID): why nothing was sent back, then Accept,
@@ -53,15 +56,12 @@ internal fun RequestBar(
             Button(
                 onClick = actions::onAcceptRequest,
                 shape = RoundedCornerShape(MsgrDimens.actionButtonCorner),
-                colors =
-                ButtonDefaults.buttonColors(
-                    containerColor = MsgrColors.accent,
-                    contentColor = MsgrColors.onAccent,
-                ),
+                colors = accentButtonColors(),
                 modifier =
                 Modifier
                     .weight(1f)
                     .heightIn(min = MinTouchTarget)
+                    .accentFill(accentFillBrush(), RoundedCornerShape(MsgrDimens.actionButtonCorner))
                     .testTag(ConversationTags.REQUEST_ACCEPT),
             ) {
                 Text(text = stringResource(R.string.request_accept), style = MsgrTypography.bodyStrong)

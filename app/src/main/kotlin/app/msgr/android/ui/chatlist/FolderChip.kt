@@ -64,6 +64,7 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentFillBrush
 
 // Chips are drawn 36dp tall but laid out at the 44dp touch floor; the row's padding gives back the difference so the
 // visible spacing matches the canvas (14dp above, 10dp below).
@@ -100,7 +101,7 @@ internal fun FolderChip(
     val shape = RoundedCornerShape(MsgrDimens.chipCorner)
     val look =
         if (selected) {
-            Modifier.background(MsgrColors.accent)
+            Modifier.background(accentFillBrush())
         } else {
             Modifier.border(MsgrDimens.chipBorder, MsgrColors.border, shape)
         }

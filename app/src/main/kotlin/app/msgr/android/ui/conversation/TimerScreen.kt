@@ -44,6 +44,7 @@ import app.msgr.android.ui.theme.DISABLED_CONTENT_ALPHA
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentFillBrush
 import app.msgr.core.conversation.TimerOptions
 import app.msgr.core.conversation.formatTimer
 
@@ -261,7 +262,7 @@ internal fun TimerOptionRow(
     }
 }
 
-/** The 22dp radio: a muted ring when off; when on, an accent ring filled with the accent. */
+/** The 22dp radio: a muted ring when off; when on, an accent ring filled with the accent fade (MSGR-27.11-ANDROID). */
 @Composable
 private fun Radio(selected: Boolean) {
     val color = if (selected) MsgrColors.accent else MsgrColors.radioRingOff
@@ -271,7 +272,7 @@ private fun Radio(selected: Boolean) {
             .size(MsgrDimens.radioSize)
             .clip(CircleShape)
             .border(MsgrDimens.radioRing, color, CircleShape)
-            .then(if (selected) Modifier.background(MsgrColors.accent) else Modifier),
+            .then(if (selected) Modifier.background(accentFillBrush()) else Modifier),
     )
 }
 

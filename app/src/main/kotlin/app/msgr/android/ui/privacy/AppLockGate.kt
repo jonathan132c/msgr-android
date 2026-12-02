@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,6 +34,9 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentButtonColors
+import app.msgr.android.ui.theme.accentFill
+import app.msgr.android.ui.theme.accentFillBrush
 import app.msgr.core.privacy.OpenRetry
 import app.msgr.core.settings.Settings
 import kotlinx.coroutines.delay
@@ -138,14 +140,11 @@ private fun OpenFailedSurface(onRetry: () -> Unit) {
         Button(
             onClick = onRetry,
             shape = RoundedCornerShape(MsgrDimens.lockButtonCorner),
-            colors =
-            ButtonDefaults.buttonColors(
-                containerColor = MsgrColors.accent,
-                contentColor = MsgrColors.onAccent,
-            ),
+            colors = accentButtonColors(),
             modifier =
             Modifier
                 .heightIn(min = MinTouchTarget)
+                .accentFill(accentFillBrush(), RoundedCornerShape(MsgrDimens.lockButtonCorner))
                 .testTag(PrivacyTags.LOCK_RETRY),
         ) { Text(stringResource(R.string.app_lock_retry), style = MsgrTypography.bodyStrong) }
     }

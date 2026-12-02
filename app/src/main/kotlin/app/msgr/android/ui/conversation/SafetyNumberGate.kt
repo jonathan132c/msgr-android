@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,6 +24,9 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentButtonColors
+import app.msgr.android.ui.theme.accentFill
+import app.msgr.android.ui.theme.accentFillBrush
 
 /**
  * What stands in for the composer while a VERIFIED contact's identity key changed and the user has not accepted the
@@ -78,15 +80,12 @@ internal fun SafetyNumberGate(
         Button(
             onClick = actions::onAcceptSafetyNumber,
             shape = RoundedCornerShape(MsgrDimens.actionButtonCorner),
-            colors =
-            ButtonDefaults.buttonColors(
-                containerColor = MsgrColors.accent,
-                contentColor = MsgrColors.onAccent,
-            ),
+            colors = accentButtonColors(),
             modifier =
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = MinTouchTarget)
+                .accentFill(accentFillBrush(), RoundedCornerShape(MsgrDimens.actionButtonCorner))
                 .testTag(ConversationTags.ACCEPT_SAFETY_NUMBER),
         ) {
             Text(text = stringResource(R.string.safety_number_accept), style = MsgrTypography.bodyStrong)

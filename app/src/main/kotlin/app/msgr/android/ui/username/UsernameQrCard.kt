@@ -36,6 +36,7 @@ import app.msgr.android.R
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentFillBrush
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.common.BitMatrix
@@ -60,7 +61,7 @@ fun UsernameQrCard(
         modifier =
         modifier
             .fillMaxWidth()
-            .background(MsgrColors.accent, RoundedCornerShape(MsgrDimens.qrCardCorner))
+            .background(accentFillBrush(), RoundedCornerShape(MsgrDimens.qrCardCorner))
             .padding(MsgrDimens.qrCardPadding),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(MsgrDimens.qrCardGap),

@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.dp
 // dot 3's at 300 ms of the row's clock, so ChatListTypingMotion starts each dot's keyframe at its 30 % crest instead of
 // at 0 %; in a running loop the motion is the CSS keyframe exactly, 150 ms apart, every 1.2 s.
 
-/** The typing text's colour: the active palette's accent (#C8F169 in the dark variant), as the artboard's --accent. */
+/** The typing text's colour: the palette's flat accent (#7DBDF8 in the dark variant), as the artboard's --accent. */
 val MsgrColors.chatListTyping: Color
     @Composable @ReadOnlyComposable
     get() = accent

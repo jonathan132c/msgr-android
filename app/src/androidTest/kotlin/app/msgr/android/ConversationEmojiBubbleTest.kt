@@ -45,6 +45,7 @@ import org.junit.runner.RunWith
 import java.time.ZoneOffset
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * MSGR-5.21-ANDROID over the production [MessageItem]: a message of one or two emoji, sent or received, draws them at
@@ -141,6 +142,21 @@ class ConversationEmojiBubbleTest {
         return listOf(bubble.left + EDGE_PX, bubble.right - EDGE_PX).map { x -> pixels[(x - origin.x).toInt(), y] }
     }
 
+    /**
+     * The bubble fill expected at [edgePixels]' two samples: surface2 for an incoming bubble, the accent fade at each
+     * sample's place in the bubble for a sent one (MSGR-27.11-ANDROID).
+     */
+    private fun expectedFills(): List<Color> {
+        val bubble = bubbleBounds()
+        if (!outgoing()) return List(2) { devicePalette().surface2 }
+        val width = bubble.width.roundToInt()
+        val height = bubble.height.roundToInt()
+        val y = (bubble.height / 2).toInt()
+        return listOf(EDGE_PX.toFloat(), bubble.width - EDGE_PX).map { x ->
+            Color(fadeArgb(devicePalette(), width, height, x.toInt(), y))
+        }
+    }
+
     private fun assertLarge(label: String) {
         val layout = layoutOf(body())
         assertEquals("$label: body font size", 30.sp, layout.layoutInput.style.fontSize)
@@ -152,10 +168,9 @@ class ConversationEmojiBubbleTest {
             abs(large.width - 2 * regular.width) <= SIZE_SLACK_PX &&
                 abs(large.height - 2 * regular.height) <= SIZE_SLACK_PX,
         )
-        val fill = if (outgoing()) devicePalette().accent else devicePalette().surface2
-        edgePixels().forEach { pixel ->
+        edgePixels().zip(expectedFills()) { pixel, fill ->
             assertColor(devicePalette().background, pixel, "$label: pixel behind the emoji (no bubble fill)")
-            assertTrue("$label: bubble fill pixel present", !sameColor(fill, pixel))
+            assertTrue("$label: bubble fill pixel present", !nearColor(fill.toArgb(), pixel.toArgb()))
         }
         compose.onNodeWithTag(ConversationTags.emojiBody(ID), useUnmergedTree = true).assertIsDisplayed()
         assertMeta(label)
@@ -164,8 +179,12 @@ class ConversationEmojiBubbleTest {
     private fun assertRegular(label: String) {
         val layout = layoutOf(body())
         assertEquals("$label: body font size", 15.sp, layout.layoutInput.style.fontSize)
-        val fill = if (outgoing()) devicePalette().accent else devicePalette().surface2
-        edgePixels().forEach { pixel -> assertColor(fill, pixel, "$label: bubble fill pixel") }
+        edgePixels().zip(expectedFills()) { pixel, fill ->
+            assertTrue(
+                "$label: bubble fill pixel ${hex(pixel.toArgb())} is not ${hex(fill.toArgb())}",
+                nearColor(fill.toArgb(), pixel.toArgb()),
+            )
+        }
         val large = compose.onAllNodes(hasTestTag(ConversationTags.emojiBody(ID)), useUnmergedTree = true)
         assertEquals("$label: no large emoji body", 0, large.fetchSemanticsNodes().size)
         assertMeta(label)

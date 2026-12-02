@@ -23,6 +23,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -42,6 +43,7 @@ import app.msgr.android.R
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentFillOr
 
 /**
  * The composer row from the Conversation artboard: "Add attachment" (MSGR-5.4-ANDROID: opens the Photos & videos /
@@ -109,16 +111,19 @@ internal fun Composer(
     }
 }
 
-/** The composer's control colors: surface + text (attach), accent + onAccent (mic, send), surface + muted. */
+/**
+ * The composer's control colors: surface + text (attach), the accent fade + onAccent (mic, send; MSGR-27.11-ANDROID),
+ * surface + muted.
+ */
 private enum class ControlStyle {
     Surface,
     Accent,
     Subtle,
     ;
 
-    val background: Color
+    val background: Brush
         @Composable @ReadOnlyComposable
-        get() = if (this == Accent) MsgrColors.accent else MsgrColors.surface
+        get() = accentFillOr(this == Accent, MsgrColors.surface)
 
     val tint: Color
         @Composable @ReadOnlyComposable

@@ -222,9 +222,33 @@ class ConversationMessageInkTest {
         return bounds
     }
 
-    /** Sample flat interiors away from glyphs and rounded corners, using measured production layout bounds. */
+    /**
+     * A sent bubble's fill at [progress] (MSGR-27.11-ANDROID): the accent fade, each stop lerped from the surface, at
+     * the sampled point's place in the measured bubble, mirrored in RTL.
+     */
+    private fun sentFill(progress: Float): (Offset) -> Color = { point ->
+        val bubble =
+            compose.onNodeWithTag(ConversationTags.bubble(ID), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val inside = point - bubble.topLeft
+        Color(
+            fadeArgb(
+                devicePalette(),
+                bubble.width.toInt(),
+                bubble.height.toInt(),
+                inside.x.toInt(),
+                inside.y.toInt(),
+                rtl = direction == LayoutDirection.Rtl,
+                progress = progress,
+            ),
+        )
+    }
+
+    /**
+     * Sample flat interiors away from glyphs and rounded corners, using measured production layout bounds; [fill] maps
+     * a root-coordinate point to the bubble colour expected there.
+     */
     private fun assertDecoration(
-        fill: Color,
+        fill: (Offset) -> Color,
         rule: Color,
         quoteFill: Color,
     ) {
@@ -239,10 +263,11 @@ class ConversationMessageInkTest {
         val quotePoint = Offset(quote.center.x, quote.top + FLAT_INSET_DP * density) - origin
         val bubblePadding = if (outgoing) MsgrDimens.outgoingBubblePadding else MsgrDimens.incomingBubbleVertical
         val fillPoint = Offset(quote.center.x, quote.top - bubblePadding.value * density / 2f) - origin
-        assertColor(fill, pixels[fillPoint.x.toInt(), fillPoint.y.toInt()], "bubble fill pixel at $fillPoint")
+        val fillPixel = pixels[fillPoint.x.toInt(), fillPoint.y.toInt()]
+        assertColor(fill(fillPoint + origin), fillPixel, "bubble fill pixel at $fillPoint")
         assertColor(rule, pixels[rulePoint.x.toInt(), rulePoint.y.toInt()], "quote rule pixel at $rulePoint")
         assertColor(
-            quoteFill.compositeOver(fill),
+            quoteFill.compositeOver(fill(quotePoint + origin)),
             pixels[quotePoint.x.toInt(), quotePoint.y.toInt()],
             "quote background over bubble pixel at $quotePoint",
         )
@@ -254,7 +279,7 @@ class ConversationMessageInkTest {
         assertMetadata(if (outgoing) lerp(devicePalette().muted, devicePalette().onAccentMuted, progress) else devicePalette().muted)
         assertQuoteText(ink)
         assertDecoration(
-            if (outgoing) lerp(devicePalette().surface, devicePalette().accent, progress) else devicePalette().surface2,
+            if (outgoing) sentFill(progress) else ({ devicePalette().surface2 }),
             if (outgoing) lerp(devicePalette().accent, devicePalette().onAccent, progress) else devicePalette().accent,
             if (outgoing) lerp(devicePalette().quoteOnSurface, devicePalette().quoteOnAccent, progress) else devicePalette().quoteOnSurface,
         )
@@ -298,7 +323,7 @@ class ConversationMessageInkTest {
             at(clock, ms)
             val progress = MessageMotion.send(ms).fill
             assertDecoration(
-                lerp(devicePalette().surface, devicePalette().accent, progress),
+                sentFill(progress),
                 lerp(devicePalette().accent, devicePalette().onAccent, progress),
                 lerp(devicePalette().quoteOnSurface, devicePalette().quoteOnAccent, progress),
             )

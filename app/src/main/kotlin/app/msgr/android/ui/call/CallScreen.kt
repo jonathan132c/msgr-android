@@ -24,7 +24,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -39,6 +41,7 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentFillBrush
 import app.msgr.core.chatlist.ChatListFormat
 
 /** Which part of a call the screen shows (MSGR-8.2-ANDROID). */
@@ -232,7 +235,7 @@ private fun InCallControls(
             actions::onToggleCamera,
         )
         Spacer(Modifier.weight(1f))
-        Pill(stringResource(R.string.call_leave), MsgrColors.warn, MsgrColors.onWarn, actions::onLeave)
+        Pill(stringResource(R.string.call_leave), SolidColor(MsgrColors.warn), MsgrColors.onWarn, actions::onLeave)
     }
 }
 
@@ -240,9 +243,9 @@ private fun InCallControls(
 @Composable
 private fun RingingControls(actions: CallActions) {
     ControlBar {
-        Pill(stringResource(R.string.call_decline), MsgrColors.warn, MsgrColors.onWarn, actions::onDecline)
+        Pill(stringResource(R.string.call_decline), SolidColor(MsgrColors.warn), MsgrColors.onWarn, actions::onDecline)
         Spacer(Modifier.weight(1f))
-        Pill(stringResource(R.string.call_answer), MsgrColors.accent, MsgrColors.onAccent, actions::onAnswer)
+        Pill(stringResource(R.string.call_answer), accentFillBrush(), MsgrColors.onAccent, actions::onAnswer)
     }
 }
 
@@ -288,7 +291,7 @@ private fun GlyphButton(
 @Composable
 private fun Pill(
     label: String,
-    background: Color,
+    background: Brush,
     content: Color,
     onClick: () -> Unit,
 ) {

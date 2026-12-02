@@ -4,21 +4,27 @@ import android.content.ClipData
 import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.test.platform.app.InstrumentationRegistry
 import app.msgr.android.keys.PreKeySync
 import app.msgr.android.share.PendingShare
+import app.msgr.android.share.ShareShortcuts
 import app.msgr.android.ui.conversation.ConversationTags
 import app.msgr.core.attachments.AttachmentCipher
 import app.msgr.core.content.AttachmentPointer
 import app.msgr.core.content.Content
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
@@ -139,6 +145,59 @@ fun shareImageIntent(uri: Uri): Intent = resolvedShareIntent {
     clipData = ClipData.newRawUri(null, uri)
     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 }
+
+/**
+ * MSGR-28.2-ANDROID: the intent the system sends when a direct-share target is tapped — the share (text, or a photo
+ * with its read grant) plus the shortcut's id, aimed at res/xml/shortcuts.xml's target class — resolved like
+ * [resolvedShareIntent] through the production manifest.
+ */
+fun directShareIntent(
+    conversationId: String,
+    text: String? = null,
+    image: Uri? = null,
+): Intent = resolvedShareIntent {
+    if (image != null) {
+        type = "image/jpeg"
+        putExtra(Intent.EXTRA_STREAM, image)
+        clipData = ClipData.newRawUri(null, image)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    } else {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, checkNotNull(text) { "a direct share carries text or a photo" })
+    }
+    putExtra(ShortcutManagerCompat.EXTRA_SHORTCUT_ID, conversationId)
+}
+
+/**
+ * MSGR-28.2-ANDROID: starts and ends each test with no publisher loop, no published shortcut and the shortcut
+ * service's background rate limit reset (an instrumentation process is a background app to it), so each test's
+ * [ShareShortcuts.start] follows this test's msgr.db and its publishes are never throttled by an earlier run.
+ */
+class FreshShareShortcutsRule : ExternalResource() {
+    override fun before() = reset()
+
+    override fun after() = reset()
+
+    private fun reset() {
+        ShareShortcuts.stopForTest()
+        ShortcutManagerCompat.removeAllDynamicShortcuts(targetContext())
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        // Reading the output to its end is the signal the shell command finished.
+        ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand("cmd shortcut reset-throttling"))
+            .use { it.readBytes() }
+    }
+}
+
+/** Waits, bounded, until the publisher reports a publish of exactly [ids] (its own signal, never a sleep). */
+fun awaitPublishedShortcuts(ids: List<String>) {
+    val seen = runBlocking {
+        withTimeoutOrNull(PUBLISH_TIMEOUT_MS) { ShareShortcuts.published.first { it == ids } }
+    }
+    assertEquals("published share shortcuts within $PUBLISH_TIMEOUT_MS ms", ids, seen ?: ShareShortcuts.published.value)
+}
+
+/** The bound of [awaitPublishedShortcuts]: a msgr.db open plus the publisher's debounce. */
+const val PUBLISH_TIMEOUT_MS = 20_000L
 
 /**
  * A photo in the device's shared gallery (MediaStore, outside every app-private directory), as a gallery app

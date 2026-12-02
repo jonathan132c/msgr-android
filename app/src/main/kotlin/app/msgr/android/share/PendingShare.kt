@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.IntentCompat
+import androidx.core.content.pm.ShortcutManagerCompat
 import app.msgr.android.log.MsgrLogger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +22,10 @@ import java.util.concurrent.atomic.AtomicLong
  * nothing is saved to the instance-state bundle or disk; the one read of a shared photo is the attachment send's
  * own (encrypted upload, EncryptedFile store). A process death before the send drops the share. Later share routes
  * (e.g. direct share) must hand their content to [offer] too, never reimplement this handoff.
+ *
+ * Direct share (MSGR-28.2-ANDROID) does: a share started from one of msgr's sharing shortcuts is the same ACTION_SEND
+ * plus the shortcut's id, kept as [Share.requestedConversationId] — unvalidated here, since this object does no I/O;
+ * the shell re-derives it against msgr.db before choosing that conversation, and shows the picker when it refuses.
  */
 object PendingShare {
     private val ids = AtomicLong()
@@ -29,10 +34,14 @@ object PendingShare {
     /** The share waiting for a conversation or for its conversation's composer, or null. */
     val share: StateFlow<Share?> = pending.asStateFlow()
 
-    /** Offers [intent] when it is a share msgr accepts ([ShareIntake]); anything else is ignored. True if offered. */
+    /**
+     * Offers [intent] when it is a share msgr accepts ([ShareIntake]); anything else is ignored. True if offered. A
+     * direct-share tap's shortcut id (EXTRA_SHORTCUT_ID) rides along as the requested conversation.
+     */
     fun offer(intent: Intent): Boolean {
         val content = if (intent.action == Intent.ACTION_SEND) contentOf(intent) else null
-        content?.let(::offer)
+        // Read only once contentOf unparcelled the extras without a failure.
+        content?.let { offer(it, intent.getStringExtra(ShortcutManagerCompat.EXTRA_SHORTCUT_ID)) }
         return content != null
     }
 
@@ -62,9 +71,15 @@ object PendingShare {
 
     private const val TAG = "msgr.share"
 
-    /** Offers already-validated [content]; a newer share replaces one still waiting. */
-    fun offer(content: Content) {
-        pending.value = Share(ids.incrementAndGet(), content, conversationId = null)
+    /**
+     * Offers already-validated [content]; a newer share replaces one still waiting. [requestedConversationId] is the
+     * conversation a direct-share shortcut named, or null for the picker.
+     */
+    fun offer(
+        content: Content,
+        requestedConversationId: String? = null,
+    ) {
+        pending.value = Share(ids.incrementAndGet(), content, conversationId = null, requestedConversationId)
     }
 
     /** The user picked [conversationId] for [share]; false when a newer share replaced it meanwhile. */
@@ -92,11 +107,15 @@ object PendingShare {
         return taken?.content
     }
 
-    /** One offered share: [id] tells two equal contents apart; [conversationId] is null until the user picked one. */
+    /**
+     * One offered share: [id] tells two equal contents apart; [conversationId] is null until the user picked one;
+     * [requestedConversationId] is the id a direct-share shortcut named (MSGR-28.2-ANDROID), not yet checked.
+     */
     data class Share(
         val id: Long,
         val content: Content,
         val conversationId: String?,
+        val requestedConversationId: String? = null,
     )
 
     /** What was shared: plain text (a URL arrives as text) or one photo's content Uri. */

@@ -1421,3 +1421,24 @@ Not yet run; nothing here is claimed by local checks.
    sending app. Reopening msgr from Recents does not ask again.
 6. After steps 1-3, `adb shell run-as app.msgr.android ls -R cache files` and `adb shell ls -R
    /sdcard/Android/data/app.msgr.android` show no copy of the photo or text outside files/attachments (ciphertext).
+
+## MSGR-28.2-ANDROID — direct-share targets in the share sheet's suggestion row (pending)
+
+ShareShortcutsPublishTest proves the shortcuts are published from msgr.db (recent chats first, blocked/request/Note to
+Self left out, re-published on a new message, no message content in any field), and ShareDirectFlowTest proves the
+exact intent of a direct-share tap lands the text or photo in that chat with no picker and sends it encrypted. Its
+driven case taps the suggestion row in the emulator's real chooser only when the system draws that row; the row is
+ranked by the system and launcher, so a real phone is still needed. Two phones on the live relay: A (this build) and
+B, a 1:1 chat between them. Not yet run; nothing here is claimed by local checks.
+1. On A, send B a message, then leave msgr (Home). Open Chrome on any page, tap Share: the share sheet's top row shows
+   "B's name" with B's avatar (or initials) and a small msgr badge.
+2. Tap it: msgr opens straight into the chat with B — no "Send to" picker — with the page URL in the composer, unsent.
+   Tap Send: B receives it as a normal text.
+3. From the gallery, share one photo and tap B in the suggestion row: the photo shows in B's preview sheet; Send
+   delivers it encrypted (no location).
+4. Long-press the msgr launcher icon: B's chat may be listed; tapping it opens that chat. Neither the share sheet nor
+   the launcher shows any message text — only the name and picture.
+5. Block B, share again: B is gone from the suggestion row after the next chat change. A stale row (tapped before the
+   launcher refreshed) opens the picker, not B's chat.
+6. With app lock on and A locked, tap B in the suggestion row: the lock prompt shows first; after unlocking, B's chat
+   opens with the content.

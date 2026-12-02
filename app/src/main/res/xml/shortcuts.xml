@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Direct share (MSGR-28.2-ANDROID): the one share target the system matches published sharing shortcuts against.
+     Its MIME types are exactly MainActivity's two ACTION_SEND filters (text/plain and image/*), and its category is
+     the one share/ShareShortcuts puts on every dynamic shortcut it publishes. No static shortcut is declared. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <share-target android:targetClass="app.msgr.android.MainActivity">
+        <data android:mimeType="text/plain" />
+        <data android:mimeType="image/*" />
+        <category android:name="app.msgr.android.category.SHARE_TARGET" />
+    </share-target>
+</shortcuts>

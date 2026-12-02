@@ -140,6 +140,15 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="image/*" />
             </intent-filter>
+            <!-- Direct share (MSGR-28.2-ANDROID). Exposes only this: res/xml/shortcuts.xml declares one share target
+                 (text/plain and image/*, the two filters above) so recent chats msgr publishes as sharing shortcuts can
+                 appear in the share sheet's suggestion row. A published shortcut carries the chat's name, its avatar
+                 and its conversation id - never message content - and is visible to the launcher outside the app lock.
+                 Tapping one sends the same ACTION_SEND as above plus the shortcut id; the share still goes through
+                 share/PendingShare and the unlocked shell. No new component, export or permission. -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
         <!-- FCM wake (MSGR-3.7-ANDROID): exported=false, so only Google Play services' delivery (via firebase-messaging's
              permission-guarded receiver, inside this app) reaches it; no other app can start it. -->

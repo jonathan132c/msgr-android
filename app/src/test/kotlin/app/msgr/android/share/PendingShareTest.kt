@@ -18,7 +18,8 @@ import java.lang.reflect.Modifier
 /**
  * MSGR-28.3-ANDROID: the share entry point's validation rule ([ShareIntake]) and the single-owner handoff
  * ([PendingShare]) — one share waits, a newer one replaces it, a pick hands it to exactly one conversation exactly
- * once, and the entry point has no file or stream API through which it could write a plaintext copy.
+ * once, and the entry point has no file or stream API through which it could write a plaintext copy. MSGR-28.2-ANDROID:
+ * a direct-share request rides on the same share, unchosen until the shell checks it.
  */
 class PendingShareTest {
     @AfterEach
@@ -106,6 +107,28 @@ class PendingShareTest {
 
         assertNull(PendingShare.share.value, "share after dismiss")
         assertFalse(PendingShare.choose(share, MARA), "a dismissed share was picked")
+    }
+
+    @Test
+    fun `a direct-share request is carried unchosen and hands over like a pick`() {
+        PendingShare.offer(PendingShare.Content.Text("direct"), requestedConversationId = MARA)
+        val share = checkNotNull(PendingShare.share.value)
+
+        assertEquals(MARA, share.requestedConversationId, "requested")
+        assertNull(PendingShare.take(MARA), "taken before the shell chose the requested conversation")
+        assertTrue(PendingShare.choose(share, MARA), "choose")
+        assertEquals("direct", (PendingShare.take(MARA) as? PendingShare.Content.Text)?.text, "taken")
+        assertNull(PendingShare.share.value, "still waiting")
+    }
+
+    @Test
+    fun `a newer plain share replaces a direct-share request`() {
+        PendingShare.offer(PendingShare.Content.Text("direct"), requestedConversationId = MARA)
+        val direct = checkNotNull(PendingShare.share.value)
+        PendingShare.offer(PendingShare.Content.Text("plain"))
+
+        assertNull(PendingShare.share.value?.requestedConversationId, "requested after replacement")
+        assertFalse(PendingShare.choose(direct, MARA), "the replaced direct share was chosen")
     }
 
     @Test

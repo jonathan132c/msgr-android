@@ -96,16 +96,45 @@ object ShareSheet {
     }
 
     /**
+     * MSGR-28.2-ANDROID: opens the system chooser over [send] and, when its suggestion row shows a direct-share target
+     * labelled [label] (a published sharing shortcut's name), chooses it and waits for the MainActivity it launched to
+     * be resumed. The row is ranked by the system and may not be drawn at all on a given image: then the chooser is
+     * closed and null returned, for the caller to skip by name. Closing the result finishes every MainActivity left.
+     */
+    fun chooseDirect(
+        send: Intent,
+        label: String,
+    ): AutoCloseable? {
+        assertTrue("a share sheet send names its target: $send", send.component == null && send.`package` == null)
+        wakeAndUnlock()
+        seen.clear()
+        targetContext().startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        if (awaitTarget(label) == null) {
+            pressBack()
+            return null
+        }
+        var launched = false
+        try {
+            clickTarget(label)
+            awaitMainActivity(LAUNCH_TIMEOUT_MS) { it.isNotEmpty() }
+            launched = true
+        } finally {
+            if (!launched) pressBack()
+        }
+        return AutoCloseable { finishMainActivities() }
+    }
+
+    /**
      * Clicks msgr's own row in the chooser. The chooser lists its targets before it takes clicks (it rebuilds the list
      * as shortcuts load, which leaves a found node stale), and a refused click returns false: the click is retried on
      * the freshly found target until one is taken, within [CHOOSE_TIMEOUT_MS]. Only the row itself is clicked — a
      * clickable container further up (the sheet's dismiss area) would close the chooser.
      */
-    private fun clickTarget() {
+    private fun clickTarget(label: String = appName()) {
         val deadline = SystemClock.uptimeMillis() + CHOOSE_TIMEOUT_MS
         var refused = 0
         while (SystemClock.uptimeMillis() < deadline) {
-            val target = checkNotNull(awaitTarget()) { "msgr is not listed in the system share sheet (seen: $seen)" }
+            val target = checkNotNull(awaitTarget(label)) { "$label is not listed in the system share sheet ($seen)" }
             val row = generateSequence(target) { it.parent }.firstOrNull { it.isClickable }
             if (row?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return
             refused++
@@ -127,11 +156,10 @@ object ShareSheet {
     }
 
     /**
-     * The chooser's own node labelled exactly msgr — of the system chooser's package, never another window's "msgr"
-     * (a launcher icon) — polled until [CHOOSER_TIMEOUT_MS]; null if it is never listed.
+     * The chooser's own node labelled exactly [label] (msgr by default) — of the system chooser's package, never
+     * another window's "msgr" (a launcher icon) — polled until [CHOOSER_TIMEOUT_MS]; null if it is never listed.
      */
-    fun awaitTarget(): AccessibilityNodeInfo? {
-        val label = targetContext().getString(R.string.app_name)
+    fun awaitTarget(label: String = appName()): AccessibilityNodeInfo? {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         val deadline = SystemClock.uptimeMillis() + CHOOSER_TIMEOUT_MS
         while (SystemClock.uptimeMillis() < deadline) {
@@ -142,6 +170,13 @@ object ShareSheet {
             SystemClock.sleep(POLL_MS)
         }
         return null
+    }
+
+    private fun appName(): String = targetContext().getString(R.string.app_name)
+
+    private fun pressBack() {
+        InstrumentationRegistry.getInstrumentation().uiAutomation
+            .performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
     }
 
     /** Screen and keyguard state, for a failure message. */

@@ -14,6 +14,7 @@ import app.msgr.android.messaging.OutboxRunner
 import app.msgr.android.messaging.StoryExpiryRunner
 import app.msgr.android.notify.MessageNotifier
 import app.msgr.android.push.PushSync
+import app.msgr.android.share.ShareShortcuts
 
 /**
  * The process-wide entry point, so process-level triggers live here rather than in MainActivity: the pre-key refresh
@@ -45,6 +46,10 @@ class MsgrApp : Application() {
         ExpiryRunner.start(this)
         // MSGR-23.2-ANDROID: stories past their 24 h go at app start, then on a timer set for the next expires_at.
         StoryExpiryRunner.start(this)
+        // MSGR-28.2-ANDROID: recent chats as direct-share targets, kept in step with msgr.db; restarted on foreground
+        // so a registration finished in this process starts it, and withdrawn while there is no credential.
+        ShareShortcuts.start(this)
+        ProcessLifecycleOwner.get().lifecycle.addObserver(ShareShortcuts.foregroundObserver(this))
         PushSync.launchSyncCurrent(this)
     }
 }

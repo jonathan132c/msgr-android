@@ -67,6 +67,7 @@ import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -407,7 +408,11 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
     NotificationEffects(navController)
     GroupJoinEffects(navController)
     // MSGR-28.3-ANDROID: content from another app's share sheet asks which conversation it goes to.
-    ShareEffects(onOpenConversation = { id -> navController.openConversation(id) })
+    // MSGR-28.2-ANDROID: a direct-share tap opens its chat at launch, once the NavHost has installed the graph.
+    ShareEffects(
+        onOpenConversation = { id -> navController.openConversation(id) },
+        navigationReady = { navController.currentBackStackEntryFlow.first() },
+    )
     CallLaunchEffect(navController)
 }
 

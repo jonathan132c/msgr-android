@@ -20,7 +20,7 @@ import java.lang.reflect.Modifier
  * ([PendingShare]) — one share waits, a newer one replaces it, a pick hands it to exactly one conversation exactly
  * once, and the entry point has no file or stream API through which it could write a plaintext copy. MSGR-28.2-ANDROID:
  * a direct-share request rides on the same share, unchosen until the shell checks it. MSGR-11.205-ANDROID: an image is
- * accepted only with the sender's read grant.
+ * accepted only when the sender's grant is the one way msgr can read it.
  */
 class PendingShareTest {
     @AfterEach
@@ -30,10 +30,10 @@ class PendingShareTest {
 
     @Test
     fun `plain text and a URL shared as text are accepted unchanged`() {
-        val text = ShareIntake.classify(SEND, "text/plain", "  hello\nthere ", null, streamGranted = false)
+        val text = ShareIntake.classify(SEND, "text/plain", "  hello\nthere ", null, streamVouched = false)
         val charset = "text/plain; charset=UTF-8"
-        val url = ShareIntake.classify(SEND, charset, "https://example.test/x", null, streamGranted = false)
-        val flagged = ShareIntake.classify(SEND, "text/plain", "hi", null, streamGranted = true)
+        val url = ShareIntake.classify(SEND, charset, "https://example.test/x", null, streamVouched = false)
+        val flagged = ShareIntake.classify(SEND, "text/plain", "hi", null, streamVouched = true)
 
         assertEquals("  hello\nthere ", (text as? ShareIntake.Kind.Text)?.text, "text kept byte for byte")
         assertEquals("https://example.test/x", (url as? ShareIntake.Kind.Text)?.text, "url")
@@ -42,19 +42,44 @@ class PendingShareTest {
 
     @Test
     fun `an image with a granted content stream is accepted`() {
-        val kind = ShareIntake.classify(SEND, "image/jpeg", null, "content", streamGranted = true)
+        val kind = ShareIntake.classify(SEND, "image/jpeg", null, "content", streamVouched = true)
 
         assertSame(ShareIntake.Kind.Image, kind, "image/jpeg + granted content:")
-        val upper = ShareIntake.classify(SEND, "IMAGE/PNG", null, "content", streamGranted = true)
+        val upper = ShareIntake.classify(SEND, "IMAGE/PNG", null, "content", streamVouched = true)
         assertSame(ShareIntake.Kind.Image, upper, "case")
     }
 
     @Test
-    fun `an image whose content stream the sender did not grant is refused`() {
-        // MSGR-11.205-ANDROID: no FLAG_GRANT_READ_URI_PERMISSION means msgr would read it with its own permissions.
-        val kind = ShareIntake.classify(SEND, "image/jpeg", null, "content", streamGranted = false)
+    fun `an image whose content stream the sender did not vouch for is refused`() {
+        // MSGR-11.205-ANDROID: an unvouched stream is one msgr would read with its own permissions.
+        val kind = ShareIntake.classify(SEND, "image/jpeg", null, "content", streamVouched = false)
 
-        assertNull(kind, "ungranted image accepted: $kind")
+        assertNull(kind, "unvouched image accepted: $kind")
+    }
+
+    @Test
+    fun `only another app's stream that msgr holds no read permission for is vouched by the grant`() {
+        val gallery = ShareIntake.StreamProvider("com.example.gallery", emptyList())
+        val contacts = ShareIntake.StreamProvider("com.android.providers.contacts", listOf(READ_CONTACTS))
+        val pathGuarded = ShareIntake.StreamProvider("com.example.gallery", listOf("com.example.OTHER", READ_CONTACTS))
+        val own = ShareIntake.StreamProvider(OWN, emptyList())
+
+        fun vouched(
+            granted: Boolean,
+            provider: ShareIntake.StreamProvider?,
+        ) = ShareIntake.senderVouched(granted, provider, OWN) { it == READ_CONTACTS }
+
+        assertTrue(vouched(true, gallery), "granted gallery stream refused")
+        val refused =
+            mapOf(
+                "flagged contacts stream" to vouched(true, contacts),
+                "path permission msgr holds" to vouched(true, pathGuarded),
+                "msgr's own provider" to vouched(true, own),
+                "unresolved authority" to vouched(true, null),
+                "no grant flag" to vouched(false, gallery),
+            ).filterValues { it }
+
+        assertTrue(refused.isEmpty(), "vouched: ${refused.keys}")
     }
 
     @Test
@@ -62,13 +87,13 @@ class PendingShareTest {
         val tooLong = "a".repeat(ShareIntake.MAX_TEXT_CHARS + 1)
         val multiple = "android.intent.action.SEND_MULTIPLE"
 
-        // Every case carries a read grant, so none is refused for lacking one.
+        // Every case's stream is vouched for, so none is refused for lacking that.
         fun classify(
             action: String?,
             type: String?,
             text: String?,
             scheme: String?,
-        ) = ShareIntake.classify(action, type, text, scheme, streamGranted = true)
+        ) = ShareIntake.classify(action, type, text, scheme, streamVouched = true)
 
         val refused =
             mapOf(
@@ -197,5 +222,7 @@ class PendingShareTest {
         const val MARA = "c-mara"
         const val JONAS = "c-jonas"
         const val SECRET = "the shared secret text"
+        const val OWN = "app.msgr.android"
+        const val READ_CONTACTS = "android.permission.READ_CONTACTS"
     }
 }

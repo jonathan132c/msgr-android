@@ -1,7 +1,9 @@
 package app.msgr.android.share
 
 import android.content.ContentResolver
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.core.content.IntentCompat
 import androidx.core.content.pm.ShortcutManagerCompat
@@ -27,9 +29,13 @@ import java.util.concurrent.atomic.AtomicLong
  * plus the shortcut's id, kept as [Share.requestedConversationId] — unvalidated here, since this object does no I/O;
  * the shell re-derives it against msgr.db before choosing that conversation, and shows the picker when it refuses.
  *
- * MSGR-11.205-ANDROID: a photo is accepted only when the intent carries FLAG_GRANT_READ_URI_PERMISSION — the system
- * delivers that grant only after checking that the SENDER may read the Uri — so msgr never reads, with its own
- * permissions (e.g. READ_CONTACTS), a Uri the sending app was not entitled to (confused deputy).
+ * MSGR-11.205-ANDROID: a photo is accepted only when msgr could NOT read its Uri without the sender's grant, so msgr
+ * never reads, with its own permissions (e.g. READ_CONTACTS), a Uri the sending app was not entitled to (confused
+ * deputy). The intent's FLAG_GRANT_READ_URI_PERMISSION alone proves nothing: the sender sets it, and the system skips
+ * its check of the sender when msgr already holds access to the Uri. So the Uri's provider, as the package manager
+ * resolves it, must be another app's and guarded by no read permission msgr holds ([ShareIntake.senderVouched]); an
+ * authority that does not resolve is refused. A provider that enforces a permission in code rather than in its
+ * manifest is not seen by this check.
  */
 object PendingShare {
     private val ids = AtomicLong()
@@ -40,25 +46,40 @@ object PendingShare {
 
     /**
      * Offers [intent] when it is a share msgr accepts ([ShareIntake]); anything else is ignored. True if offered. A
-     * direct-share tap's shortcut id (EXTRA_SHORTCUT_ID) rides along as the requested conversation.
+     * direct-share tap's shortcut id (EXTRA_SHORTCUT_ID) rides along as the requested conversation. [context]
+     * resolves a shared stream's provider and msgr's own permissions; it never opens the Uri.
      */
-    fun offer(intent: Intent): Boolean {
-        val content = if (intent.action == Intent.ACTION_SEND) contentOf(intent) else null
+    fun offer(
+        intent: Intent,
+        context: Context,
+    ): Boolean {
+        val content = if (intent.action == Intent.ACTION_SEND) contentOf(intent, context) else null
         // Read only once contentOf unparcelled the extras without a failure.
         content?.let { offer(it, intent.getStringExtra(ShortcutManagerCompat.EXTRA_SHORTCUT_ID)) }
         return content != null
     }
 
     /** The validated content of a share [intent]; null for anything [ShareIntake] refuses or extras that won't read. */
-    private fun contentOf(intent: Intent): Content? = try {
+    private fun contentOf(
+        intent: Intent,
+        context: Context,
+    ): Content? = try {
         val stream = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+        val vouched =
+            stream != null &&
+                ShareIntake.senderVouched(
+                    granted = (intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0,
+                    provider = stream.authority?.let { providerOf(context, it) },
+                    ownPackage = context.packageName,
+                    holds = { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED },
+                )
         val kind =
             ShareIntake.classify(
                 action = intent.action,
                 type = intent.type,
                 text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString(),
                 streamScheme = stream?.scheme,
-                streamGranted = (intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0,
+                streamVouched = vouched,
             )
         when (kind) {
             null -> null
@@ -72,6 +93,18 @@ object PendingShare {
     ) {
         MsgrLogger.error(TAG, "share_intent_unreadable", e)
         null
+    }
+
+    /** The provider of [authority] as the package manager resolves it for msgr, with every read permission it names. */
+    private fun providerOf(
+        context: Context,
+        authority: String,
+    ): ShareIntake.StreamProvider? {
+        // The int-flags overload (deprecated in API 33 for ComponentInfoFlags, same lookup) serves every API 26+.
+        @Suppress("DEPRECATION")
+        val info = context.packageManager.resolveContentProvider(authority, 0) ?: return null
+        val reads = listOfNotNull(info.readPermission) + info.pathPermissions.orEmpty().mapNotNull { it.readPermission }
+        return ShareIntake.StreamProvider(info.packageName, reads)
     }
 
     private const val TAG = "msgr.share"
@@ -144,8 +177,8 @@ object PendingShare {
 /**
  * The validation rule of [PendingShare.offer], pure so it tests on the JVM: ACTION_SEND only (never
  * ACTION_SEND_MULTIPLE or anything else); text/plain with non-blank EXTRA_TEXT of at most [MAX_TEXT_CHARS]; image/...
- * with a content: EXTRA_STREAM the sender granted read access to (MSGR-11.205-ANDROID). Every other shape — a file:
- * or http: stream, an ungranted stream, a missing or wrong type — is refused.
+ * with a content: EXTRA_STREAM only the sender's grant lets msgr read ([senderVouched], MSGR-11.205-ANDROID). Every
+ * other shape — a file: or http: stream, an unvouched stream, a missing or wrong type — is refused.
  */
 object ShareIntake {
     /** The longest shared text accepted; longer input from another app is refused, not truncated. */
@@ -166,24 +199,46 @@ object ShareIntake {
         data object Image : Kind
     }
 
+    /** A shared stream's content provider: its [packageName] and every read permission it declares. */
+    class StreamProvider(
+        val packageName: String,
+        val readPermissions: List<String>,
+    )
+
+    /**
+     * True when msgr can read a shared stream only through the sender's grant: the intent is [granted]
+     * (FLAG_GRANT_READ_URI_PERMISSION) AND its [provider] resolved, is not msgr's own ([ownPackage]) and declares no
+     * read permission msgr [holds]. The flag alone is not enough — the sender sets it, and the system skips its check
+     * of the sender when msgr can already read the Uri (MSGR-11.205-ANDROID).
+     */
+    fun senderVouched(
+        granted: Boolean,
+        provider: StreamProvider?,
+        ownPackage: String,
+        holds: (String) -> Boolean,
+    ): Boolean {
+        if (!granted || provider == null) return false
+        return provider.packageName != ownPackage && provider.readPermissions.none(holds)
+    }
+
     /**
      * The share [action]/[type] with [text] (EXTRA_TEXT) or a stream of [streamScheme] carries, or null.
-     * [streamGranted] says the intent carries the sender's read grant (FLAG_GRANT_READ_URI_PERMISSION); required, never
-     * defaulted, so no caller accepts an image without deciding it (MSGR-11.205-ANDROID).
+     * [streamVouched] is [senderVouched] for the stream; required, never defaulted, so no caller accepts an image
+     * without deciding it (MSGR-11.205-ANDROID).
      */
     fun classify(
         action: String?,
         type: String?,
         text: String?,
         streamScheme: String?,
-        streamGranted: Boolean,
+        streamVouched: Boolean,
     ): Kind? {
         if (action != Intent.ACTION_SEND || type == null) return null
         // "text/plain; charset=utf-8" is still plain text: the parameters never decide.
         val mime = type.substringBefore(';').trim().lowercase()
         return when {
             mime == TEXT_PLAIN && !text.isNullOrBlank() && text.length <= MAX_TEXT_CHARS -> Kind.Text(text)
-            mime.startsWith(IMAGE_PREFIX) && streamScheme == ContentResolver.SCHEME_CONTENT && streamGranted ->
+            mime.startsWith(IMAGE_PREFIX) && streamScheme == ContentResolver.SCHEME_CONTENT && streamVouched ->
                 Kind.Image
             else -> null
         }

@@ -91,7 +91,7 @@ class MainActivity : FragmentActivity() {
         // the one owner of the handoff; the shell asks which conversation once it is on screen (after any unlock). A
         // task reopened from Recents replays its base intent: a past share is not offered again.
         val fromHistory = intent != null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
-        if (intent?.action == Intent.ACTION_SEND && !fromHistory) PendingShare.offer(intent)
+        if (intent?.action == Intent.ACTION_SEND && !fromHistory) PendingShare.offer(intent, this)
         // MSGR-8.2-ANDROID: a call notification's Answer or tap opens the call screen (an unknown value opens nothing).
         // This activity is exported: Answer needs the notification's per-process token, any other sender only shows.
         // A task reopened from Recents replays its base intent (possibly a past Answer): it opens no call.

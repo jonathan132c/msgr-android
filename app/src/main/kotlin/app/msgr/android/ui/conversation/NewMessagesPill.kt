@@ -22,12 +22,14 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentFillBrush
 
 /**
  * The "N new messages" pill (MSGR-21.4-ANDROID) the list shows centred above the composer while messages arrive with
- * it scrolled away from the bottom: accent fill, on-accent ink, 44dp tall, the in-app banner's existing
- * "%1$d new messages" plural. A polite live region exposes its appearance and count updates to accessibility
- * services. Stateless: [count] comes from the list's [NewMessages] rule, [onClick] scrolls to the newest row.
+ * it scrolled away from the bottom: the accent fade (MSGR-27.11-ANDROID), on-accent ink, 44dp tall, the in-app
+ * banner's existing "%1$d new messages" plural. A polite live region exposes its appearance and count updates to
+ * accessibility services. Stateless: [count] comes from the list's [NewMessages] rule, [onClick] scrolls to the
+ * newest row.
  */
 @Composable
 internal fun NewMessagesPill(
@@ -40,7 +42,7 @@ internal fun NewMessagesPill(
         modifier
             .heightIn(min = MinTouchTarget)
             .clip(RoundedCornerShape(MsgrDimens.newMessagesPillCorner))
-            .background(MsgrColors.accent)
+            .background(accentFillBrush())
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { liveRegion = LiveRegionMode.Polite }
             .testTag(ConversationTags.NEW_MESSAGES)

@@ -40,6 +40,9 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentButtonColors
+import app.msgr.android.ui.theme.accentFill
+import app.msgr.android.ui.theme.accentFillBrush
 
 /** Where scanning the other person's code stands. */
 enum class ScanState {
@@ -284,15 +287,12 @@ private fun ScanButton(
         onClick = onScan,
         enabled = enabled,
         shape = RoundedCornerShape(MsgrDimens.actionButtonCorner),
-        colors =
-        ButtonDefaults.buttonColors(
-            containerColor = MsgrColors.accent,
-            contentColor = MsgrColors.onAccent,
-        ),
+        colors = accentButtonColors(),
         modifier =
         Modifier
             .fillMaxWidth()
             .heightIn(min = MinTouchTarget)
+            .accentFill(accentFillBrush(), RoundedCornerShape(MsgrDimens.actionButtonCorner), enabled)
             .testTag(SafetyNumberTags.SCAN),
     ) {
         Text(text = stringResource(R.string.safety_number_scan), style = MsgrTypography.bodyStrong)

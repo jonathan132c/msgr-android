@@ -35,6 +35,9 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentButtonColors
+import app.msgr.android.ui.theme.accentFill
+import app.msgr.android.ui.theme.accentFillBrush
 
 /** One account discovery found: its id, the number it matched (from this address book) and the title to show. */
 data class FindContactsMatch(
@@ -231,8 +234,12 @@ private fun PrimaryButton(
 ) {
     Button(
         onClick = onClick,
-        colors = ButtonDefaults.buttonColors(containerColor = MsgrColors.accent, contentColor = MsgrColors.onAccent),
-        modifier = modifier.fillMaxWidth().heightIn(min = MinTouchTarget),
+        colors = accentButtonColors(),
+        modifier =
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = MinTouchTarget)
+            .accentFill(accentFillBrush(), ButtonDefaults.shape),
     ) {
         Text(text = label, style = MsgrTypography.bodyStrong)
     }

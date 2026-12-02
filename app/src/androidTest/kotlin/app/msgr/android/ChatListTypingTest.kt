@@ -145,7 +145,7 @@ class ChatListTypingTest {
 
             awaitUnmerged(typingTextIn("mara"))
             compose.onNode(typingTextIn("mara"), useUnmergedTree = true).assertTextEquals("typing")
-            // Measured colour, not presence: some glyph pixel of the text is exactly the accent #C8F169 (bounded wait
+            // Measured colour, not presence: some glyph pixel of the text is exactly the flat accent #7DBDF8 (bounded wait
             // while the 180 ms swap-in fade finishes).
             val text = compose.onNode(typingTextIn("mara"), useUnmergedTree = true)
             compose.waitUntil(ASYNC_TIMEOUT_MS) { text.captureToImage().asAndroidBitmap().has(ACCENT) }
@@ -304,7 +304,7 @@ class ChatListTypingTest {
         const val REQUEST = "00000000-0000-4000-8000-0000000000c8"
         const val GROUP = "5e1b8a3c-0d2f-4b6a-9c7e-1f2a3b4c5d6e"
 
-        /** The theme's accent (#C8F169 in the dark variant), opaque, for the device's light/dark setting. */
+        /** The theme's flat accent (#7DBDF8 in the dark variant), opaque, for the device's light/dark setting. */
         val ACCENT: Int get() = devicePalette().accent.toArgb()
     }
 }

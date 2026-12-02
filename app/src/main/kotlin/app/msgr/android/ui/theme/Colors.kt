@@ -29,18 +29,24 @@ class MsgrPalette(
     val border: Color,
     val text: Color,
     val muted: Color,
+    /** The flat accent: text, icons, links, rings, the active tab, focus outlines and thin progress bars. */
     val accent: Color,
+    /** The accent fade's top-start stop (DesignSystem.dc.html --accent-1), drawn by AccentFill.kt's brush. */
+    val accent1: Color,
+    /** The accent fade's bottom-end stop (--accent-2). */
+    val accent2: Color,
+    /** The accent's soft tint (--accent-soft): selected rows, initials tiles, the Add members pill. */
+    val accentSoft: Color,
+    /** The accent's pressed/hover step (--accent-hover). */
+    val accentHover: Color,
+    /** Text and icons on the fade (--on-accent): dark navy in both themes. */
     val onAccent: Color,
     val warn: Color,
     /** The warning card's background (Username artboard, MSGR-3.9-ANDROID), behind [warn] text. */
     val warnSurface: Color,
     // Conversation (MSGR-3.6-ANDROID, Conversation artboard).
-    /** The header's initials tile behind accent initials. */
-    val avatarTile: Color,
-    /** The meta line ("Edited · 14:02 · Read") inside an accent bubble. */
+    /** The meta line ("Edited · 14:02 · Read") inside an accent bubble (--on-accent-muted). */
     val onAccentMuted: Color,
-    /** A quote block inside an accent bubble: onAccent at 12% (dark: rgba(17,26,0,0.12)). */
-    val quoteOnAccent: Color,
     /** A quote block inside an incoming (surface2) bubble: text at 12%, the artboard's on-accent recipe inverted. */
     val quoteOnSurface: Color,
     /** The not-yet-played part of a voice-note waveform. */
@@ -49,9 +55,6 @@ class MsgrPalette(
     val viewerBackground: Color,
     /** The dim behind the long-press message menu (MSGR-5.6-ANDROID). */
     val scrim: Color,
-    // Disappearing messages (MSGR-5.2-ANDROID, Timer artboard).
-    /** The selected timer row's background, an accent tint. */
-    val timerSelectedRow: Color,
     /**
      * An unselected timer option's radio ring. Meets WCAG 1.4.11's 3:1 for a control's boundary on [surface]
      * (MSGR-11.26-ANDROID; re-verified on the light surfaces by MsgrColorsTest).
@@ -79,11 +82,21 @@ class MsgrPalette(
     val sheetScrim: Color,
     /** The dim behind the chip's folder menu, lighter than [sheetScrim]. */
     val menuScrim: Color,
-    /** The ring around the chip whose menu is open: the accent at 45 %. */
-    val chipMenuRing: Color,
     /** The in-app banner's drop shadow colour (MSGR-19.1-ANDROID). */
     val bannerShadow: Color,
 ) {
+    /** The header's initials tile behind accent initials: the accent's soft tint (MSGR-27.11-ANDROID). */
+    val avatarTile: Color get() = accentSoft
+
+    /** A quote block inside an accent bubble: onAccent at 12 % over the fade. */
+    val quoteOnAccent: Color get() = onAccent.copy(alpha = QUOTE_ON_ACCENT_ALPHA)
+
+    /** The selected timer row's background (MSGR-5.2-ANDROID, Timer artboard): the accent's soft tint. */
+    val timerSelectedRow: Color get() = accentSoft
+
+    /** The ring around the chip whose menu is open (MSGR-3.15-ANDROID): the flat accent at 45 %. */
+    val chipMenuRing: Color get() = accent.copy(alpha = CHIP_MENU_RING_ALPHA)
+
     /** The selected tier card's background (Backups, MSGR-9.2-ANDROID): the selected timer row's tint. */
     val tierSelected: Color get() = timerSelectedRow
 
@@ -127,7 +140,17 @@ class MsgrPalette(
     val storyViewerInk: Color get() = if (isDark) Color.White else text
 }
 
-/** The dark variant: the canvas palette, byte for byte as the app shipped before the light theme. */
+/** A quote block's onAccent alpha inside a sent bubble (the artboard's 0.12). */
+private const val QUOTE_ON_ACCENT_ALPHA = 0x1F / 255f
+
+/** The open chip menu's ring alpha (the artboard's 0.45). */
+private const val CHIP_MENU_RING_ALPHA = 0x73 / 255f
+
+/**
+ * The dark variant: the canvas palette, with the blue accent family of design/msgr/DesignSystem.dc.html's dark
+ * `.theme-root` (MSGR-27.11-ANDROID): --accent #7DBDF8, --accent-1 #A3D1FA, --accent-2 #509BE6, --on-accent #061A2E,
+ * --on-accent-muted #0E2A47, --accent-soft #14263A, --accent-hover #C4E4FF.
+ */
 val DarkPalette =
     MsgrPalette(
         isDark = true,
@@ -137,18 +160,19 @@ val DarkPalette =
         border = Color(0xFF2A3338),
         text = Color(0xFFEEF1EC),
         muted = Color(0xFF9BA7A6),
-        accent = Color(0xFFC8F169),
-        onAccent = Color(0xFF111A00),
+        accent = Color(0xFF7DBDF8),
+        accent1 = Color(0xFFA3D1FA),
+        accent2 = Color(0xFF509BE6),
+        accentSoft = Color(0xFF14263A),
+        accentHover = Color(0xFFC4E4FF),
+        onAccent = Color(0xFF061A2E),
         warn = Color(0xFFFFB199),
         warnSurface = Color(0xFF2A1A14),
-        avatarTile = Color(0xFF2B3A1C),
-        onAccentMuted = Color(0xFF2E3D0A),
-        quoteOnAccent = Color(0x1F111A00),
+        onAccentMuted = Color(0xFF0E2A47),
         quoteOnSurface = Color(0x1FEEF1EC),
         waveformIdle = Color(0xFF4A565B),
         viewerBackground = Color(0xFF000000),
         scrim = Color(0xB30F1315),
-        timerSelectedRow = Color(0xFF1F2A14),
         // Lighter than the artboard's #4A565B (about 2.3:1 on surface): 3.5:1 on surface (MSGR-11.26-ANDROID).
         radioRingOff = Color(0xFF66737A),
         groupAvatarTile = Color(0xFF3A2A1C),
@@ -162,7 +186,6 @@ val DarkPalette =
         onWarn = Color(0xFF2A120A),
         sheetScrim = Color(0xB3050708),
         menuScrim = Color(0x99050708),
-        chipMenuRing = Color(0x73C8F169),
         bannerShadow = Color(0x73000000),
     )
 
@@ -200,6 +223,18 @@ object MsgrColors {
     val accent: Color
         @Composable @ReadOnlyComposable
         get() = current.accent
+    val accent1: Color
+        @Composable @ReadOnlyComposable
+        get() = current.accent1
+    val accent2: Color
+        @Composable @ReadOnlyComposable
+        get() = current.accent2
+    val accentSoft: Color
+        @Composable @ReadOnlyComposable
+        get() = current.accentSoft
+    val accentHover: Color
+        @Composable @ReadOnlyComposable
+        get() = current.accentHover
     val onAccent: Color
         @Composable @ReadOnlyComposable
         get() = current.onAccent
@@ -317,13 +352,11 @@ object MsgrColors {
 }
 
 /**
- * The privacy switch's colors (MSGR-3.8-ANDROID, Privacy artboard), all from the active palette: an accent track
- * with an onAccent knob when on, a border track with a muted knob when off.
+ * The privacy switch's colors (MSGR-3.8-ANDROID, Privacy artboard), all from the active palette: the accent fade
+ * track (AccentFill.kt's brush, MSGR-27.11-ANDROID) with an onAccent knob when on, a border track with a muted knob
+ * when off.
  */
 object MsgrSwitchColors {
-    val trackOn: Color
-        @Composable @ReadOnlyComposable
-        get() = MsgrColors.accent
     val trackOff: Color
         @Composable @ReadOnlyComposable
         get() = MsgrColors.border

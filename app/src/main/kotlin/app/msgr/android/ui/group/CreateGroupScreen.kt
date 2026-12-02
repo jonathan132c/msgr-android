@@ -18,8 +18,6 @@ import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -38,6 +36,9 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentButtonColors
+import app.msgr.android.ui.theme.accentFill
+import app.msgr.android.ui.theme.accentFillBrush
 import app.msgr.core.chatlist.ChatListFormat
 
 /** One person the New group picker offers: an existing direct conversation's peer, by its title. */
@@ -116,15 +117,12 @@ fun CreateGroupScreen(
         Button(
             onClick = actions::onCreate,
             enabled = ui.canCreate,
-            colors =
-            ButtonDefaults.buttonColors(
-                containerColor = MsgrColors.accent,
-                contentColor = MsgrColors.onAccent,
-            ),
+            colors = accentButtonColors(),
             modifier =
             Modifier
                 .fillMaxWidth()
                 .padding(MsgrDimens.screenHorizontalPadding)
+                .accentFill(accentFillBrush(), ButtonDefaults.shape, ui.canCreate)
                 .heightIn(min = MsgrDimens.leaveButtonHeight)
                 .testTag(CreateGroupTags.CREATE),
         ) {
@@ -165,11 +163,8 @@ private fun CandidateRow(
             Text(initials, style = MsgrTypography.initials, color = MsgrColors.memberAvatarText)
         }
         Text(candidate.name, style = MsgrTypography.bodyStrong, color = MsgrColors.text, modifier = Modifier.weight(1f))
-        Checkbox(
-            checked = picked,
-            onCheckedChange = null,
-            colors = CheckboxDefaults.colors(checkedColor = MsgrColors.accent, checkmarkColor = MsgrColors.onAccent),
-        )
+        // Add members' drawn box: a checked box is the accent fade, which Material's Checkbox cannot take.
+        CheckBox(checked = picked)
     }
 }
 

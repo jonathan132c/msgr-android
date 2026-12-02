@@ -25,6 +25,9 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentButtonColors
+import app.msgr.android.ui.theme.accentFill
+import app.msgr.android.ui.theme.accentFillBrush
 import kotlinx.coroutines.delay
 
 /**
@@ -75,11 +78,10 @@ internal fun RegistrationButton(
         modifier =
         Modifier
             .fillMaxWidth()
-            .heightIn(min = MinTouchTarget),
+            .heightIn(min = MinTouchTarget)
+            .accentFill(accentFillBrush(), ButtonDefaults.shape, enabled),
         colors =
-        ButtonDefaults.buttonColors(
-            containerColor = MsgrColors.accent,
-            contentColor = MsgrColors.onAccent,
+        accentButtonColors(
             disabledContainerColor = MsgrColors.surface2,
             disabledContentColor = MsgrColors.muted,
         ),

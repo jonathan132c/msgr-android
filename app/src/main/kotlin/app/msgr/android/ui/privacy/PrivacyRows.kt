@@ -1,6 +1,5 @@
 package app.msgr.android.ui.privacy
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -44,7 +42,7 @@ import app.msgr.android.ui.theme.DISABLED_CONTENT_ALPHA
 import app.msgr.android.ui.theme.IconMask
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
-import app.msgr.android.ui.theme.MsgrSwitchColors
+import app.msgr.android.ui.theme.MsgrSwitchVisual
 import app.msgr.android.ui.theme.MsgrTypography
 import java.util.Locale
 
@@ -251,26 +249,8 @@ internal fun SwitchRow(
                 )
             }
         }
-        Box(
-            modifier = Modifier.size(MsgrDimens.switchTouchWidth, MsgrDimens.switchTouchHeight),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                modifier =
-                Modifier
-                    .size(MsgrDimens.switchTrackWidth, MsgrDimens.switchTrackHeight)
-                    .background(if (checked) MsgrSwitchColors.trackOn else MsgrSwitchColors.trackOff, CircleShape)
-                    .padding(MsgrDimens.switchTrackPadding),
-                contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
-            ) {
-                Box(
-                    modifier =
-                    Modifier
-                        .size(MsgrDimens.switchKnobSize)
-                        .background(if (checked) MsgrSwitchColors.knobOn else MsgrSwitchColors.knobOff, CircleShape),
-                )
-            }
-        }
+        // The shared switch drawing: an on track is the accent fade (MSGR-27.11-ANDROID).
+        MsgrSwitchVisual(checked = checked)
     }
 }
 

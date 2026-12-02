@@ -35,7 +35,9 @@ import androidx.compose.ui.semantics.semantics
 import app.msgr.android.R
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
+import app.msgr.android.ui.theme.MsgrPalette
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentFillBrush
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.common.BitMatrix
@@ -60,11 +62,12 @@ fun UsernameQrCard(
         modifier =
         modifier
             .fillMaxWidth()
-            .background(MsgrColors.accent, RoundedCornerShape(MsgrDimens.qrCardCorner))
+            .background(accentFillBrush(), RoundedCornerShape(MsgrDimens.qrCardCorner))
             .padding(MsgrDimens.qrCardPadding),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(MsgrDimens.qrCardGap),
     ) {
+        val share = qrShareColors(MsgrColors.current)
         QrTile(link)
         Text(
             text = link,
@@ -81,8 +84,8 @@ fun UsernameQrCard(
                 shape = RoundedCornerShape(MsgrDimens.qrButtonCorner),
                 colors =
                 ButtonDefaults.buttonColors(
-                    containerColor = MsgrColors.onAccent,
-                    contentColor = MsgrColors.accent,
+                    containerColor = share.container,
+                    contentColor = share.label,
                 ),
                 modifier =
                 Modifier
@@ -108,6 +111,20 @@ fun UsernameQrCard(
         }
     }
 }
+
+/**
+ * The "Share link" button's fill and label per theme, so the contrast matrix checks the pair that is drawn. The label
+ * is the fade's light stop: the flat light accent on the navy onAccent pill is about 2.3:1 (MSGR-27.11-ANDROID).
+ */
+internal class QrShareColors(
+    val container: Color,
+    val label: Color,
+)
+
+internal fun qrShareColors(palette: MsgrPalette): QrShareColors = QrShareColors(
+    container = palette.onAccent,
+    label = palette.accent1,
+)
 
 /** The 168dp light tile; its padding plus the code's one-module margin is the quiet zone a scanner needs. */
 @Composable

@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -36,6 +37,7 @@ import app.msgr.android.R
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentFillBrush
 import app.msgr.android.ui.theme.addMembersBarBottom
 import app.msgr.android.ui.theme.addMembersDoneGap
 import app.msgr.android.ui.theme.addMembersDoneInnerGap
@@ -68,9 +70,10 @@ internal fun AddMembersButton(
 ) {
     val fill =
         when {
-            !filled -> MsgrColors.background
-            primary && enabled -> MsgrColors.accent
-            else -> MsgrColors.surface2
+            !filled -> SolidColor(MsgrColors.background)
+            // The enabled primary is the shared accent fade (MSGR-27.11-ANDROID).
+            primary && enabled -> accentFillBrush()
+            else -> SolidColor(MsgrColors.surface2)
         }
     val ink =
         when {

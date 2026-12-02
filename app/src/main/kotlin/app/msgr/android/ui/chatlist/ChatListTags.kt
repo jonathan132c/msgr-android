@@ -29,6 +29,9 @@ object ChatListTags {
     /** The verified check after a row's name (MSGR-2.6-ANDROID), present only for a verified peer. */
     fun verifiedBadge(id: String): String = "chatlist.verified.$id"
 
+    /** A row's unread-count badge, filled with the accent fade (MSGR-27.11-ANDROID). */
+    fun unreadBadge(id: String): String = "chatlist.unread.$id"
+
     /** A row's profile picture (MSGR-2.14-ANDROID), present only while the peer's decoded avatar is shown. */
     fun avatarPhoto(id: String): String = "chatlist.avatarPhoto.$id"
 

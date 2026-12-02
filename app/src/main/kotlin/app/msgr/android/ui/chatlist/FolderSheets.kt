@@ -22,7 +22,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -36,6 +38,7 @@ import app.msgr.android.R
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentFillBrush
 
 /**
  * The delete confirmation (MSGR-3.14-ANDROID, the Folders artboard's dialog): 'Delete "<name>"?', what happens to the
@@ -55,8 +58,9 @@ fun DeleteFolderSheet(
             style = MsgrTypography.backupsIntro,
             color = MsgrColors.muted,
         )
-        SheetButton(stringResource(R.string.folders_delete_confirm), MsgrColors.warn, MsgrColors.onWarn, onConfirm)
-        SheetButton(stringResource(R.string.folders_cancel), MsgrColors.surface2, MsgrColors.text, onCancel)
+        val confirm = stringResource(R.string.folders_delete_confirm)
+        SheetButton(confirm, SolidColor(MsgrColors.warn), MsgrColors.onWarn, onConfirm)
+        SheetButton(stringResource(R.string.folders_cancel), SolidColor(MsgrColors.surface2), MsgrColors.text, onCancel)
     }
 }
 
@@ -106,8 +110,9 @@ fun FolderNameSheet(
                 .testTag(ChatFoldersTags.NAME_FIELD)
                 .semantics { problem?.let { error(it) } },
         )
-        SheetButton(stringResource(R.string.folders_save), MsgrColors.accent, MsgrColors.onAccent) { onSubmit(name) }
-        SheetButton(stringResource(R.string.folders_cancel), MsgrColors.surface2, MsgrColors.text, onDismiss)
+        SheetButton(stringResource(R.string.folders_save), accentFillBrush(), MsgrColors.onAccent) { onSubmit(name) }
+        val cancel = stringResource(R.string.folders_cancel)
+        SheetButton(cancel, SolidColor(MsgrColors.surface2), MsgrColors.text, onDismiss)
     }
 }
 
@@ -157,7 +162,7 @@ private fun SheetTitle(text: String) {
 @Composable
 private fun SheetButton(
     label: String,
-    container: Color,
+    container: Brush,
     content: Color,
     onClick: () -> Unit,
 ) {

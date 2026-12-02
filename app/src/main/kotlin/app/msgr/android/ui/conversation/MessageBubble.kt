@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -47,6 +48,7 @@ import app.msgr.android.R
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentFillBrush
 import app.msgr.android.ui.theme.messageSendFromCorner
 import app.msgr.core.conversation.ConversationFormat
 import app.msgr.core.groups.AddMembersRules
@@ -344,7 +346,8 @@ private fun TextBubble(
     val quoteAuthor = if (message.quote?.authorAci == state.selfAci) you else state.title
     // MSGR-21.1-ANDROID: a sent bubble entering starts as the composer field (surface fill, text ink, its corners).
     val (fill, shapeProgress) = if (outgoing) sendLook(LocalMessageEntrance.current) else 1f to 1f
-    val outgoingFill = lerp(MsgrColors.surface, MsgrColors.accent, fill)
+    // MSGR-27.11-ANDROID: the settled fill is the shared accent fade; entering, each stop fades in from the surface.
+    val outgoingFill = accentFillBrush(fill)
     val outgoingInk = lerp(MsgrColors.text, MsgrColors.onAccent, fill)
     // MSGR-5.10-ANDROID: a text's web links are tappable spans; the Unsupported placeholder is never linked. On the
     // accent bubble the link takes the body's own ink, told apart by its underline.
@@ -358,7 +361,7 @@ private fun TextBubble(
         Modifier
             .widthIn(max = MsgrDimens.bubbleMaxWidth)
             .clip(if (outgoing) sendShape(shapeProgress) else incomingShape)
-            .background(if (outgoing) outgoingFill else MsgrColors.surface2)
+            .background(if (outgoing) outgoingFill else SolidColor(MsgrColors.surface2))
             .clickable(enabled = failed, role = Role.Button) { actions.onRetry(message) }
     if (outgoing) {
         Column(

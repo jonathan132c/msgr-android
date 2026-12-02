@@ -28,6 +28,7 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.accentFillOr
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.conversation.VoiceSpeed
 import app.msgr.core.messaging.AttachmentState
@@ -76,7 +77,7 @@ internal fun VoiceBubble(
             Modifier
                 .size(MsgrDimens.composerControlSize)
                 .clip(RoundedCornerShape(MsgrDimens.composerControlCorner))
-                .background(if (ready) MsgrColors.accent else MsgrColors.surface)
+                .background(accentFillOr(ready, MsgrColors.surface))
                 .clickable(enabled = ready, role = Role.Button) { actions.onTogglePlay(message) }
                 .semantics { waiting?.let { stateDescription = it } },
             contentAlignment = Alignment.Center,
@@ -93,7 +94,10 @@ internal fun VoiceBubble(
     }
 }
 
-/** The artboard's 24 bars; the first few drawn in the accent as "played". */
+/**
+ * The artboard's 24 bars; the first few drawn in the accent as "played". Each bar is a thin progress mark (under
+ * 4dp thick), so it stays the flat accent, not the fade (MSGR-27.11-ANDROID).
+ */
 @Composable
 private fun Waveform(modifier: Modifier) {
     Row(

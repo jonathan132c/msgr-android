@@ -1302,6 +1302,16 @@ run; nothing here is claimed by local checks.
    the six story colours, and the username and safety-number QR codes still scan from a second phone.
 5. A Dark theme schedule (sunset to sunrise) crossing while msgr is open switches it live.
 
+## MSGR-27.11-ANDROID — Blue accent and the accent fade on a real phone (pending)
+
+AccentFadeTest samples captured pixels against tokens; it cannot judge the fade by eye against DesignSystem.dc.html,
+nor a vendor's colour management. One phone with this build. Not yet run; nothing here is claimed by local checks.
+1. In dark and in light mode compare the chat list (unread badge, selected folder chip, New message FAB), a
+   conversation (sent bubble, send button, voice play button) and Settings > Privacy (switches on) with the design's
+   fade: light blue at the top-start corner, deeper blue at the bottom-end, navy ink, no green anywhere.
+2. With the phone language set to Arabic or Hebrew, the same surfaces start light at the top-RIGHT corner.
+3. The username and safety-number QR codes (navy modules in dark mode) still scan from a second phone.
+
 ## MSGR-3.21-ANDROID — typing raises no notification on a backgrounded phone (pending)
 
 Local tests prove the client half: a group typing now goes out tagged `typing` on every item (GroupTypingTest), the

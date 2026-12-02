@@ -26,6 +26,10 @@ import java.util.concurrent.atomic.AtomicLong
  * Direct share (MSGR-28.2-ANDROID) does: a share started from one of msgr's sharing shortcuts is the same ACTION_SEND
  * plus the shortcut's id, kept as [Share.requestedConversationId] — unvalidated here, since this object does no I/O;
  * the shell re-derives it against msgr.db before choosing that conversation, and shows the picker when it refuses.
+ *
+ * MSGR-11.205-ANDROID: a photo is accepted only when the intent carries FLAG_GRANT_READ_URI_PERMISSION — the system
+ * delivers that grant only after checking that the SENDER may read the Uri — so msgr never reads, with its own
+ * permissions (e.g. READ_CONTACTS), a Uri the sending app was not entitled to (confused deputy).
  */
 object PendingShare {
     private val ids = AtomicLong()
@@ -54,6 +58,7 @@ object PendingShare {
                 type = intent.type,
                 text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString(),
                 streamScheme = stream?.scheme,
+                streamGranted = (intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0,
             )
         when (kind) {
             null -> null
@@ -139,7 +144,8 @@ object PendingShare {
 /**
  * The validation rule of [PendingShare.offer], pure so it tests on the JVM: ACTION_SEND only (never
  * ACTION_SEND_MULTIPLE or anything else); text/plain with non-blank EXTRA_TEXT of at most [MAX_TEXT_CHARS]; image/...
- * with a content: EXTRA_STREAM. Every other shape — a file: or http: stream, a missing or wrong type — is refused.
+ * with a content: EXTRA_STREAM the sender granted read access to (MSGR-11.205-ANDROID). Every other shape — a file:
+ * or http: stream, an ungranted stream, a missing or wrong type — is refused.
  */
 object ShareIntake {
     /** The longest shared text accepted; longer input from another app is refused, not truncated. */
@@ -160,19 +166,25 @@ object ShareIntake {
         data object Image : Kind
     }
 
-    /** The share [action]/[type] with [text] (EXTRA_TEXT) or a stream of [streamScheme] carries, or null. */
+    /**
+     * The share [action]/[type] with [text] (EXTRA_TEXT) or a stream of [streamScheme] carries, or null.
+     * [streamGranted] says the intent carries the sender's read grant (FLAG_GRANT_READ_URI_PERMISSION); required, never
+     * defaulted, so no caller accepts an image without deciding it (MSGR-11.205-ANDROID).
+     */
     fun classify(
         action: String?,
         type: String?,
         text: String?,
         streamScheme: String?,
+        streamGranted: Boolean,
     ): Kind? {
         if (action != Intent.ACTION_SEND || type == null) return null
         // "text/plain; charset=utf-8" is still plain text: the parameters never decide.
         val mime = type.substringBefore(';').trim().lowercase()
         return when {
             mime == TEXT_PLAIN && !text.isNullOrBlank() && text.length <= MAX_TEXT_CHARS -> Kind.Text(text)
-            mime.startsWith(IMAGE_PREFIX) && streamScheme == ContentResolver.SCHEME_CONTENT -> Kind.Image
+            mime.startsWith(IMAGE_PREFIX) && streamScheme == ContentResolver.SCHEME_CONTENT && streamGranted ->
+                Kind.Image
             else -> null
         }
     }

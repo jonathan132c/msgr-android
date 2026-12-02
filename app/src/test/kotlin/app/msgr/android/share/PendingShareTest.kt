@@ -19,7 +19,8 @@ import java.lang.reflect.Modifier
  * MSGR-28.3-ANDROID: the share entry point's validation rule ([ShareIntake]) and the single-owner handoff
  * ([PendingShare]) — one share waits, a newer one replaces it, a pick hands it to exactly one conversation exactly
  * once, and the entry point has no file or stream API through which it could write a plaintext copy. MSGR-28.2-ANDROID:
- * a direct-share request rides on the same share, unchosen until the shell checks it.
+ * a direct-share request rides on the same share, unchosen until the shell checks it. MSGR-11.205-ANDROID: an image is
+ * accepted only with the sender's read grant.
  */
 class PendingShareTest {
     @AfterEach
@@ -29,43 +30,64 @@ class PendingShareTest {
 
     @Test
     fun `plain text and a URL shared as text are accepted unchanged`() {
-        val text = ShareIntake.classify(SEND, "text/plain", "  hello\nthere ", null)
-        val url = ShareIntake.classify(SEND, "text/plain; charset=UTF-8", "https://example.test/x", null)
+        val text = ShareIntake.classify(SEND, "text/plain", "  hello\nthere ", null, streamGranted = false)
+        val charset = "text/plain; charset=UTF-8"
+        val url = ShareIntake.classify(SEND, charset, "https://example.test/x", null, streamGranted = false)
+        val flagged = ShareIntake.classify(SEND, "text/plain", "hi", null, streamGranted = true)
 
         assertEquals("  hello\nthere ", (text as? ShareIntake.Kind.Text)?.text, "text kept byte for byte")
         assertEquals("https://example.test/x", (url as? ShareIntake.Kind.Text)?.text, "url")
+        assertEquals("hi", (flagged as? ShareIntake.Kind.Text)?.text, "text ignores the stream grant")
     }
 
     @Test
-    fun `an image with a content stream is accepted`() {
-        val kind = ShareIntake.classify(SEND, "image/jpeg", null, "content")
+    fun `an image with a granted content stream is accepted`() {
+        val kind = ShareIntake.classify(SEND, "image/jpeg", null, "content", streamGranted = true)
 
-        assertSame(ShareIntake.Kind.Image, kind, "image/jpeg + content:")
-        assertSame(ShareIntake.Kind.Image, ShareIntake.classify(SEND, "IMAGE/PNG", null, "content"), "case")
+        assertSame(ShareIntake.Kind.Image, kind, "image/jpeg + granted content:")
+        val upper = ShareIntake.classify(SEND, "IMAGE/PNG", null, "content", streamGranted = true)
+        assertSame(ShareIntake.Kind.Image, upper, "case")
+    }
+
+    @Test
+    fun `an image whose content stream the sender did not grant is refused`() {
+        // MSGR-11.205-ANDROID: no FLAG_GRANT_READ_URI_PERMISSION means msgr would read it with its own permissions.
+        val kind = ShareIntake.classify(SEND, "image/jpeg", null, "content", streamGranted = false)
+
+        assertNull(kind, "ungranted image accepted: $kind")
     }
 
     @Test
     fun `every other shape is refused`() {
         val tooLong = "a".repeat(ShareIntake.MAX_TEXT_CHARS + 1)
         val multiple = "android.intent.action.SEND_MULTIPLE"
+
+        // Every case carries a read grant, so none is refused for lacking one.
+        fun classify(
+            action: String?,
+            type: String?,
+            text: String?,
+            scheme: String?,
+        ) = ShareIntake.classify(action, type, text, scheme, streamGranted = true)
+
         val refused =
             mapOf(
-                "blank text" to ShareIntake.classify(SEND, "text/plain", "  \n", null),
-                "no text" to ShareIntake.classify(SEND, "text/plain", null, null),
-                "text too long" to ShareIntake.classify(SEND, "text/plain", tooLong, null),
-                "file stream" to ShareIntake.classify(SEND, "image/jpeg", null, "file"),
-                "http stream" to ShareIntake.classify(SEND, "image/jpeg", null, "https"),
-                "no stream" to ShareIntake.classify(SEND, "image/jpeg", "caption", null),
-                "no type" to ShareIntake.classify(SEND, null, "hi", null),
-                "video" to ShareIntake.classify(SEND, "video/mp4", null, "content"),
-                "html" to ShareIntake.classify(SEND, "text/html", "<b>hi</b>", null),
-                "view action" to ShareIntake.classify("android.intent.action.VIEW", "text/plain", "hi", null),
-                "send multiple" to ShareIntake.classify(multiple, "image/*", null, "content"),
-                "no action" to ShareIntake.classify(null, "text/plain", "hi", null),
+                "blank text" to classify(SEND, "text/plain", "  \n", null),
+                "no text" to classify(SEND, "text/plain", null, null),
+                "text too long" to classify(SEND, "text/plain", tooLong, null),
+                "file stream" to classify(SEND, "image/jpeg", null, "file"),
+                "http stream" to classify(SEND, "image/jpeg", null, "https"),
+                "no stream" to classify(SEND, "image/jpeg", "caption", null),
+                "no type" to classify(SEND, null, "hi", null),
+                "video" to classify(SEND, "video/mp4", null, "content"),
+                "html" to classify(SEND, "text/html", "<b>hi</b>", null),
+                "view action" to classify("android.intent.action.VIEW", "text/plain", "hi", null),
+                "send multiple" to classify(multiple, "image/*", null, "content"),
+                "no action" to classify(null, "text/plain", "hi", null),
             ).filterValues { it != null }
 
         assertTrue(refused.isEmpty(), "accepted: ${refused.keys}")
-        val longest = ShareIntake.classify(SEND, "text/plain", "a".repeat(ShareIntake.MAX_TEXT_CHARS), null)
+        val longest = classify(SEND, "text/plain", "a".repeat(ShareIntake.MAX_TEXT_CHARS), null)
         assertTrue(longest is ShareIntake.Kind.Text, "text of exactly the limit: $longest")
     }
 

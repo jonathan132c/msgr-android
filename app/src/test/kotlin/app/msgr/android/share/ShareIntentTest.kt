@@ -28,7 +28,8 @@ import org.xmlpull.v1.XmlPullParser
  * Application keeps MsgrApp's network and database out of this JVM test; the manifest is the merged debug one.
  * MSGR-28.2-ANDROID: a direct-share tap's shortcut id reaches the same offer, MainActivity's android.app.shortcuts
  * meta-data declares the share target the published shortcuts' category names, and a published shortcut's fields hold
- * the chat's name and conversation id only.
+ * the chat's name and conversation id only. MSGR-11.205-ANDROID: an image whose intent carries no read grant is
+ * refused.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -64,11 +65,25 @@ class ShareIntentTest {
     @Test
     fun `a shared image intent is offered by its content Uri`() {
         val uri = Uri.parse("content://media/external/images/media/42")
-        val intent = Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, uri)
+        // Real senders (ShareCompat, the system chooser) attach the read grant with the stream.
+        val intent =
+            Intent(Intent.ACTION_SEND)
+                .setType("image/jpeg")
+                .putExtra(Intent.EXTRA_STREAM, uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 
         assertTrue("offered", PendingShare.offer(intent))
 
         assertEquals("uri", uri, (PendingShare.share.value?.content as? PendingShare.Content.Image)?.uri)
+    }
+
+    @Test
+    fun `an image share without a read grant is refused`() {
+        val uri = Uri.parse("content://com.android.contacts/contacts/1/photo")
+        val ungranted = Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, uri)
+
+        assertFalse("offered without FLAG_GRANT_READ_URI_PERMISSION", PendingShare.offer(ungranted))
+        assertNull("waiting share", PendingShare.share.value)
     }
 
     @Test

@@ -50,6 +50,7 @@ import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentFillBrush
 import app.msgr.android.ui.theme.messageSendFromCorner
+import app.msgr.android.ui.theme.pressFill
 import app.msgr.core.conversation.ConversationFormat
 import app.msgr.core.groups.AddMembersRules
 import app.msgr.core.messaging.MessageKind
@@ -357,11 +358,13 @@ private fun TextBubble(
         } else {
             rememberLinkedBody(message.body.orEmpty(), if (outgoing) outgoingInk else MsgrColors.accent)
         }
+    val shape = if (outgoing) sendShape(shapeProgress) else incomingShape
+    // MSGR-27.2-ANDROID: a sent bubble's fill grows 1dp while held (drawn before the clip); a received one never does.
     val bubble =
         Modifier
             .widthIn(max = MsgrDimens.bubbleMaxWidth)
-            .clip(if (outgoing) sendShape(shapeProgress) else incomingShape)
-            .background(if (outgoing) outgoingFill else SolidColor(MsgrColors.surface2))
+            .pressFill(if (outgoing) outgoingFill else SolidColor(MsgrColors.surface2), shape, enabled = outgoing)
+            .clip(shape)
             .clickable(enabled = failed, role = Role.Button) { actions.onRetry(message) }
     if (outgoing) {
         Column(

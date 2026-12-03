@@ -1,6 +1,8 @@
 package app.msgr.android.ui.privacy
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -226,12 +228,21 @@ internal fun SwitchRow(
     enabled: Boolean = true,
     caption: String? = null,
 ) {
+    // MSGR-27.2-ANDROID: the row's presses also grow an on switch's track.
+    val interactions = remember { MutableInteractionSource() }
     Row(
         modifier =
         modifier
             .fillMaxWidth()
             .heightIn(min = MsgrDimens.settingsRowHeight)
-            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+            .toggleable(
+                value = checked,
+                interactionSource = interactions,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
+            )
             .padding(horizontal = MsgrDimens.screenHorizontalPadding)
             .then(if (caption != null) Modifier.padding(vertical = MsgrDimens.rowCaptionVerticalPadding) else Modifier)
             .alpha(if (enabled) 1f else DISABLED_CONTENT_ALPHA),
@@ -250,7 +261,7 @@ internal fun SwitchRow(
             }
         }
         // The shared switch drawing: an on track is the accent fade (MSGR-27.11-ANDROID).
-        MsgrSwitchVisual(checked = checked)
+        MsgrSwitchVisual(checked = checked, interactions = interactions)
     }
 }
 

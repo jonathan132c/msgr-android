@@ -1,8 +1,10 @@
 package app.msgr.android.ui.conversation
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +17,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,6 +35,7 @@ import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrSwitchVisual
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentFillBrush
+import app.msgr.android.ui.theme.pressFill
 
 /**
  * "Add attachment"'s menu (MSGR-5.4-ANDROID): "Photos & videos" opens the system photo picker (PickVisualMedia) and
@@ -62,6 +66,8 @@ internal fun PickedSheet(
     picked: PickedPhoto,
     actions: ConversationActions,
 ) {
+    // MSGR-27.2-ANDROID: the "View once" row's presses also grow its on switch.
+    val viewOncePress = remember { MutableInteractionSource() }
     Column(
         modifier =
         Modifier
@@ -88,7 +94,13 @@ internal fun PickedSheet(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = MinTouchTarget)
-                .toggleable(value = picked.viewOnce, role = Role.Switch, onValueChange = actions::onToggleViewOnce),
+                .toggleable(
+                    value = picked.viewOnce,
+                    interactionSource = viewOncePress,
+                    indication = LocalIndication.current,
+                    role = Role.Switch,
+                    onValueChange = actions::onToggleViewOnce,
+                ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -98,7 +110,7 @@ internal fun PickedSheet(
                 modifier = Modifier.weight(1f),
             )
             // The shared switch drawing: an on track is the accent fade (MSGR-27.11-ANDROID).
-            MsgrSwitchVisual(checked = picked.viewOnce)
+            MsgrSwitchVisual(checked = picked.viewOnce, interactions = viewOncePress)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(MsgrDimens.composerGap)) {
             val cancel = R.string.conversation_attach_cancel
@@ -108,7 +120,7 @@ internal fun PickedSheet(
     }
 }
 
-/** A labelled 44dp-high button with the composer's corners. */
+/** A labelled 44dp-high button with the composer's corners; its fill grows 1dp while held (MSGR-27.2-ANDROID). */
 @Composable
 private fun SheetButton(
     label: Int,
@@ -120,8 +132,7 @@ private fun SheetButton(
         modifier =
         Modifier
             .heightIn(min = MinTouchTarget)
-            .clip(RoundedCornerShape(MsgrDimens.composerControlCorner))
-            .background(background)
+            .pressFill(background, RoundedCornerShape(MsgrDimens.composerControlCorner))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = MsgrDimens.composerFieldPadding),
         contentAlignment = Alignment.Center,

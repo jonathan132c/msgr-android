@@ -2,10 +2,13 @@
 
 package app.msgr.android.ui.group
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +29,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -75,6 +79,7 @@ import app.msgr.android.ui.theme.addMembersTabsTop
 import app.msgr.android.ui.theme.addMembersTick
 import app.msgr.android.ui.theme.addMembersTile
 import app.msgr.android.ui.theme.addMembersTileCorner
+import app.msgr.android.ui.theme.pressFill
 import app.msgr.core.groups.AddMembersLine
 import app.msgr.core.groups.AddMembersRow
 
@@ -293,6 +298,8 @@ internal fun PersonRow(
     row: AddMembersRow,
     onToggle: (String) -> Unit,
 ) {
+    // MSGR-27.2-ANDROID: the row's presses also grow its checked box.
+    val interactions = remember { MutableInteractionSource() }
     Row(
         modifier =
         Modifier
@@ -300,6 +307,8 @@ internal fun PersonRow(
             .heightIn(min = MsgrDimens.addMembersRowHeight)
             .toggleable(
                 value = row.checked,
+                interactionSource = interactions,
+                indication = LocalIndication.current,
                 enabled = row.enabled,
                 role = Role.Checkbox,
                 onValueChange = { onToggle(row.aci) },
@@ -329,7 +338,7 @@ internal fun PersonRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        CheckBox(row.checked)
+        CheckBox(row.checked, interactions)
     }
 }
 
@@ -369,19 +378,26 @@ internal fun PersonTile(
 
 /**
  * The row's 24dp box: the accent fade (MSGR-27.11-ANDROID) with the tick when checked, a ring otherwise. Drawing
- * only; also New group's candidate rows.
+ * only; also New group's candidate rows. Given the row's [press], a checked fill grows 1dp with it (MSGR-27.2-ANDROID).
  */
 @Composable
-internal fun CheckBox(checked: Boolean) {
+internal fun CheckBox(
+    checked: Boolean,
+    press: InteractionSource? = null,
+) {
     val shape = RoundedCornerShape(MsgrDimens.addMembersBoxCorner)
     val fill = accentFillOr(checked, MsgrColors.background)
     Box(
         modifier =
         Modifier
             .size(MsgrDimens.addMembersBox)
-            .clip(shape)
-            .background(fill)
-            .border(MsgrDimens.addMembersBoxBorder, accentFillOr(checked, MsgrColors.checkboxOff), shape),
+            .then(
+                if (checked && press != null) {
+                    Modifier.pressFill(fill, shape, press)
+                } else {
+                    Modifier.clip(shape).background(fill)
+                },
+            ).border(MsgrDimens.addMembersBoxBorder, accentFillOr(checked, MsgrColors.checkboxOff), shape),
         contentAlignment = Alignment.Center,
     ) {
         if (checked) {

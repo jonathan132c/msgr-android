@@ -23,6 +23,7 @@ import app.msgr.android.messaging.MessagingRuntime
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.pressRaised
 import app.msgr.core.groups.GroupInfoState
 import app.msgr.core.groups.GroupMessageFilters
 import app.msgr.core.messaging.MessageRow
@@ -82,9 +83,14 @@ private fun EditDialog(
                     onClose()
                     onSave(name, description)
                 },
+                modifier = Modifier.pressRaised(enabled = name.isNotBlank()),
             ) { Text(stringResource(R.string.group_save)) }
         },
-        dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.group_cancel)) } },
+        dismissButton = {
+            TextButton(onClick = onClose, modifier = Modifier.pressRaised()) {
+                Text(stringResource(R.string.group_cancel))
+            }
+        },
         containerColor = MsgrColors.surface,
     )
 }
@@ -130,7 +136,7 @@ private fun MessagesDialog(
                 MessageList(shown, if (search) R.string.group_search_empty else R.string.group_mentions_empty)
             }
         },
-        confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.group_close)) } },
+        confirmButton = { CloseButton(onClose) },
         containerColor = MsgrColors.surface,
     )
 }
@@ -162,7 +168,13 @@ internal fun ProblemDialog(onClose: () -> Unit) {
     AlertDialog(
         onDismissRequest = onClose,
         text = { Text(stringResource(R.string.group_action_failed)) },
-        confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.group_close)) } },
+        confirmButton = { CloseButton(onClose) },
         containerColor = MsgrColors.surface,
     )
+}
+
+/** A dialog's "Close", with the raised press of a no-fill button (MSGR-27.2-ANDROID). */
+@Composable
+private fun CloseButton(onClose: () -> Unit) {
+    TextButton(onClick = onClose, modifier = Modifier.pressRaised()) { Text(stringResource(R.string.group_close)) }
 }

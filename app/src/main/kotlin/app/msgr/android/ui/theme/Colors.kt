@@ -84,6 +84,11 @@ class MsgrPalette(
     val menuScrim: Color,
     /** The in-app banner's drop shadow colour (MSGR-19.1-ANDROID). */
     val bannerShadow: Color,
+    /**
+     * DesignSystem.dc.html's --raised ("Incoming bubbles, secondary buttons"): the fill an unfilled control (icon,
+     * ghost and text buttons) shows while pressed (MSGR-27.2-ANDROID). Its own token, since light surface2 differs.
+     */
+    val raised: Color,
 ) {
     /** The header's initials tile behind accent initials: the accent's soft tint (MSGR-27.11-ANDROID). */
     val avatarTile: Color get() = accentSoft
@@ -187,6 +192,7 @@ val DarkPalette =
         sheetScrim = Color(0xB3050708),
         menuScrim = Color(0x99050708),
         bannerShadow = Color(0x73000000),
+        raised = Color(0xFF1F262A),
     )
 
 /** The palette [MsgrTheme] provides; dark outside a theme, as the app was before MSGR-25.3-ANDROID. */
@@ -214,6 +220,9 @@ object MsgrColors {
     val border: Color
         @Composable @ReadOnlyComposable
         get() = current.border
+    val raised: Color
+        @Composable @ReadOnlyComposable
+        get() = current.raised
     val text: Color
         @Composable @ReadOnlyComposable
         get() = current.text

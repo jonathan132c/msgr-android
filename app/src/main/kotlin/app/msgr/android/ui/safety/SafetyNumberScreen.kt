@@ -43,6 +43,7 @@ import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentButtonColors
 import app.msgr.android.ui.theme.accentFill
 import app.msgr.android.ui.theme.accentFillBrush
+import app.msgr.android.ui.theme.pressRaised
 
 /** Where scanning the other person's code stands. */
 enum class ScanState {
@@ -309,6 +310,7 @@ private fun CancelScanButton(onCancel: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .heightIn(min = MinTouchTarget)
+            .pressRaised(RoundedCornerShape(MsgrDimens.actionButtonCorner))
             .testTag(SafetyNumberTags.SCAN_CANCEL),
     ) {
         Text(text = stringResource(R.string.safety_number_scan_cancel), style = MsgrTypography.bodyStrong)

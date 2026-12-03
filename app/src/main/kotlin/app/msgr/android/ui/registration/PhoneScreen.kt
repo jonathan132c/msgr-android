@@ -26,6 +26,7 @@ import app.msgr.android.registration.RegistrationFlowState
 import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.pressRaised
 import java.util.Locale
 
 /**
@@ -97,7 +98,7 @@ private fun CountryPicker(
     Box {
         TextButton(
             onClick = { expanded = true },
-            modifier = Modifier.heightIn(min = MinTouchTarget),
+            modifier = Modifier.heightIn(min = MinTouchTarget).pressRaised(),
         ) {
             Text(
                 text = stringResource(R.string.registration_country_label) + ": " + displayName(countryIso),

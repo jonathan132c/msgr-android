@@ -29,6 +29,7 @@ import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentFillOr
+import app.msgr.android.ui.theme.pressFill
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.conversation.VoiceSpeed
 import app.msgr.core.messaging.AttachmentState
@@ -76,9 +77,12 @@ internal fun VoiceBubble(
             modifier =
             Modifier
                 .size(MsgrDimens.composerControlSize)
-                .clip(RoundedCornerShape(MsgrDimens.composerControlCorner))
-                .background(accentFillOr(ready, MsgrColors.surface))
-                .clickable(enabled = ready, role = Role.Button) { actions.onTogglePlay(message) }
+                // MSGR-27.2-ANDROID: a ready play button's fill grows 1dp while held, unclipped.
+                .pressFill(
+                    accentFillOr(ready, MsgrColors.surface),
+                    RoundedCornerShape(MsgrDimens.composerControlCorner),
+                    enabled = ready,
+                ).clickable(enabled = ready, role = Role.Button) { actions.onTogglePlay(message) }
                 .semantics { waiting?.let { stateDescription = it } },
             contentAlignment = Alignment.Center,
         ) {

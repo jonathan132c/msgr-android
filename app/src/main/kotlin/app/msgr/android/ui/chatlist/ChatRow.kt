@@ -2,8 +2,11 @@ package app.msgr.android.ui.chatlist
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +46,7 @@ import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentFillBrush
+import app.msgr.android.ui.theme.pressFill
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.chatlist.ChatTimeFormatter
 import app.msgr.core.chatlist.ConversationKind
@@ -77,6 +81,8 @@ internal fun ChatRow(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val description = typing?.let { typingRowDescription(row, formatter, typingText(it)) }
+    // MSGR-27.2-ANDROID: the row's presses also grow its accent badge.
+    val interactions = remember { MutableInteractionSource() }
     Box {
         Row(
             modifier =
@@ -84,7 +90,12 @@ internal fun ChatRow(
                 .fillMaxWidth()
                 .height(MsgrDimens.chatRowHeight)
                 .testTag(ChatListTags.row(row.id))
-                .combinedClickable(onClick = { actions.open(row) }, onLongClick = { menuOpen = true })
+                .combinedClickable(
+                    interactionSource = interactions,
+                    indication = LocalIndication.current,
+                    onClick = { actions.open(row) },
+                    onLongClick = { menuOpen = true },
+                )
                 .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
                 .padding(horizontal = MsgrDimens.screenHorizontalPadding),
             verticalAlignment = Alignment.CenterVertically,
@@ -96,7 +107,7 @@ internal fun ChatRow(
                 verticalArrangement = Arrangement.spacedBy(MsgrDimens.chatRowLineGap),
             ) {
                 TitleLine(row, formatter)
-                PreviewLine(row, typing, motionEnabled)
+                PreviewLine(row, typing, motionEnabled, interactions)
             }
         }
         RowMenu(row = row, folders = folders, expanded = menuOpen, onClose = { menuOpen = false }, actions = actions)
@@ -195,6 +206,7 @@ private fun PreviewLine(
     row: ConversationRow,
     typing: TypingLabel?,
     motion: Boolean,
+    press: InteractionSource,
 ) {
     val preview = ChatListFormat.preview(row)
     Row(
@@ -223,6 +235,7 @@ private fun PreviewLine(
                 Badge(
                     text = stringResource(R.string.chat_list_mention_badge),
                     description = stringResource(R.string.chat_list_mention_badge_description).takeIf { describe },
+                    press = press,
                 )
             row.unreadCount > 0 -> {
                 val count = row.unreadCount
@@ -230,6 +243,7 @@ private fun PreviewLine(
                 Badge(
                     text = count.toString(),
                     description = description.takeIf { describe },
+                    press = press,
                     modifier = Modifier.testTag(ChatListTags.unreadBadge(row.id)),
                 )
             }
@@ -261,12 +275,14 @@ private fun typingRowDescription(
 
 /**
  * The accent pill on the preview line: the unread count, or "@" for a mention. TalkBack reads [description] (e.g.
- * "2 unread messages") instead of the bare number or "@"; null (a typing row, MSGR-22.1-ANDROID) reads nothing.
+ * "2 unread messages") instead of the bare number or "@"; null (a typing row, MSGR-22.1-ANDROID) reads nothing. The
+ * fill grows 1dp with the row's [press] (MSGR-27.2-ANDROID).
  */
 @Composable
 private fun Badge(
     text: String,
     description: String?,
+    press: InteractionSource,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -275,8 +291,7 @@ private fun Badge(
             .clearAndSetSemantics { description?.let { contentDescription = it } }
             .heightIn(min = MsgrDimens.badgeSize)
             .widthIn(min = MsgrDimens.badgeSize)
-            .clip(RoundedCornerShape(MsgrDimens.badgeCorner))
-            .background(accentFillBrush())
+            .pressFill(accentFillBrush(), RoundedCornerShape(MsgrDimens.badgeCorner), press)
             .padding(horizontal = MsgrDimens.badgeHorizontalPadding),
         contentAlignment = Alignment.Center,
     ) {

@@ -41,6 +41,7 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.pressRaised
 import app.msgr.core.devices.DeviceListFormat
 import app.msgr.core.devices.LastSeen
 import app.msgr.core.devices.LinkedDevice
@@ -298,12 +299,18 @@ private fun UnlinkDialog(
             Text(stringResource(R.string.devices_unlink_body), style = MsgrTypography.body, color = MsgrColors.muted)
         },
         confirmButton = {
-            TextButton(onClick = onConfirm, modifier = Modifier.testTag(LinkedDevicesTags.UNLINK_CONFIRM)) {
+            TextButton(
+                onClick = onConfirm,
+                modifier = Modifier.pressRaised().testTag(LinkedDevicesTags.UNLINK_CONFIRM),
+            ) {
                 Text(stringResource(R.string.devices_unlink_confirm), color = MsgrColors.warn)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.testTag(LinkedDevicesTags.UNLINK_CANCEL)) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.pressRaised().testTag(LinkedDevicesTags.UNLINK_CANCEL),
+            ) {
                 Text(stringResource(R.string.devices_unlink_cancel))
             }
         },

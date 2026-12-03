@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -38,6 +39,8 @@ import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrPalette
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentFillBrush
+import app.msgr.android.ui.theme.pressFill
+import app.msgr.android.ui.theme.pressRaised
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.common.BitMatrix
@@ -91,6 +94,8 @@ fun UsernameQrCard(
                 Modifier
                     .weight(1f)
                     .height(MsgrDimens.qrButtonHeight)
+                    // MSGR-27.2-ANDROID: the container's colour as a press surface, so its 1dp growth shows.
+                    .pressFill(SolidColor(share.container), RoundedCornerShape(MsgrDimens.qrButtonCorner))
                     .testTag(UsernameTags.SHARE),
             ) {
                 Text(text = stringResource(R.string.username_share), style = MsgrTypography.bodyStrong)
@@ -104,6 +109,7 @@ fun UsernameQrCard(
                 Modifier
                     .weight(1f)
                     .height(MsgrDimens.qrButtonHeight)
+                    .pressRaised(RoundedCornerShape(MsgrDimens.qrButtonCorner))
                     .testTag(UsernameTags.COPY),
             ) {
                 Text(text = stringResource(R.string.username_copy), style = MsgrTypography.bodyStrong)

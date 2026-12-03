@@ -2,7 +2,6 @@ package app.msgr.android.ui.conversation
 
 import android.graphics.drawable.Drawable
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +39,7 @@ import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentFillOr
+import app.msgr.android.ui.theme.pressFill
 import app.msgr.core.conversation.ConversationFormat
 import app.msgr.core.messaging.AttachmentState
 import app.msgr.core.messaging.MessageRow
@@ -108,12 +108,14 @@ internal fun AttachmentBubble(
     format: ConversationFormat,
     actions: ConversationActions,
 ) {
+    val shape = if (outgoing) outgoingShape else incomingShape
     Column(
         modifier =
         Modifier
             .widthIn(max = MsgrDimens.bubbleMaxWidth)
-            .clip(if (outgoing) outgoingShape else incomingShape)
-            .background(accentFillOr(outgoing, MsgrColors.surface2))
+            // MSGR-27.2-ANDROID: a sent bubble's fill grows 1dp while held (drawn before the clip); received stays.
+            .pressFill(accentFillOr(outgoing, MsgrColors.surface2), shape, enabled = outgoing)
+            .clip(shape)
             .padding(MsgrDimens.outgoingBubblePadding),
         verticalArrangement = Arrangement.spacedBy(MsgrDimens.outgoingBubbleGap),
     ) {

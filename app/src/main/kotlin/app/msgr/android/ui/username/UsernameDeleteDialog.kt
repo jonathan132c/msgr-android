@@ -12,6 +12,7 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import app.msgr.android.R
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.pressRaised
 
 /**
  * Confirms "Delete username" (MSGR-3.9-ANDROID) before [onConfirm] calls DELETE /accounts/username. A dialog is its
@@ -32,12 +33,14 @@ fun UsernameDeleteDialog(
             Text(stringResource(R.string.username_delete_body), style = MsgrTypography.body, color = MsgrColors.muted)
         },
         confirmButton = {
-            TextButton(onClick = onConfirm, modifier = Modifier.testTag(UsernameTags.DELETE_CONFIRM)) {
+            TextButton(onClick = onConfirm, modifier = Modifier.pressRaised().testTag(UsernameTags.DELETE_CONFIRM)) {
                 Text(stringResource(R.string.username_delete_confirm), color = MsgrColors.warn)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.username_cancel)) }
+            TextButton(onClick = onDismiss, modifier = Modifier.pressRaised()) {
+                Text(stringResource(R.string.username_cancel))
+            }
         },
     )
 }

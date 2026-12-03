@@ -45,6 +45,7 @@ import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentButtonColors
 import app.msgr.android.ui.theme.accentFill
 import app.msgr.android.ui.theme.accentFillBrush
+import app.msgr.android.ui.theme.pressRaised
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.profile.ProfileCipher
 import app.msgr.core.profile.ProfileField
@@ -217,7 +218,7 @@ private fun Photo(
             TextButton(
                 onClick = actions::onChoosePhoto,
                 enabled = state.editable,
-                modifier = Modifier.heightIn(min = MinTouchTarget),
+                modifier = Modifier.heightIn(min = MinTouchTarget).pressRaised(enabled = state.editable),
             ) {
                 PhotoAction(R.string.profile_photo_choose, if (state.editable) MsgrColors.accent else MsgrColors.muted)
             }
@@ -225,7 +226,7 @@ private fun Photo(
                 TextButton(
                     onClick = actions::onRemovePhoto,
                     enabled = state.editable,
-                    modifier = Modifier.heightIn(min = MinTouchTarget),
+                    modifier = Modifier.heightIn(min = MinTouchTarget).pressRaised(enabled = state.editable),
                 ) {
                     PhotoAction(R.string.profile_photo_remove, MsgrColors.muted)
                 }

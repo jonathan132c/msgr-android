@@ -216,6 +216,24 @@ class MsgrColorsTest {
         }
     }
 
+    /**
+     * MSGR-27.2-ANDROID: the raised token an unfilled control shows while pressed equals DesignSystem.dc.html's
+     * --raised in both themes (its own token: light surface2 is a different grey), and text and muted ink stay legible
+     * on it (the design's "muted on raised" 6.2 / 5.0).
+     */
+    @Test
+    fun `the raised token equals its design system hex and keeps text legible in both themes`() {
+        assertEquals(0xFF1F262AL, DarkPalette.raised.toArgb().toLong() and 0xFFFFFFFFL, "dark raised")
+        assertEquals(0xFFE9ECE6L, LightPalette.raised.toArgb().toLong() and 0xFFFFFFFFL, "light raised")
+        listOf(DarkPalette, LightPalette).forEach { palette ->
+            val name = if (palette.isDark) "dark" else "light"
+            val muted = contrast(palette.muted, palette.raised)
+            val text = contrast(palette.text, palette.raised)
+            assertTrue(muted >= TEXT_CONTRAST, "$name muted on raised is $muted:1")
+            assertTrue(text >= TEXT_CONTRAST, "$name text on raised is $text:1")
+        }
+    }
+
     /** AC3: the old soft tints and alpha variants now derive from the blue family, so no green value survives. */
     @Test
     fun `the derived accent tints follow the blue family in both themes`() {

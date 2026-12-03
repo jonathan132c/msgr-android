@@ -1,7 +1,6 @@
 package app.msgr.android.ui.stories
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +25,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -36,6 +36,8 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import app.msgr.android.R
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.StoryViewerDimens
+import app.msgr.android.ui.theme.pressFill
+import app.msgr.android.ui.theme.pressRaised
 import app.msgr.core.conversation.MessageLinks
 import app.msgr.core.stories.StoredStory
 import java.net.URI
@@ -118,7 +120,8 @@ internal fun StoryViewerLink(url: String, onModal: (Boolean) -> Unit, modifier: 
     val colors = StoryViewerDimens.colors
     TextButton(
         modifier = modifier
-            .background(colors.linkFill, shape)
+            // MSGR-27.2-ANDROID: the chip's fill is a press surface (grows 1dp while held).
+            .pressFill(SolidColor(colors.linkFill), shape)
             .border(StoryViewerDimens.linkBorder, colors.linkOutline, shape)
             .testTag(StoryViewerTags.LINK),
         onClick = {
@@ -139,7 +142,7 @@ internal fun StoryViewerLink(url: String, onModal: (Boolean) -> Unit, modifier: 
             onDismissRequest = dismiss,
             title = { Text(stringResource(R.string.story_viewer_open_host, host)) },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(modifier = Modifier.pressRaised(), onClick = {
                     dismiss()
                     // A removed browser or unsupported handler is a local open failure, never a viewer crash.
                     try {
@@ -149,7 +152,11 @@ internal fun StoryViewerLink(url: String, onModal: (Boolean) -> Unit, modifier: 
                     }
                 }) { Text(stringResource(R.string.story_viewer_open)) }
             },
-            dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.story_viewer_cancel)) } },
+            dismissButton = {
+                TextButton(onClick = dismiss, modifier = Modifier.pressRaised()) {
+                    Text(stringResource(R.string.story_viewer_cancel))
+                }
+            },
             properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         )
     }

@@ -44,6 +44,7 @@ import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentFillOr
+import app.msgr.android.ui.theme.pressFill
 
 /**
  * The composer row from the Conversation artboard: "Add attachment" (MSGR-5.4-ANDROID: opens the Photos & videos /
@@ -148,8 +149,8 @@ private fun ComposerButton(
         modifier =
         Modifier
             .size(MsgrDimens.composerControlSize)
-            .clip(RoundedCornerShape(MsgrDimens.composerControlCorner))
-            .background(style.background)
+            // MSGR-27.2-ANDROID: the control's fill grows 1dp while held, unclipped.
+            .pressFill(style.background, RoundedCornerShape(MsgrDimens.composerControlCorner), enabled = enabled)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -184,8 +185,7 @@ private fun HoldToRecord(
         modifier =
         Modifier
             .size(MsgrDimens.composerControlSize)
-            .clip(RoundedCornerShape(MsgrDimens.composerControlCorner))
-            .background(ControlStyle.Accent.background)
+            .pressFill(ControlStyle.Accent.background, RoundedCornerShape(MsgrDimens.composerControlCorner))
             .semantics {
                 contentDescription = description
                 role = Role.Button

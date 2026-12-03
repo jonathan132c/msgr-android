@@ -28,6 +28,7 @@ import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentButtonColors
 import app.msgr.android.ui.theme.accentFill
 import app.msgr.android.ui.theme.accentFillBrush
+import app.msgr.android.ui.theme.pressRaised
 
 /**
  * What stands in for the composer in a message request (MSGR-5.6-ANDROID): why nothing was sent back, then Accept,
@@ -86,6 +87,7 @@ private fun RowScope.OutlinedAction(
         Modifier
             .weight(1f)
             .heightIn(min = MinTouchTarget)
+            .pressRaised(RoundedCornerShape(MsgrDimens.actionButtonCorner))
             .testTag(tag),
     ) {
         Text(text = stringResource(label), style = MsgrTypography.bodyStrong)

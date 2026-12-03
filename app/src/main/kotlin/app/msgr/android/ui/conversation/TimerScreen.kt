@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -243,14 +244,25 @@ internal fun TimerOptionRow(
     value: String? = null,
     enabled: Boolean = true,
 ) {
-    // MSGR-27.2-ANDROID: the row's presses also grow its selected radio dot.
+    // MSGR-27.2-ANDROID: the row's presses also grow its selected radio dot. A selected row's tint is its press
+    // surface, so the theme indication's raised fill never covers it while held.
     val interactions = remember { MutableInteractionSource() }
     Row(
         modifier =
         modifier
             .fillMaxWidth()
             .heightIn(min = MsgrDimens.timerRowHeight)
-            .background(if (selected) MsgrColors.timerSelectedRow else MsgrColors.surface)
+            .then(
+                if (selected) {
+                    Modifier.pressFill(
+                        SolidColor(MsgrColors.timerSelectedRow),
+                        interactions = interactions,
+                        enabled = enabled,
+                    )
+                } else {
+                    Modifier.background(MsgrColors.surface)
+                },
+            )
             .selectable(
                 selected = selected,
                 interactionSource = interactions,

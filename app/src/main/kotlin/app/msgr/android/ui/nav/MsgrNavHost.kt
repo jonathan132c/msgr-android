@@ -1,5 +1,6 @@
 package app.msgr.android.ui.nav
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -65,6 +66,8 @@ import app.msgr.android.ui.share.ShareEffects
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.TabPressShape
+import app.msgr.android.ui.theme.pressRaised
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -431,10 +434,20 @@ internal fun MsgrTabBar(
         ) {
             tabs?.forEach { tab ->
                 val selected = currentDestination.isIn(tab)
+                // MSGR-27.2-ANDROID: Material's ripple is off, so the tab's press is the raised fill in Material's
+                // indicator pill around its icon, driven by the item's own interaction source.
+                val interactions = remember { MutableInteractionSource() }
                 NavigationBarItem(
                     selected = selected,
                     onClick = { onSelect(tab) },
-                    icon = { Icon(imageVector = tab.icon, contentDescription = null) },
+                    interactionSource = interactions,
+                    icon = {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = null,
+                            modifier = Modifier.pressRaised(TabPressShape, interactions = interactions),
+                        )
+                    },
                     label = {
                         Text(
                             text = tab.label,

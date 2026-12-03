@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -47,6 +48,7 @@ import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentFillBrush
 import app.msgr.android.ui.theme.pressFill
+import app.msgr.android.ui.theme.pressRaised
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.chatlist.ChatTimeFormatter
 import app.msgr.core.chatlist.ConversationKind
@@ -350,5 +352,10 @@ private fun MenuItem(
     text: String,
     onClick: () -> Unit,
 ) {
-    DropdownMenuItem(text = { Text(text = text, style = MsgrTypography.body) }, onClick = onClick)
+    // MSGR-27.2-ANDROID: Material's ripple is off, so the menu item takes the raised press.
+    DropdownMenuItem(
+        text = { Text(text = text, style = MsgrTypography.body) },
+        onClick = onClick,
+        modifier = Modifier.pressRaised(RectangleShape),
+    )
 }

@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -46,6 +47,7 @@ import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrSwitchVisual
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.pressRaised
 import java.util.Locale
 
 // The settings rows of the Privacy artboard (MSGR-3.8-ANDROID). Every row is ONE merged semantics node at least 52dp
@@ -205,6 +207,8 @@ internal fun <T> ChooserRow(
                         expanded = false
                         onSelect(option)
                     },
+                    // MSGR-27.2-ANDROID: Material's ripple is off, so each menu item takes the raised press.
+                    modifier = Modifier.pressRaised(RectangleShape),
                 )
             }
         }

@@ -65,6 +65,7 @@ import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentFillBrush
 import app.msgr.android.ui.theme.pressFill
+import app.msgr.android.ui.theme.pressRaised
 
 // Chips are drawn 36dp tall but laid out at the 44dp touch floor; the row's padding gives back the difference so the
 // visible spacing matches the canvas (14dp above, 10dp below).
@@ -105,12 +106,15 @@ internal fun FolderChip(
     var pressed by remember { mutableStateOf(false) }
     val interactions = remember { MutableInteractionSource() }
     // MSGR-27.2-ANDROID: the selected fill is a press surface fed by the chip's own presses, drawn before the clip so
-    // its 1dp growth shows outside the pill; an unselected chip keeps its outline (the theme indication's raised fill).
+    // its 1dp growth shows outside the pill; an unselected chip keeps its outline over the raised press in its own
+    // pill, fed by the same presses — no clip, which would cut the growth off.
     val look =
         if (selected) {
             Modifier.pressFill(accentFillBrush(), shape, interactions)
         } else {
-            Modifier.clip(shape).border(MsgrDimens.chipBorder, MsgrColors.border, shape)
+            Modifier
+                .pressRaised(shape, interactions = interactions)
+                .border(MsgrDimens.chipBorder, MsgrColors.border, shape)
         }
     val scale by animateFloatAsState(
         targetValue = if (pressed) MsgrDimens.CHIP_PRESSED_SCALE else 1f,

@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -132,6 +133,8 @@ private fun PermissionRow(
                         choosing = false
                         if (level != row.level) actions.onPermission(row.permission, level)
                     },
+                    // MSGR-27.2-ANDROID: Material's ripple is off, so each menu item takes the raised press.
+                    modifier = Modifier.pressRaised(RectangleShape),
                 )
             }
         }
@@ -334,6 +337,7 @@ internal fun MemberRow(
                         menu = false
                         actions.onMakeAdmin(member.aci)
                     },
+                    modifier = Modifier.pressRaised(RectangleShape),
                 )
             }
             DropdownMenuItem(
@@ -342,6 +346,7 @@ internal fun MemberRow(
                     menu = false
                     actions.onRemove(member.aci)
                 },
+                modifier = Modifier.pressRaised(RectangleShape),
             )
         }
     }

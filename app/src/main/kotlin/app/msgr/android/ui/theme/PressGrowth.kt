@@ -42,6 +42,9 @@ object PressGrowth {
     /** The corner of an unfilled, non-square control's raised press shape (the design's ghost buttons, --pr: 12px). */
     const val GHOST_CORNER_DP = 12f
 
+    /** The focus ring's width, drawn just outside a focused control's rest shape in the flat accent. */
+    const val FOCUS_RING_DP = 2f
+
     /** The spring every press indication animates its progress with. */
     fun <T> animationSpec(): SpringSpec<T> = spring(dampingRatio = DAMPING_RATIO, stiffness = STIFFNESS)
 

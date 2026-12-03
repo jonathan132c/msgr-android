@@ -287,6 +287,44 @@ class PressIndicationSweepTest {
         }
     }
 
+    /**
+     * A clickable nested in a press surface (a received bubble's photo, GIF or note): a surface drawn at rest but
+     * disabled (`pressFill(..., enabled = false)`, a received bubble) never grows, so the nested clickable draws its own
+     * raised press; an enabled one owns the press, so the nested clickable draws nothing and the surface grows.
+     */
+    @Test
+    fun aClickableOnADisabledSurfaceDrawsItsOwnPress() {
+        val shape = RoundedCornerShape(MsgrDimens.primaryButtonCorner)
+        listOf(false, true).forEach { enabled ->
+            val what = if (enabled) "enabled surface" else "disabled surface"
+            show(dark = true) {
+                val fill = SolidColor(paletteFor(true).surface2)
+                Box(Modifier.size(SURFACE_DP.dp).pressFill(fill, shape, enabled = enabled).testTag(SURFACE)) {
+                    Box(Modifier.padding(INSET.dp).size(NESTED_W.dp, NESTED_H.dp).clickable {}.testTag(NESTED))
+                }
+            }
+            val nested = compose.onNodeWithTag(NESTED, useUnmergedTree = true)
+            val nestedBounds = nested.boundsPx()
+            val surfaceBounds = compose.onNodeWithTag(SURFACE, useUnmergedTree = true).boundsPx()
+            nested.pressAndHold()
+            compose.settlePress()
+            val surface = recorder.last(surfaceBounds, raised = false)
+            val raised = recorder.inside(nestedBounds, raised = true)
+            if (enabled) {
+                assertEquals("$what: the surface's held progress", 1f, surface.progress)
+                assertTrue("$what: the nested clickable drew its own press: $raised", raised.none { it.progress > 0f })
+            } else {
+                assertEquals("$what: the surface grew", 0f, surface.progress)
+                val own = raised.lastOrNull()
+                assertEquals("$what: the nested clickable's held raised press ($own)", 1f, own?.progress)
+                val px = PressGrowth.GROWTH_DP * compose.density.density
+                assertGrownBy("$what: the nested raised shape", ownBox(own!!.boundsInRoot), own.drawn, px)
+            }
+            nested.releasePress()
+            compose.settlePress()
+        }
+    }
+
     private val format = ConversationFormat(ZoneOffset.UTC)
 
     private fun sent(): MessageRow = MessageRow(
@@ -324,6 +362,11 @@ class PressIndicationSweepTest {
         const val ICON = "sweep.icon"
         const val GHOST = "sweep.ghost"
         const val NEUTRAL = "sweep.neutral"
+        const val SURFACE = "sweep.surface"
+        const val NESTED = "sweep.nested"
+        const val SURFACE_DP = 160
+        const val NESTED_W = 112
+        const val NESTED_H = 64
         const val CHAT = "mara"
         const val BUBBLE = "sweep-bubble"
         const val MEMBER = "member-amir"

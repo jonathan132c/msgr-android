@@ -253,8 +253,11 @@ private class PressFillNode(
     FocusEventModifierNode {
     private var collecting: Job? = null
 
-    /** Whether this node owns the press of a clickable below it: a surface drawn at rest, or one fed by its source. */
-    val ownsPress: Boolean get() = atRest || interactions != null
+    /**
+     * Whether this node owns the press of a clickable below it: an enabled surface drawn at rest, or one fed by its
+     * source. A disabled surface never grows (a received bubble), so a clickable inside it draws its own raised press.
+     */
+    val ownsPress: Boolean get() = enabled && (atRest || interactions != null)
 
     override fun onFocusEvent(focusState: FocusState) {
         focused = focusState.isFocused

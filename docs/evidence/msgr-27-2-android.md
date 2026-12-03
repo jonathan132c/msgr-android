@@ -124,3 +124,28 @@ MSGR-23.8-ANDROID's (not a blocker of this ticket), and no decision removes the 
 
 Not run locally: the unit coverage floors (`coverageCheck` needs the device-class queue here) and the gate's full
 instrumented selection; both are the workflow's Gate phase.
+
+## Review round 3: header icon buttons clipped their growth
+
+The thread "header icon buttons clip before their clickable": six 44dp buttons applied
+`.clip(RoundedCornerShape(MsgrDimens.headerButtonCorner))` BEFORE `.clickable`. A clip before a modifier clips
+everything drawn after it, including the clickable's indication, so `MsgrPressIndication`'s 1dp growth was cut back
+to the button's bounds. The sites were the conversation header's HeaderButton, the chat list's HeaderButton (Camera,
+More options), the Calls tab's CallBackButton, the image viewer's Close and "Try again", and the view-once viewer's
+Close. PressIndicationSweepTest's icon-button case used a fixture with no clip, so it never covered these sites. The
+probe could not catch it either, because it reports the shape the node drew, before any ancestor clip.
+
+Fix: the clip is removed from each chain and `.size` stays, so the indication draws its own circle or 12dp ghost
+shape unclipped. The chat list's `.clip(…).background(MsgrColors.surface)` became
+`.pressFill(SolidColor(MsgrColors.surface), RoundedCornerShape(MsgrDimens.headerButtonCorner))` before the clickable.
+That fill now grows too, and the clickable leaves the press to it (`ownsPress`), so the press is drawn only once.
+
+Test: instrumented HeaderButtonPressGrowthTest presses and holds each REAL composable in both themes. It reads the
+rendered root's pixel half a dp outside the button's left edge, at mid-height. At rest that pixel is not the press
+colour. While held it must be the press colour: `raised`, or `surface` for the chat list's filled button.
+
+| run (Medium Phone API 35) | result |
+| --- | --- |
+| HeaderButtonPressGrowthTest on the pre-fix chains | RED: "dark conversation header button: held, the pixel half a dp past the edge is #FF0F1315, not the press colour #FF1F262A (the growth is clipped)" |
+| HeaderButtonPressGrowthTest + PressIndicationSweepTest after the fix | 4/4 green |
+| `:app:ktlintCheck :app:detekt :app:compileDebugUnitTestKotlin :app:compileDebugAndroidTestKotlin` | green |

@@ -54,6 +54,7 @@ import app.msgr.android.ui.theme.DISABLED_CONTENT_ALPHA
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.VerifiedBadge
 import app.msgr.android.ui.theme.contactActionCorner
 import app.msgr.android.ui.theme.contactActionGap
 import app.msgr.android.ui.theme.contactActionHeight
@@ -76,6 +77,7 @@ import app.msgr.android.ui.theme.contactSectionGap
 import app.msgr.android.ui.theme.contactTitleGap
 import app.msgr.android.ui.theme.nicknameRowLineGap
 import app.msgr.android.ui.theme.pressRaised
+import app.msgr.android.ui.theme.verifiedBadgeSizeFor
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.conversation.ConversationFormat
 import app.msgr.core.profile.ContactTitle
@@ -207,10 +209,10 @@ private fun Identity(state: ContactProfileUiState) {
                 modifier = Modifier.weight(1f, fill = false).semantics { heading() }.testTag(ContactProfileTags.TITLE),
             )
             if (state.verified) {
-                Icon(
-                    imageVector = ContactIcons.verified,
+                // MSGR-30.2-ANDROID: the shared badge, sized to the name's line height (tag kept from MSGR-18.1).
+                VerifiedBadge(
+                    size = verifiedBadgeSizeFor(MsgrTypography.screenTitle),
                     contentDescription = stringResource(R.string.contact_verified),
-                    tint = MsgrColors.accent,
                     modifier = Modifier.testTag(ContactProfileTags.VERIFIED_CHECK),
                 )
             }

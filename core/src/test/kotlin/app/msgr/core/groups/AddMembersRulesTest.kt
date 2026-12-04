@@ -142,6 +142,48 @@ class AddMembersRulesTest {
     }
 
     @Test
+    fun `MSGR-30_2 a row is verified only when the peer's direct conversation reads verified, in either tab`() {
+        val chats =
+            listOf(
+                direct(MARA, "Mara Okafor", now - HOUR).copy(verified = true),
+                direct(JONAS, "Jonas Reyes", now - DAY),
+                direct(null, "Tenants Union", now, kind = ConversationKind.Group).copy(verified = true),
+            )
+        val discovered =
+            listOf(
+                ContactProfile(MARA, name = "Mara Okafor", e164 = "+15550101"),
+                ContactProfile(JONAS, name = "Jonas Reyes", e164 = "+15550100"),
+                ContactProfile(DAD, name = "Dad", e164 = "+15550102"),
+            )
+
+        val verified = AddMembersRules.verifiedPeers(chats)
+        val recentRows =
+            AddMembersRules.recentRows(
+                AddMembersRules.recentCandidates(chats, SELF, contacts::get, UNNAMED),
+                emptySet(),
+                emptySet(),
+                "",
+                now,
+                zone,
+            )
+        val contactRows =
+            AddMembersRules.contactRows(
+                AddMembersRules.contactCandidates(discovered, emptySet(), SELF, UNNAMED, verified),
+                emptySet(),
+                emptySet(),
+                "",
+            )
+
+        assertEquals(setOf(MARA), verified, "verified peers (a group's flag is never a peer's)")
+        assertEquals(mapOf(MARA to true, JONAS to false), recentRows.associate { it.aci to it.verified }, "recent")
+        assertEquals(
+            mapOf(DAD to false, JONAS to false, MARA to true),
+            contactRows.associate { it.aci to it.verified },
+            "contacts (Dad has no conversation, so is never verified)",
+        )
+    }
+
+    @Test
     fun `a conversation titled with a number is never shown by it`() {
         val numbered = listOf(direct(DAD, "+44 7700 900456", now))
         val known = mapOf(DAD to ContactProfile(DAD, e164 = "+447700900456"))

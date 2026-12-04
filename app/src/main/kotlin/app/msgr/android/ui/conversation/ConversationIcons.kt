@@ -36,9 +36,6 @@ internal object ConversationIcons {
             "M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z",
         )
 
-    /** Header: the verified tick after the name (2.2-unit stroke). */
-    val verified: ImageVector = stroke("verified", MsgrDimens.verifiedSize, VERIFIED_STROKE, "M5 12.5l4.5 4.5L19 7.5")
-
     /** The disappearing-message stopwatch (header subtitle and timer rows). */
     val timer: ImageVector =
         stroke(
@@ -120,7 +117,6 @@ internal object ConversationIcons {
     private const val UNITS = 24f
     private const val PAUSE_BARS = "M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"
     private const val STROKE = 1.8f
-    private const val VERIFIED_STROKE = 2.2f
     private const val TIMER_STROKE = 2f
     private const val SEND_STROKE = 2f
     private const val MORE_STROKE = 2.6f

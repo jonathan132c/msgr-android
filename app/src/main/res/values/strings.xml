@@ -76,6 +76,8 @@
     <string name="chat_list_requests_subtitle">Accept, block or report before they see anything</string>
     <string name="chat_list_empty">No chats yet</string>
     <string name="chat_list_pinned">Pinned</string>
+    <!-- What TalkBack reads on a verified contact's avatar, where the verified badge shows (MSGR-30.2). -->
+    <string name="chat_list_avatar_verified">Verified</string>
     <string name="chat_list_mention_badge">@</string>
     <!-- What TalkBack reads for the "@" badge and the unread-count badge, instead of the bare glyph or number. -->
     <string name="chat_list_mention_badge_description">You were mentioned</string>

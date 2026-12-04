@@ -15,13 +15,15 @@ import java.time.temporal.ChronoUnit
 /**
  * One person the Add members picker can offer (MSGR-6.4-ANDROID), from a direct conversation ([lastMessageAt] set) or
  * from the local contact-discovery store. [name] is never a phone number ([AddMembersRules.displayName]); [username]
- * is matched by search but never shown.
+ * is matched by search but never shown. [verified] is the direct conversation's derived safety-number flag
+ * (MSGR-30.2-ANDROID: the picker shows the verified badge on the tile).
  */
 data class AddCandidate(
     val aci: String,
     val name: String,
     val username: String? = null,
     val lastMessageAt: Long? = null,
+    val verified: Boolean = false,
 ) {
     /** The aci only: a name or username never reaches a log line. */
     override fun toString(): String = "AddCandidate(aci=$aci)"
@@ -40,7 +42,8 @@ enum class AddMembersLine {
 
 /**
  * One checkbox row of the picker. The row identity is the [aci]: the same person in both tabs is the same row, so
- * [checked] follows one selection set. A member already in the group is [checked] and not [enabled].
+ * [checked] follows one selection set. A member already in the group is [checked] and not [enabled]. [verified] draws
+ * the verified badge on the tile (MSGR-30.2-ANDROID).
  */
 data class AddMembersRow(
     val aci: String,
@@ -49,6 +52,7 @@ data class AddMembersRow(
     val line: AddMembersLine,
     val checked: Boolean,
     val enabled: Boolean,
+    val verified: Boolean = false,
 ) {
     override fun toString(): String = "AddMembersRow(aci=$aci, checked=$checked, enabled=$enabled)"
 }
@@ -79,21 +83,33 @@ object AddMembersRules {
             val aci = row.peerAci?.takeIf { it != selfAci } ?: return@mapNotNull null
             val contact = contactOf(aci)
             val title = ChatListFormat.displayTitle(row)
-            AddCandidate(aci, displayName(aci, contact, title) ?: unnamed, contact?.username, row.lastMessageAt)
+            val name = displayName(aci, contact, title) ?: unnamed
+            AddCandidate(aci, name, contact?.username, row.lastMessageAt, verified = row.verified)
         }
 
     /**
      * The people MSGR-2.8's discovery matched in this address book ([ContactProfile.e164] recorded), less [blocked]
-     * and [selfAci]. The number itself never leaves this function.
+     * and [selfAci]. The number itself never leaves this function. [verified] holds the peers whose direct
+     * conversation reads verified (MSGR-30.2-ANDROID): a safety number is only marked from a conversation, so a
+     * contact with no direct conversation is never verified.
      */
     fun contactCandidates(
         contacts: List<ContactProfile>,
         blocked: Set<String>,
         selfAci: String,
         unnamed: String,
+        verified: Set<String> = emptySet(),
     ): List<AddCandidate> = contacts
         .filter { it.e164 != null && it.aci != selfAci && it.aci !in blocked }
-        .map { AddCandidate(it.aci, displayName(it.aci, it, null) ?: unnamed, it.username) }
+        .map {
+            AddCandidate(it.aci, displayName(it.aci, it, null) ?: unnamed, it.username, verified = it.aci in verified)
+        }
+
+    /** The peers of [conversations] whose direct conversation reads verified: the Contacts tab's badge source. */
+    fun verifiedPeers(conversations: List<ConversationRow>): Set<String> = conversations
+        .filter { it.kind == ConversationKind.Direct && it.verified }
+        .mapNotNull { it.peerAci }
+        .toSet()
 
     /**
      * A person's display name, never a phone number: the profile name, then [title] (the conversation's, which the
@@ -231,6 +247,7 @@ object AddMembersRules {
             line = if (member) AddMembersLine.AlreadyInGroup else line,
             checked = member || candidate.aci in selected,
             enabled = !member,
+            verified = candidate.verified,
         )
     }
 

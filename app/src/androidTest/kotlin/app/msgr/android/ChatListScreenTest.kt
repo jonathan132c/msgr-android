@@ -152,8 +152,8 @@ class ChatListScreenTest {
     }
 
     /**
-     * MSGR-2.6-ANDROID AC4: the accent check after a name is drawn only for a peer whose safety number the user
-     * verified — derived from msgr.db's identities table — and never for one merely known; the verified row proves the
+     * MSGR-2.6-ANDROID AC4: the verified mark (since MSGR-30.2-ANDROID the badge on the avatar, under the same tag) is
+     * drawn only for a peer whose safety number the user verified — derived from msgr.db's identities table — and never for one merely known; the verified row proves the
      * absence is not vacuous.
      */
     @Test

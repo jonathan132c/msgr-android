@@ -54,6 +54,8 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.VerifiedBadge
+import app.msgr.android.ui.theme.verifiedBadgeSizeFor
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.conversation.ConversationFormat
 import app.msgr.core.groups.GroupComposerMode
@@ -64,7 +66,7 @@ import kotlinx.coroutines.launch
 
 /**
  * One conversation, as drawn on the Conversation artboard (MSGR-3.6-ANDROID): the header (back, initials, name with
- * the verified tick, the disappearing-message subtitle, and the call buttons — disabled until MSGR-8.2-ANDROID), the
+ * the verified badge, the disappearing-message subtitle, and the call buttons — disabled until MSGR-8.2-ANDROID), the
  * pinned banner when there is one, the message list newest at the bottom, and the composer — or, while a verified
  * contact's safety number changed unaccepted, the accept gate (MSGR-2.6-ANDROID) — and, over all of it, the
  * view-once viewer while one is open (MSGR-5.4-ANDROID) or a normal photo's zoomable viewer (MSGR-5.8-ANDROID).
@@ -205,7 +207,7 @@ private fun AvatarTile(
 }
 
 /**
- * The name (a heading) with the verified tick when verified, over the timer subtitle — "Disappears after …", or
+ * The name (a heading) with the verified badge when verified, over the timer subtitle — "Disappears after …", or
  * "Disappearing messages off" — which opens the Timer screen ([onOpenTimer], MSGR-5.2-ANDROID), as the artboard
  * links it.
  */
@@ -232,10 +234,11 @@ private fun TitleColumn(
                 modifier = Modifier.weight(1f, fill = false).semantics { heading() },
             )
             if (state.verified) {
-                Icon(
-                    imageVector = ConversationIcons.verified,
+                // MSGR-30.2-ANDROID: the shared badge, sized to the name's line height.
+                VerifiedBadge(
+                    size = verifiedBadgeSizeFor(MsgrTypography.conversationName),
                     contentDescription = stringResource(R.string.conversation_verified),
-                    tint = MsgrColors.accent,
+                    modifier = Modifier.testTag(ConversationTags.VERIFIED_BADGE),
                 )
             }
         }

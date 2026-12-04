@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -54,6 +55,7 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.VerifiedBadge
 import app.msgr.android.ui.theme.accentFillOr
 import app.msgr.android.ui.theme.addMembersBarBottom
 import app.msgr.android.ui.theme.addMembersBarGap
@@ -80,6 +82,8 @@ import app.msgr.android.ui.theme.addMembersTick
 import app.msgr.android.ui.theme.addMembersTile
 import app.msgr.android.ui.theme.addMembersTileCorner
 import app.msgr.android.ui.theme.pressFill
+import app.msgr.android.ui.theme.verifiedBadgeOffsetOn
+import app.msgr.android.ui.theme.verifiedBadgeSizeOn
 import app.msgr.core.groups.AddMembersLine
 import app.msgr.core.groups.AddMembersRow
 
@@ -318,7 +322,23 @@ internal fun PersonRow(
         horizontalArrangement = Arrangement.spacedBy(MsgrDimens.addMembersRowGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PersonTile(row.initials, MsgrDimens.addMembersTile, MsgrDimens.addMembersTileCorner)
+        // MSGR-30.2-ANDROID: the chat list's badge placement, scaled to this tile; the wrapper does not clip it.
+        Box {
+            val tile = MsgrDimens.addMembersTile
+            PersonTile(row.initials, tile, MsgrDimens.addMembersTileCorner)
+            if (row.verified) {
+                val overhang = MsgrDimens.verifiedBadgeOffsetOn(tile)
+                VerifiedBadge(
+                    size = MsgrDimens.verifiedBadgeSizeOn(tile),
+                    contentDescription = stringResource(R.string.conversation_verified),
+                    modifier =
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = overhang, y = overhang)
+                        .testTag(AddMembersTags.verifiedBadge(row.aci)),
+                )
+            }
+        }
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(MsgrDimens.addMembersLineGap),

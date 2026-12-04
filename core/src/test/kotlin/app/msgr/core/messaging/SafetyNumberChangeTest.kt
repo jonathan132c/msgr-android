@@ -86,6 +86,49 @@ class SafetyNumberChangeTest {
         assertTrue(bobGot.any { it is ReceiveResult.Stored }, "re-keyed bob processed alice's sends as $bobGot")
     }
 
+    /**
+     * MSGR-30.2-ANDROID AC2, the change-notice path: the notice row is the write that makes :app's chat list and
+     * header re-read (ConversationDao re-derives `verified` on it), so by the time it is written the peer must already
+     * read unverified — else the re-read would keep the verified badge on a key the user never verified.
+     */
+    @Test
+    fun `MSGR-30_2 a verified contact's change notice is written only after verified reads false`() {
+        converse()
+        val oldKey = checkNotNull(alice.protocol.getIdentity(bobAddress)).serialize()
+        assertTrue(alice.protocol.setVerified(BOB, oldKey, true), "alice could not verify bob's key on record")
+        val verifiedAtNotice = mutableListOf<Boolean>()
+        val watched =
+            object : MessageStore by alice.messages {
+                override fun insertMessage(
+                    row: MessageRow,
+                    incoming: Boolean,
+                    envelopeGuid: String?,
+                ): Boolean {
+                    if (row.kind == MessageKind.SafetyNumberChange) verifiedAtNotice += alice.protocol.isVerified(BOB)
+                    return alice.messages.insertMessage(row, incoming, envelopeGuid)
+                }
+            }
+        val receiver =
+            MessageReceiver(
+                alice.protocol,
+                alice.protocol,
+                watched,
+                alice.sender,
+                TypingState(clock),
+                object : MessagingPrefs {},
+                ALICE,
+                clock,
+            )
+
+        val (_, envelopes) = rekeyedBobSends("new phone")
+        val results = envelopes.map { receiver.process(it) }
+
+        assertTrue(results.single() is ReceiveResult.Stored, "alice processed the re-keyed message as $results")
+        assertEquals(listOf(false), verifiedAtNotice, "verified as read when each change notice was written")
+        assertFalse(alice.protocol.isVerified(BOB), "the badge's source still reads verified after the key change")
+        assertTrue(alice.protocol.isFlagged(BOB), "the new key was accepted without the user")
+    }
+
     @Test
     fun `an unverified contact's new key stores the notice and keeps sending working`() {
         val conversationId = converse()

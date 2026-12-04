@@ -198,6 +198,28 @@ class AddMembersScreenTest {
         assertEquals("roster reads while searching", 0, calls.rereads.size)
     }
 
+    /**
+     * MSGR-30.2-ANDROID: the chat list's verified badge on a verified person's tile in both tabs — scaled to the 44dp
+     * tile (18/48 of it) — and on no one else's; Amir (a contact with no conversation) is never verified.
+     */
+    @Test
+    fun aVerifiedPersonsTileCarriesTheScaledBadgeInBothTabsAndNoOneElsesDoes() {
+        show()
+
+        fun badge(aci: String) = compose.onNode(hasTestTag(AddMembersTags.verifiedBadge(aci)), useUnmergedTree = true)
+        val bounds = badge(MARA).assertExists().getUnclippedBoundsInRoot()
+        val side = 44.dp * (18f / 48f)
+        val width = bounds.right - bounds.left
+        assertTrue("badge $width wide, expected $side", (width - side).value in -0.5f..0.5f)
+        listOf(DAD, JONAS, PRIYA).forEach { badge(it).assertDoesNotExist() }
+
+        compose.onNodeWithTag(AddMembersTags.TAB_CONTACTS).performClick()
+        compose.waitForIdle()
+        scrollTo(AddMembersTags.row(MARA))
+        badge(MARA).assertExists()
+        listOf(AMIR, BEA, JONAS).forEach { badge(it).assertDoesNotExist() }
+    }
+
     @Test
     fun withoutTheContactsPermissionTheContactsTabShowsFindContactsAndNeverANumber() {
         show(contactsGranted = false)

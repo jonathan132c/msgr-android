@@ -26,6 +26,9 @@ object AddMembersTags {
     /** A person's checkbox row, by ACI (the same tag in either tab: one row identity). */
     fun row(aci: String): String = "add_members_row_$aci"
 
+    /** The verified badge on a row's tile (MSGR-30.2-ANDROID), present only for a verified person. */
+    fun verifiedBadge(aci: String): String = "add_members_verified_$aci"
+
     /** A selected person's removable chip, by ACI. */
     fun chip(aci: String): String = "add_members_chip_$aci"
 }

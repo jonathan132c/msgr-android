@@ -10,15 +10,14 @@ import app.msgr.android.ui.theme.IconMask
 import app.msgr.android.ui.theme.MsgrDimens
 
 /**
- * The contact profile's glyphs (MSGR-18.1-ANDROID): the conversation header's back, handset, camera and verified tick
- * and the settings rows' chevron, reused so both screens draw one set; only the speech bubble is new, in the same
- * 24-unit, round-stroked style.
+ * The contact profile's glyphs (MSGR-18.1-ANDROID): the conversation header's back, handset and camera and the
+ * settings rows' chevron, reused so both screens draw one set; only the speech bubble is new, in the same 24-unit,
+ * round-stroked style. The verified mark is the shared VerifiedBadge (MSGR-30.2-ANDROID), not a glyph.
  */
 internal object ContactIcons {
     val back: ImageVector = ConversationIcons.back
     val phone: ImageVector = ConversationIcons.phone
     val video: ImageVector = ConversationIcons.video
-    val verified: ImageVector = ConversationIcons.verified
     val chevron: ImageVector = PrivacyIcons.chevron
 
     /** "Message": a rounded speech bubble. */

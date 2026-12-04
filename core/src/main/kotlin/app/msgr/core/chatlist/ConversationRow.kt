@@ -64,7 +64,8 @@ data class ConversationRow(
     val expireTimerSeconds: Int = 0,
     /**
      * True when the user verified the peer's safety number (MSGR-2.6-ANDROID): derived from the identities table,
-     * never stored on the conversation, and always false for groups and Note to Self. Draws the check badge.
+     * never stored on the conversation, and always false for groups and Note to Self. Draws the verified badge
+     * on the avatar and after the name (MSGR-30.2-ANDROID).
      */
     val verified: Boolean = false,
     /**

@@ -28,6 +28,9 @@ object ConversationTags {
     /** The header tile's initials placeholder, shown when there is no picture to show (MSGR-2.14-ANDROID). */
     const val HEADER_AVATAR_INITIALS = "conversation.headerAvatarInitials"
 
+    /** The verified badge after a verified contact's name in the header (MSGR-30.2-ANDROID). */
+    const val VERIFIED_BADGE = "conversation.verifiedBadge"
+
     /** The header's timer subtitle, which opens the Timer screen (MSGR-5.2-ANDROID). */
     const val OPEN_TIMER = "conversation.openTimer"
 

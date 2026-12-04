@@ -117,9 +117,8 @@ object MsgrDimens {
     val conversationAvatarCorner = 13.dp
     val conversationGlyphSize = 22.dp
 
-    /** Header title row: 6dp to the 16dp verified tick; 1dp to the subtitle, 4dp to its 14dp timer glyph. */
+    /** Header title row: 6dp to the verified badge; 1dp to the subtitle, 4dp to its 14dp timer glyph. */
     val conversationTitleGap = 6.dp
-    val verifiedSize = 16.dp
     val conversationSubtitleGap = 1.dp
     val timerGlyphSize = 14.dp
     val timerGlyphGap = 4.dp

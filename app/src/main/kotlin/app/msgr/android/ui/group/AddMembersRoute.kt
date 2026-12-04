@@ -143,7 +143,8 @@ fun AddMembersContent(
     val byAci = contacts.associateBy { it.aci }
     val recent = AddMembersRules.recentCandidates(conversations, selfAci, byAci::get, unnamed)
     val blocked = conversations.filter { it.blocked }.mapNotNull { it.peerAci }.toSet()
-    val discovered = AddMembersRules.contactCandidates(contacts, blocked, selfAci, unnamed)
+    val verified = AddMembersRules.verifiedPeers(conversations)
+    val discovered = AddMembersRules.contactCandidates(contacts, blocked, selfAci, unnamed, verified)
     val names = (discovered + recent).associate { it.aci to it.name }
     val rows =
         when (tab) {

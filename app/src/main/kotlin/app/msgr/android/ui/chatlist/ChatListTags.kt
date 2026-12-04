@@ -26,8 +26,14 @@ object ChatListTags {
     /** The conversation destination (a stub until the conversation screen lands): proof a navigation settled. */
     const val CONVERSATION = "chatlist.conversation"
 
-    /** The verified check after a row's name (MSGR-2.6-ANDROID), present only for a verified peer. */
+    /**
+     * The verified badge on a row's avatar (MSGR-30.2-ANDROID; MSGR-2.6-ANDROID's check after the name before it),
+     * present only for a verified one-to-one peer.
+     */
     fun verifiedBadge(id: String): String = "chatlist.verified.$id"
+
+    /** A row's avatar with its badge overlay (MSGR-30.2-ANDROID): described "Verified" only when verified. */
+    fun avatar(id: String): String = "chatlist.avatar.$id"
 
     /** A row's unread-count badge, filled with the accent fade (MSGR-27.11-ANDROID). */
     fun unreadBadge(id: String): String = "chatlist.unread.$id"

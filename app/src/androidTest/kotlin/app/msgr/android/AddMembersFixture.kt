@@ -54,12 +54,15 @@ object AddMembersFixture {
     val groupWithBoth: GroupRecord =
         group.copy(members = group.members + GroupMember(MARA, GroupRole.Member) + GroupMember(JONAS, GroupRole.Member))
 
+    // detekt LongParameterList: a test row builder; every flag is defaulted and each row names the one it varies.
+    @Suppress("LongParameterList")
     private fun direct(
         aci: String,
         title: String,
         at: Long,
         blocked: Boolean = false,
         request: Boolean = false,
+        verified: Boolean = false,
     ) = ConversationRow(
         id = "c-$aci",
         kind = ConversationKind.Direct,
@@ -68,12 +71,14 @@ object AddMembersFixture {
         lastMessageAt = at,
         blocked = blocked,
         request = request,
+        verified = verified,
     )
 
+    // MSGR-30.2-ANDROID: Mara's safety number is verified, so her tile carries the badge in both tabs.
     val conversations: List<ConversationRow> =
         listOf(
             direct(JONAS, "Jonas Reyes", NOW - DAY),
-            direct(MARA, "Mara Okafor", NOW - HOUR),
+            direct(MARA, "Mara Okafor", NOW - HOUR, verified = true),
             direct(SOFIA, "Sofia Okafor", NOW - 7 * DAY),
             direct(PRIYA, "Priya Lal", NOW - 2 * DAY),
             direct(DAD, "Dad", NOW - 2 * HOUR),

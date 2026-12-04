@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -42,13 +43,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import app.msgr.android.R
-import app.msgr.android.ui.conversation.ConversationIcons
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.VerifiedBadge
 import app.msgr.android.ui.theme.accentFillBrush
 import app.msgr.android.ui.theme.pressFill
 import app.msgr.android.ui.theme.pressRaised
+import app.msgr.android.ui.theme.verifiedBadgeOffset
+import app.msgr.android.ui.theme.verifiedBadgeSize
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.chatlist.ChatTimeFormatter
 import app.msgr.core.chatlist.ConversationKind
@@ -103,7 +106,7 @@ internal fun ChatRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(MsgrDimens.chatRowGap),
         ) {
-            Avatar(row, photo)
+            BadgedAvatar(row, photo)
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(MsgrDimens.chatRowLineGap),
@@ -113,6 +116,41 @@ internal fun ChatRow(
             }
         }
         RowMenu(row = row, folders = folders, expanded = menuOpen, onClose = { menuOpen = false }, actions = actions)
+    }
+}
+
+/**
+ * The avatar with, for a verified one-to-one peer, the verified badge on its bottom-end corner 5dp outside the edge
+ * (MSGR-30.2-ANDROID, Main artboard). The wrapper does not clip, so the badge and its ring overhang the tile; the tile
+ * clips itself. :core's derived `verified` is already false for groups and Note to Self — the direct-kind check is a
+ * second guard. TalkBack reads "Verified" on the avatar only when the badge shows; the badge itself is decorative.
+ */
+@Composable
+private fun BadgedAvatar(
+    row: ConversationRow,
+    photo: ImageBitmap?,
+) {
+    val verified = row.verified && row.kind == ConversationKind.Direct
+    val description = stringResource(R.string.chat_list_avatar_verified)
+    Box(
+        modifier =
+        Modifier
+            .testTag(ChatListTags.avatar(row.id))
+            .then(if (verified) Modifier.semantics { contentDescription = description } else Modifier),
+    ) {
+        Avatar(row, photo)
+        if (verified) {
+            val overhang = MsgrDimens.verifiedBadgeOffset
+            VerifiedBadge(
+                size = MsgrDimens.verifiedBadgeSize,
+                contentDescription = null,
+                modifier =
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = overhang, y = overhang)
+                    .testTag(ChatListTags.verifiedBadge(row.id)),
+            )
+        }
     }
 }
 
@@ -178,15 +216,6 @@ private fun TitleLine(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
-            // The accent check of a verified safety number (MSGR-2.6-ANDROID); never drawn for an unverified peer.
-            if (row.verified) {
-                Icon(
-                    imageVector = ConversationIcons.verified,
-                    contentDescription = stringResource(R.string.conversation_verified),
-                    tint = MsgrColors.accent,
-                    modifier = Modifier.testTag(ChatListTags.verifiedBadge(row.id)),
-                )
-            }
         }
         val trailing =
             when {

@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -46,6 +47,7 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.warnFillBrush
 import app.msgr.core.backup.BackupTier
 import java.util.Locale
 
@@ -402,7 +404,8 @@ private fun Acknowledgement(
             modifier =
             Modifier
                 .size(MsgrDimens.checkboxSize)
-                .background(if (checked) MsgrColors.warn else Color.Transparent, box)
+                // Checked, the box is a warn fill: the warn fade with an onWarn tick (MSGR-27.9-ANDROID).
+                .background(if (checked) warnFillBrush() else SolidColor(Color.Transparent), box)
                 .border(MsgrDimens.checkboxBorder, MsgrColors.warn, box),
             contentAlignment = Alignment.Center,
         ) {
@@ -410,7 +413,7 @@ private fun Acknowledgement(
                 Icon(
                     imageVector = BackupsIcons.check,
                     contentDescription = null,
-                    tint = MsgrColors.warnSurface,
+                    tint = MsgrColors.onWarn,
                     modifier = Modifier.size(MsgrDimens.keyCopyGlyphSize),
                 )
             }

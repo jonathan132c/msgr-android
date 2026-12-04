@@ -450,8 +450,9 @@ private fun RequestBanner(
                 bottom = MsgrDimens.requestRowBottomGap,
             ).heightIn(min = MsgrDimens.requestRowHeight)
             .testTag(ChatListTags.REQUEST_BANNER)
-            .clip(RoundedCornerShape(MsgrDimens.requestRowCorner))
-            .background(neutralFillBrush())
+            // MSGR-27.5-ANDROID: the card's fade is its press surface, grown 1dp outside it while held (no clip
+            // before it, which cut the growth off).
+            .pressFill(neutralFillBrush(), RoundedCornerShape(MsgrDimens.requestRowCorner))
             .clickable(role = Role.Button, onClick = onClick)
             // The vertical inset keeps grown text off the card's edges; at default scale the 40dp tile + 2 x 8dp
             // is exactly the 56dp minimum, so the default banner is unchanged.

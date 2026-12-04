@@ -1478,3 +1478,16 @@ by local checks.
 3. A disabled card (the contact profile's Voice while calls are unavailable) looks flat and dimmed, and nothing grows
    when it is held.
 4. A chat row, a settings row and the selected folder chip look exactly as before.
+
+## MSGR-27.5-ANDROID — press growth on rows and cards, by feel on a real phone (pending)
+
+PressRowSweepTest / PressRowMotionTest read the drawn shape through the press probe and rendered pixels on a paused
+emulator clock; they cannot judge how a press feels under a finger. One phone with this build. Not yet run; nothing
+here is claimed by local checks.
+1. In dark and in light mode, press and hold a chat row, a Privacy row, a Find contacts match, a group member row, a
+   story row, the My story card, the message-request card and the contact profile's Voice card: a raised (or the
+   card's own) fill swells by a hair past every edge, no ripple wave, and the rows above and below do not move.
+2. Long-press a message and hold Reply, Pin, a quick-reaction emoji and "+": each shows the raised press growing past
+   its rounded edge instead of being cut at it.
+3. Hold a bottom tab: the raised pill shows around its icon.
+4. Turn on Settings > Accessibility > Remove animations, repeat 1: the grown shape appears and goes at once.

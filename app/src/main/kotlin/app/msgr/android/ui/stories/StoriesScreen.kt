@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -43,6 +44,7 @@ import app.msgr.android.ui.theme.STORIES_FOOTER_LINE_HEIGHT
 import app.msgr.android.ui.theme.STORIES_VIEWED_ALPHA
 import app.msgr.android.ui.theme.accentFillBrush
 import app.msgr.android.ui.theme.neutralFillBrush
+import app.msgr.android.ui.theme.pressFill
 import app.msgr.android.ui.theme.storiesAvatarSize
 import app.msgr.android.ui.theme.storiesBadgeBorder
 import app.msgr.android.ui.theme.storiesBadgeOffset
@@ -196,7 +198,10 @@ private fun StoriesHeader(actions: StoriesActions) {
     }
 }
 
-/** A 44 dp button on the neutral fade (MSGR-27.18-ANDROID); disabled (and so announced) while [onClick] is null. */
+/**
+ * A 44 dp button on the neutral fade (MSGR-27.18-ANDROID); disabled (and so announced) while [onClick] is null.
+ * MSGR-27.5-ANDROID: the fade is its press surface, grown 1dp while held, with no clip before it to cut the growth.
+ */
 @Composable
 private fun HeaderButton(
     icon: ImageVector,
@@ -208,15 +213,13 @@ private fun HeaderButton(
         modifier =
         Modifier
             .size(MsgrDimens.storiesButtonSize)
-            .clip(RoundedCornerShape(MsgrDimens.storiesButtonRadius))
-            // A disabled button (onClick null) stays the flat surface.
-            .then(
-                if (onClick != null) {
-                    Modifier.background(neutralFillBrush())
-                } else {
-                    Modifier.background(MsgrColors.surface)
-                },
-            ).clickable(enabled = onClick != null, role = Role.Button) { onClick?.invoke() }
+            // A disabled button (onClick null) stays the flat surface and never grows.
+            .pressFill(
+                if (onClick != null) neutralFillBrush() else SolidColor(MsgrColors.surface),
+                RoundedCornerShape(MsgrDimens.storiesButtonRadius),
+                enabled = onClick != null,
+            )
+            .clickable(enabled = onClick != null, role = Role.Button) { onClick?.invoke() }
             .semantics { contentDescription = description }
             .testTag(tag),
         contentAlignment = Alignment.Center,
@@ -239,15 +242,14 @@ private fun MyStoryCard(
                 end = MsgrDimens.storiesCardMarginHorizontal,
                 bottom = MsgrDimens.storiesCardMarginBottom,
             ).fillMaxWidth()
-            .clip(RoundedCornerShape(MsgrDimens.storiesCardRadius))
             // MSGR-27.18-ANDROID: the neutral fade while enabled; disabled (onClick null) stays the flat surface.
-            .then(
-                if (onClick != null) {
-                    Modifier.background(neutralFillBrush())
-                } else {
-                    Modifier.background(MsgrColors.surface)
-                },
-            ).clickable(enabled = onClick != null, role = Role.Button) { onClick?.invoke() }
+            // MSGR-27.5-ANDROID: drawn as the card's press surface, so it grows 1dp outside the card while held.
+            .pressFill(
+                if (onClick != null) neutralFillBrush() else SolidColor(MsgrColors.surface),
+                RoundedCornerShape(MsgrDimens.storiesCardRadius),
+                enabled = onClick != null,
+            )
+            .clickable(enabled = onClick != null, role = Role.Button) { onClick?.invoke() }
             .testTag(StoriesTags.MY_STORY)
             .padding(
                 horizontal = MsgrDimens.storiesCardPaddingHorizontal,

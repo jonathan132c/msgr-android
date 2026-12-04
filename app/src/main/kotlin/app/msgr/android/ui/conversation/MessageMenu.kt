@@ -26,6 +26,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -35,7 +37,10 @@ import app.msgr.android.R
 import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
+import app.msgr.android.ui.theme.MsgrPressIndication
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.pressFill
+import app.msgr.android.ui.theme.pressRaised
 import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.StoredReaction
 
@@ -45,6 +50,7 @@ import app.msgr.core.messaging.StoredReaction
  * (this account's own text inside 24 h), Pin / Unpin and Copy (texts only). Every target is at least 44dp. It is an
  * overlay in the conversation's window, so it holds Back itself: Back closes the menu, never the conversation.
  * Since MSGR-5.23-ANDROID every emoji (bar and picker) renders at [MsgrTypography.reactionEmoji], 1.5x the old 15sp.
+ * Since MSGR-27.5-ANDROID every row and reaction button presses with the shared 1dp growth, unclipped ([menuPress]).
  */
 @Composable
 internal fun MessageMenu(
@@ -109,12 +115,12 @@ private fun ReactionBar(
         ) {
             Reactions.QUICK.forEach { EmojiButton(it, menu, actions) }
             val more = stringResource(R.string.conversation_more_emoji)
+            val interactions = remember { MutableInteractionSource() }
             Box(
                 modifier =
                 Modifier
                     .size(MinTouchTarget)
-                    .clip(RoundedCornerShape(MsgrDimens.composerControlCorner))
-                    .clickable(role = Role.Button, onClick = actions::onOpenEmojiPicker)
+                    .menuPress(interactions, fill = null, onClick = actions::onOpenEmojiPicker)
                     .semantics { contentDescription = more },
                 contentAlignment = Alignment.Center,
             ) {
@@ -156,13 +162,14 @@ private fun EmojiButton(
         } else {
             stringResource(R.string.conversation_react_with, emoji)
         }
+    val interactions = remember { MutableInteractionSource() }
+    // The unselected button's fill was the sheet's own surface, so it presses as the raised fill instead.
+    val fill = if (selected) MsgrColors.surface2 else null
     Box(
         modifier =
         Modifier
             .size(MinTouchTarget)
-            .clip(RoundedCornerShape(MsgrDimens.composerControlCorner))
-            .background(if (selected) MsgrColors.surface2 else MsgrColors.surface)
-            .clickable(role = Role.Button) { actions.onReact(menu.message, if (selected) null else emoji) }
+            .menuPress(interactions, fill) { actions.onReact(menu.message, if (selected) null else emoji) }
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
@@ -175,20 +182,47 @@ private fun MenuRow(
     @StringRes label: Int,
     onClick: () -> Unit,
 ) {
+    val interactions = remember { MutableInteractionSource() }
     Box(
         modifier =
         Modifier
             .padding(horizontal = MsgrDimens.messageMenuPadding)
             .fillMaxWidth()
             .height(MinTouchTarget)
-            .clip(RoundedCornerShape(MsgrDimens.composerControlCorner))
-            .clickable(role = Role.Button, onClick = onClick)
+            .menuPress(interactions, fill = null, onClick = onClick)
             .padding(horizontal = MsgrDimens.composerFieldPadding),
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(text = stringResource(label), style = MsgrTypography.body, color = MsgrColors.text)
     }
 }
+
+/**
+ * A menu control's press and click (MSGR-27.5-ANDROID): the shared press in the control's rounded shape — the raised
+ * fill for an unfilled control, or [fill] grown while held — fed by the clickable's own [interactions], so the surface
+ * owns the press and the theme indication defers to it. No clip sits before it: a clip cut the 1dp growth off.
+ */
+private fun Modifier.menuPress(
+    interactions: MutableInteractionSource,
+    fill: Color?,
+    onClick: () -> Unit,
+): Modifier {
+    val press =
+        if (fill == null) {
+            pressRaised(MENU_CONTROL_SHAPE, interactions = interactions, hover = true)
+        } else {
+            pressFill(SolidColor(fill), MENU_CONTROL_SHAPE, interactions)
+        }
+    return press.clickable(
+        interactionSource = interactions,
+        indication = MsgrPressIndication,
+        role = Role.Button,
+        onClick = onClick,
+    )
+}
+
+/** The menu rows' and reaction buttons' rounded shape. */
+private val MENU_CONTROL_SHAPE = RoundedCornerShape(MsgrDimens.composerControlCorner)
 
 /**
  * The reactions under a bubble (MSGR-5.6-ANDROID): one chip per emoji with how many people chose it, in first-seen

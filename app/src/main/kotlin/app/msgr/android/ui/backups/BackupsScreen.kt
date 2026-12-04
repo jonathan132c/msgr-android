@@ -406,7 +406,9 @@ private fun Acknowledgement(
                 .size(MsgrDimens.checkboxSize)
                 // Checked, the box is a warn fill: the warn fade with an onWarn tick (MSGR-27.9-ANDROID).
                 .background(if (checked) warnFillBrush() else SolidColor(Color.Transparent), box)
-                .border(MsgrDimens.checkboxBorder, MsgrColors.warn, box),
+                // Checked, the border strokes the same fade, so no flat-warn ring frames it (MSGR-11.217-ANDROID).
+                .border(MsgrDimens.checkboxBorder, if (checked) warnFillBrush() else SolidColor(MsgrColors.warn), box)
+                .testTag(BackupsTags.ACKNOWLEDGE_BOX),
             contentAlignment = Alignment.Center,
         ) {
             if (checked) {

@@ -12,6 +12,9 @@ object BackupsTags {
     const val TIER_FREE = "backups.tier.free"
     const val TIER_PAID = "backups.tier.paid"
     const val ACKNOWLEDGE = "backups.acknowledge"
+
+    /** MSGR-11.217-ANDROID: the acknowledgement's checkbox square alone, so its pixels are read without the label. */
+    const val ACKNOWLEDGE_BOX = "backups.acknowledge.box"
     const val CONTINUE = "backups.continue"
     const val TURN_ON = "backups.turn_on"
     const val TURN_OFF = "backups.turn_off"

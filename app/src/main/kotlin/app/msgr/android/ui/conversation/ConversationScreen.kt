@@ -4,6 +4,7 @@ import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -55,6 +57,7 @@ import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.VerifiedBadge
+import app.msgr.android.ui.theme.headerButtonPress
 import app.msgr.android.ui.theme.verifiedBadgeSizeFor
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.conversation.ConversationFormat
@@ -284,12 +287,13 @@ internal fun HeaderButton(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
+    val interactions = remember { MutableInteractionSource() }
     Box(
         modifier =
         Modifier
             .size(MsgrDimens.headerButtonSize)
-            // No clip before the clickable: it would cut off the indication's 1dp press growth (MSGR-27.2-ANDROID).
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            // No clip before it: it would cut off the 1dp press growth (MSGR-27.2/MSGR-11.214-ANDROID).
+            .headerButtonPress(interactions, enabled, onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(imageVector = icon, contentDescription = description, tint = MsgrColors.text)

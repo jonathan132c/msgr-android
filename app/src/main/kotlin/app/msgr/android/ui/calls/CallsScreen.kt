@@ -1,6 +1,7 @@
 package app.msgr.android.ui.calls
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -32,6 +34,7 @@ import app.msgr.android.ui.theme.DISABLED_CONTENT_ALPHA
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.headerButtonPress
 import app.msgr.core.calls.CallHistory
 import app.msgr.core.calls.CallHistoryItem
 import app.msgr.core.calls.CallOutcome
@@ -223,12 +226,13 @@ private fun CallBackButton(
     tag: String,
     onClick: () -> Unit,
 ) {
+    val interactions = remember { MutableInteractionSource() }
     Box(
         modifier =
         Modifier
             .size(MsgrDimens.headerButtonSize)
-            // No clip before the clickable: it would cut off the indication's 1dp press growth (MSGR-27.2-ANDROID).
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            // No clip before it: it would cut off the 1dp press growth (MSGR-27.2/MSGR-11.214-ANDROID).
+            .headerButtonPress(interactions, enabled, onClick)
             .testTag(tag),
         contentAlignment = Alignment.Center,
     ) {

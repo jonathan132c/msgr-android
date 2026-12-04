@@ -239,7 +239,7 @@ private abstract class PressGrowthNode :
 
 /**
  * The fill of a pressable shape ([pressFill]): drawn at rest, grown while pressed. With no [interactions] it watches
- * its own presses on the Initial pass without consuming them, so the clickable inside still gets every tap; a move a
+ * its own pointer and press-key presses without consuming them, so the clickable inside still gets every tap; a move a
  * scroll consumed, a pointer leaving the bounds, an up or a cancel releases it. Focus on the control inside it (a
  * Material button's own focusable) draws the focus ring.
  */
@@ -249,9 +249,16 @@ private class PressFillNode(
     var enabled: Boolean,
     var atRest: Boolean,
     var interactions: InteractionSource?,
+    var hover: Boolean,
 ) : PressGrowthNode(),
     FocusEventModifierNode {
     private var collecting: Job? = null
+
+    /** A mouse over the control while [hover]: the raised fill at rest, as MsgrPressIndication draws it. */
+    private var hovered = false
+
+    // Enter, D-pad centre and Space press it like a pointer (PressKeys.kt, MSGR-11.214-ANDROID), also never consumed.
+    private val keys = delegate(PressKeyNode { if (!it || (interactions == null && enabled)) setPressed(it) })
 
     /**
      * Whether this node owns the press of a clickable below it: an enabled surface drawn at rest, or one fed by its
@@ -261,6 +268,7 @@ private class PressFillNode(
 
     override fun onFocusEvent(focusState: FocusState) {
         focused = focusState.isFocused
+        if (!focused) keys.release()
     }
 
     init {
@@ -272,15 +280,25 @@ private class PressFillNode(
 
     fun collect() {
         collecting?.cancel()
+        hovered = false
         val source = interactions ?: return
         collecting =
             coroutineScope.launch {
                 val held = mutableListOf<PressInteraction.Press>()
+                val hovers = mutableListOf<HoverInteraction.Enter>()
                 source.interactions.collect { interaction ->
                     when (interaction) {
                         is PressInteraction.Press -> held += interaction
                         is PressInteraction.Release -> held -= interaction.press
                         is PressInteraction.Cancel -> held -= interaction.press
+                        is HoverInteraction.Enter -> hovers += interaction
+                        is HoverInteraction.Exit -> hovers -= interaction.enter
+                    }
+                    // Redraw only when the hover fill flips; setPressed redraws a press change itself.
+                    val now = hover && enabled && hovers.isNotEmpty()
+                    if (now != hovered) {
+                        hovered = now
+                        invalidateDraw()
                     }
                     setPressed(enabled && held.isNotEmpty())
                 }
@@ -341,7 +359,10 @@ private class PressFillNode(
         }
     }
 
-    override fun ContentDrawScope.draw() = drawGrown(brush ?: raised(), shape, atRest, raised = brush == null)
+    override fun ContentDrawScope.draw() {
+        if (hovered) drawOutline(restOutline(shape), raised())
+        drawGrown(brush ?: raised(), shape, atRest, raised = brush == null)
+    }
 }
 
 private data class PressFillElement(
@@ -350,8 +371,9 @@ private data class PressFillElement(
     val enabled: Boolean,
     val atRest: Boolean,
     val interactions: InteractionSource?,
+    val hover: Boolean = false,
 ) : ModifierNodeElement<PressFillNode>() {
-    override fun create() = PressFillNode(brush, shape, enabled, atRest, interactions)
+    override fun create() = PressFillNode(brush, shape, enabled, atRest, interactions, hover)
 
     override fun update(node: PressFillNode) {
         val sourceChanged = node.interactions != interactions
@@ -360,6 +382,7 @@ private data class PressFillElement(
         node.enabled = enabled
         node.atRest = atRest
         node.interactions = interactions
+        node.hover = hover
         if (sourceChanged && node.isAttached) node.collect()
         node.invalidateDraw()
     }
@@ -391,13 +414,16 @@ fun Modifier.pressFill(
  * An unfilled control's press (TextButton, OutlinedButton, DropdownMenuItem, a tab — Material builds its own ripple,
  * never the theme's indication): the raised colour in [shape] grown 1dp, shown only while pressed — while a pointer
  * is held on it, or, given [interactions], while the control that owns that source is pressed. The default is a
- * TextButton's own full pill (ButtonDefaults.textShape); an OutlinedButton with its own shape passes that.
+ * TextButton's own full pill (ButtonDefaults.textShape); an OutlinedButton with its own shape passes that. With
+ * [hover] and [interactions], a mouse over the control draws the raised fill at rest in [shape]: the theme
+ * indication's hover layer, which defers to this surface (headerButtonPress, MSGR-11.214-ANDROID).
  */
 fun Modifier.pressRaised(
     shape: Shape = CircleShape,
     enabled: Boolean = true,
     interactions: InteractionSource? = null,
-): Modifier = this then PressFillElement(brush = null, shape, enabled, atRest = false, interactions = interactions)
+    hover: Boolean = false,
+): Modifier = this then PressFillElement(null, shape, enabled, atRest = false, interactions, hover)
 
 /**
  * The theme's LocalIndication (MsgrTheme): a clickable that sits on a press surface ([pressFill] / [accentFill]) leaves

@@ -35,6 +35,7 @@ import app.msgr.android.ui.chatlist.ChatListTags
 import app.msgr.android.ui.chatlist.ChatListUi
 import app.msgr.android.ui.contact.ContactProfileActions
 import app.msgr.android.ui.contact.ContactProfileScreen
+import app.msgr.android.ui.contact.ContactProfileStatus
 import app.msgr.android.ui.contact.ContactProfileTags
 import app.msgr.android.ui.contact.ContactProfileUiState
 import app.msgr.android.ui.conversation.ComposerState
@@ -51,6 +52,7 @@ import app.msgr.android.ui.theme.MsgrTheme
 import app.msgr.android.ui.theme.paletteFor
 import app.msgr.core.chatlist.ChatFilter
 import app.msgr.core.chatlist.ChatTimeFormatter
+import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.conversation.ConversationFormat
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.MessageStatus
@@ -73,7 +75,8 @@ import kotlin.math.roundToInt
  * edge the background. AC4 — a received bubble under RTL reads neutral1 at the top-RIGHT and neutral2 at the
  * bottom-LEFT. AC5 — the outlined chip keeps its border pixel and 36dp height, the secondary button, a call shortcut
  * (the contact profile's Voice card) and the pinned-message bar are the fade; a chat-list row, a settings row and the
- * selected chip keep their fills. Pixels are cut from the rendered root (alpha layers included); PNGs via
+ * selected chip keep their fills. MSGR-11.219-ANDROID: the chat list's message-request banner and the contact
+ * profile's Retry card (its failed-load state) are the fade too. Pixels are cut from the rendered root (alpha layers included); PNGs via
  * [saveScreenshot]. Stateless composables, no DB or network.
  */
 @RunWith(AndroidJUnit4::class)
@@ -351,6 +354,23 @@ class NeutralFadeTest {
                 ConversationScreen(state, ComposerState(), NoConversationActions, format)
             }
             assertNeutral("ac5-${theme(dark)}-pinned", boundsOf(tag(ConversationTags.PINNED_BANNER)), dark)
+        }
+    }
+
+    // MSGR-11.219-ANDROID: the two surfaces MSGR-27.18 moved to the fade without a pin.
+
+    @Test
+    fun theMessageRequestBannerAndTheRetryCardAreTheNeutralFadeInBothThemes() {
+        listOf(true, false).forEach { dark ->
+            show(dark) {
+                val stranger = ConversationRow(id = "stranger", title = "Unknown", request = true, lastMessageAt = 0L)
+                val ui = ChatListUi(rows = listOf(stranger), folders = emptyList(), filter = ChatFilter.All, query = "")
+                ChatListScreen(ui = ui, actions = NoChatListActions, formatter = ChatTimeFormatter())
+            }
+            assertNeutral("nit-${theme(dark)}-request-banner", boundsOf(tag(ChatListTags.REQUEST_BANNER)), dark)
+
+            show(dark) { ContactProfileStatus(failed = true, onBack = {}, onRetry = {}) }
+            assertNeutral("nit-${theme(dark)}-retry", boundsOf(tag(ContactProfileTags.RETRY)), dark)
         }
     }
 

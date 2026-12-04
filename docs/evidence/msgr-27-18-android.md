@@ -26,7 +26,9 @@ contact's Video / Voice call buttons and its secondary buttons.
   sheet's Cancel (surface2), the attach menu's two buttons (surface), nickname sheet Cancel (surface2) and Remove
   (surface); `AddMembersButton`'s enabled secondary (surface2); the composer's attach button (surface); the contact
   profile's Message/Voice/Video `ActionButton` cards (surface, clip removed so the growth shows); the pinned-message bar
-  (surface, clip removed).
+  (surface, clip removed); the chat list's message-request banner (`RequestBanner`, a static `.background` after its
+  clip; was surface) and the contact profile's Retry card (`ContactProfileStatus`'s failed-load state; was surface).
+  MSGR-11.219-ANDROID documented and pinned these last two (docs/evidence/msgr-11-219-android.md).
 - Disabled stays flat: `SecondaryButton` (surface2, dimmed), `ActionButton` (surface, dimmed), `AddMembersButton`
   (surface2), the attach button while recording (surface); each `pressFill(enabled = false)`, which never grows.
   The Group info chips and the Stories header buttons / My Story card take the fade only while enabled; with no

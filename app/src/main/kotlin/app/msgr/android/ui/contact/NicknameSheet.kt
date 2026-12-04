@@ -46,6 +46,7 @@ import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentFillBrush
 import app.msgr.android.ui.theme.contactProfileRowMinHeight
+import app.msgr.android.ui.theme.neutralFillBrush
 import app.msgr.android.ui.theme.nicknameButtonCorner
 import app.msgr.android.ui.theme.nicknameButtonGap
 import app.msgr.android.ui.theme.nicknameButtonHeight
@@ -145,9 +146,10 @@ fun NicknameSheet(
                     tag = ContactProfileTags.NICKNAME_SAVE,
                     enabled = NicknameRules.canSave(text, current),
                 ) { onSave(text) }
+                // MSGR-27.18-ANDROID: the secondary buttons (Cancel, Remove) are the neutral fade.
                 SheetButton(
                     label = stringResource(R.string.nickname_cancel),
-                    container = SolidColor(MsgrColors.surface2),
+                    container = neutralFillBrush(),
                     content = MsgrColors.text,
                     tag = ContactProfileTags.NICKNAME_CANCEL,
                     onClick = onDismiss,
@@ -155,7 +157,7 @@ fun NicknameSheet(
                 if (current != null) {
                     SheetButton(
                         label = stringResource(R.string.nickname_remove),
-                        container = SolidColor(MsgrColors.surface),
+                        container = neutralFillBrush(),
                         content = MsgrColors.warn,
                         tag = ContactProfileTags.NICKNAME_REMOVE,
                         onClick = onRemove,

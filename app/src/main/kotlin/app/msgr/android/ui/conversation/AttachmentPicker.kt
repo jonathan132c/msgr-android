@@ -23,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -35,6 +34,7 @@ import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrSwitchVisual
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentFillBrush
+import app.msgr.android.ui.theme.neutralFillBrush
 import app.msgr.android.ui.theme.pressFill
 
 /**
@@ -51,9 +51,10 @@ internal fun AttachMenu(actions: ConversationActions) {
             .testTag(ConversationTags.ATTACH_MENU),
         horizontalArrangement = Arrangement.spacedBy(MsgrDimens.composerGap),
     ) {
-        val surface = SolidColor(MsgrColors.surface)
-        SheetButton(R.string.conversation_attach_media, surface, MsgrColors.text, actions::onPickMedia)
-        SheetButton(R.string.conversation_attach_file, surface, MsgrColors.text, actions::onPickFile)
+        // MSGR-27.18-ANDROID: secondary buttons are the neutral fade.
+        val neutral = neutralFillBrush()
+        SheetButton(R.string.conversation_attach_media, neutral, MsgrColors.text, actions::onPickMedia)
+        SheetButton(R.string.conversation_attach_file, neutral, MsgrColors.text, actions::onPickFile)
     }
 }
 
@@ -114,7 +115,7 @@ internal fun PickedSheet(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(MsgrDimens.composerGap)) {
             val cancel = R.string.conversation_attach_cancel
-            SheetButton(cancel, SolidColor(MsgrColors.surface2), MsgrColors.text, actions::onCancelPicked)
+            SheetButton(cancel, neutralFillBrush(), MsgrColors.text, actions::onCancelPicked)
             SheetButton(R.string.conversation_send, accentFillBrush(), MsgrColors.onAccent, actions::onSendPicked)
         }
     }

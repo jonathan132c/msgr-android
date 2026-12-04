@@ -243,6 +243,23 @@ class ConversationMessageInkTest {
         )
     }
 
+    /** A received bubble's fill (MSGR-27.18-ANDROID): the neutral fade at the sampled point, mirrored in RTL. */
+    private fun receivedFill(): (Offset) -> Color = { point ->
+        val bubble =
+            compose.onNodeWithTag(ConversationTags.bubble(ID), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val inside = point - bubble.topLeft
+        Color(
+            neutralFadeArgb(
+                devicePalette(),
+                bubble.width.toInt(),
+                bubble.height.toInt(),
+                inside.x.toInt(),
+                inside.y.toInt(),
+                rtl = direction == LayoutDirection.Rtl,
+            ),
+        )
+    }
+
     /**
      * Sample flat interiors away from glyphs and rounded corners, using measured production layout bounds; [fill] maps
      * a root-coordinate point to the bubble colour expected there.
@@ -279,7 +296,7 @@ class ConversationMessageInkTest {
         assertMetadata(if (outgoing) lerp(devicePalette().muted, devicePalette().onAccentMuted, progress) else devicePalette().muted)
         assertQuoteText(ink)
         assertDecoration(
-            if (outgoing) sentFill(progress) else ({ devicePalette().surface2 }),
+            if (outgoing) sentFill(progress) else receivedFill(),
             if (outgoing) lerp(devicePalette().accent, devicePalette().onAccent, progress) else devicePalette().accent,
             if (outgoing) lerp(devicePalette().quoteOnSurface, devicePalette().quoteOnAccent, progress) else devicePalette().quoteOnSurface,
         )

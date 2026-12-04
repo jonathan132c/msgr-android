@@ -64,8 +64,8 @@ import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentFillBrush
+import app.msgr.android.ui.theme.neutralFillBrush
 import app.msgr.android.ui.theme.pressFill
-import app.msgr.android.ui.theme.pressRaised
 
 // Chips are drawn 36dp tall but laid out at the 44dp touch floor; the row's padding gives back the difference so the
 // visible spacing matches the canvas (14dp above, 10dp below).
@@ -85,11 +85,12 @@ internal class ChipMenuHooks(
 )
 
 /**
- * One folder chip: accent-filled when selected, outlined otherwise. A tap selects it. A user folder's chip
- * (MSGR-3.15-ANDROID) also takes [menu]: a long press opens its folder menu — with a haptic tick, and without
- * selecting the chip — the press scales it to 0.94, an open menu draws the artboard's 4dp accent ring, and TalkBack
- * gets the same menu as a "Folder options" custom action. Built-in chips (All, Unread) pass null and offer none of it:
- * a long press on them does nothing — no menu, no tick, no scale, and no selection on release.
+ * One folder chip: accent-filled when selected, outlined over the neutral fade otherwise (MSGR-27.18-ANDROID). A tap
+ * selects it. A user folder's chip (MSGR-3.15-ANDROID) also takes [menu]: a long press opens its folder menu — with a
+ * haptic tick, and without selecting the chip — the press scales it to 0.94, an open menu draws the artboard's 4dp
+ * accent ring, and TalkBack gets the same menu as a "Folder options" custom action. Built-in chips (All, Unread) pass
+ * null and offer none of it: a long press on them does nothing — no menu, no tick, no scale, and no selection on
+ * release.
  */
 @Composable
 internal fun FolderChip(
@@ -107,13 +108,14 @@ internal fun FolderChip(
     val interactions = remember { MutableInteractionSource() }
     // MSGR-27.2-ANDROID: the selected fill is a press surface fed by the chip's own presses, drawn before the clip so
     // its 1dp growth shows outside the pill; an unselected chip keeps its outline over the raised press in its own
-    // pill, fed by the same presses — no clip, which would cut the growth off.
+    // pill, fed by the same presses — no clip, which would cut the growth off. MSGR-27.18-ANDROID: the unselected pill
+    // is the neutral fade at rest (the same press surface, grown with the chip's presses), its outline drawn over it.
     val look =
         if (selected) {
             Modifier.pressFill(accentFillBrush(), shape, interactions)
         } else {
             Modifier
-                .pressRaised(shape, interactions = interactions)
+                .pressFill(neutralFillBrush(), shape, interactions)
                 .border(MsgrDimens.chipBorder, MsgrColors.border, shape)
         }
     val scale by animateFloatAsState(

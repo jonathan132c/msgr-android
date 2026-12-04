@@ -143,17 +143,23 @@ class ConversationEmojiBubbleTest {
     }
 
     /**
-     * The bubble fill expected at [edgePixels]' two samples: surface2 for an incoming bubble, the accent fade at each
-     * sample's place in the bubble for a sent one (MSGR-27.11-ANDROID).
+     * The bubble fill expected at [edgePixels]' two samples: the neutral fade for an incoming bubble
+     * (MSGR-27.18-ANDROID), the accent fade for a sent one (MSGR-27.11-ANDROID), each at the sample's place in the bubble.
      */
     private fun expectedFills(): List<Color> {
         val bubble = bubbleBounds()
-        if (!outgoing()) return List(2) { devicePalette().surface2 }
         val width = bubble.width.roundToInt()
         val height = bubble.height.roundToInt()
         val y = (bubble.height / 2).toInt()
+        val outgoing = outgoing()
         return listOf(EDGE_PX.toFloat(), bubble.width - EDGE_PX).map { x ->
-            Color(fadeArgb(devicePalette(), width, height, x.toInt(), y))
+            val argb =
+                if (outgoing) {
+                    fadeArgb(devicePalette(), width, height, x.toInt(), y)
+                } else {
+                    neutralFadeArgb(devicePalette(), width, height, x.toInt(), y)
+                }
+            Color(argb)
         }
     }
 
@@ -168,10 +174,17 @@ class ConversationEmojiBubbleTest {
             abs(large.width - 2 * regular.width) <= SIZE_SLACK_PX &&
                 abs(large.height - 2 * regular.height) <= SIZE_SLACK_PX,
         )
-        edgePixels().zip(expectedFills()) { pixel, fill ->
-            assertColor(devicePalette().background, pixel, "$label: pixel behind the emoji (no bubble fill)")
-            assertTrue("$label: bubble fill pixel present", !nearColor(fill.toArgb(), pixel.toArgb()))
-        }
+        val background = devicePalette().background.toArgb()
+        // MSGR-27.18-ANDROID: light neutral1 sits within the fade tolerance of the light background, so only a sample
+        // whose expected fill is told apart from the background can show a fill is absent; at least one always is.
+        val telling =
+            edgePixels().zip(expectedFills()).count { (pixel, fill) ->
+                assertColor(devicePalette().background, pixel, "$label: pixel behind the emoji (no bubble fill)")
+                val distinct = !nearColor(fill.toArgb(), background)
+                if (distinct) assertTrue("$label: bubble fill pixel present", !nearColor(fill.toArgb(), pixel.toArgb()))
+                distinct
+            }
+        assertTrue("$label: no edge sample tells the bubble fill from the background", telling > 0)
         compose.onNodeWithTag(ConversationTags.emojiBody(ID), useUnmergedTree = true).assertIsDisplayed()
         assertMeta(label)
     }

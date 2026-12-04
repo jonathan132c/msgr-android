@@ -22,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -37,6 +36,7 @@ import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentFillBrush
+import app.msgr.android.ui.theme.neutralFillBrush
 import app.msgr.android.ui.theme.pressFill
 import app.msgr.android.ui.theme.warnFillBrush
 
@@ -61,7 +61,8 @@ fun DeleteFolderSheet(
         val confirm = stringResource(R.string.folders_delete_confirm)
         // The warn fade with white ink (MSGR-27.9-ANDROID).
         SheetButton(confirm, warnFillBrush(), MsgrColors.onWarn, onConfirm)
-        SheetButton(stringResource(R.string.folders_cancel), SolidColor(MsgrColors.surface2), MsgrColors.text, onCancel)
+        // MSGR-27.18-ANDROID: Cancel is a secondary button, the neutral fade.
+        SheetButton(stringResource(R.string.folders_cancel), neutralFillBrush(), MsgrColors.text, onCancel)
     }
 }
 
@@ -113,7 +114,7 @@ fun FolderNameSheet(
         )
         SheetButton(stringResource(R.string.folders_save), accentFillBrush(), MsgrColors.onAccent) { onSubmit(name) }
         val cancel = stringResource(R.string.folders_cancel)
-        SheetButton(cancel, SolidColor(MsgrColors.surface2), MsgrColors.text, onDismiss)
+        SheetButton(cancel, neutralFillBrush(), MsgrColors.text, onDismiss)
     }
 }
 

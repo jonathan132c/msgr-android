@@ -29,6 +29,7 @@ import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentFillOr
+import app.msgr.android.ui.theme.neutralFillBrush
 import app.msgr.android.ui.theme.pressFill
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.conversation.VoiceSpeed
@@ -63,7 +64,14 @@ internal fun VoiceBubble(
         Modifier
             .width(MsgrDimens.voiceBubbleWidth)
             .clip(if (outgoing) outgoingShape else incomingShape)
-            .background(MsgrColors.surface2)
+            // MSGR-27.18-ANDROID: a received voice note's bubble is the neutral fade; a sent one keeps its surface2.
+            .then(
+                if (outgoing) {
+                    Modifier.background(MsgrColors.surface2)
+                } else {
+                    Modifier.background(neutralFillBrush())
+                },
+            )
             .padding(
                 start = MsgrDimens.voiceBubblePadding,
                 top = MsgrDimens.voiceBubblePadding,

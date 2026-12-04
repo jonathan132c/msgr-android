@@ -1,7 +1,6 @@
 package app.msgr.android
 
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -62,15 +61,6 @@ class RestoreScreenTest {
 
     private fun width(tag: String): Float = node(tag).fetchSemanticsNode().boundsInRoot.width
 
-    private fun assertFill(
-        tag: String,
-        expected: Int,
-        what: String,
-    ) {
-        val fill = node(tag).fillPixel()
-        assertTrue("$what fill ${hex(fill)} is not ${hex(expected)}", sameColor(fill, expected))
-    }
-
     @Test
     fun theOfferUsesTheSharedButtonsAndEachReportsItsTap() {
         show(RestoreUiState())
@@ -94,7 +84,12 @@ class RestoreScreenTest {
             "Restore from backup fill ${hex(startFill)} is not the fade's ${hex(expectedFade)}",
             nearColor(startFill, expectedFade),
         )
-        assertFill(BackupsTags.RESTORE_SKIP, devicePalette().surface2.toArgb(), "Not now (shared surface2)")
+        // MSGR-27.18-ANDROID: the shared secondary is the neutral fade, so its fill pixel is that fade at that point.
+        val (skipFill, expectedNeutral) = node(BackupsTags.RESTORE_SKIP).neutralFadeFillPixel(devicePalette())
+        assertTrue(
+            "Not now fill ${hex(skipFill)} is not the neutral fade's ${hex(expectedNeutral)}",
+            nearColor(skipFill, expectedNeutral),
+        )
 
         node(BackupsTags.RESTORE_START).performClick()
         node(BackupsTags.RESTORE_SKIP).performClick()

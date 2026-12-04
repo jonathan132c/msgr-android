@@ -43,7 +43,8 @@ import app.msgr.android.R
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
-import app.msgr.android.ui.theme.accentFillOr
+import app.msgr.android.ui.theme.accentFillBrush
+import app.msgr.android.ui.theme.neutralFillBrush
 import app.msgr.android.ui.theme.pressFill
 
 /**
@@ -113,8 +114,8 @@ internal fun Composer(
 }
 
 /**
- * The composer's control colors: surface + text (attach), the accent fade + onAccent (mic, send; MSGR-27.11-ANDROID),
- * surface + muted.
+ * The composer's control colors: the neutral fade + text (attach; MSGR-27.18-ANDROID), the accent fade + onAccent
+ * (mic, send; MSGR-27.11-ANDROID), surface + muted (the close inside a reply or editing chip).
  */
 private enum class ControlStyle {
     Surface,
@@ -124,7 +125,12 @@ private enum class ControlStyle {
 
     val background: Brush
         @Composable @ReadOnlyComposable
-        get() = accentFillOr(this == Accent, MsgrColors.surface)
+        get() =
+            when (this) {
+                Surface -> neutralFillBrush()
+                Accent -> accentFillBrush()
+                Subtle -> SolidColor(MsgrColors.surface)
+            }
 
     val tint: Color
         @Composable @ReadOnlyComposable
@@ -149,8 +155,13 @@ private fun ComposerButton(
         modifier =
         Modifier
             .size(MsgrDimens.composerControlSize)
-            // MSGR-27.2-ANDROID: the control's fill grows 1dp while held, unclipped.
-            .pressFill(style.background, RoundedCornerShape(MsgrDimens.composerControlCorner), enabled = enabled)
+            // MSGR-27.2-ANDROID: the control's fill grows 1dp while held, unclipped. MSGR-27.18-ANDROID: a disabled
+            // neutral control (attach while recording) stays flat surface.
+            .pressFill(
+                if (enabled || style != ControlStyle.Surface) style.background else SolidColor(MsgrColors.surface),
+                RoundedCornerShape(MsgrDimens.composerControlCorner),
+                enabled = enabled,
+            )
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

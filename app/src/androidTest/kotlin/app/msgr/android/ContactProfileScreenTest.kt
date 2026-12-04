@@ -41,6 +41,7 @@ import app.msgr.android.ui.conversation.ConversationTags
 import app.msgr.android.ui.conversation.ConversationUiState
 import app.msgr.android.ui.conversation.GroupConversation
 import app.msgr.android.ui.theme.DISABLED_CONTENT_ALPHA
+import app.msgr.android.ui.theme.MsgrPalette
 import app.msgr.android.ui.theme.MsgrTheme
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.conversation.ConversationFormat
@@ -258,11 +259,12 @@ class ContactProfileScreenTest {
     }
 
     /**
-     * MSGR-11.90-ANDROID nit 4: a disabled Voice button's FILL is dimmed, not just its glyph and label; enabled it is
-     * the full surface. Rendered pixels, like BackupsScreenTest's MSGR-11.30 check.
+     * MSGR-11.90-ANDROID nit 4: a disabled Voice button's FILL is dimmed, not just its glyph and label. Rendered
+     * pixels, like BackupsScreenTest's MSGR-11.30 check. MSGR-27.18-ANDROID: enabled, the call shortcut is the neutral
+     * fade (it was the full surface); disabled it stays the flat, dimmed surface.
      */
     @Test
-    fun aDisabledVoiceButtonsFillIsDimmedAndTheEnabledOneHasTheFullSurfaceFill() {
+    fun aDisabledVoiceButtonsFillIsDimmedAndTheEnabledOneHasTheNeutralFadeFill() {
         var enabled by mutableStateOf(false)
         compose.setContent { MsgrTheme { ContactProfileScreen(full.copy(callsEnabled = enabled), actions) } }
 
@@ -275,10 +277,10 @@ class ContactProfileScreenTest {
         // Counted over the whole capture, not one sample point: the fill is most of the button either way. Disabled,
         // the fill must be the surface at DISABLED_CONTENT_ALPHA over the screen background — not the full surface.
         val dimmed = devicePalette().surface.copy(alpha = DISABLED_CONTENT_ALPHA).compositeOver(devicePalette().background).toArgb()
-        val shownShare = shown.share(surface)
+        val shownShare = shown.neutralFadeShare(devicePalette())
         val dimmedShare = disabled.share(dimmed)
         assertTrue(
-            "enabled: only $shownShare of the button is the surface ${hex(surface)}; $shown",
+            "enabled: only $shownShare of the button is the neutral fade; $shown",
             shownShare > MOSTLY_FILL,
         )
         assertTrue(
@@ -291,6 +293,11 @@ class ContactProfileScreenTest {
     /** A captured node's pixels, and the share of them that is a colour. */
     private class Capture(val width: Int, val height: Int, val pixels: IntArray) {
         fun share(color: Int): Double = pixels.count { sameColor(it, color) }.toDouble() / pixels.size
+
+        /** The share of pixels that are the neutral fade at their own place (MSGR-27.18-ANDROID). */
+        fun neutralFadeShare(palette: MsgrPalette): Double = pixels.indices.count { i ->
+            nearColor(pixels[i], neutralFadeArgb(palette, width, height, i % width, i / width))
+        }.toDouble() / pixels.size
 
         /** Size and the three commonest colours, for an assertion message. */
         override fun toString(): String {

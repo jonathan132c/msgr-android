@@ -28,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -50,6 +49,7 @@ import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentFillBrush
 import app.msgr.android.ui.theme.messageSendFromCorner
+import app.msgr.android.ui.theme.neutralFillBrush
 import app.msgr.android.ui.theme.pressFill
 import app.msgr.core.conversation.ConversationFormat
 import app.msgr.core.groups.AddMembersRules
@@ -360,10 +360,11 @@ private fun TextBubble(
         }
     val shape = if (outgoing) sendShape(shapeProgress) else incomingShape
     // MSGR-27.2-ANDROID: a sent bubble's fill grows 1dp while held (drawn before the clip); a received one never does.
+    // MSGR-27.18-ANDROID: a received bubble is the neutral fade.
     val bubble =
         Modifier
             .widthIn(max = MsgrDimens.bubbleMaxWidth)
-            .pressFill(if (outgoing) outgoingFill else SolidColor(MsgrColors.surface2), shape, enabled = outgoing)
+            .pressFill(if (outgoing) outgoingFill else neutralFillBrush(), shape, enabled = outgoing)
             .clip(shape)
             .clickable(enabled = failed, role = Role.Button) { actions.onRetry(message) }
     if (outgoing) {

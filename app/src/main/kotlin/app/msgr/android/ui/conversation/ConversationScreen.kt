@@ -58,6 +58,8 @@ import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.VerifiedBadge
 import app.msgr.android.ui.theme.headerButtonPress
+import app.msgr.android.ui.theme.neutralFillBrush
+import app.msgr.android.ui.theme.pressFill
 import app.msgr.android.ui.theme.verifiedBadgeSizeFor
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.conversation.ConversationFormat
@@ -315,8 +317,9 @@ private fun PinnedBannerRow(
             .fillMaxWidth()
             .padding(horizontal = MsgrDimens.pinnedBannerMargin)
             .height(MsgrDimens.pinnedBannerHeight)
-            .clip(RoundedCornerShape(MsgrDimens.pinnedBannerCorner))
-            .background(MsgrColors.surface)
+            // MSGR-27.18-ANDROID: a tappable card, so the neutral fade as its press surface (grown 1dp while held; no
+            // clip before it, which would hide the growth).
+            .pressFill(neutralFillBrush(), RoundedCornerShape(MsgrDimens.pinnedBannerCorner))
             .clickable(onClickLabel = next, role = Role.Button, onClick = actions::onPinnedBannerTap)
             .testTag(ConversationTags.PINNED_BANNER)
             .padding(horizontal = MsgrDimens.pinnedBannerPadding),

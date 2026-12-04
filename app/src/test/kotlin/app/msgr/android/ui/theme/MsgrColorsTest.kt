@@ -235,6 +235,29 @@ class MsgrColorsTest {
         }
     }
 
+    /**
+     * MSGR-27.18-ANDROID AC2: the neutral fade's stops equal DesignSystem.dc.html's --neutral-1/--neutral-2 in both
+     * themes, and primary and muted text reach 4.5:1 on each stop, so text anywhere on the fade is legible.
+     */
+    @Test
+    fun `the neutral fade stops equal their design hexes and text and muted reach 4 point 5 to 1 on both`() {
+        assertEquals(0xFF283036L, DarkPalette.neutral1.toArgb().toLong() and 0xFFFFFFFFL, "dark neutral1")
+        assertEquals(0xFF191F22L, DarkPalette.neutral2.toArgb().toLong() and 0xFFFFFFFFL, "dark neutral2")
+        assertEquals(0xFFFBFCF9L, LightPalette.neutral1.toArgb().toLong() and 0xFFFFFFFFL, "light neutral1")
+        assertEquals(0xFFE3E7DFL, LightPalette.neutral2.toArgb().toLong() and 0xFFFFFFFFL, "light neutral2")
+        listOf(DarkPalette, LightPalette).forEach { palette ->
+            val name = if (palette.isDark) "dark" else "light"
+            val stops = mapOf("neutral1" to palette.neutral1, "neutral2" to palette.neutral2)
+            val inks = mapOf("text" to palette.text, "muted" to palette.muted)
+            stops.forEach { (stop, fill) ->
+                inks.forEach { (ink, color) ->
+                    val ratio = contrast(color, fill)
+                    assertTrue(ratio >= TEXT_CONTRAST, "$name $ink on $stop is $ratio:1")
+                }
+            }
+        }
+    }
+
     /** AC3: the old soft tints and alpha variants now derive from the blue family, so no green value survives. */
     @Test
     fun `the derived accent tints follow the blue family in both themes`() {

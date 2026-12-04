@@ -23,9 +23,15 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.msgr.android.ui.backups.BackupsActions
+import app.msgr.android.ui.backups.BackupsScreen
+import app.msgr.android.ui.backups.BackupsStep
+import app.msgr.android.ui.backups.BackupsTags
+import app.msgr.android.ui.backups.BackupsUiState
 import app.msgr.android.ui.call.CallActions
 import app.msgr.android.ui.call.CallPhase
 import app.msgr.android.ui.call.CallScreen
@@ -41,6 +47,8 @@ import app.msgr.android.ui.theme.PressGrowth
 import app.msgr.android.ui.theme.accentFillOffsets
 import app.msgr.android.ui.theme.paletteFor
 import app.msgr.android.ui.theme.warnFillStops
+import app.msgr.core.backup.BackupTier
+import app.msgr.core.backup.RecoveryKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -54,7 +62,9 @@ import kotlin.math.roundToInt
  * warn2 (#B01820) at their bottom-end side, every sample equal to the fade computed from the tokens, the corner colours
  * extrapolated from the pixels equal to warn1 / warn2, white text, mirrored under RTL; task 4 — a held Leave pill grows
  * 1dp through the shared press surface. AC3 — the folder menu's Delete folder item is ink in the theme's flat warn,
- * with no pixel of either fade stop. PNGs via [saveScreenshot]. Stateless composables, no DB or network.
+ * with no pixel of either fade stop. MSGR-11.217-ANDROID — the backups acknowledgement's checked box is the fade up to
+ * its edge (its border strokes the same fade, no flat-warn ring), mirrored under RTL, while the unchecked box keeps its
+ * flat-warn border. PNGs via [saveScreenshot]. Stateless composables, no DB or network.
  */
 @RunWith(AndroidJUnit4::class)
 class WarnFadeTest {
@@ -107,6 +117,31 @@ class WarnFadeTest {
 
     private val connected =
         CallUiState(peerName = "Mara Okafor", phase = CallPhase.Connected, relayed = false, durationMs = 65_000)
+
+    private val recoveryKey = RecoveryKey.fromBytes(ByteArray(RecoveryKey.KEY_BYTES) { it.toByte() })
+
+    private val noBackupsActions =
+        object : BackupsActions {
+            override fun onBack() = Unit
+
+            override fun onTier(tier: BackupTier) = Unit
+
+            override fun onContinue() = Unit
+
+            override fun onCopy() = Unit
+
+            override fun onPasswordManager() = Unit
+
+            override fun onPrint() = Unit
+
+            override fun onAcknowledge(checked: Boolean) = Unit
+
+            override fun onTurnOn() = Unit
+
+            override fun onTurnOff() = Unit
+
+            override fun onRetry() = Unit
+        }
 
     private fun theme(dark: Boolean) = if (dark) "dark" else "light"
 
@@ -197,6 +232,107 @@ class WarnFadeTest {
             assertEquals("$what: warn1 ${hex(warn1)} pixels (a fade)", 0, countPixels(image) { nearColor(it, warn1) })
             assertEquals("$what: warn2 ${hex(warn2)} pixels (a fade)", 0, countPixels(image) { nearColor(it, warn2) })
         }
+    }
+
+    // MSGR-11.217-ANDROID: the backups acknowledgement's checked box is the fade to its edge, with no flat-warn ring.
+
+    @Test
+    fun theCheckedAcknowledgementBoxIsTheWarnFadeToItsEdgeWithNoFlatWarnRing() {
+        listOf(true, false).forEach { rtl ->
+            listOf(true, false).forEach { dark ->
+                showAcknowledgement(dark, rtl, checked = true)
+                val node = compose.onNodeWithTag(BackupsTags.ACKNOWLEDGE_BOX, useUnmergedTree = true)
+                val image = capture(node)
+                val direction = if (rtl) "-rtl" else ""
+                saveScreenshot("ack-box-checked$direction-${theme(dark)}", node.captureToImage())
+                assertCheckedBox("${theme(dark)}$direction checked acknowledgement box", image, dark, rtl)
+            }
+        }
+    }
+
+    @Test
+    fun theUncheckedAcknowledgementBoxKeepsItsFlatWarnBorderAndNoFade() {
+        listOf(true, false).forEach { dark ->
+            showAcknowledgement(dark, rtl = false, checked = false)
+            val node = compose.onNodeWithTag(BackupsTags.ACKNOWLEDGE_BOX, useUnmergedTree = true)
+            val image = capture(node)
+            saveScreenshot("ack-box-unchecked-${theme(dark)}", node.captureToImage())
+            val palette = paletteFor(dark)
+            val what = "${theme(dark)} unchecked acknowledgement box"
+            val warn = palette.warn.toArgb()
+            borderSamples(image).forEach { (edge, x, y) ->
+                val pixel = image.getPixel(x, y)
+                assertTrue(
+                    "$what $edge border ($x,$y) ${hex(pixel)} is not the flat warn ${hex(warn)}",
+                    nearColor(pixel, warn),
+                )
+            }
+            val warn1 = palette.warn1.toArgb()
+            val warn2 = palette.warn2.toArgb()
+            assertEquals("$what: warn1 ${hex(warn1)} pixels (a fade)", 0, countPixels(image) { nearColor(it, warn1) })
+            assertEquals("$what: warn2 ${hex(warn2)} pixels (a fade)", 0, countPixels(image) { nearColor(it, warn2) })
+        }
+    }
+
+    private fun showAcknowledgement(
+        dark: Boolean,
+        rtl: Boolean,
+        checked: Boolean,
+    ) {
+        val state = BackupsUiState(BackupsStep.Key, recoveryKey.groups, acknowledged = checked)
+        show(dark, rtl) { BackupsScreen(state = state, actions = noBackupsActions) }
+        compose.onNodeWithTag(BackupsTags.ACKNOWLEDGE).performScrollTo()
+        compose.waitForIdle()
+    }
+
+    /**
+     * The checked box: in the dark theme no pixel of the flat warn (#FF6B6B is far from both stops; the light
+     * theme's #C81E28 lies inside its own fade, so there the edge samples carry the proof); the middle of each edge's
+     * stroke equal to the fade at that pixel; and the fill's top-start / bottom-end samples (2dp past the stroke,
+     * clear of the tick) extrapolating to warn1 / warn2, mirrored under [rtl].
+     */
+    private fun assertCheckedBox(
+        what: String,
+        image: Bitmap,
+        dark: Boolean,
+        rtl: Boolean,
+    ) {
+        val palette = paletteFor(dark)
+        val warn = palette.warn.toArgb()
+        if (dark) {
+            val ring = countPixels(image) { nearColor(it, warn) }
+            assertEquals("$what: pixels of the flat warn ${hex(warn)} (a ring)", 0, ring)
+        }
+        val (w, h) = image.width to image.height
+        borderSamples(image).forEach { (edge, x, y) ->
+            val pixel = image.getPixel(x, y)
+            val fade = warnFadeArgb(palette, w, h, x, y, rtl)
+            assertTrue(
+                "$what $edge border ($x,$y) ${hex(pixel)} is not the fade's ${hex(fade)}",
+                nearColor(pixel, fade, CORNER_TOLERANCE),
+            )
+        }
+        val inset = (BOX_FILL_INSET_DP * compose.density.density).roundToInt()
+        val startX = if (rtl) w - 1 - inset else inset
+        val endX = if (rtl) inset else w - 1 - inset
+        listOf(startX to inset, endX to h - 1 - inset).forEach { (x, y) ->
+            val pixel = image.getPixel(x, y)
+            val fade = warnFadeArgb(palette, w, h, x, y, rtl)
+            assertTrue("$what fill ($x,$y) ${hex(pixel)} is not the fade's ${hex(fade)}", nearColor(pixel, fade))
+        }
+        assertCorners(what, image, palette, startX to inset, endX to h - 1 - inset, rtl)
+    }
+
+    /** The middle of each edge, half the 2dp stroke in: the border's own colour, clear of the rounded corners. */
+    private fun borderSamples(image: Bitmap): List<Triple<String, Int, Int>> {
+        val (w, h) = image.width to image.height
+        val half = (BOX_BORDER_DP * compose.density.density / 2).toInt()
+        return listOf(
+            Triple("top", w / 2, half),
+            Triple("bottom", w / 2, h - 1 - half),
+            Triple("left", half, h / 2),
+            Triple("right", w - 1 - half, h / 2),
+        )
     }
 
     /**
@@ -335,5 +471,9 @@ class WarnFadeTest {
         const val CHIP_W = 200f
         const val CHIP_H = 120f
         const val ROW_W = 1000f
+
+        // MsgrDimens.checkboxBorder; the fill samples sit 2dp past it, inside the 6dp corners' inner arc.
+        const val BOX_BORDER_DP = 2f
+        const val BOX_FILL_INSET_DP = 4f
     }
 }

@@ -13,6 +13,9 @@ import androidx.compose.ui.semantics.Role
  * alike. [interactions] (remembered by the caller) feeds both the [pressRaised] surface and the clickable, so the
  * surface owns the press, its press keys, the focus ring and the mouse-hover fill (in the same rounded square), and the
  * indication defers to it (no second press). No clip may sit before it: it would cut off the 1dp growth.
+ *
+ * `hover = true` adds no behaviour: these buttons already drew the indication's mouse-hover fill before this nit, and
+ * an owning surface makes MsgrPressIndication skip that fill (`onSurface`), so without it the nit would drop hover.
  */
 fun Modifier.headerButtonPress(
     interactions: MutableInteractionSource,

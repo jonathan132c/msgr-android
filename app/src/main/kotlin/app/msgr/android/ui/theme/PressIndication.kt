@@ -294,8 +294,12 @@ private class PressFillNode(
                         is HoverInteraction.Enter -> hovers += interaction
                         is HoverInteraction.Exit -> hovers -= interaction.enter
                     }
-                    hovered = hover && enabled && hovers.isNotEmpty()
-                    invalidateDraw()
+                    // Redraw only when the hover fill flips; setPressed redraws a press change itself.
+                    val now = hover && enabled && hovers.isNotEmpty()
+                    if (now != hovered) {
+                        hovered = now
+                        invalidateDraw()
+                    }
                     setPressed(enabled && held.isNotEmpty())
                 }
             }

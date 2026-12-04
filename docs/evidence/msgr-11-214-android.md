@@ -73,4 +73,31 @@ enumerate the four buttons). App JVM `:app:testDebugUnitTest --tests PressKeysTe
 0 failures. Lint: `:app:detekt :app:ktlintCheck :app:lintDebug :app:compileDebugUnitTestKotlin
 :app:compileDebugAndroidTestKotlin` green.
 
+### ReturnToCallBannerTest (review round 1, AC2)
+
+The review's focused instrumented receipt and its standalone rerun, both on PR head dbcc6ee8 and run one after the
+other on the shared Medium Phone API 35 device, each failed one case:
+`ReturnToCallBannerTest > theBannerFollowsTabsAndBackgroundAndReturnsToTheSameCallWithoutANewOffer` —
+`ComposeTimeoutException: Condition still not satisfied after 10000 ms` (one of the test's `ASYNC_TIMEOUT_MS`
+waits; the log does not name which). The other 346 tests of the selection passed.
+
+What this diff changes on the banner's path: `ReturnToCallBanner` (ui/nav/ShellCallsWiring.kt) is a source-less
+`pressFill`, so of this diff it only gains the delegated `PressKeyNode` (reads Enter/D-pad centre/Space on the preview
+pass, never consumes; no key event is sent by the test) and the `hovered` draw branch, which is always false for it
+(`collect()` returns before reading a source, and `hover` defaults to false). Neither runs a wait, changes layout or
+semantics, or touches navigation, the call runtime or FLAG_SECURE, which is what the test's waits observe.
+
+Re-runs on this tree (origin/main merged in, aeeff3ac + the round-2 nit fix), Medium Phone API 35, through the kit's
+lifecycle wrapper (`--resource device`), the test task forced with `--rerun` so Gradle cannot report a cached result:
+`./gradlew :app:mediumPhoneApi35DebugAndroidTest --rerun -x :app:forceStopRelaunch
+-Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.ReturnToCallBannerTest`, three times in a row —
+3/3 green each time (3 tests, 0 failures); round 2's standalone run of the same class was also 3 tests, 0 failures.
+Without `--rerun` the task reports UP-TO-DATE and runs nothing, so an unforced repeat is not evidence.
+
+Decision: no source or test change for it. The failure did not reproduce on this tree, nothing in the diff reaches the
+conditions the test waits on, and a 10 s `ASYNC_TIMEOUT_MS` timeout on a loaded device is the flake class that
+constant's own KDoc records (RegistrationTestSupport.kt). A base-branch run was not made here: the repair may write only
+inside this worktree, so no second checkout of main exists to run it against. The full focused phase on this tree is
+the Gate step's to run.
+
 The full lane gate (all `.claude/gate-plan.json` phases) is run by the lane's Gate phase.

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,7 +23,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
@@ -167,7 +165,7 @@ private fun StateNote(
                 modifier =
                 Modifier
                     .heightIn(min = MinTouchTarget)
-                    .clip(RoundedCornerShape(MsgrDimens.headerButtonCorner))
+                    // No clip before the clickable: it would cut off the indication's 1dp growth (MSGR-27.2-ANDROID).
                     .clickable(role = Role.Button, onClick = onRetry)
                     .padding(horizontal = MsgrDimens.viewerStatePadding)
                     .testTag(ConversationTags.IMAGE_VIEWER_RETRY),
@@ -192,7 +190,7 @@ private fun BoxScope.CloseButton(actions: ConversationActions) {
             .align(Alignment.TopEnd)
             .padding(MsgrDimens.viewerCloseInset)
             .size(MsgrDimens.headerButtonSize)
-            .clip(RoundedCornerShape(MsgrDimens.headerButtonCorner))
+            // No clip before the clickable: it would cut off the indication's 1dp press growth (MSGR-27.2-ANDROID).
             .clickable(role = Role.Button, onClick = actions::onCloseImage)
             .testTag(ConversationTags.IMAGE_VIEWER_CLOSE),
         contentAlignment = Alignment.Center,

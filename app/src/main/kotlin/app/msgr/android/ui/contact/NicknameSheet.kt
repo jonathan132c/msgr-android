@@ -63,6 +63,7 @@ import app.msgr.android.ui.theme.nicknameSheetBottomPadding
 import app.msgr.android.ui.theme.nicknameSheetCorner
 import app.msgr.android.ui.theme.nicknameSheetGap
 import app.msgr.android.ui.theme.nicknameSheetPadding
+import app.msgr.android.ui.theme.pressFill
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.profile.ContactTitle
 import app.msgr.core.profile.NicknameRules
@@ -268,8 +269,8 @@ private fun SheetButton(
             .fillMaxWidth()
             .heightIn(min = maxOf(MsgrDimens.nicknameButtonHeight, MsgrDimens.contactProfileRowMinHeight))
             .alpha(if (enabled) 1f else DISABLED_CONTENT_ALPHA)
-            .clip(RoundedCornerShape(MsgrDimens.nicknameButtonCorner))
-            .background(container)
+            // MSGR-27.2-ANDROID: the fill grows 1dp while held (unclipped); a disabled button never grows.
+            .pressFill(container, RoundedCornerShape(MsgrDimens.nicknameButtonCorner), enabled = enabled)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .testTag(tag),
         contentAlignment = Alignment.Center,

@@ -1,6 +1,7 @@
 package app.msgr.android.ui.theme
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -120,23 +121,29 @@ fun accentButtonColors(
     disabledContentColor = disabledContentColor,
 )
 
-/** Draws [brush] in [shape] behind the content while [enabled]; a disabled control keeps its flat container. */
+/**
+ * Draws [brush] in [shape] behind the content while [enabled]; a disabled control keeps its flat container. The fill is
+ * a press surface (MSGR-27.2-ANDROID, [pressFill]): held, it grows 1dp per side with its corners +1dp.
+ */
 fun Modifier.accentFill(
     brush: Brush,
     shape: Shape = RectangleShape,
     enabled: Boolean = true,
-): Modifier = if (enabled) background(brush, shape) else this
+): Modifier = if (enabled) pressFill(brush, shape) else this
 
 /**
  * The privacy switch's drawing (MSGR-3.8-ANDROID, Privacy artboard), shared by every on/off switch so an on track is
  * the fade: a [MsgrDimens.switchTrackWidth] track and its knob, centred in the switch's touch box. Decorative only —
- * the caller's row carries the toggleable semantics and the touch target.
+ * the caller's row carries the toggleable semantics and the touch target. Given the row's [interactions], an on track
+ * grows with the row's press (MSGR-27.2-ANDROID); an off track keeps its flat colour.
  */
 @Composable
 fun MsgrSwitchVisual(
     checked: Boolean,
     modifier: Modifier = Modifier,
+    interactions: InteractionSource? = null,
 ) {
+    val track = accentFillOr(checked, MsgrSwitchColors.trackOff)
     Box(
         modifier = modifier.size(MsgrDimens.switchTouchWidth, MsgrDimens.switchTouchHeight),
         contentAlignment = Alignment.Center,
@@ -145,7 +152,13 @@ fun MsgrSwitchVisual(
             modifier =
             Modifier
                 .size(MsgrDimens.switchTrackWidth, MsgrDimens.switchTrackHeight)
-                .background(accentFillOr(checked, MsgrSwitchColors.trackOff), CircleShape)
+                .then(
+                    if (checked && interactions != null) {
+                        Modifier.pressFill(track, CircleShape, interactions)
+                    } else {
+                        Modifier.background(track, CircleShape)
+                    },
+                )
                 .padding(MsgrDimens.switchTrackPadding),
             contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
         ) {

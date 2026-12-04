@@ -1,7 +1,10 @@
 package app.msgr.android.ui.theme
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -58,6 +61,8 @@ private val LightColorScheme = materialColorScheme(LightPalette)
  * resolved appearance (the device setting while no choice is saved, MSGR-25.3-ANDROID); the matching palette is
  * provided as [LocalMsgrColors].
  */
+// ExperimentalMaterial3Api: LocalRippleConfiguration (material3 1.3) is the only switch for Material's own ripples.
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MsgrTheme(
     dark: Boolean = rememberResolvedDarkTheme(),
@@ -67,9 +72,13 @@ fun MsgrTheme(
         colorScheme = if (dark) DarkColorScheme else LightColorScheme,
         typography = MsgrMaterialTypography,
     ) {
+        // MSGR-27.2-ANDROID: no default ripple anywhere. Foundation clickables take the shared press indication;
+        // Material components build ripple() themselves, which a null configuration turns off.
         CompositionLocalProvider(
             LocalMinimumInteractiveComponentSize provides MinTouchTarget,
             LocalMsgrColors provides paletteFor(dark),
+            LocalIndication provides MsgrPressIndication,
+            LocalRippleConfiguration provides null,
             content = content,
         )
     }

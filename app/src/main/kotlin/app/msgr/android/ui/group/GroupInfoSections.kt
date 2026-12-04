@@ -3,10 +3,12 @@
 package app.msgr.android.ui.group
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -50,6 +54,8 @@ import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrSwitchVisual
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.pressFill
+import app.msgr.android.ui.theme.pressRaised
 import app.msgr.core.conversation.ConversationFormat
 import app.msgr.core.groups.GroupInfoState
 import app.msgr.core.groups.GroupPermission
@@ -127,6 +133,8 @@ private fun PermissionRow(
                         choosing = false
                         if (level != row.level) actions.onPermission(row.permission, level)
                     },
+                    // MSGR-27.2-ANDROID: Material's ripple is off, so each menu item takes the raised press.
+                    modifier = Modifier.pressRaised(RectangleShape),
                 )
             }
         }
@@ -183,13 +191,21 @@ private fun InvitePanel(
     inviteUrl: String?,
     actions: GroupInfoActions,
 ) {
+    // MSGR-27.2-ANDROID: the approval row's presses also grow its on switch.
+    val approvalPress = remember { MutableInteractionSource() }
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = MsgrDimens.groupRowPadding)) {
         Row(
             modifier =
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = MinTouchTarget)
-                .toggleable(value = approval, role = Role.Switch, onValueChange = actions::onApproval)
+                .toggleable(
+                    value = approval,
+                    interactionSource = approvalPress,
+                    indication = LocalIndication.current,
+                    role = Role.Switch,
+                    onValueChange = actions::onApproval,
+                )
                 .testTag(GroupInfoTags.INVITE_APPROVAL),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -200,7 +216,7 @@ private fun InvitePanel(
                 modifier = Modifier.weight(1f),
             )
             // The shared switch drawing: Material's Switch cannot take the accent fade (MSGR-27.11-ANDROID).
-            MsgrSwitchVisual(checked = approval)
+            MsgrSwitchVisual(checked = approval, interactions = approvalPress)
         }
         inviteUrl?.let {
             Text(
@@ -227,7 +243,11 @@ private fun PanelButton(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.heightIn(min = MinTouchTarget).testTag(tag)) {
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.heightIn(min = MinTouchTarget).pressRaised(enabled = enabled).testTag(tag),
+    ) {
         Text(stringResource(label), style = MsgrTypography.bodyStrong, color = MsgrColors.accent)
     }
 }
@@ -263,7 +283,7 @@ internal fun RequestsRow(
                 ) {
                     val name = Modifier.weight(1f)
                     Text(member.name, style = MsgrTypography.body, color = MsgrColors.text, modifier = name)
-                    val target = Modifier.heightIn(min = MinTouchTarget)
+                    val target = Modifier.heightIn(min = MinTouchTarget).pressRaised()
                     TextButton(onClick = { actions.onApprove(member.aci) }, modifier = target) {
                         Text(stringResource(R.string.group_request_approve), color = MsgrColors.accent)
                     }
@@ -317,6 +337,7 @@ internal fun MemberRow(
                         menu = false
                         actions.onMakeAdmin(member.aci)
                     },
+                    modifier = Modifier.pressRaised(RectangleShape),
                 )
             }
             DropdownMenuItem(
@@ -325,6 +346,7 @@ internal fun MemberRow(
                     menu = false
                     actions.onRemove(member.aci)
                 },
+                modifier = Modifier.pressRaised(RectangleShape),
             )
         }
     }
@@ -374,8 +396,8 @@ internal fun LeaveButton(
             .fillMaxWidth()
             .padding(horizontal = MsgrDimens.screenHorizontalPadding)
             .height(MsgrDimens.leaveButtonHeight)
-            .clip(RoundedCornerShape(MsgrDimens.leaveButtonCorner))
-            .background(MsgrColors.destructiveSurface)
+            // MSGR-27.2-ANDROID: the fill grows 1dp while held, unclipped.
+            .pressFill(SolidColor(MsgrColors.destructiveSurface), RoundedCornerShape(MsgrDimens.leaveButtonCorner))
             .clickable(role = Role.Button) { confirming = true }
             .testTag(GroupInfoTags.LEAVE),
         contentAlignment = Alignment.Center,
@@ -393,11 +415,13 @@ internal fun LeaveButton(
                         confirming = false
                         onLeave()
                     },
-                    modifier = Modifier.testTag(GroupInfoTags.LEAVE_CONFIRM),
+                    modifier = Modifier.pressRaised().testTag(GroupInfoTags.LEAVE_CONFIRM),
                 ) { Text(stringResource(R.string.group_leave_confirm), color = MsgrColors.warn) }
             },
             dismissButton = {
-                TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.group_cancel)) }
+                TextButton(onClick = { confirming = false }, modifier = Modifier.pressRaised()) {
+                    Text(stringResource(R.string.group_cancel))
+                }
             },
             containerColor = MsgrColors.surface,
         )

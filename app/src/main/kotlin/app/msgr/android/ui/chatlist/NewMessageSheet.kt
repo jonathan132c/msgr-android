@@ -1,5 +1,7 @@
 package app.msgr.android.ui.chatlist
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +42,7 @@ import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentButtonColors
 import app.msgr.android.ui.theme.accentFill
 import app.msgr.android.ui.theme.accentFillBrush
+import app.msgr.android.ui.theme.pressFill
 import app.msgr.core.chatlist.NewMessageInput
 import app.msgr.core.chatlist.NewMessageTarget
 import app.msgr.core.username.UsernameFailure
@@ -50,6 +53,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun NewMessageFab(onClick: () -> Unit) {
     val shape = RoundedCornerShape(MsgrDimens.fabCorner)
+    val brush = accentFillBrush()
+    val interactions = remember { MutableInteractionSource() }
     FloatingActionButton(
         onClick = onClick,
         shape = shape,
@@ -57,10 +62,16 @@ fun NewMessageFab(onClick: () -> Unit) {
         // so the FAB's elevation shadow stays beneath an opaque fill; same size.
         containerColor = Color.Transparent,
         contentColor = MsgrColors.onAccent,
-        modifier = Modifier.size(MsgrDimens.fabSize),
+        interactionSource = interactions,
+        // MSGR-27.2-ANDROID: the Surface clips its content to the shape, so the 1dp press growth is drawn out here,
+        // around the inner fill, from the FAB's own presses.
+        modifier =
+        Modifier
+            .size(MsgrDimens.fabSize)
+            .pressFill(brush, shape, interactions, drawAtRest = false),
     ) {
         Box(
-            modifier = Modifier.size(MsgrDimens.fabSize).accentFill(accentFillBrush(), shape),
+            modifier = Modifier.size(MsgrDimens.fabSize).background(brush, shape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(imageVector = ChatListIcons.pen, contentDescription = stringResource(R.string.chat_list_new_message))

@@ -1,6 +1,8 @@
 package app.msgr.android.ui.privacy
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -44,6 +47,7 @@ import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrSwitchVisual
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.pressRaised
 import java.util.Locale
 
 // The settings rows of the Privacy artboard (MSGR-3.8-ANDROID). Every row is ONE merged semantics node at least 52dp
@@ -203,6 +207,8 @@ internal fun <T> ChooserRow(
                         expanded = false
                         onSelect(option)
                     },
+                    // MSGR-27.2-ANDROID: Material's ripple is off, so each menu item takes the raised press.
+                    modifier = Modifier.pressRaised(RectangleShape),
                 )
             }
         }
@@ -226,12 +232,21 @@ internal fun SwitchRow(
     enabled: Boolean = true,
     caption: String? = null,
 ) {
+    // MSGR-27.2-ANDROID: the row's presses also grow an on switch's track.
+    val interactions = remember { MutableInteractionSource() }
     Row(
         modifier =
         modifier
             .fillMaxWidth()
             .heightIn(min = MsgrDimens.settingsRowHeight)
-            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+            .toggleable(
+                value = checked,
+                interactionSource = interactions,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
+            )
             .padding(horizontal = MsgrDimens.screenHorizontalPadding)
             .then(if (caption != null) Modifier.padding(vertical = MsgrDimens.rowCaptionVerticalPadding) else Modifier)
             .alpha(if (enabled) 1f else DISABLED_CONTENT_ALPHA),
@@ -250,7 +265,7 @@ internal fun SwitchRow(
             }
         }
         // The shared switch drawing: an on track is the accent fade (MSGR-27.11-ANDROID).
-        MsgrSwitchVisual(checked = checked)
+        MsgrSwitchVisual(checked = checked, interactions = interactions)
     }
 }
 

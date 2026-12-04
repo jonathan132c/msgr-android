@@ -1452,3 +1452,16 @@ B, a 1:1 chat between them. Not yet run; nothing here is claimed by local checks
    launcher refreshed) opens the picker, not B's chat.
 6. With app lock on and A locked, tap B in the suggestion row: the lock prompt shows first; after unlocking, B's chat
    opens with the content.
+
+## MSGR-27.2-ANDROID — 1dp press growth on every button, by feel on a real phone (pending)
+
+PressIndicationTest / PressIndicationSweepTest read the drawn shape through the press probe on a paused emulator
+clock; they cannot judge how the press feels under a finger. One phone with this build. Not yet run; nothing here is
+claimed by local checks.
+1. In dark and in light mode, press and hold "Turn on backups" (Settings > Privacy > Secure backups), the New message
+   FAB, the selected folder chip and a sent bubble: each fill swells by a hair on every side with a quick, slightly
+   springy settle, no ripple wave, and nothing beside it moves. Release: it settles back.
+2. Hold a header icon (chat list camera / more) and a dialog's Cancel: a raised-grey shape shows behind it while held.
+3. Hold a chat row with an unread badge, a Privacy row with its switch on, a checked Add-members row and the selected
+   Timer row: the badge, track, box and dot swell with the row's press.
+4. Turn on Settings > Accessibility > Remove animations, repeat 1: the grown shape appears and goes at once.

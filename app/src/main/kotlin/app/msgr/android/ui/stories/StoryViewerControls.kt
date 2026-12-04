@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -37,6 +38,7 @@ import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.StoryViewerColors
 import app.msgr.android.ui.theme.StoryViewerDimens
+import app.msgr.android.ui.theme.pressRaised
 import app.msgr.core.stories.StoryFormat
 
 /** Artboard header: 36 dp avatar, 15/12 sp title/position, three 44 dp controls. */
@@ -101,6 +103,8 @@ internal fun StoryViewerControls(ui: StoryViewerUi, actions: StoryViewerActions,
                         actions.onMenu(false)
                         actions.onGoToChat()
                     },
+                    // MSGR-27.2-ANDROID: Material's ripple is off, so the menu item takes the raised press.
+                    modifier = Modifier.pressRaised(RectangleShape),
                 )
             }
         }

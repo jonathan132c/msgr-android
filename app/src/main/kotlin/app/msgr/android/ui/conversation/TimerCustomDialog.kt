@@ -28,6 +28,7 @@ import app.msgr.android.R
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.pressRaised
 import app.msgr.core.conversation.TimerOptions
 import app.msgr.core.conversation.TimerUnit
 
@@ -69,11 +70,13 @@ fun TimerCustomDialog(
                     val seconds = amount.toLongOrNull()?.let { TimerOptions.custom(it, unit) }
                     if (seconds == null) outOfRange = true else onConfirm(seconds)
                 },
-                modifier = Modifier.testTag(TimerTags.CUSTOM_SET),
+                modifier = Modifier.pressRaised().testTag(TimerTags.CUSTOM_SET),
             ) { Text(stringResource(R.string.timer_custom_set)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.timer_custom_cancel)) }
+            TextButton(onClick = onDismiss, modifier = Modifier.pressRaised()) {
+                Text(stringResource(R.string.timer_custom_cancel))
+            }
         },
     )
 }

@@ -1,6 +1,5 @@
 package app.msgr.android.ui.chatlist
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,7 +20,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -39,6 +37,7 @@ import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentFillBrush
+import app.msgr.android.ui.theme.pressFill
 
 /**
  * The delete confirmation (MSGR-3.14-ANDROID, the Folders artboard's dialog): 'Delete "<name>"?', what happens to the
@@ -171,8 +170,8 @@ private fun SheetButton(
         Modifier
             .fillMaxWidth()
             .heightIn(min = MsgrDimens.primaryButtonHeight)
-            .clip(RoundedCornerShape(MsgrDimens.primaryButtonCorner))
-            .background(container)
+            // MSGR-27.2-ANDROID: the fill grows 1dp while held, unclipped.
+            .pressFill(container, RoundedCornerShape(MsgrDimens.primaryButtonCorner))
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

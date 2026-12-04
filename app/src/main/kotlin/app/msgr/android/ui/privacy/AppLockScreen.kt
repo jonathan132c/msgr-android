@@ -43,6 +43,7 @@ import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentButtonColors
 import app.msgr.android.ui.theme.accentFill
 import app.msgr.android.ui.theme.accentFillBrush
+import app.msgr.android.ui.theme.pressRaised
 import android.provider.Settings as DeviceSettings
 
 /**
@@ -167,6 +168,7 @@ private fun LockContent(
                 modifier =
                 Modifier
                     .heightIn(min = MinTouchTarget)
+                    .pressRaised(RoundedCornerShape(MsgrDimens.lockButtonCorner))
                     .testTag(PrivacyTags.LOCK_SETTINGS),
             ) { Text(stringResource(R.string.app_lock_open_settings), style = MsgrTypography.bodyStrong) }
         }

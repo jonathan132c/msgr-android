@@ -1,6 +1,5 @@
 package app.msgr.android.ui.nav
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -39,6 +38,7 @@ import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentFillBrush
+import app.msgr.android.ui.theme.pressFill
 import app.msgr.core.calls.CallSnapshot
 import app.msgr.core.calls.CallState
 import kotlinx.coroutines.flow.flowOf
@@ -94,7 +94,8 @@ internal fun ReturnToCallBanner(route: String?) {
         modifier =
         Modifier
             .fillMaxWidth()
-            .background(accentFillBrush())
+            // MSGR-27.2-ANDROID: the banner's fill is a press surface (grows 1dp while held, no raised overlay).
+            .pressFill(accentFillBrush())
             .statusBarsPadding()
             .heightIn(min = MinTouchTarget)
             .clickable(onClickLabel = label, role = Role.Button) { CallLaunch.request(CallRequest.Show) }

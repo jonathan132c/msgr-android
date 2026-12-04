@@ -50,6 +50,7 @@ import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentButtonColors
 import app.msgr.android.ui.theme.accentFill
 import app.msgr.android.ui.theme.accentFillBrush
+import app.msgr.android.ui.theme.pressRaised
 import app.msgr.core.settings.FindByNumber
 import app.msgr.core.username.UsernameRules
 import java.util.Locale
@@ -396,6 +397,8 @@ private fun BottomActions(
             Modifier
                 .fillMaxWidth()
                 .height(MsgrDimens.actionButtonHeight)
+                // MSGR-27.2-ANDROID: a background-coloured (no-fill) button presses with the raised fill.
+                .pressRaised(RoundedCornerShape(MsgrDimens.actionButtonCorner), enabled = !busy)
                 .testTag(UsernameTags.DELETE),
         ) {
             Text(text = stringResource(R.string.username_delete), style = MsgrTypography.bodyStrong)

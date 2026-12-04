@@ -1,9 +1,12 @@
 package app.msgr.android.ui.conversation
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -45,6 +49,7 @@ import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentFillBrush
+import app.msgr.android.ui.theme.pressFill
 import app.msgr.core.conversation.TimerOptions
 import app.msgr.core.conversation.formatTimer
 
@@ -239,13 +244,33 @@ internal fun TimerOptionRow(
     value: String? = null,
     enabled: Boolean = true,
 ) {
+    // MSGR-27.2-ANDROID: the row's presses also grow its selected radio dot. A selected row's tint is its press
+    // surface, so the theme indication's raised fill never covers it while held.
+    val interactions = remember { MutableInteractionSource() }
     Row(
         modifier =
         modifier
             .fillMaxWidth()
             .heightIn(min = MsgrDimens.timerRowHeight)
-            .background(if (selected) MsgrColors.timerSelectedRow else MsgrColors.surface)
-            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+            .then(
+                if (selected) {
+                    Modifier.pressFill(
+                        SolidColor(MsgrColors.timerSelectedRow),
+                        interactions = interactions,
+                        enabled = enabled,
+                    )
+                } else {
+                    Modifier.background(MsgrColors.surface)
+                },
+            )
+            .selectable(
+                selected = selected,
+                interactionSource = interactions,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
             .padding(horizontal = MsgrDimens.timerRowPadding)
             .alpha(if (enabled) 1f else DISABLED_CONTENT_ALPHA),
         verticalAlignment = Alignment.CenterVertically,
@@ -258,21 +283,26 @@ internal fun TimerOptionRow(
             modifier = Modifier.weight(1f),
         )
         if (value != null) Text(text = value, style = MsgrTypography.body, color = MsgrColors.muted)
-        Radio(selected)
+        Radio(selected, interactions)
     }
 }
 
-/** The 22dp radio: a muted ring when off; when on, an accent ring filled with the accent fade (MSGR-27.11-ANDROID). */
+/**
+ * The 22dp radio: a muted ring when off; when on, an accent ring filled with the accent fade (MSGR-27.11-ANDROID),
+ * which grows 1dp with the row's [press] (MSGR-27.2-ANDROID) — unclipped, still drawn over the ring as before.
+ */
 @Composable
-private fun Radio(selected: Boolean) {
+private fun Radio(
+    selected: Boolean,
+    press: InteractionSource,
+) {
     val color = if (selected) MsgrColors.accent else MsgrColors.radioRingOff
     Box(
         modifier =
         Modifier
             .size(MsgrDimens.radioSize)
-            .clip(CircleShape)
             .border(MsgrDimens.radioRing, color, CircleShape)
-            .then(if (selected) Modifier.background(accentFillBrush()) else Modifier),
+            .then(if (selected) Modifier.pressFill(accentFillBrush(), CircleShape, press) else Modifier),
     )
 }
 

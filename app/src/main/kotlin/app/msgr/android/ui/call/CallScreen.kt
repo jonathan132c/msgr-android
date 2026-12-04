@@ -42,6 +42,7 @@ import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentFillBrush
+import app.msgr.android.ui.theme.pressFill
 import app.msgr.core.chatlist.ChatListFormat
 
 /** Which part of a call the screen shows (MSGR-8.2-ANDROID). */
@@ -300,8 +301,8 @@ private fun Pill(
         Modifier
             .height(MsgrDimens.callControlSize)
             .widthIn(min = MsgrDimens.callControlSize)
-            .clip(RoundedCornerShape(MsgrDimens.callControlCorner))
-            .background(background)
+            // MSGR-27.2-ANDROID: the fill grows 1dp while held, unclipped.
+            .pressFill(background, RoundedCornerShape(MsgrDimens.callControlCorner))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = MsgrDimens.callLeavePadding),
         contentAlignment = Alignment.Center,

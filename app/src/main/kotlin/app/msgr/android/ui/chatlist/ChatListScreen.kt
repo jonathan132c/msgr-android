@@ -54,6 +54,7 @@ import app.msgr.android.ui.conversation.rememberMotionEnabled
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.pressFill
 import app.msgr.core.chatlist.ChatFilter
 import app.msgr.core.chatlist.ChatListFilter
 import app.msgr.core.chatlist.ChatTimeFormatter
@@ -321,8 +322,8 @@ private fun HeaderButton(
         modifier =
         Modifier
             .size(MsgrDimens.headerButtonSize)
-            .clip(RoundedCornerShape(MsgrDimens.headerButtonCorner))
-            .background(MsgrColors.surface)
+            // The fill is the button's press surface, grown 1dp while held; no clip, which would hide the growth.
+            .pressFill(SolidColor(MsgrColors.surface), RoundedCornerShape(MsgrDimens.headerButtonCorner))
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

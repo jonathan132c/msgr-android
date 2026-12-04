@@ -51,4 +51,6 @@ val LightPalette =
         sheetScrim = Color(0x8C050708),
         menuScrim = Color(0x66050708),
         bannerShadow = Color(0x29000000),
+        // DesignSystem.dc.html's light --raised (MSGR-27.2-ANDROID).
+        raised = Color(0xFFE9ECE6),
     )

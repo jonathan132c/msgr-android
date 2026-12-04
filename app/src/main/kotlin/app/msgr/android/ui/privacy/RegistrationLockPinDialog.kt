@@ -24,6 +24,7 @@ import app.msgr.android.R
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.pressRaised
 import app.msgr.core.registration.PinCheck
 import app.msgr.core.registration.RegistrationLockPin
 
@@ -66,11 +67,13 @@ fun RegistrationLockPinDialog(
                     val check = RegistrationLockPin.check(first, second)
                     if (check == PinCheck.Ok) onConfirm(first) else problem = check
                 },
-                modifier = Modifier.testTag(PrivacyTags.PIN_CONFIRM),
+                modifier = Modifier.pressRaised().testTag(PrivacyTags.PIN_CONFIRM),
             ) { Text(stringResource(R.string.privacy_pin_confirm)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.privacy_pin_cancel)) }
+            TextButton(onClick = onDismiss, modifier = Modifier.pressRaised()) {
+                Text(stringResource(R.string.privacy_pin_cancel))
+            }
         },
     )
 }

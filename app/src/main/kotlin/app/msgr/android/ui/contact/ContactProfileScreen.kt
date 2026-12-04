@@ -75,6 +75,7 @@ import app.msgr.android.ui.theme.contactRowPadding
 import app.msgr.android.ui.theme.contactSectionGap
 import app.msgr.android.ui.theme.contactTitleGap
 import app.msgr.android.ui.theme.nicknameRowLineGap
+import app.msgr.android.ui.theme.pressRaised
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.conversation.ConversationFormat
 import app.msgr.core.profile.ContactTitle
@@ -548,12 +549,18 @@ private fun BlockDialog(
         title = { Text(stringResource(R.string.contact_block_title, firstName)) },
         text = { Text(stringResource(R.string.contact_block_body)) },
         confirmButton = {
-            TextButton(onClick = onConfirm, modifier = buttonHeight.testTag(ContactProfileTags.BLOCK_CONFIRM)) {
+            TextButton(
+                onClick = onConfirm,
+                modifier = buttonHeight.pressRaised().testTag(ContactProfileTags.BLOCK_CONFIRM),
+            ) {
                 Text(stringResource(R.string.contact_block_confirm), color = MsgrColors.warn)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, modifier = buttonHeight.testTag(ContactProfileTags.BLOCK_CANCEL)) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = buttonHeight.pressRaised().testTag(ContactProfileTags.BLOCK_CANCEL),
+            ) {
                 Text(stringResource(R.string.contact_cancel))
             }
         },

@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavGraphBuilder
@@ -24,6 +25,7 @@ import app.msgr.android.ui.group.GroupInfoRoute
 import app.msgr.android.ui.group.GroupTimerRoute
 import app.msgr.android.ui.group.PendingJoin
 import app.msgr.android.ui.theme.MsgrColors
+import app.msgr.android.ui.theme.pressRaised
 import app.msgr.core.groups.GroupOutcome
 
 // Shell pieces added by MSGR-6.2-ANDROID: New group, Group info and its timer, and joining by invite link.
@@ -106,10 +108,13 @@ internal fun GroupJoinEffects(navController: NavHostController) {
                         PendingJoin.consume(id)
                         confirmed = id
                     },
+                    modifier = Modifier.pressRaised(),
                 ) { Text(stringResource(R.string.group_join_confirm)) }
             },
             dismissButton = {
-                TextButton(onClick = { PendingJoin.consume(id) }) { Text(stringResource(R.string.group_cancel)) }
+                TextButton(onClick = { PendingJoin.consume(id) }, modifier = Modifier.pressRaised()) {
+                    Text(stringResource(R.string.group_cancel))
+                }
             },
             containerColor = MsgrColors.surface,
         )
@@ -118,7 +123,11 @@ internal fun GroupJoinEffects(navController: NavHostController) {
         AlertDialog(
             onDismissRequest = { failed = false },
             text = { Text(stringResource(R.string.group_join_failed)) },
-            confirmButton = { TextButton(onClick = { failed = false }) { Text(stringResource(R.string.group_close)) } },
+            confirmButton = {
+                TextButton(onClick = { failed = false }, modifier = Modifier.pressRaised()) {
+                    Text(stringResource(R.string.group_close))
+                }
+            },
             containerColor = MsgrColors.surface,
         )
     }

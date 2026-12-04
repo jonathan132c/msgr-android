@@ -47,6 +47,7 @@ import app.msgr.android.ui.theme.addMembersDoneTile
 import app.msgr.android.ui.theme.addMembersDoneTileCorner
 import app.msgr.android.ui.theme.addMembersDoneTop
 import app.msgr.android.ui.theme.addMembersMoreHeight
+import app.msgr.android.ui.theme.pressFill
 import app.msgr.core.groups.AddMembersRules
 
 // The AddMembers artboard's two overlays (MSGR-6.4-ANDROID): the confirm sheet and the done state, and the 52dp
@@ -86,8 +87,8 @@ internal fun AddMembersButton(
         Modifier
             .fillMaxWidth()
             .heightIn(min = height)
-            .clip(RoundedCornerShape(MsgrDimens.primaryButtonCorner))
-            .background(fill)
+            // MSGR-27.2-ANDROID: the fill grows 1dp while held (unclipped); a disabled button never grows.
+            .pressFill(fill, RoundedCornerShape(MsgrDimens.primaryButtonCorner), enabled = enabled)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .testTag(tag),
         contentAlignment = Alignment.Center,

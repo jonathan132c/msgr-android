@@ -285,7 +285,7 @@ internal fun HeaderButton(
         modifier =
         Modifier
             .size(MsgrDimens.headerButtonSize)
-            .clip(RoundedCornerShape(MsgrDimens.headerButtonCorner))
+            // No clip before the clickable: it would cut off the indication's 1dp press growth (MSGR-27.2-ANDROID).
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

@@ -1,7 +1,9 @@
 package app.msgr.android.ui.group
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -137,6 +140,8 @@ private fun CandidateRow(
     picked: Boolean,
     actions: CreateGroupActions,
 ) {
+    // MSGR-27.2-ANDROID: the row's presses also grow its checked box.
+    val interactions = remember { MutableInteractionSource() }
     Row(
         modifier =
         Modifier
@@ -144,6 +149,8 @@ private fun CandidateRow(
             .heightIn(min = MsgrDimens.groupMemberRowHeight)
             .triStateToggleable(
                 state = if (picked) ToggleableState.On else ToggleableState.Off,
+                interactionSource = interactions,
+                indication = LocalIndication.current,
                 role = Role.Checkbox,
                 onClick = { actions.onToggle(candidate.aci) },
             ).padding(horizontal = MsgrDimens.screenHorizontalPadding)
@@ -164,7 +171,7 @@ private fun CandidateRow(
         }
         Text(candidate.name, style = MsgrTypography.bodyStrong, color = MsgrColors.text, modifier = Modifier.weight(1f))
         // Add members' drawn box: a checked box is the accent fade, which Material's Checkbox cannot take.
-        CheckBox(checked = picked)
+        CheckBox(checked = picked, press = interactions)
     }
 }
 

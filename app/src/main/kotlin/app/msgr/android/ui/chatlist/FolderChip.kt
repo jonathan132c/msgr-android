@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Indication
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -65,6 +64,8 @@ import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentFillBrush
+import app.msgr.android.ui.theme.pressFill
+import app.msgr.android.ui.theme.pressRaised
 
 // Chips are drawn 36dp tall but laid out at the 44dp touch floor; the row's padding gives back the difference so the
 // visible spacing matches the canvas (14dp above, 10dp below).
@@ -99,17 +100,22 @@ internal fun FolderChip(
     menu: ChipMenuHooks? = null,
 ) {
     val shape = RoundedCornerShape(MsgrDimens.chipCorner)
-    val look =
-        if (selected) {
-            Modifier.background(accentFillBrush())
-        } else {
-            Modifier.border(MsgrDimens.chipBorder, MsgrColors.border, shape)
-        }
     val tap by rememberUpdatedState(onClick)
     val hooks by rememberUpdatedState(menu)
     val haptics by rememberUpdatedState(LocalHapticFeedback.current)
     var pressed by remember { mutableStateOf(false) }
     val interactions = remember { MutableInteractionSource() }
+    // MSGR-27.2-ANDROID: the selected fill is a press surface fed by the chip's own presses, drawn before the clip so
+    // its 1dp growth shows outside the pill; an unselected chip keeps its outline over the raised press in its own
+    // pill, fed by the same presses — no clip, which would cut the growth off.
+    val look =
+        if (selected) {
+            Modifier.pressFill(accentFillBrush(), shape, interactions)
+        } else {
+            Modifier
+                .pressRaised(shape, interactions = interactions)
+                .border(MsgrDimens.chipBorder, MsgrColors.border, shape)
+        }
     val scale by animateFloatAsState(
         targetValue = if (pressed) MsgrDimens.CHIP_PRESSED_SCALE else 1f,
         animationSpec = tween(MsgrDimens.CHIP_PRESS_ANIMATION_MS),
@@ -139,7 +145,6 @@ internal fun FolderChip(
                 scaleX = scale
                 scaleY = scale
             }.drawBehind { if (hooks?.open == true) drawMenuRing(ring) }
-            .clip(shape)
             .then(look)
             .chipFocus(interactions, LocalIndication.current, onTap = { tap() })
             .chipGestures(interactions, onPressed = { pressed = it }, onTap = { tap() }, onLongPress = openByTouch)
@@ -161,7 +166,8 @@ internal fun FolderChip(
  * the long-press branch is always installed: a chip with a menu ([onLongPress] non-null) opens it, and a built-in chip
  * (null) swallows the hold, so lifting after it selects nothing. Without that branch a held built-in chip would be
  * selected on release. Only a chip with a menu reacts to the press itself ([onPressed], the 0.94 scale); every chip
- * reports its presses to [interactions], so the ripple shows on All and Unread too.
+ * reports its presses to [interactions], so the shared press indication (MSGR-27.2-ANDROID) shows on All and Unread
+ * too.
  */
 private fun Modifier.chipGestures(
     interactions: MutableInteractionSource,
@@ -187,7 +193,7 @@ private fun Modifier.chipGestures(
 }
 
 /**
- * What 3.5's selectable() gave every chip and the gesture layer alone does not: the press/focus ripple over
+ * What 3.5's selectable() gave every chip and the gesture layer alone does not: the theme's press indication over
  * [interactions] (which [chipGestures] feeds), keyboard / D-pad focus, and activation of a focused chip by Enter,
  * numpad Enter, the D-pad centre key or Space on release, as clickable() does. Keys never open a folder's menu (that
  * stays the long press and the "Folder options" action). The key handler sits before focusable() so it sees the
@@ -195,9 +201,9 @@ private fun Modifier.chipGestures(
  */
 private fun Modifier.chipFocus(
     interactions: MutableInteractionSource,
-    ripple: Indication,
+    press: Indication,
     onTap: () -> Unit,
-): Modifier = indication(interactions, ripple)
+): Modifier = indication(interactions, press)
     .onKeyEvent { event ->
         val activates = event.key in ChipActivationKeys
         if (activates && event.type == KeyEventType.KeyUp) onTap()

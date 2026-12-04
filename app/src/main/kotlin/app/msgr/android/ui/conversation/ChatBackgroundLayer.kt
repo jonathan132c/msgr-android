@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -41,6 +42,7 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.pressRaised
 
 /**
  * The message list's area (MSGR-29.1-ANDROID): the chat background photo ([image]; none = the screen's default
@@ -100,6 +102,8 @@ internal fun ChatOverflowMenu(
                     open = false
                     actions.onChangeChatBackground()
                 },
+                // MSGR-27.2-ANDROID: Material's ripple is off, so each menu item takes the raised press.
+                modifier = Modifier.pressRaised(RectangleShape),
             )
             if (hasBackground) {
                 DropdownMenuItem(
@@ -110,6 +114,7 @@ internal fun ChatOverflowMenu(
                         open = false
                         actions.onRemoveChatBackground()
                     },
+                    modifier = Modifier.pressRaised(RectangleShape),
                 )
             }
         }

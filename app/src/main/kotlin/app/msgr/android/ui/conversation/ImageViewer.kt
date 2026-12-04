@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -46,6 +47,7 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.headerButtonPress
 
 /**
  * A normal photo, full screen and zoomable (MSGR-5.8-ANDROID). Like [ViewOnceViewer] it is an overlay in the SAME
@@ -184,14 +186,15 @@ private fun StateNote(
 /** The 44dp X in the top-end corner, as on the view-once viewer. */
 @Composable
 private fun BoxScope.CloseButton(actions: ConversationActions) {
+    val interactions = remember { MutableInteractionSource() }
     Box(
         modifier =
         Modifier
             .align(Alignment.TopEnd)
             .padding(MsgrDimens.viewerCloseInset)
             .size(MsgrDimens.headerButtonSize)
-            // No clip before the clickable: it would cut off the indication's 1dp press growth (MSGR-27.2-ANDROID).
-            .clickable(role = Role.Button, onClick = actions::onCloseImage)
+            // No clip before it: it would cut off the 1dp press growth (MSGR-27.2/MSGR-11.214-ANDROID).
+            .headerButtonPress(interactions, onClick = actions::onCloseImage)
             .testTag(ConversationTags.IMAGE_VIEWER_CLOSE),
         contentAlignment = Alignment.Center,
     ) {

@@ -41,9 +41,19 @@ class MsgrPalette(
     val accentHover: Color,
     /** Text and icons on the fade (--on-accent): dark navy in both themes. */
     val onAccent: Color,
+    /**
+     * The flat warn (--warn): destructive text and icons on normal backgrounds, e.g. the folder menu's "Delete folder"
+     * (MSGR-27.9-ANDROID). Material's error colour.
+     */
     val warn: Color,
-    /** The warning card's background (Username artboard, MSGR-3.9-ANDROID), behind [warn] text. */
-    val warnSurface: Color,
+    /** The warn fade's top-start stop (--warn-1, MSGR-27.9-ANDROID), drawn by WarnFill.kt's brush; both themes. */
+    val warn1: Color,
+    /** The warn fade's bottom-end stop (--warn-2); both themes. */
+    val warn2: Color,
+    /** The warn's soft tint (--warn-soft, MSGR-27.9-ANDROID): [destructiveSurface]. */
+    val warnSoft: Color,
+    /** The warn's faintest tint (--warn-tint, MSGR-27.9-ANDROID): [warnSurface]. */
+    val warnTint: Color,
     // Conversation (MSGR-3.6-ANDROID, Conversation artboard).
     /** The meta line ("Edited · 14:02 · Read") inside an accent bubble (--on-accent-muted). */
     val onAccentMuted: Color,
@@ -66,8 +76,6 @@ class MsgrPalette(
     /** Another member's 40dp initials tile, and its blue initials ("IV" on the artboard). */
     val memberAvatarTile: Color,
     val memberAvatarText: Color,
-    /** "Leave group": the destructive button's surface, behind [warn] text. */
-    val destructiveSurface: Color,
     // Calls (MSGR-8.2-ANDROID, Call artboard); the light variant re-derives them (MSGR-25.3-ANDROID).
     /** The call screen's background, darker than every other screen's. */
     val callBackground: Color,
@@ -76,7 +84,7 @@ class MsgrPalette(
     val callRemoteInitials: Color,
     /** A tile label's chip: the call background at 70 %. */
     val callLabelChip: Color,
-    /** Text on the warn-colored Leave button. */
+    /** Text and icons on the warn fade (--on-warn): white in both themes (MSGR-27.9-ANDROID). */
     val onWarn: Color,
     /** The dim behind the delete sheet (dark: rgba(5,7,8,0.7)). */
     val sheetScrim: Color,
@@ -90,6 +98,15 @@ class MsgrPalette(
      */
     val raised: Color,
 ) {
+    /**
+     * The warning card's background (Username artboard, MSGR-3.9-ANDROID), behind [warn] text: the warn's faintest
+     * tint, the role the design system's --warn-tint names (MSGR-27.9-ANDROID).
+     */
+    val warnSurface: Color get() = warnTint
+
+    /** "Leave group": the destructive button's surface, behind [warn] text: the warn's soft tint (--warn-soft). */
+    val destructiveSurface: Color get() = warnSoft
+
     /** The header's initials tile behind accent initials: the accent's soft tint (MSGR-27.11-ANDROID). */
     val avatarTile: Color get() = accentSoft
 
@@ -154,7 +171,9 @@ private const val CHIP_MENU_RING_ALPHA = 0x73 / 255f
 /**
  * The dark variant: the canvas palette, with the blue accent family of design/msgr/DesignSystem.dc.html's dark
  * `.theme-root` (MSGR-27.11-ANDROID): --accent #7DBDF8, --accent-1 #A3D1FA, --accent-2 #509BE6, --on-accent #061A2E,
- * --on-accent-muted #0E2A47, --accent-soft #14263A, --accent-hover #C4E4FF.
+ * --on-accent-muted #0E2A47, --accent-soft #14263A, --accent-hover #C4E4FF; and the warn family of
+ * design/msgr/Main.dc.html (MSGR-27.9-ANDROID): --warn #FF6B6B, --on-warn #FFFFFF, --warn-soft #3A1A1C, --warn-tint
+ * #2A1517, --warn-1 #DE2D35, --warn-2 #B01820.
  */
 val DarkPalette =
     MsgrPalette(
@@ -171,8 +190,11 @@ val DarkPalette =
         accentSoft = Color(0xFF14263A),
         accentHover = Color(0xFFC4E4FF),
         onAccent = Color(0xFF061A2E),
-        warn = Color(0xFFFFB199),
-        warnSurface = Color(0xFF2A1A14),
+        warn = Color(0xFFFF6B6B),
+        warn1 = Color(0xFFDE2D35),
+        warn2 = Color(0xFFB01820),
+        warnSoft = Color(0xFF3A1A1C),
+        warnTint = Color(0xFF2A1517),
         onAccentMuted = Color(0xFF0E2A47),
         quoteOnSurface = Color(0x1FEEF1EC),
         waveformIdle = Color(0xFF4A565B),
@@ -183,12 +205,11 @@ val DarkPalette =
         groupAvatarTile = Color(0xFF3A2A1C),
         memberAvatarTile = Color(0xFF1C2F3A),
         memberAvatarText = Color(0xFF9BD3F5),
-        destructiveSurface = Color(0xFF3A1F18),
         callBackground = Color(0xFF0A0D0E),
         callRemoteTile = Color(0xFF1C2F3A),
         callRemoteInitials = Color(0xFF9BD3F5),
         callLabelChip = Color(0xB30A0D0E),
-        onWarn = Color(0xFF2A120A),
+        onWarn = Color(0xFFFFFFFF),
         sheetScrim = Color(0xB3050708),
         menuScrim = Color(0x99050708),
         bannerShadow = Color(0x73000000),
@@ -250,6 +271,18 @@ object MsgrColors {
     val warn: Color
         @Composable @ReadOnlyComposable
         get() = current.warn
+    val warn1: Color
+        @Composable @ReadOnlyComposable
+        get() = current.warn1
+    val warn2: Color
+        @Composable @ReadOnlyComposable
+        get() = current.warn2
+    val warnSoft: Color
+        @Composable @ReadOnlyComposable
+        get() = current.warnSoft
+    val warnTint: Color
+        @Composable @ReadOnlyComposable
+        get() = current.warnTint
     val warnSurface: Color
         @Composable @ReadOnlyComposable
         get() = current.warnSurface

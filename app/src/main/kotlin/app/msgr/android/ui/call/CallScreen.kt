@@ -26,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -43,6 +42,7 @@ import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentFillBrush
 import app.msgr.android.ui.theme.pressFill
+import app.msgr.android.ui.theme.warnFillBrush
 import app.msgr.core.chatlist.ChatListFormat
 
 /** Which part of a call the screen shows (MSGR-8.2-ANDROID). */
@@ -236,7 +236,8 @@ private fun InCallControls(
             actions::onToggleCamera,
         )
         Spacer(Modifier.weight(1f))
-        Pill(stringResource(R.string.call_leave), SolidColor(MsgrColors.warn), MsgrColors.onWarn, actions::onLeave)
+        // The warn fade with white ink (MSGR-27.9-ANDROID).
+        Pill(stringResource(R.string.call_leave), warnFillBrush(), MsgrColors.onWarn, actions::onLeave)
     }
 }
 
@@ -244,7 +245,7 @@ private fun InCallControls(
 @Composable
 private fun RingingControls(actions: CallActions) {
     ControlBar {
-        Pill(stringResource(R.string.call_decline), SolidColor(MsgrColors.warn), MsgrColors.onWarn, actions::onDecline)
+        Pill(stringResource(R.string.call_decline), warnFillBrush(), MsgrColors.onWarn, actions::onDecline)
         Spacer(Modifier.weight(1f))
         Pill(stringResource(R.string.call_answer), accentFillBrush(), MsgrColors.onAccent, actions::onAnswer)
     }

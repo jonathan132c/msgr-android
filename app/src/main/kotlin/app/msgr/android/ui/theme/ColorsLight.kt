@@ -26,8 +26,12 @@ val LightPalette =
         accentSoft = Color(0xFFE1EFFC),
         accentHover = Color(0xFF154F86),
         onAccent = Color(0xFF04213D),
-        warn = Color(0xFFB3261E),
-        warnSurface = Color(0xFFFCE8E4),
+        // The warn family of design/msgr/Main.dc.html's light theme (MSGR-27.9-ANDROID); warn1/warn2 match the dark.
+        warn = Color(0xFFC81E28),
+        warn1 = Color(0xFFDE2D35),
+        warn2 = Color(0xFFB01820),
+        warnSoft = Color(0xFFFDE3E4),
+        warnTint = Color(0xFFFDECEC),
         onAccentMuted = Color(0xFF0E2A47),
         // text at 8 % over surface2.
         quoteOnSurface = Color(0x14111618),
@@ -40,7 +44,6 @@ val LightPalette =
         groupAvatarTile = Color(0xFFF6E3D3),
         memberAvatarTile = Color(0xFFDCEBF5),
         memberAvatarText = Color(0xFF1F5A80),
-        destructiveSurface = Color(0xFFFADAD3),
         // A step off the background, as the dark call screen sits a step below its background.
         callBackground = Color(0xFFECF0ED),
         callRemoteTile = Color(0xFFDCEBF5),

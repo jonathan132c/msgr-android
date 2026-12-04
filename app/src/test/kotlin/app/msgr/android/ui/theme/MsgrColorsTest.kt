@@ -23,9 +23,10 @@ class MsgrColorsTest {
             // MSGR-27.11-ANDROID: the blue accent of DesignSystem.dc.html replaced the canvas lime.
             "accent" to (DarkPalette.accent to 0xFF7DBDF8),
             "onAccent" to (DarkPalette.onAccent to 0xFF061A2E),
-            "warn" to (DarkPalette.warn to 0xFFFFB199),
-            // The Username artboard's warning card (MSGR-3.9-ANDROID).
-            "warnSurface" to (DarkPalette.warnSurface to 0xFF2A1A14),
+            // MSGR-27.9-ANDROID: the brighter red of Main.dc.html replaced the canvas coral #FFB199.
+            "warn" to (DarkPalette.warn to 0xFFFF6B6B),
+            // The Username artboard's warning card (MSGR-3.9-ANDROID); --warn-tint since MSGR-27.9 (was #2A1A14).
+            "warnSurface" to (DarkPalette.warnSurface to 0xFF2A1517),
         )
 
     @Test

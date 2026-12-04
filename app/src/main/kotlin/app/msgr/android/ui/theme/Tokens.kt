@@ -24,7 +24,10 @@ const val DISABLED_CONTENT_ALPHA = 0.38f
 /** A person already in the group, on Add members' list (MSGR-6.4-ANDROID, the artboard's opacity 0.55). */
 const val ALREADY_MEMBER_ALPHA = 0.55f
 
-/** Material's color scheme for a palette: the same ten mapped slots in both variants. */
+/**
+ * Material's color scheme for a palette: the same eleven mapped slots in both variants (onError = onWarn since
+ * MSGR-27.9-ANDROID).
+ */
 fun materialColorScheme(palette: MsgrPalette): ColorScheme = if (palette.isDark) {
     darkColorScheme(
         background = palette.background,
@@ -37,6 +40,7 @@ fun materialColorScheme(palette: MsgrPalette): ColorScheme = if (palette.isDark)
         primary = palette.accent,
         onPrimary = palette.onAccent,
         error = palette.warn,
+        onError = palette.onWarn,
     )
 } else {
     lightColorScheme(
@@ -50,6 +54,7 @@ fun materialColorScheme(palette: MsgrPalette): ColorScheme = if (palette.isDark)
         primary = palette.accent,
         onPrimary = palette.onAccent,
         error = palette.warn,
+        onError = palette.onWarn,
     )
 }
 

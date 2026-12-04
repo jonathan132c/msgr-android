@@ -97,6 +97,13 @@ class MsgrPalette(
      * ghost and text buttons) shows while pressed (MSGR-27.2-ANDROID). Its own token, since light surface2 differs.
      */
     val raised: Color,
+    /**
+     * The neutral fade's top-start stop (DesignSystem.dc.html --neutral-1, MSGR-27.18-ANDROID), drawn by
+     * NeutralFill.kt's brush on secondary controls, received bubbles and tappable cards.
+     */
+    val neutral1: Color,
+    /** The neutral fade's bottom-end stop (--neutral-2). */
+    val neutral2: Color,
 ) {
     /**
      * The warning card's background (Username artboard, MSGR-3.9-ANDROID), behind [warn] text: the warn's faintest
@@ -214,6 +221,8 @@ val DarkPalette =
         menuScrim = Color(0x99050708),
         bannerShadow = Color(0x73000000),
         raised = Color(0xFF1F262A),
+        neutral1 = Color(0xFF283036),
+        neutral2 = Color(0xFF191F22),
     )
 
 /** The palette [MsgrTheme] provides; dark outside a theme, as the app was before MSGR-25.3-ANDROID. */
@@ -244,6 +253,12 @@ object MsgrColors {
     val raised: Color
         @Composable @ReadOnlyComposable
         get() = current.raised
+    val neutral1: Color
+        @Composable @ReadOnlyComposable
+        get() = current.neutral1
+    val neutral2: Color
+        @Composable @ReadOnlyComposable
+        get() = current.neutral2
     val text: Color
         @Composable @ReadOnlyComposable
         get() = current.text

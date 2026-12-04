@@ -38,7 +38,8 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
-import app.msgr.android.ui.theme.accentFillOr
+import app.msgr.android.ui.theme.accentFillBrush
+import app.msgr.android.ui.theme.neutralFillBrush
 import app.msgr.android.ui.theme.pressFill
 import app.msgr.core.conversation.ConversationFormat
 import app.msgr.core.messaging.AttachmentState
@@ -114,7 +115,8 @@ internal fun AttachmentBubble(
         Modifier
             .widthIn(max = MsgrDimens.bubbleMaxWidth)
             // MSGR-27.2-ANDROID: a sent bubble's fill grows 1dp while held (drawn before the clip); received stays.
-            .pressFill(accentFillOr(outgoing, MsgrColors.surface2), shape, enabled = outgoing)
+            // MSGR-27.18-ANDROID: a received bubble is the neutral fade.
+            .pressFill(if (outgoing) accentFillBrush() else neutralFillBrush(), shape, enabled = outgoing)
             .clip(shape)
             .padding(MsgrDimens.outgoingBubblePadding),
         verticalArrangement = Arrangement.spacedBy(MsgrDimens.outgoingBubbleGap),

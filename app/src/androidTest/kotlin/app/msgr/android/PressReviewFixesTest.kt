@@ -42,6 +42,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.math.ceil
 import kotlin.math.floor
 
 /**
@@ -94,12 +95,19 @@ class PressReviewFixesTest {
         compose.awaitDraw()
     }
 
-    /** The scene pixel 1px outside [tag]'s left edge, mid-height: inside both the 1dp growth and the 2dp ring. */
-    private fun outsidePixel(tag: String): Int {
+    /**
+     * The scene pixel 1px outside [tag]'s left edge (or its right edge when [right]), mid-height: inside both the 1dp
+     * growth and the 2dp ring.
+     */
+    private fun outsidePixel(
+        tag: String,
+        right: Boolean = false,
+    ): Int {
         val node = compose.onNodeWithTag(tag, useUnmergedTree = true).boundsPx()
         val sceneBounds = compose.onNodeWithTag(SCENE).boundsPx()
         val image = compose.onNodeWithTag(SCENE).captureToImage().asAndroidBitmap()
-        val x = floor(node.left - sceneBounds.left).toInt() - 1
+        val x =
+            if (right) ceil(node.right - sceneBounds.left).toInt() else floor(node.left - sceneBounds.left).toInt() - 1
         val y = (node.center.y - sceneBounds.top).toInt()
         return image.getPixel(x, y)
     }
@@ -116,10 +124,13 @@ class PressReviewFixesTest {
                 val what = "${if (dark) "dark" else "light"} $tag"
                 show(dark, content)
                 val node = compose.onNodeWithTag(tag, useUnmergedTree = true)
-                val rest = outsidePixel(tag)
+                // MSGR-27.18-ANDROID: the unselected chip's growth is its neutral fade, whose start (neutral1) is close
+                // to the light background, so the chip is read at its end side, where the fade is told apart.
+                val right = tag == CHIP
+                val rest = outsidePixel(tag, right)
                 node.pressAndHold()
                 compose.settlePress()
-                val held = outsidePixel(tag)
+                val held = outsidePixel(tag, right)
                 assertFalse(
                     "$what: the pixel just outside while held ${hex(held)} is unchanged from rest ${hex(rest)}",
                     nearColor(held, rest),

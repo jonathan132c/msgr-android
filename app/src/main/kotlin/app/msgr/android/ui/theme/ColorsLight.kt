@@ -56,4 +56,7 @@ val LightPalette =
         bannerShadow = Color(0x29000000),
         // DesignSystem.dc.html's light --raised (MSGR-27.2-ANDROID).
         raised = Color(0xFFE9ECE6),
+        // DesignSystem.dc.html's light --neutral-1 / --neutral-2 (MSGR-27.18-ANDROID).
+        neutral1 = Color(0xFFFBFCF9),
+        neutral2 = Color(0xFFE3E7DF),
     )

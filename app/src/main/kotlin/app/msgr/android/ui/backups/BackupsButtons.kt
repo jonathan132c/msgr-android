@@ -19,6 +19,7 @@ import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentFillBrush
+import app.msgr.android.ui.theme.neutralFillBrush
 import app.msgr.android.ui.theme.pressFill
 
 // The Backups artboard's two button styles (MSGR-9.2-ANDROID), kept apart from BackupsScreen only for the file-size
@@ -54,7 +55,10 @@ internal fun PrimaryButton(
     }
 }
 
-/** A surface2 button: 48dp, 16dp corners; fill and label dimmed and disabled unless [enabled]. */
+/**
+ * A secondary button: 48dp, 16dp corners, filled with the shared neutral fade (MSGR-27.18-ANDROID). Disabled unless
+ * [enabled]: then flat surface2, fill and label dimmed, and no press growth.
+ */
 @Composable
 internal fun SecondaryButton(
     label: String,
@@ -68,7 +72,7 @@ internal fun SecondaryButton(
             .heightIn(min = MsgrDimens.actionButtonHeight)
             .alpha(if (enabled) 1f else DISABLED_CONTENT_ALPHA)
             .pressFill(
-                SolidColor(MsgrColors.surface2),
+                if (enabled) neutralFillBrush() else SolidColor(MsgrColors.surface2),
                 RoundedCornerShape(MsgrDimens.actionButtonCorner),
                 enabled = enabled,
             )

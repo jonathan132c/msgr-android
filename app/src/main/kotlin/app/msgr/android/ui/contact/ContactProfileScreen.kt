@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -75,7 +76,9 @@ import app.msgr.android.ui.theme.contactRowGap
 import app.msgr.android.ui.theme.contactRowPadding
 import app.msgr.android.ui.theme.contactSectionGap
 import app.msgr.android.ui.theme.contactTitleGap
+import app.msgr.android.ui.theme.neutralFillBrush
 import app.msgr.android.ui.theme.nicknameRowLineGap
+import app.msgr.android.ui.theme.pressFill
 import app.msgr.android.ui.theme.pressRaised
 import app.msgr.android.ui.theme.verifiedBadgeSizeFor
 import app.msgr.core.chatlist.ChatListFormat
@@ -301,14 +304,19 @@ private fun ActionButton(
 ) {
     // Alpha BEFORE the fill (MSGR-11.90-ANDROID, as BackupsButtons since MSGR-11.30): a graphics layer only affects
     // what is drawn after it in the chain, so the other order dimmed the glyph and label but left the surface fill at
-    // full strength — disabled, yet looking tappable.
+    // full strength — disabled, yet looking tappable. MSGR-27.18-ANDROID: the call shortcuts are tappable cards, so an
+    // enabled one is the neutral fade, a press surface grown 1dp while held (no clip before it, which would hide the
+    // growth); a disabled one stays the flat surface and never grows.
     Column(
         modifier =
         modifier
             .heightIn(min = MsgrDimens.contactActionHeight)
             .alpha(if (enabled) 1f else DISABLED_CONTENT_ALPHA)
-            .clip(RoundedCornerShape(MsgrDimens.contactActionCorner))
-            .background(MsgrColors.surface)
+            .pressFill(
+                if (enabled) neutralFillBrush() else SolidColor(MsgrColors.surface),
+                RoundedCornerShape(MsgrDimens.contactActionCorner),
+                enabled = enabled,
+            )
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = spec.description }
             .testTag(spec.tag),

@@ -36,8 +36,10 @@ import app.msgr.android.ui.conversation.ImageLoad
 import app.msgr.android.ui.conversation.ImageOpen
 import app.msgr.android.ui.conversation.ImageViewer
 import app.msgr.android.ui.conversation.ViewOnceViewer
+import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrPalette
 import app.msgr.android.ui.theme.MsgrTheme
+import app.msgr.android.ui.theme.PressGrowth
 import app.msgr.android.ui.theme.paletteFor
 import app.msgr.core.calls.CallHistoryItem
 import app.msgr.core.calls.CallOutcome
@@ -48,15 +50,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.math.roundToInt
 
 /**
  * MSGR-27.2-ANDROID AC2 on the REAL header-style icon buttons (review thread "header icon buttons clip before their
  * clickable"): the conversation header's button, the chat list's Camera, the Calls tab's callback, and the image and
  * view-once viewers' Close and "Try again". Pressed and held, each shows its 1dp growth OUTSIDE its bounds: a pixel
  * half a dp past the button's left edge, mid-height, turns the press colour (the raised fill, or for the chat list's
- * filled button its own surface fill), where at rest it is not. Read from the rendered root, not the probe: the probe
- * reports the full grown shape even when a clip earlier in the chain cuts it back to the button's bounds, which is how
- * these sites failed (`.clip(RoundedCornerShape(headerButtonCorner))` before `.clickable`). Red on that chain.
+ * filled button its own neutral fade, MSGR-27.18), where at rest it is not. Read from the rendered root, not the
+ * probe: the probe reports the full grown shape even when a clip earlier in the chain cuts it back to the button's
+ * bounds, which is how these sites failed (`.clip(RoundedCornerShape(headerButtonCorner))` before `.clickable`). Red
+ * on that chain.
  */
 @RunWith(AndroidJUnit4::class)
 class HeaderButtonPressGrowthTest {
@@ -94,6 +98,8 @@ class HeaderButtonPressGrowthTest {
         val name: String,
         val node: () -> SemanticsNodeInteraction,
         val pressColor: (MsgrPalette) -> Color,
+        /** Read past the end (right) edge instead of the start (left) one. */
+        val right: Boolean = false,
         val content: @Composable () -> Unit,
     )
 
@@ -103,7 +109,7 @@ class HeaderButtonPressGrowthTest {
         Case("conversation header button", { byDescription(VOICE) }, { it.raised }) {
             HeaderButton(ConversationIcons.phone, VOICE, enabled = true, onClick = {})
         },
-        Case("chat list Camera", { byDescription(string(R.string.chat_list_camera)) }, { it.surface }) {
+        Case("chat list Camera", { byDescription(string(R.string.chat_list_camera)) }, ::cameraPressColor, right = true) {
             val rows = listOf(ConversationFixture.conversation())
             val ui = ChatListUi(rows = rows, folders = emptyList(), filter = ChatFilter.All, query = "")
             ChatListScreen(ui = ui, actions = NoChatListActions, formatter = ChatTimeFormatter())
@@ -121,6 +127,18 @@ class HeaderButtonPressGrowthTest {
             ViewOnceViewer(PHOTO, { _, _ -> null }, NoConversationActions)
         },
     )
+
+    /**
+     * MSGR-27.18-ANDROID: the chat list's header button is the neutral fade, so its grown fill at the sampled pixel
+     * (half a dp past the rest END edge = half a dp inside the 1dp-grown square, mid-height) is the fade at that point.
+     * Read at the end: light neutral1, at the start, is within tolerance of the light background.
+     */
+    private fun cameraPressColor(palette: MsgrPalette): Color {
+        val density = compose.density.density
+        val grown = ((MsgrDimens.headerButtonSize.value + 2 * PressGrowth.GROWTH_DP) * density).roundToInt()
+        val x = grown - 1 - ((PressGrowth.GROWTH_DP - HALF_DP) * density).toInt()
+        return Color(neutralFadeArgb(palette, grown, grown, x, grown / 2))
+    }
 
     private fun byTag(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true)
 
@@ -141,12 +159,12 @@ class HeaderButtonPressGrowthTest {
         show(dark, case.content)
         val expected = case.pressColor(paletteFor(dark)).toArgb()
         val button = clickableBounds(case.node())
-        val rest = outsidePixel(button)
+        val rest = outsidePixel(button, case.right)
         assertFalse("$what: at rest the pixel past the edge is ${hex(rest)}", sameColor(rest, expected))
 
         case.node().pressAndHold()
         compose.settlePress()
-        val held = outsidePixel(button)
+        val held = outsidePixel(button, case.right)
         assertTrue(
             "$what: held, the pixel half a dp past the edge is ${hex(held)}, not the press colour ${hex(expected)} " +
                 "(the growth is clipped)",
@@ -164,10 +182,14 @@ class HeaderButtonPressGrowthTest {
         return clickable.boundsInRoot
     }
 
-    /** The rendered root's pixel half a dp left of [bounds], at its vertical centre. */
-    private fun outsidePixel(bounds: Rect): Int {
+    /** The rendered root's pixel half a dp left (or, when [right], right) of [bounds], at its vertical centre. */
+    private fun outsidePixel(
+        bounds: Rect,
+        right: Boolean = false,
+    ): Int {
         val bitmap = compose.onAllNodes(isRoot()).onFirst().captureToImage().asAndroidBitmap()
-        val x = (bounds.left - HALF_DP * compose.density.density).toInt()
+        val half = HALF_DP * compose.density.density
+        val x = if (right) (bounds.right + half).toInt() else (bounds.left - half).toInt()
         return bitmap.getPixel(x, bounds.center.y.toInt())
     }
 

@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import app.msgr.android.ui.theme.MsgrPalette
 import app.msgr.android.ui.theme.accentFillOffsets
 import app.msgr.android.ui.theme.accentFillStops
+import app.msgr.android.ui.theme.neutralFillStops
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -37,13 +38,47 @@ fun fadeArgb(
     y: Int,
     rtl: Boolean = false,
     progress: Float = 1f,
+): Int = fadeBetween(accentFillStops(palette, progress).map { it.toArgb() }, width, height, x, y, rtl)
+
+/**
+ * The neutral fade's colour (MSGR-27.18-ANDROID) at pixel ([x], [y]) of a [width] x [height] fill: the same 135deg
+ * geometry as [fadeArgb], between neutral1 and neutral2.
+ */
+// detekt LongParameterList: a palette, the fill's size, the pixel and the direction — each needed for the geometry.
+@Suppress("LongParameterList")
+fun neutralFadeArgb(
+    palette: MsgrPalette,
+    width: Int,
+    height: Int,
+    x: Int,
+    y: Int,
+    rtl: Boolean = false,
+): Int = fadeBetween(neutralFillStops(palette).map { it.toArgb() }, width, height, x, y, rtl)
+
+/** The fill pixel of a captured neutral-fade button, and the neutral fade colour expected at that very pixel. */
+fun SemanticsNodeInteraction.neutralFadeFillPixel(palette: MsgrPalette): Pair<Int, Int> {
+    val bitmap = captureToImage().asAndroidBitmap()
+    val x = bitmap.width / FILL_SAMPLE_DIVISOR
+    val y = bitmap.height / 2
+    return bitmap.getPixel(x, y) to neutralFadeArgb(palette, bitmap.width, bitmap.height, x, y)
+}
+
+// detekt LongParameterList: the two stops, the fill's size, the pixel and the direction — one geometry.
+@Suppress("LongParameterList")
+private fun fadeBetween(
+    stops: List<Int>,
+    width: Int,
+    height: Int,
+    x: Int,
+    y: Int,
+    rtl: Boolean,
 ): Int {
     val size = Size(width.toFloat(), height.toFloat())
     val (start, end) = accentFillOffsets(size, if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr)
     val line = end - start
     val rel = Offset(x + HALF, y + HALF) - start
     val t = ((rel.x * line.x + rel.y * line.y) / (line.x * line.x + line.y * line.y)).coerceIn(0f, 1f)
-    val (from, to) = accentFillStops(palette, progress).map { it.toArgb() }
+    val (from, to) = stops
     return CHANNEL_SHIFTS.fold(0) { argb, shift ->
         val a = from shr shift and BYTE
         val b = to shr shift and BYTE

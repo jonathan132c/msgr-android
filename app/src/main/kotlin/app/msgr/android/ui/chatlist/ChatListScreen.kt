@@ -54,6 +54,7 @@ import app.msgr.android.ui.conversation.rememberMotionEnabled
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.neutralFillBrush
 import app.msgr.android.ui.theme.pressFill
 import app.msgr.core.chatlist.ChatFilter
 import app.msgr.core.chatlist.ChatListFilter
@@ -323,7 +324,8 @@ private fun HeaderButton(
         Modifier
             .size(MsgrDimens.headerButtonSize)
             // The fill is the button's press surface, grown 1dp while held; no clip, which would hide the growth.
-            .pressFill(SolidColor(MsgrColors.surface), RoundedCornerShape(MsgrDimens.headerButtonCorner))
+            // MSGR-27.18-ANDROID: the fill is the neutral fade (Main artboard's header buttons).
+            .pressFill(neutralFillBrush(), RoundedCornerShape(MsgrDimens.headerButtonCorner))
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -449,7 +451,7 @@ private fun RequestBanner(
             ).heightIn(min = MsgrDimens.requestRowHeight)
             .testTag(ChatListTags.REQUEST_BANNER)
             .clip(RoundedCornerShape(MsgrDimens.requestRowCorner))
-            .background(MsgrColors.surface)
+            .background(neutralFillBrush())
             .clickable(role = Role.Button, onClick = onClick)
             // The vertical inset keeps grown text off the card's edges; at default scale the 40dp tile + 2 x 8dp
             // is exactly the 56dp minimum, so the default banner is unchanged.

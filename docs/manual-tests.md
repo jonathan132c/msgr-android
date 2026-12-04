@@ -1465,3 +1465,16 @@ claimed by local checks.
 3. Hold a chat row with an unread badge, a Privacy row with its switch on, a checked Add-members row and the selected
    Timer row: the badge, track, box and dot swell with the row's press.
 4. Turn on Settings > Accessibility > Remove animations, repeat 1: the grown shape appears and goes at once.
+
+## MSGR-27.18-ANDROID — the neutral fade on a real phone (pending)
+
+NeutralFadeTest samples captured pixels against tokens on the emulator; it cannot judge the subtle fade by eye against
+DesignSystem.dc.html, nor a vendor's colour management. One phone with this build. Not yet run; nothing here is claimed
+by local checks.
+1. In dark and in light mode compare the chat list header buttons and unselected folder chips (outline kept), a
+   received message bubble, the contact profile's Message/Voice/Video cards, a pinned-message bar and a Cancel button
+   with the design: lighter at the top-start corner, slightly darker at the bottom-end, text legible on both ends.
+2. With the phone language set to Arabic or Hebrew, a received bubble starts lighter at the top-RIGHT corner.
+3. A disabled card (the contact profile's Voice while calls are unavailable) looks flat and dimmed, and nothing grows
+   when it is held.
+4. A chat row, a settings row and the selected folder chip look exactly as before.

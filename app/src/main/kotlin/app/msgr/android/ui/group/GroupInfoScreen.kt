@@ -43,6 +43,7 @@ import app.msgr.android.ui.theme.addMembersPillCorner
 import app.msgr.android.ui.theme.addMembersPillEnd
 import app.msgr.android.ui.theme.addMembersPillGap
 import app.msgr.android.ui.theme.addMembersPillStart
+import app.msgr.android.ui.theme.neutralFillBrush
 import app.msgr.core.groups.GroupInfoState
 
 /**
@@ -253,8 +254,14 @@ private fun Chip(
         modifier
             .height(MsgrDimens.groupChipHeight)
             .clip(RoundedCornerShape(MsgrDimens.groupChipCorner))
-            .background(MsgrColors.surface)
-            .clickable(enabled = onClick != null, role = Role.Button, onClick = { onClick?.invoke() })
+            // MSGR-27.18-ANDROID: an enabled chip is the neutral fade; a disabled one (onClick null) stays flat.
+            .then(
+                if (onClick != null) {
+                    Modifier.background(neutralFillBrush())
+                } else {
+                    Modifier.background(MsgrColors.surface)
+                },
+            ).clickable(enabled = onClick != null, role = Role.Button, onClick = { onClick?.invoke() })
             .semantics(mergeDescendants = true) {
                 if (onClick == null && disabledNote != null) stateDescription = disabledNote
             }.alpha(if (onClick == null) DISABLED_CONTENT_ALPHA else 1f)

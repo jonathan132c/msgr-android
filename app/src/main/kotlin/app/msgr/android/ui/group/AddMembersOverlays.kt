@@ -47,6 +47,7 @@ import app.msgr.android.ui.theme.addMembersDoneTile
 import app.msgr.android.ui.theme.addMembersDoneTileCorner
 import app.msgr.android.ui.theme.addMembersDoneTop
 import app.msgr.android.ui.theme.addMembersMoreHeight
+import app.msgr.android.ui.theme.neutralFillBrush
 import app.msgr.android.ui.theme.pressFill
 import app.msgr.core.groups.AddMembersRules
 
@@ -54,8 +55,9 @@ import app.msgr.core.groups.AddMembersRules
 // buttons they and the bottom bar share.
 
 /**
- * A full-width button: [primary] is the accent fill with onAccent text, otherwise [MsgrColors.surface2] with text; a
- * disabled one is [MsgrColors.surface2] with muted text. 52dp ([MsgrDimens.primaryButtonHeight]) unless [height].
+ * A full-width button: [primary] is the accent fill with onAccent text, otherwise the neutral fade with text; a
+ * disabled one is a flat [MsgrColors.surface2] with muted text. 52dp ([MsgrDimens.primaryButtonHeight]) unless
+ * [height].
  */
 // detekt LongParameterList: a button's label, look, tag, state, size and action, each distinct.
 @Suppress("LongParameterList")
@@ -74,6 +76,8 @@ internal fun AddMembersButton(
             !filled -> SolidColor(MsgrColors.background)
             // The enabled primary is the shared accent fade (MSGR-27.11-ANDROID).
             primary && enabled -> accentFillBrush()
+            // An enabled secondary is the shared neutral fade (MSGR-27.18-ANDROID); a disabled one stays flat.
+            enabled -> neutralFillBrush()
             else -> SolidColor(MsgrColors.surface2)
         }
     val ink =

@@ -29,6 +29,7 @@ import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.contactBlockCorner
 import app.msgr.android.ui.theme.contactProfileRowMinHeight
 import app.msgr.android.ui.theme.contactSectionGap
+import app.msgr.android.ui.theme.neutralFillBrush
 
 /**
  * The contact profile's two not-ready states (MSGR-11.90-ANDROID), composed by ContactProfileRoute INSTEAD of
@@ -83,7 +84,7 @@ private fun LoadFailed(onRetry: () -> Unit) {
                 .fillMaxWidth()
                 .heightIn(min = MsgrDimens.contactProfileRowMinHeight)
                 .clip(RoundedCornerShape(MsgrDimens.contactBlockCorner))
-                .background(MsgrColors.surface)
+                .background(neutralFillBrush())
                 .clickable(role = Role.Button, onClick = onRetry)
                 .testTag(ContactProfileTags.RETRY),
             contentAlignment = Alignment.Center,

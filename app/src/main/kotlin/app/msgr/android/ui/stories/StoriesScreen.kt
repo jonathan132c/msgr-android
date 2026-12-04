@@ -42,6 +42,7 @@ import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.STORIES_FOOTER_LINE_HEIGHT
 import app.msgr.android.ui.theme.STORIES_VIEWED_ALPHA
 import app.msgr.android.ui.theme.accentFillBrush
+import app.msgr.android.ui.theme.neutralFillBrush
 import app.msgr.android.ui.theme.storiesAvatarSize
 import app.msgr.android.ui.theme.storiesBadgeBorder
 import app.msgr.android.ui.theme.storiesBadgeOffset
@@ -195,7 +196,7 @@ private fun StoriesHeader(actions: StoriesActions) {
     }
 }
 
-/** A 44 dp surface button; disabled (and so announced) while [onClick] is null. */
+/** A 44 dp button on the neutral fade (MSGR-27.18-ANDROID); disabled (and so announced) while [onClick] is null. */
 @Composable
 private fun HeaderButton(
     icon: ImageVector,
@@ -208,8 +209,14 @@ private fun HeaderButton(
         Modifier
             .size(MsgrDimens.storiesButtonSize)
             .clip(RoundedCornerShape(MsgrDimens.storiesButtonRadius))
-            .background(MsgrColors.surface)
-            .clickable(enabled = onClick != null, role = Role.Button) { onClick?.invoke() }
+            // A disabled button (onClick null) stays the flat surface.
+            .then(
+                if (onClick != null) {
+                    Modifier.background(neutralFillBrush())
+                } else {
+                    Modifier.background(MsgrColors.surface)
+                },
+            ).clickable(enabled = onClick != null, role = Role.Button) { onClick?.invoke() }
             .semantics { contentDescription = description }
             .testTag(tag),
         contentAlignment = Alignment.Center,
@@ -233,8 +240,14 @@ private fun MyStoryCard(
                 bottom = MsgrDimens.storiesCardMarginBottom,
             ).fillMaxWidth()
             .clip(RoundedCornerShape(MsgrDimens.storiesCardRadius))
-            .background(MsgrColors.surface)
-            .clickable(enabled = onClick != null, role = Role.Button) { onClick?.invoke() }
+            // MSGR-27.18-ANDROID: the neutral fade while enabled; disabled (onClick null) stays the flat surface.
+            .then(
+                if (onClick != null) {
+                    Modifier.background(neutralFillBrush())
+                } else {
+                    Modifier.background(MsgrColors.surface)
+                },
+            ).clickable(enabled = onClick != null, role = Role.Button) { onClick?.invoke() }
             .testTag(StoriesTags.MY_STORY)
             .padding(
                 horizontal = MsgrDimens.storiesCardPaddingHorizontal,

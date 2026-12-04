@@ -38,6 +38,7 @@ import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentFillBrush
 import app.msgr.android.ui.theme.pressFill
+import app.msgr.android.ui.theme.warnFillBrush
 
 /**
  * The delete confirmation (MSGR-3.14-ANDROID, the Folders artboard's dialog): 'Delete "<name>"?', what happens to the
@@ -58,7 +59,8 @@ fun DeleteFolderSheet(
             color = MsgrColors.muted,
         )
         val confirm = stringResource(R.string.folders_delete_confirm)
-        SheetButton(confirm, SolidColor(MsgrColors.warn), MsgrColors.onWarn, onConfirm)
+        // The warn fade with white ink (MSGR-27.9-ANDROID).
+        SheetButton(confirm, warnFillBrush(), MsgrColors.onWarn, onConfirm)
         SheetButton(stringResource(R.string.folders_cancel), SolidColor(MsgrColors.surface2), MsgrColors.text, onCancel)
     }
 }

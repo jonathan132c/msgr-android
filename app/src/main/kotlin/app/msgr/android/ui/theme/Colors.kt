@@ -113,6 +113,11 @@ class MsgrPalette(
     val recv2: Color,
     /** The meta line (time, "Edited") and other secondary text on the received-bubble fade (--recv-muted). */
     val recvMuted: Color,
+    /**
+     * A received voice note's unplayed waveform bars on the received-bubble fade (MSGR-27.14-ANDROID): [waveformIdle]
+     * nearly matches recv1/recv2, so these reach WCAG 1.4.11's 3:1 on both stops (MonochromeTokensTest).
+     */
+    val recvWaveformIdle: Color,
 ) {
     /**
      * The warning card's background (Username artboard, MSGR-3.9-ANDROID), behind [warn] text: the warn's faintest
@@ -236,6 +241,7 @@ val DarkPalette =
         recv1 = Color(0xFF4A5358),
         recv2 = Color(0xFF3E464B),
         recvMuted = Color(0xFFC3CCCB),
+        recvWaveformIdle = Color(0xFF9BA7A6),
     )
 
 /** The palette [MsgrTheme] provides; dark outside a theme, as the app was before MSGR-25.3-ANDROID. */
@@ -281,6 +287,9 @@ object MsgrColors {
     val recvMuted: Color
         @Composable @ReadOnlyComposable
         get() = current.recvMuted
+    val recvWaveformIdle: Color
+        @Composable @ReadOnlyComposable
+        get() = current.recvWaveformIdle
     val text: Color
         @Composable @ReadOnlyComposable
         get() = current.text

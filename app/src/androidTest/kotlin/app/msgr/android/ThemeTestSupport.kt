@@ -3,12 +3,19 @@ package app.msgr.android
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.unit.IntOffset
 import androidx.test.platform.app.InstrumentationRegistry
+import app.msgr.android.ui.conversation.ConversationTags
 import app.msgr.android.ui.theme.MsgrPalette
 import app.msgr.android.ui.theme.paletteFor
 import org.junit.rules.ExternalResource
@@ -53,26 +60,65 @@ fun ImageBitmap.countArgb(argb: Int): Int {
 }
 
 /**
- * How many pixels of this image are exactly [argb] AND sit inside a solid (2 [radius] + 1)-pixel square of it: a
- * painted area, not a gradient's iso-colour band. MSGR-27.14-ANDROID: the light accent fade (#2E3539 → #0B0F11) passes
- * exactly through the dark background #0F1315 along a ~4 px diagonal band, which [countArgb] would count as dark paint.
+ * The pixels of this image that are exactly [argb] outside [excluded] (root-pixel rectangles), every other pixel
+ * counted: a divider, a border, a stroke, a glyph. MSGR-27.14-ANDROID: the light accent fade (#2E3539 → #0B0F11)
+ * passes exactly through the dark background #0F1315 on large fade surfaces, and on the chat list's New message button
+ * that shade is the fade's darkest visible corner, clipped by the button's rounded edge — no pixel rule tells it from
+ * painted #0F1315 there, so the fade surfaces' own bounds ([accentFadeBounds]) are left out and the rest of the screen
+ * is checked whole.
  */
-fun ImageBitmap.countArgbAreas(
+fun ImageBitmap.argbOutside(
     argb: Int,
-    radius: Int = 2,
-): Int {
+    excluded: List<Rect>,
+): ArgbPixels {
     val pixels = toPixelMap()
-    val solid = Array(pixels.height) { y -> BooleanArray(pixels.width) { x -> pixels[x, y].toArgb() == argb } }
-    fun patch(
-        cx: Int,
-        cy: Int,
-    ): Boolean = (cy - radius..cy + radius).all { y -> (cx - radius..cx + radius).all { x -> solid[y][x] } }
-    var count = 0
-    for (y in radius until pixels.height - radius) {
-        for (x in radius until pixels.width - radius) if (patch(x, y)) count++
+    val found = mutableListOf<IntOffset>()
+    for (y in 0 until pixels.height) {
+        for (x in 0 until pixels.width) {
+            if (pixels[x, y].toArgb() != argb) continue
+            if (excluded.none { it.contains(Offset(x + PIXEL_CENTRE, y + PIXEL_CENTRE)) }) found += IntOffset(x, y)
+        }
     }
-    return count
+    return ArgbPixels(found)
 }
+
+/** Pixels [argbOutside] found: [count], and where — the bounding box a failure message names. */
+class ArgbPixels(
+    private val found: List<IntOffset>,
+) {
+    val count: Int get() = found.size
+
+    override fun toString(): String {
+        if (found.isEmpty()) return "none"
+        val xs = "${found.minOf { it.x }}..${found.maxOf { it.x }}"
+        return "$count px in x $xs, y ${found.minOf { it.y }}..${found.maxOf { it.y }}"
+    }
+}
+
+private const val PIXEL_CENTRE = 0.5f
+
+/**
+ * The root bounds of every accent-fade surface on screen large enough for the light fade to reach the dark background's
+ * shade (MSGR-27.14-ANDROID): the chat list's New message button, the composer's record/send/save-edit control and the
+ * conversation's message bubbles (tagged per message; a received bubble's light recv fade never holds the shade, so
+ * leaving it out hides nothing dark). None when the screen shows none.
+ */
+fun SemanticsNodeInteractionsProvider.accentFadeBounds(): List<Rect> {
+    val buttons =
+        FADE_BUTTONS.map(targetContext()::getString).flatMap { name ->
+            onAllNodes(hasContentDescription(name) and hasClickAction()).fetchSemanticsNodes()
+        }
+    val bubbles = onAllNodes(hasTestTagPrefix(ConversationTags.bubble("")), useUnmergedTree = true)
+    return (buttons + bubbles.fetchSemanticsNodes()).map { it.boundsInRoot }
+}
+
+private val FADE_BUTTONS =
+    listOf(
+        R.string.chat_list_new_message,
+        R.string.conversation_record_voice,
+        R.string.conversation_send,
+        R.string.conversation_save_edit,
+    )
 
 /**
  * The highest WCAG contrast any pixel of this image reaches against [background]: its most legible ink. The

@@ -104,17 +104,22 @@ internal fun VoiceBubble(
                 tint = if (ready) MsgrColors.onAccent else MsgrColors.muted,
             )
         }
-        Waveform(Modifier.weight(1f))
+        Waveform(Modifier.weight(1f), outgoing)
         SpeedLabel(ChatListFormat.duration(durationMs), voice.speed, actions, metaInk)
     }
 }
 
 /**
  * The artboard's 24 bars; the first few drawn in the accent as "played". Each bar is a thin progress mark (under
- * 4dp thick), so it stays the flat accent, not the fade (MSGR-27.11-ANDROID).
+ * 4dp thick), so it stays the flat accent, not the fade (MSGR-27.11-ANDROID). A received note's unplayed bars sit on
+ * the recv fade, so they take recvWaveformIdle, which reads on it (MSGR-27.14-ANDROID).
  */
 @Composable
-private fun Waveform(modifier: Modifier) {
+private fun Waveform(
+    modifier: Modifier,
+    outgoing: Boolean,
+) {
+    val idle = if (outgoing) MsgrColors.waveformIdle else MsgrColors.recvWaveformIdle
     Row(
         modifier = modifier.height(MsgrDimens.waveformHeight),
         horizontalArrangement = Arrangement.spacedBy(MsgrDimens.waveformBarGap),
@@ -128,7 +133,7 @@ private fun Waveform(modifier: Modifier) {
                     .width(MsgrDimens.waveformBarWidth)
                     .height(height)
                     .clip(RoundedCornerShape(MsgrDimens.waveformBarCorner))
-                    .background(if (played) MsgrColors.accent else MsgrColors.waveformIdle),
+                    .background(if (played) MsgrColors.accent else idle),
             )
         }
     }

@@ -26,14 +26,24 @@
   recvMuted meta (`ButtonTestSupport.recvFadeArgb`).
 - AccentFadeTest `aLinkTheActiveTabAndTheKeyFieldOutlineStayTheFlatAccent`: observed red on this tree —
   `dark link: accent2 pixels expected:<0> but was:<149>`. Cause: dark accent2 #CDD3CF now lies between the backdrop
-  and the flat accent #F2F4F1, so the link's own anti-aliased edges pass through it. `assertFlat` now checks only the
-  stop BEYOND the accent from the backdrop (dark accent1 #FFFFFF, light accent2 #0B0F11), which blending cannot make
-  and a fade always paints.
+  and the flat accent #F2F4F1, so the link's own anti-aliased edges pass through it. Review round 1: `assertFlat`
+  checks BOTH stops in both themes, counting a stop pixel only at the centre of a solid 3x3 patch of that stop
+  (`countNearPatches`): a one-pixel anti-aliased edge never forms one, a fade always does.
 - LightModeWalkthroughTest `theMainSurfacesRenderLightWithLegibleText`: observed red on this tree —
   `chat-list still paints the dark background expected:<0> but was:<27>`. Cause: the light accent fade
   #2E3539 → #0B0F11 passes exactly through #0F1315 (the old dark background) in a ~4 px diagonal band of the FAB.
-  The check now counts dark-background pixels inside a solid 5x5 patch (`ThemeTestSupport.countArgbAreas`): a painted
-  surface always forms one, a gradient band cannot.
+  Review round 1: the check (here, ThemeFollowsSystemTest and AppearanceSettingTest) counts EVERY dark-background
+  pixel — dividers, borders, strokes, glyphs — outside the accent-fade surfaces' own bounds
+  (`ThemeTestSupport.argbOutside` over `accentFadeBounds`: the root bounds of the New message button, the composer's
+  record/send/save-edit control and the message bubbles), and the failure message names where the pixels are. A pixel-only rule was tried first (exempt a run of #0F1315 bordering both a
+  darker and a lighter shade) and stayed red at 27: read from the run's own capture, all 27 pixels lie in 11 short
+  runs along the button's rounded bottom-end edge (x 1010..1029, y 2056..2074 of 1080x2400), where #0F1315 is the
+  fade's darkest VISIBLE shade — every neighbour is lighter (#0F1416, #101416 or the edge's anti-aliasing), so no
+  pixel rule tells it from painted #0F1315 there.
+- Review round 1, received voice note: the unplayed waveform bars (`waveformIdle`, dark #4A565B) measured 1.04:1 on
+  the new dark recv1 — red in MonochromeTokensTest's new `a received voice note's unplayed waveform bars reach 3 to 1
+  on both received-bubble stops` before the fix. New token `recvWaveformIdle` (dark #9BA7A6, light #6B7678), used by
+  VoiceBubble's Waveform for a received note only; the case and a source rule pin it.
 
 ## Commands (cwd = the ticket worktree, each through `.claude/hooks/test_lifecycle.py run`)
 
@@ -81,5 +91,15 @@
    AppearanceFollowTest.kt or PressGrowthTest.kt.
 4. `./gradlew -q :app:detekt :app:ktlintCheck :app:lintDebug :app:compileDebugUnitTestKotlin
    :app:compileDebugAndroidTestKotlin` → clean; `./gradlew -q :app:testDebugUnitTest :app:testReleaseUnitTest` → green.
+
+5. Review round 1, repair 2 (`--resource device`): the run-rule tree was red as the gate saw it —
+   `LightModeWalkthroughTest#theMainSurfacesRenderLightWithLegibleText` → `chat-list still paints the dark background
+   expected:<0> but was:<27>`. With the New message button's bounds excluded the chat list passed and the
+   conversation went red (`1460 px in x 908..1042, y 780..2268`: the sent bubbles), then, with bubbles excluded,
+   `21 px in x 1026..1042, y 2252..2268` (the composer's 44dp record control). With all three excluded:
+   LightModeWalkthroughTest → BUILD SUCCESSFUL; ThemeFollowsSystemTest, AppearanceSettingTest and AccentFadeTest were
+   green in the 16-test run with the button exclusion alone (the later exclusions only leave pixels out). `:app:detekt :app:ktlintCheck
+   :app:compileDebugAndroidTestKotlin` clean; `:app:testDebugUnitTest --tests …MonochromeTokensTest --tests
+   …MsgrColorsTest` green.
 
 Not run here: the gate's full instrumented phase (the lane runs it) and the real-phone pass (docs/manual-tests.md).

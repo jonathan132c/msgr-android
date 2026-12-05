@@ -35,6 +35,7 @@ class MonochromeTokensTest {
                 "dark recv1" to (DarkPalette.recv1 to 0xFF4A5358L),
                 "dark recv2" to (DarkPalette.recv2 to 0xFF3E464BL),
                 "dark recvMuted" to (DarkPalette.recvMuted to 0xFFC3CCCBL),
+                "dark recvWaveformIdle" to (DarkPalette.recvWaveformIdle to 0xFF9BA7A6L),
                 "light accent" to (LightPalette.accent to 0xFF141A16L),
                 "light accent1" to (LightPalette.accent1 to 0xFF2E3539L),
                 "light accent2" to (LightPalette.accent2 to 0xFF0B0F11L),
@@ -45,6 +46,7 @@ class MonochromeTokensTest {
                 "light recv1" to (LightPalette.recv1 to 0xFFE4E8E1L),
                 "light recv2" to (LightPalette.recv2 to 0xFFD5DAD3L),
                 "light recvMuted" to (LightPalette.recvMuted to 0xFF4A5451L),
+                "light recvWaveformIdle" to (LightPalette.recvWaveformIdle to 0xFF6B7678L),
             )
         spec.forEach { (token, pair) ->
             val actual = argb(pair.first)
@@ -75,6 +77,14 @@ class MonochromeTokensTest {
         palettes.forEach { p ->
             assertAtLeast("${name(p)} recvMuted on recv1", p.recvMuted, p.recv1, TEXT_CONTRAST)
             assertAtLeast("${name(p)} recvMuted on recv2", p.recvMuted, p.recv2, TEXT_CONTRAST)
+        }
+    }
+
+    @Test
+    fun `a received voice note's unplayed waveform bars reach 3 to 1 on both received-bubble stops`() {
+        palettes.forEach { p ->
+            assertAtLeast("${name(p)} recvWaveformIdle on recv1", p.recvWaveformIdle, p.recv1, GRAPHIC_CONTRAST)
+            assertAtLeast("${name(p)} recvWaveformIdle on recv2", p.recvWaveformIdle, p.recv2, GRAPHIC_CONTRAST)
         }
     }
 
@@ -187,6 +197,9 @@ class MonochromeTokensTest {
     private companion object {
         const val LUMINANCE_FLARE = 0.05
         const val TEXT_CONTRAST = 4.5
+
+        /** WCAG 1.4.11's floor for a graphical object, here the waveform's bars. */
+        const val GRAPHIC_CONTRAST = 3.0
         const val ON_ACCENT_CONTRAST = 12.0
         const val MIN_SWEPT_FILES = 50
         const val RULE_PREVIEW = 40
@@ -225,6 +238,8 @@ class MonochromeTokensTest {
                     listOf(
                         "\\} else \\{\\s*Modifier\\.background\\((\\w+)\\(\\)\\)" to "recvFillBrush",
                         "val metaInk = if \\(outgoing\\) MsgrColors\\.muted else MsgrColors\\.(\\w+)" to "recvMuted",
+                        "val idle = if \\(outgoing\\) MsgrColors\\.waveformIdle else MsgrColors\\.(\\w+)" to
+                            "recvWaveformIdle",
                     ),
                 "PreviewCard.kt" to
                     listOf(

@@ -63,4 +63,5 @@ val LightPalette =
         recv1 = Color(0xFFE4E8E1),
         recv2 = Color(0xFFD5DAD3),
         recvMuted = Color(0xFF4A5451),
+        recvWaveformIdle = Color(0xFF6B7678),
     )

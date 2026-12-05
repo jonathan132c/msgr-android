@@ -12,6 +12,7 @@ import app.msgr.android.ui.theme.MsgrPalette
 import app.msgr.android.ui.theme.accentFillOffsets
 import app.msgr.android.ui.theme.accentFillStops
 import app.msgr.android.ui.theme.neutralFillStops
+import app.msgr.android.ui.theme.recvFillStops
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -54,6 +55,21 @@ fun neutralFadeArgb(
     y: Int,
     rtl: Boolean = false,
 ): Int = fadeBetween(neutralFillStops(palette).map { it.toArgb() }, width, height, x, y, rtl)
+
+/**
+ * The received-bubble fade's colour (MSGR-27.14-ANDROID) at pixel ([x], [y]) of a [width] x [height] fill: the same
+ * 135deg geometry as [fadeArgb], between recv1 and recv2.
+ */
+// detekt LongParameterList: a palette, the fill's size, the pixel and the direction — each needed for the geometry.
+@Suppress("LongParameterList")
+fun recvFadeArgb(
+    palette: MsgrPalette,
+    width: Int,
+    height: Int,
+    x: Int,
+    y: Int,
+    rtl: Boolean = false,
+): Int = fadeBetween(recvFillStops(palette).map { it.toArgb() }, width, height, x, y, rtl)
 
 /** The fill pixel of a captured neutral-fade button, and the neutral fade colour expected at that very pixel. */
 fun SemanticsNodeInteraction.neutralFadeFillPixel(palette: MsgrPalette): Pair<Int, Int> {

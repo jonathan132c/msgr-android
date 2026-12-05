@@ -143,8 +143,8 @@ class ConversationEmojiBubbleTest {
     }
 
     /**
-     * The bubble fill expected at [edgePixels]' two samples: the neutral fade for an incoming bubble
-     * (MSGR-27.18-ANDROID), the accent fade for a sent one (MSGR-27.11-ANDROID), each at the sample's place in the bubble.
+     * The bubble fill expected at [edgePixels]' two samples: the recv fade for an incoming bubble
+     * (MSGR-27.14-ANDROID), the accent fade for a sent one (MSGR-27.11-ANDROID), each at the sample's place in the bubble.
      */
     private fun expectedFills(): List<Color> {
         val bubble = bubbleBounds()
@@ -157,7 +157,7 @@ class ConversationEmojiBubbleTest {
                 if (outgoing) {
                     fadeArgb(devicePalette(), width, height, x.toInt(), y)
                 } else {
-                    neutralFadeArgb(devicePalette(), width, height, x.toInt(), y)
+                    recvFadeArgb(devicePalette(), width, height, x.toInt(), y)
                 }
             Color(argb)
         }
@@ -175,8 +175,8 @@ class ConversationEmojiBubbleTest {
                 abs(large.height - 2 * regular.height) <= SIZE_SLACK_PX,
         )
         val background = devicePalette().background.toArgb()
-        // MSGR-27.18-ANDROID: light neutral1 sits within the fade tolerance of the light background, so only a sample
-        // whose expected fill is told apart from the background can show a fill is absent; at least one always is.
+        // A fill stop may sit within the fade tolerance of the background (MSGR-27.18's light neutral1 did), so only a
+        // sample whose expected fill is told apart from the background can show a fill is absent; at least one always is.
         val telling =
             edgePixels().zip(expectedFills()).count { (pixel, fill) ->
                 assertColor(devicePalette().background, pixel, "$label: pixel behind the emoji (no bubble fill)")

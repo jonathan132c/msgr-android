@@ -68,11 +68,9 @@ class LightModeWalkthroughTest {
             "$surface is dominated by #${Integer.toHexString(dominant)}, not a light background/surface token",
             dominant in lightSurfaces,
         )
-        assertEquals(
-            "$surface still paints the dark background",
-            0,
-            image.countArgb(DarkPalette.background.toArgb()),
-        )
+        // Every pixel but the accent-fade surfaces', whose light fade passes through the same colour (MSGR-27.14-ANDROID).
+        val dark = image.argbOutside(DarkPalette.background.toArgb(), compose.accentFadeBounds())
+        assertEquals("$surface still paints the dark background: $dark", 0, dark.count)
         val ink = image.bestContrastAgainst(dominant)
         assertTrue("$surface's most legible ink is only $ink:1", ink >= TEXT_CONTRAST)
     }

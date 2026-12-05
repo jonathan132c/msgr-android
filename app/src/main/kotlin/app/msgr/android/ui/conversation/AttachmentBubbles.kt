@@ -39,8 +39,8 @@ import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentFillBrush
-import app.msgr.android.ui.theme.neutralFillBrush
 import app.msgr.android.ui.theme.pressFill
+import app.msgr.android.ui.theme.recvFillBrush
 import app.msgr.core.conversation.ConversationFormat
 import app.msgr.core.messaging.AttachmentState
 import app.msgr.core.messaging.MessageRow
@@ -115,8 +115,8 @@ internal fun AttachmentBubble(
         Modifier
             .widthIn(max = MsgrDimens.bubbleMaxWidth)
             // MSGR-27.2-ANDROID: a sent bubble's fill grows 1dp while held (drawn before the clip); received stays.
-            // MSGR-27.18-ANDROID: a received bubble is the neutral fade.
-            .pressFill(if (outgoing) accentFillBrush() else neutralFillBrush(), shape, enabled = outgoing)
+            // MSGR-27.14-ANDROID: a received bubble is the received-bubble (recv) fade.
+            .pressFill(if (outgoing) accentFillBrush() else recvFillBrush(), shape, enabled = outgoing)
             .clip(shape)
             .padding(MsgrDimens.outgoingBubblePadding),
         verticalArrangement = Arrangement.spacedBy(MsgrDimens.outgoingBubbleGap),
@@ -138,7 +138,7 @@ internal fun AttachmentBubble(
         Text(
             text = if (outgoing) format.outgoingMeta(message) else format.time(message.sentAt),
             style = MsgrTypography.meta,
-            color = if (outgoing) MsgrColors.onAccentMuted else MsgrColors.muted,
+            color = if (outgoing) MsgrColors.onAccentMuted else MsgrColors.recvMuted,
             modifier = Modifier.align(Alignment.End),
         )
     }

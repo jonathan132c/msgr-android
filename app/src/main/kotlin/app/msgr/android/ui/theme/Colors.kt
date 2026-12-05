@@ -39,7 +39,7 @@ class MsgrPalette(
     val accentSoft: Color,
     /** The accent's pressed/hover step (--accent-hover). */
     val accentHover: Color,
-    /** Text and icons on the fade (--on-accent): dark navy in both themes. */
+    /** Text and icons on the fade (--on-accent): near-black on the dark theme's light fade, white on the light's. */
     val onAccent: Color,
     /**
      * The flat warn (--warn): destructive text and icons on normal backgrounds, e.g. the folder menu's "Delete folder"
@@ -104,6 +104,20 @@ class MsgrPalette(
     val neutral1: Color,
     /** The neutral fade's bottom-end stop (--neutral-2). */
     val neutral2: Color,
+    /**
+     * The received-bubble fade's top-start stop (--recv-1, MSGR-27.14-ANDROID), drawn by RecvFill.kt's brush on
+     * received text, attachment and voice-note bubbles only; its own family, apart from the neutral control fade.
+     */
+    val recv1: Color,
+    /** The received-bubble fade's bottom-end stop (--recv-2). */
+    val recv2: Color,
+    /** The meta line (time, "Edited") and other secondary text on the received-bubble fade (--recv-muted). */
+    val recvMuted: Color,
+    /**
+     * A received voice note's unplayed waveform bars on the received-bubble fade (MSGR-27.14-ANDROID): [waveformIdle]
+     * nearly matches recv1/recv2, so these reach WCAG 1.4.11's 3:1 on both stops (MonochromeTokensTest).
+     */
+    val recvWaveformIdle: Color,
 ) {
     /**
      * The warning card's background (Username artboard, MSGR-3.9-ANDROID), behind [warn] text: the warn's faintest
@@ -176,9 +190,10 @@ private const val QUOTE_ON_ACCENT_ALPHA = 0x1F / 255f
 private const val CHIP_MENU_RING_ALPHA = 0x73 / 255f
 
 /**
- * The dark variant: the canvas palette, with the blue accent family of design/msgr/DesignSystem.dc.html's dark
- * `.theme-root` (MSGR-27.11-ANDROID): --accent #7DBDF8, --accent-1 #A3D1FA, --accent-2 #509BE6, --on-accent #061A2E,
- * --on-accent-muted #0E2A47, --accent-soft #14263A, --accent-hover #C4E4FF; and the warn family of
+ * The dark variant: the canvas palette, with the monochrome accent family (MSGR-27.14-ANDROID, replacing
+ * MSGR-27.11's blue): --accent #F2F4F1, --accent-1 #FFFFFF, --accent-2 #CDD3CF, --on-accent #0F1315, --on-accent-muted
+ * #4A5358, --accent-soft #262E32, --accent-hover #FFFFFF; the received-bubble fade --recv-1 #4A5358, --recv-2 #3E464B,
+ * --recv-muted #C3CCCB; and the warn family of
  * design/msgr/Main.dc.html (MSGR-27.9-ANDROID): --warn #FF6B6B, --on-warn #FFFFFF, --warn-soft #3A1A1C, --warn-tint
  * #2A1517, --warn-1 #DE2D35, --warn-2 #B01820.
  */
@@ -191,18 +206,18 @@ val DarkPalette =
         border = Color(0xFF2A3338),
         text = Color(0xFFEEF1EC),
         muted = Color(0xFF9BA7A6),
-        accent = Color(0xFF7DBDF8),
-        accent1 = Color(0xFFA3D1FA),
-        accent2 = Color(0xFF509BE6),
-        accentSoft = Color(0xFF14263A),
-        accentHover = Color(0xFFC4E4FF),
-        onAccent = Color(0xFF061A2E),
+        accent = Color(0xFFF2F4F1),
+        accent1 = Color(0xFFFFFFFF),
+        accent2 = Color(0xFFCDD3CF),
+        accentSoft = Color(0xFF262E32),
+        accentHover = Color(0xFFFFFFFF),
+        onAccent = Color(0xFF0F1315),
         warn = Color(0xFFFF6B6B),
         warn1 = Color(0xFFDE2D35),
         warn2 = Color(0xFFB01820),
         warnSoft = Color(0xFF3A1A1C),
         warnTint = Color(0xFF2A1517),
-        onAccentMuted = Color(0xFF0E2A47),
+        onAccentMuted = Color(0xFF4A5358),
         quoteOnSurface = Color(0x1FEEF1EC),
         waveformIdle = Color(0xFF4A565B),
         viewerBackground = Color(0xFF000000),
@@ -223,6 +238,10 @@ val DarkPalette =
         raised = Color(0xFF1F262A),
         neutral1 = Color(0xFF283036),
         neutral2 = Color(0xFF191F22),
+        recv1 = Color(0xFF4A5358),
+        recv2 = Color(0xFF3E464B),
+        recvMuted = Color(0xFFC3CCCB),
+        recvWaveformIdle = Color(0xFF9BA7A6),
     )
 
 /** The palette [MsgrTheme] provides; dark outside a theme, as the app was before MSGR-25.3-ANDROID. */
@@ -259,6 +278,18 @@ object MsgrColors {
     val neutral2: Color
         @Composable @ReadOnlyComposable
         get() = current.neutral2
+    val recv1: Color
+        @Composable @ReadOnlyComposable
+        get() = current.recv1
+    val recv2: Color
+        @Composable @ReadOnlyComposable
+        get() = current.recv2
+    val recvMuted: Color
+        @Composable @ReadOnlyComposable
+        get() = current.recvMuted
+    val recvWaveformIdle: Color
+        @Composable @ReadOnlyComposable
+        get() = current.recvWaveformIdle
     val text: Color
         @Composable @ReadOnlyComposable
         get() = current.text

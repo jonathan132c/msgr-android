@@ -57,7 +57,8 @@ internal fun PreviewCard(
     if (!LinkPreviews.matchesBody(message.body.orEmpty(), preview.url)) return
     val uriHandler = LocalUriHandler.current
     val ink = if (outgoing) MsgrColors.onAccent else MsgrColors.text
-    val muted = if (outgoing) MsgrColors.onAccentMuted else MsgrColors.muted
+    // MSGR-27.14-ANDROID: secondary text on the received bubble's recv fade is recvMuted.
+    val muted = if (outgoing) MsgrColors.onAccentMuted else MsgrColors.recvMuted
     val id = message.id
     Column(
         modifier =

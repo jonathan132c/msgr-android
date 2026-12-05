@@ -198,13 +198,22 @@ class AccentFadeTest {
         return pixels.any { sameColor(it, argb) }
     }
 
-    private fun countNear(
+    /** How many pixels near [argb] sit at the centre of a 3x3 patch all near [argb]: painted area, not an edge. */
+    private fun countNearPatches(
         image: Bitmap,
         argb: Int,
     ): Int {
-        val pixels = IntArray(image.width * image.height)
-        image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
-        return pixels.count { nearColor(it, argb) }
+        val w = image.width
+        val pixels = IntArray(w * image.height)
+        image.getPixels(pixels, 0, w, 0, 0, w, image.height)
+        val near = BooleanArray(pixels.size) { nearColor(pixels[it], argb) }
+        var count = 0
+        for (y in 1 until image.height - 1) {
+            for (x in 1 until w - 1) {
+                if ((-1..1).all { dy -> (-1..1).all { dx -> near[(y + dy) * w + x + dx] } }) count++
+            }
+        }
+        return count
     }
 
     private fun theme(dark: Boolean) = if (dark) "dark" else "light"
@@ -458,15 +467,22 @@ class AccentFadeTest {
         }
     }
 
-    /** Some pixel is exactly the flat accent and none is either fade stop: the element is not drawn with the fade. */
+    /**
+     * Some pixel is exactly the flat accent and neither fade stop paints an area: the element is not drawn with the fade.
+     * Both stops are checked in both themes. Since the monochrome palette (MSGR-27.14-ANDROID) one stop lies between the
+     * backdrop and the flat accent (dark accent2, light accent1), so the accent's own anti-aliased glyph edges pass
+     * through it one pixel wide; a stop pixel therefore counts only inside a solid 3x3 patch of that stop, which an
+     * edge never forms and a fade, sweeping slowly through each stop, always does.
+     */
     private fun assertFlat(
         what: String,
         image: Bitmap,
         palette: MsgrPalette,
     ) {
         assertTrue("$what: no flat accent ${hex(palette.accent.toArgb())} pixel", anyPixel(image, palette.accent.toArgb()))
-        assertEquals("$what: accent1 pixels", 0, countNear(image, palette.accent1.toArgb()))
-        assertEquals("$what: accent2 pixels", 0, countNear(image, palette.accent2.toArgb()))
+        listOf("accent1" to palette.accent1, "accent2" to palette.accent2).forEach { (name, stop) ->
+            assertEquals("$what: $name patch pixels", 0, countNearPatches(image, stop.toArgb()))
+        }
     }
 
     private companion object {

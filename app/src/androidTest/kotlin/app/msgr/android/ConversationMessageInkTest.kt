@@ -243,13 +243,13 @@ class ConversationMessageInkTest {
         )
     }
 
-    /** A received bubble's fill (MSGR-27.18-ANDROID): the neutral fade at the sampled point, mirrored in RTL. */
+    /** A received bubble's fill (MSGR-27.14-ANDROID): the recv fade at the sampled point, mirrored in RTL. */
     private fun receivedFill(): (Offset) -> Color = { point ->
         val bubble =
             compose.onNodeWithTag(ConversationTags.bubble(ID), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val inside = point - bubble.topLeft
         Color(
-            neutralFadeArgb(
+            recvFadeArgb(
                 devicePalette(),
                 bubble.width.toInt(),
                 bubble.height.toInt(),
@@ -293,7 +293,7 @@ class ConversationMessageInkTest {
     private fun assertPalette(progress: Float) {
         val ink = if (outgoing) lerp(devicePalette().text, devicePalette().onAccent, progress) else devicePalette().text
         assertBodyAndLinks(ink, if (outgoing) ink else devicePalette().accent)
-        assertMetadata(if (outgoing) lerp(devicePalette().muted, devicePalette().onAccentMuted, progress) else devicePalette().muted)
+        assertMetadata(if (outgoing) lerp(devicePalette().muted, devicePalette().onAccentMuted, progress) else devicePalette().recvMuted)
         assertQuoteText(ink)
         assertDecoration(
             if (outgoing) sentFill(progress) else receivedFill(),

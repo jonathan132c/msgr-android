@@ -35,7 +35,8 @@
   Review round 1: the check (here, ThemeFollowsSystemTest and AppearanceSettingTest) counts EVERY dark-background
   pixel — dividers, borders, strokes, glyphs — outside the accent-fade surfaces' own bounds
   (`ThemeTestSupport.argbOutside` over `accentFadeBounds`: the root bounds of the New message button, the composer's
-  record/send/save-edit control and the message bubbles), and the failure message names where the pixels are. A pixel-only rule was tried first (exempt a run of #0F1315 bordering both a
+  record/send/save-edit control and the OUTGOING message bubbles — received bubbles stay scanned, see Results 6),
+  and the failure message names where the pixels are. A pixel-only rule was tried first (exempt a run of #0F1315 bordering both a
   darker and a lighter shade) and stayed red at 27: read from the run's own capture, all 27 pixels lie in 11 short
   runs along the button's rounded bottom-end edge (x 1010..1029, y 2056..2074 of 1080x2400), where #0F1315 is the
   fade's darkest VISIBLE shade — every neighbour is lighter (#0F1416, #101416 or the edge's anti-aliasing), so no
@@ -101,5 +102,13 @@
    green in the 16-test run with the button exclusion alone (the later exclusions only leave pixels out). `:app:detekt :app:ktlintCheck
    :app:compileDebugAndroidTestKotlin` clean; `:app:testDebugUnitTest --tests …MonochromeTokensTest --tests
    …MsgrColorsTest` green.
+6. Review round 2 (thread on ThemeTestSupport.kt:111): `accentFadeBounds` excluded every `conversation.bubble.*`
+   node, received ones too, though the light recv fade never reaches #0F1315. It now keeps a bubble only when it sits
+   at its `conversation.message.<id>` row's end edge and clear of its start edge (mirrored under RTL). New
+   AccentFadeBoundsTest paints a 12x12 px #0F1315 block inside a light received bubble and one inside a sent bubble and
+   requires `argbOutside` to count exactly 144 px, in LTR and RTL. Pre-fix (`--resource device`,
+   `./gradlew mediumPhoneApi35DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.AccentFadeBoundsTest`)
+   → `expected:<144> but was:<0>`. Post-fix, the same class with LightModeWalkthroughTest, ThemeFollowsSystemTest and
+   AppearanceSettingTest → 11 tests, 0 failures.
 
 Not run here: the gate's full instrumented phase (the lane runs it) and the real-phone pass (docs/manual-tests.md).

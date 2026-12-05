@@ -10,10 +10,15 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.platform.app.InstrumentationRegistry
 import app.msgr.android.ui.conversation.ConversationTags
 import app.msgr.android.ui.theme.MsgrPalette
@@ -21,6 +26,7 @@ import app.msgr.android.ui.theme.paletteFor
 import org.junit.rules.ExternalResource
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.abs
 
 /**
  * The palette MsgrTheme resolves on this device right now (MSGR-25.3-ANDROID): the device's light/dark setting, which
@@ -64,8 +70,8 @@ fun ImageBitmap.countArgb(argb: Int): Int {
  * counted: a divider, a border, a stroke, a glyph. MSGR-27.14-ANDROID: the light accent fade (#2E3539 → #0B0F11)
  * passes exactly through the dark background #0F1315 on large fade surfaces, and on the chat list's New message button
  * that shade is the fade's darkest visible corner, clipped by the button's rounded edge — no pixel rule tells it from
- * painted #0F1315 there, so the fade surfaces' own bounds ([accentFadeBounds]) are left out and the rest of the screen
- * is checked whole.
+ * painted #0F1315 there, so the fade surfaces' own bounds ([accentFadeBounds]: the buttons and OUTGOING bubbles only)
+ * are left out and the rest of the screen, received bubbles included, is checked whole.
  */
 fun ImageBitmap.argbOutside(
     argb: Int,
@@ -100,17 +106,42 @@ private const val PIXEL_CENTRE = 0.5f
 /**
  * The root bounds of every accent-fade surface on screen large enough for the light fade to reach the dark background's
  * shade (MSGR-27.14-ANDROID): the chat list's New message button, the composer's record/send/save-edit control and the
- * conversation's message bubbles (tagged per message; a received bubble's light recv fade never holds the shade, so
- * leaving it out hides nothing dark). None when the screen shows none.
+ * conversation's OUTGOING message bubbles. Received bubbles stay inside the scan: their light recv fade (#E4E8E1 →
+ * #D5DAD3) never holds the shade, so a #0F1315 pixel in one — or in a quote, preview card, voice control or meta pill
+ * drawn inside it — is painted dark background and is counted. None when the screen shows none.
  */
 fun SemanticsNodeInteractionsProvider.accentFadeBounds(): List<Rect> {
     val buttons =
         FADE_BUTTONS.map(targetContext()::getString).flatMap { name ->
             onAllNodes(hasContentDescription(name) and hasClickAction()).fetchSemanticsNodes()
         }
-    val bubbles = onAllNodes(hasTestTagPrefix(ConversationTags.bubble("")), useUnmergedTree = true)
-    return (buttons + bubbles.fetchSemanticsNodes()).map { it.boundsInRoot }
+    val bubbles =
+        onAllNodes(hasTestTagPrefix(ConversationTags.bubble("")), useUnmergedTree = true)
+            .fetchSemanticsNodes()
+            .filter { isOutgoingBubble(it) }
+    return (buttons + bubbles).map { it.boundsInRoot }
 }
+
+/**
+ * Whether [bubble] is a sent message's bubble. The bubble tag is the same for both directions, so the direction is
+ * read from geometry: inside its full-width row ([ConversationTags.message]) a sent bubble sits at the row's end edge
+ * and clear of its start edge (mirrored under RTL), a received one at its start edge. A bubble touching both edges, or
+ * one without its row, is treated as received, which keeps it inside the scan.
+ */
+private fun SemanticsNodeInteractionsProvider.isOutgoingBubble(bubble: SemanticsNode): Boolean {
+    val id = bubble.config.getOrNull(SemanticsProperties.TestTag)?.removePrefix(ConversationTags.bubble("")) ?: return false
+    val row =
+        onAllNodes(hasTestTag(ConversationTags.message(id)), useUnmergedTree = true).fetchSemanticsNodes().singleOrNull()
+            ?: return false
+    val inner = bubble.boundsInRoot
+    val outer = row.boundsInRoot
+    val rtl = bubble.layoutInfo.layoutDirection == LayoutDirection.Rtl
+    val atEnd = abs(if (rtl) inner.left - outer.left else outer.right - inner.right) <= EDGE_SLACK_PX
+    val clearOfStart = (if (rtl) outer.right - inner.right else inner.left - outer.left) > EDGE_SLACK_PX
+    return atEnd && clearOfStart
+}
+
+private const val EDGE_SLACK_PX = 1f
 
 private val FADE_BUTTONS =
     listOf(

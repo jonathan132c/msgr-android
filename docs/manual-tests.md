@@ -1491,3 +1491,21 @@ here is claimed by local checks.
    its rounded edge instead of being cut at it.
 3. Hold a bottom tab: the raised pill shows around its icon.
 4. Turn on Settings > Accessibility > Remove animations, repeat 1: the grown shape appears and goes at once.
+
+## MSGR-27.14-ANDROID — monochrome accent and grey received bubbles on a real phone (pending)
+
+MonochromeTokensTest computes the contrast matrix from the committed tokens and MonochromeAccentRenderTest samples
+rendered pixels on the emulator; neither judges the look by eye against the design of record (a claude.ai artifact the
+lane never fetches) nor a vendor's colour management. One phone with this build. Not yet run; nothing here is claimed
+by local checks.
+1. In dark mode: primary buttons, sent bubbles, unread badges, the selected folder chip, switches on and checked boxes
+   are a white-to-light-grey fade with near-black labels; received bubbles are a mid-grey fade with a light-grey
+   timestamp; no blue or green remains anywhere (chat list, conversation, Settings, Privacy, Backups, Username QR card).
+2. In light mode: the same surfaces are a charcoal-to-near-black fade with white labels; received bubbles a pale grey
+   fade with a dark-grey timestamp.
+3. A verified contact's badge (chat list, conversation header, contact profile) is the accent fade with the check in
+   the label colour and a ring in the screen background, in both themes.
+4. Settings > Appearance: switch System, Light and Dark while a conversation is open behind it; every accent surface
+   follows at once, without a relaunch.
+5. Settings > Accessibility > Remove animations on: holding a primary button shows the grown press at once, no
+   animation.

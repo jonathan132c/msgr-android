@@ -91,7 +91,8 @@ class AppearanceSettingTest {
             compose.awaitScreenBackground(light, "after picking Light with the device dark")
             compose.assertSelectedOnly(Appearance.Light)
             assertEquals("stored appearance", "light", storedAppearanceRow())
-            assertEquals("dark background pixels after Light", 0, compose.onRoot().captureToImage().countArgb(dark))
+            // Painted areas only: the light accent fade's band passes exactly through it (MSGR-27.14-ANDROID).
+            assertEquals("dark background pixels after Light", 0, compose.onRoot().captureToImage().countArgbAreas(dark))
             assertTrue("status bar icons not dark on the picked light theme", lightStatusBarIcons(scenario))
             saveScreenshot("msgr-25-2-ac1-light-over-dark-device", compose.onRoot().captureToImage())
         }

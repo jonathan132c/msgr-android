@@ -64,7 +64,8 @@ class ThemeFollowsSystemTest {
             assertFalse("the device reports night mode after `cmd uimode night no`", deviceIsDark())
             awaitBackground(LightPalette.background.toArgb(), "system dark off")
             val image = compose.onRoot().captureToImage()
-            assertEquals("dark background pixels on the light shell", 0, image.countArgb(DarkPalette.background.toArgb()))
+            // Painted areas only: the light accent fade's band passes exactly through it (MSGR-27.14-ANDROID).
+            assertEquals("dark background pixels on the light shell", 0, image.countArgbAreas(DarkPalette.background.toArgb()))
             saveScreenshot("ac1-system-light", image)
             scenario.onActivity { activity ->
                 val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)

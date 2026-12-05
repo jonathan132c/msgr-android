@@ -53,6 +53,28 @@ fun ImageBitmap.countArgb(argb: Int): Int {
 }
 
 /**
+ * How many pixels of this image are exactly [argb] AND sit inside a solid (2 [radius] + 1)-pixel square of it: a
+ * painted area, not a gradient's iso-colour band. MSGR-27.14-ANDROID: the light accent fade (#2E3539 → #0B0F11) passes
+ * exactly through the dark background #0F1315 along a ~4 px diagonal band, which [countArgb] would count as dark paint.
+ */
+fun ImageBitmap.countArgbAreas(
+    argb: Int,
+    radius: Int = 2,
+): Int {
+    val pixels = toPixelMap()
+    val solid = Array(pixels.height) { y -> BooleanArray(pixels.width) { x -> pixels[x, y].toArgb() == argb } }
+    fun patch(
+        cx: Int,
+        cy: Int,
+    ): Boolean = (cy - radius..cy + radius).all { y -> (cx - radius..cx + radius).all { x -> solid[y][x] } }
+    var count = 0
+    for (y in radius until pixels.height - radius) {
+        for (x in radius until pixels.width - radius) if (patch(x, y)) count++
+    }
+    return count
+}
+
+/**
  * The highest WCAG contrast any pixel of this image reaches against [background]: its most legible ink. The
  * background's luminance is computed once and each distinct colour's contrast once, so a full-screen capture costs one
  * map lookup per pixel, not a luminance pair.

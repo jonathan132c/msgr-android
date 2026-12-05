@@ -71,7 +71,8 @@ class LightModeWalkthroughTest {
         assertEquals(
             "$surface still paints the dark background",
             0,
-            image.countArgb(DarkPalette.background.toArgb()),
+            // A painted area, not the light accent fade's band through the same colour (MSGR-27.14-ANDROID).
+            image.countArgbAreas(DarkPalette.background.toArgb()),
         )
         val ink = image.bestContrastAgainst(dominant)
         assertTrue("$surface's most legible ink is only $ink:1", ink >= TEXT_CONTRAST)

@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -458,15 +459,24 @@ class AccentFadeTest {
         }
     }
 
-    /** Some pixel is exactly the flat accent and none is either fade stop: the element is not drawn with the fade. */
+    /**
+     * Some pixel is exactly the flat accent and none is a fade stop: the element is not drawn with the fade. Since the
+     * monochrome palette (MSGR-27.14-ANDROID) one stop lies between the backdrop and the flat accent (dark accent2, light
+     * accent1), so the accent's own anti-aliased glyph edges pass through it; only the stop BEYOND the accent from the
+     * backdrop (dark accent1 #FFFFFF, light accent2 #0B0F11) cannot come from blending, and a fade always paints it.
+     */
     private fun assertFlat(
         what: String,
         image: Bitmap,
         palette: MsgrPalette,
     ) {
         assertTrue("$what: no flat accent ${hex(palette.accent.toArgb())} pixel", anyPixel(image, palette.accent.toArgb()))
-        assertEquals("$what: accent1 pixels", 0, countNear(image, palette.accent1.toArgb()))
-        assertEquals("$what: accent2 pixels", 0, countNear(image, palette.accent2.toArgb()))
+        val accent = palette.accent.luminance()
+        val backdrop = palette.background.luminance()
+        listOf("accent1" to palette.accent1, "accent2" to palette.accent2).forEach { (name, stop) ->
+            val between = (stop.luminance() - backdrop) * (stop.luminance() - accent) < 0f
+            if (!between) assertEquals("$what: $name pixels", 0, countNear(image, stop.toArgb()))
+        }
     }
 
     private companion object {

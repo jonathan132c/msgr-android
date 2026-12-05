@@ -69,11 +69,11 @@ import kotlin.math.roundToInt
 
 /**
  * MSGR-27.18-ANDROID: the shared neutral fade on real components, in both themes. AC1 — the chat list header's Camera
- * button, an unselected folder chip and a received bubble each read neutral1 at the top-start corner and neutral2 at
- * the bottom-end corner (extrapolated from the rendered pixels; a flat fill reads the same at both and fails). AC3 — a
- * disabled secondary button is one flat dimmed colour, draws no press frame while held and leaves the pixel past its
- * edge the background. AC4 — a received bubble under RTL reads neutral1 at the top-RIGHT and neutral2 at the
- * bottom-LEFT. AC5 — the outlined chip keeps its border pixel and 36dp height, the secondary button, a call shortcut
+ * button and an unselected folder chip each read neutral1 at the top-start corner and neutral2 at the bottom-end corner
+ * (extrapolated from the rendered pixels; a flat fill reads the same at both and fails); a received bubble reads the
+ * same geometry over its own recv1/recv2 stops (MSGR-27.14-ANDROID). AC3 — a disabled secondary button is one flat
+ * dimmed colour, draws no press frame while held and leaves the pixel past its edge the background. AC4 — a received
+ * bubble under RTL reads recv1 at the top-RIGHT and recv2 at the bottom-LEFT. AC5 — the outlined chip keeps its border pixel and 36dp height, the secondary button, a call shortcut
  * (the contact profile's Voice card) and the pinned-message bar are the fade; a chat-list row, a settings row and the
  * selected chip keep their fills. MSGR-11.219-ANDROID: the chat list's message-request banner and the contact
  * profile's Retry card (its failed-load state) are the fade too. Pixels are cut from the rendered root (alpha layers included); PNGs via
@@ -199,6 +199,23 @@ class NeutralFadeTest {
         neutralFadeArgb(palette, w, h, x, y, rtl)
     }
 
+    /** MSGR-27.14-ANDROID: received bubbles left the neutral fade for their own recv fade. */
+    private fun recv(palette: MsgrPalette) = Fade(palette.recv1.toArgb() to palette.recv2.toArgb()) { w, h, x, y, rtl ->
+        recvFadeArgb(palette, w, h, x, y, rtl)
+    }
+
+    /** Captures a received bubble's [bounds], saves it as [name] and asserts the recv fade (not the neutral) on it. */
+    private fun assertReceived(
+        name: String,
+        bounds: Rect,
+        dark: Boolean,
+        rtl: Boolean = false,
+    ) {
+        val image = crop(bounds)
+        saveScreenshot(name, image.asImageBitmap())
+        assertFade(name, image, recv(paletteFor(dark)), BUBBLE_INSET_DP, BUBBLE_EDGE_DP, rtl)
+    }
+
     private fun accent(palette: MsgrPalette) = Fade(palette.accent1.toArgb() to palette.accent2.toArgb()) { w, h, x, y, rtl ->
         fadeArgb(palette, w, h, x, y, rtl)
     }
@@ -250,10 +267,10 @@ class NeutralFadeTest {
         }
     }
 
-    // AC1: header icon button, unselected folder chip, received bubble.
+    // AC1: header icon button, unselected folder chip; a received bubble is the recv fade since MSGR-27.14-ANDROID.
 
     @Test
-    fun theHeaderButtonAnUnselectedChipAndAReceivedBubbleAreTheNeutralFadeInBothThemes() {
+    fun theHeaderButtonAndAnUnselectedChipAreTheNeutralFadeAndAReceivedBubbleTheRecvFadeInBothThemes() {
         listOf(true, false).forEach { dark ->
             chatList(dark)
             val header = boundsOf(compose.onNodeWithContentDescription(camera))
@@ -262,8 +279,7 @@ class NeutralFadeTest {
             assertNeutral("ac1-${theme(dark)}-chip", chip, dark)
 
             showReceived(dark, rtl = false)
-            val bubble = boundsOf(tag(ConversationTags.bubble(BUBBLE)))
-            assertNeutral("ac1-${theme(dark)}-received", bubble, dark, BUBBLE_INSET_DP, BUBBLE_EDGE_DP)
+            assertReceived("ac1-${theme(dark)}-received", boundsOf(tag(ConversationTags.bubble(BUBBLE))), dark)
         }
     }
 
@@ -274,7 +290,7 @@ class NeutralFadeTest {
         listOf(true, false).forEach { dark ->
             showReceived(dark, rtl = true)
             val bubble = boundsOf(tag(ConversationTags.bubble(BUBBLE)))
-            assertNeutral("ac4-rtl-received-${theme(dark)}", bubble, dark, BUBBLE_INSET_DP, BUBBLE_EDGE_DP, rtl = true)
+            assertReceived("ac4-rtl-received-${theme(dark)}", bubble, dark, rtl = true)
         }
     }
 

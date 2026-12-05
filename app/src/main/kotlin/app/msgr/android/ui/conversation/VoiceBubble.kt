@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -29,8 +30,8 @@ import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentFillOr
-import app.msgr.android.ui.theme.neutralFillBrush
 import app.msgr.android.ui.theme.pressFill
+import app.msgr.android.ui.theme.recvFillBrush
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.conversation.VoiceSpeed
 import app.msgr.core.messaging.AttachmentState
@@ -59,17 +60,19 @@ internal fun VoiceBubble(
             state == AttachmentState.Failed -> stringResource(R.string.conversation_voice_failed)
             else -> stringResource(R.string.conversation_voice_downloading)
         }
+    // The "0:03 · 1x" meta ink: recvMuted on the received recv fade (MSGR-27.14-ANDROID), muted on a sent surface2.
+    val metaInk = if (outgoing) MsgrColors.muted else MsgrColors.recvMuted
     Row(
         modifier =
         Modifier
             .width(MsgrDimens.voiceBubbleWidth)
             .clip(if (outgoing) outgoingShape else incomingShape)
-            // MSGR-27.18-ANDROID: a received voice note's bubble is the neutral fade; a sent one keeps its surface2.
+            // MSGR-27.14-ANDROID: a received voice note's bubble is the recv fade; a sent one keeps its surface2.
             .then(
                 if (outgoing) {
                     Modifier.background(MsgrColors.surface2)
                 } else {
-                    Modifier.background(neutralFillBrush())
+                    Modifier.background(recvFillBrush())
                 },
             )
             .padding(
@@ -102,7 +105,7 @@ internal fun VoiceBubble(
             )
         }
         Waveform(Modifier.weight(1f))
-        SpeedLabel(ChatListFormat.duration(durationMs), voice.speed, actions)
+        SpeedLabel(ChatListFormat.duration(durationMs), voice.speed, actions, metaInk)
     }
 }
 
@@ -141,6 +144,7 @@ private fun SpeedLabel(
     duration: String,
     speed: VoiceSpeed,
     actions: ConversationActions,
+    ink: Color,
 ) {
     val description =
         stringResource(
@@ -160,7 +164,7 @@ private fun SpeedLabel(
         Text(
             text = stringResource(R.string.conversation_voice_meta, duration, speed.label),
             style = MsgrTypography.caption,
-            color = MsgrColors.muted,
+            color = ink,
         )
     }
 }

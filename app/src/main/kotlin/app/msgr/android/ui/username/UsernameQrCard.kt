@@ -120,7 +120,7 @@ fun UsernameQrCard(
 
 /**
  * The "Share link" button's fill and label per theme, so the contrast matrix checks the pair that is drawn. The label
- * is the fade's light stop: the flat light accent on the navy onAccent pill is about 2.3:1 (MSGR-27.11-ANDROID).
+ * is the fade's top-start stop, which contrasts with the onAccent pill in both themes (MSGR-27.11/27.14-ANDROID).
  */
 internal class QrShareColors(
     val container: Color,

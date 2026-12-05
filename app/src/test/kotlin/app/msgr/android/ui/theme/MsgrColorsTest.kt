@@ -20,9 +20,9 @@ class MsgrColorsTest {
             "border" to (DarkPalette.border to 0xFF2A3338),
             "text" to (DarkPalette.text to 0xFFEEF1EC),
             "muted" to (DarkPalette.muted to 0xFF9BA7A6),
-            // MSGR-27.11-ANDROID: the blue accent of DesignSystem.dc.html replaced the canvas lime.
-            "accent" to (DarkPalette.accent to 0xFF7DBDF8),
-            "onAccent" to (DarkPalette.onAccent to 0xFF061A2E),
+            // MSGR-27.14-ANDROID: the monochrome accent replaced MSGR-27.11's blue (which replaced the canvas lime).
+            "accent" to (DarkPalette.accent to 0xFFF2F4F1),
+            "onAccent" to (DarkPalette.onAccent to 0xFF0F1315),
             // MSGR-27.9-ANDROID: the brighter red of Main.dc.html replaced the canvas coral #FFB199.
             "warn" to (DarkPalette.warn to 0xFFFF6B6B),
             // The Username artboard's warning card (MSGR-3.9-ANDROID); --warn-tint since MSGR-27.9 (was #2A1A14).
@@ -35,9 +35,9 @@ class MsgrColorsTest {
         // (MSGR-27.11-ANDROID); #4A565B idle waveform.
         val conversation =
             mapOf(
-                "avatarTile" to (DarkPalette.avatarTile to 0xFF14263AL),
-                "onAccentMuted" to (DarkPalette.onAccentMuted to 0xFF0E2A47L),
-                "quoteOnAccent" to (DarkPalette.quoteOnAccent to 0x1F061A2EL),
+                "avatarTile" to (DarkPalette.avatarTile to 0xFF262E32L),
+                "onAccentMuted" to (DarkPalette.onAccentMuted to 0xFF4A5358L),
+                "quoteOnAccent" to (DarkPalette.quoteOnAccent to 0x1F0F1315L),
                 "waveformIdle" to (DarkPalette.waveformIdle to 0xFF4A565BL),
                 // MSGR-5.4-ANDROID: the view-once viewer's full black backdrop.
                 "viewerBackground" to (DarkPalette.viewerBackground to 0xFF000000L),
@@ -189,27 +189,27 @@ class MsgrColorsTest {
         assertTrue(onAccent2 != LightPalette.accent2, "quoteOnAccent leaves accent2 unchanged")
     }
 
-    // MSGR-27.11-ANDROID: the blue accent family and its fade.
+    // MSGR-27.11-ANDROID: the accent family and its fade (monochrome values since MSGR-27.14-ANDROID).
 
-    /** AC6: every accent-family token equals DesignSystem.dc.html's hex, in both themes. */
+    /** AC6: every accent-family token equals the design's hex (MSGR-27.14-ANDROID's monochrome set), in both themes. */
     @Test
     fun `every accent family token equals its design system hex in both themes`() {
         val spec =
             linkedMapOf(
-                "dark accent" to (DarkPalette.accent to 0xFF7DBDF8L),
-                "dark accent1" to (DarkPalette.accent1 to 0xFFA3D1FAL),
-                "dark accent2" to (DarkPalette.accent2 to 0xFF509BE6L),
-                "dark onAccent" to (DarkPalette.onAccent to 0xFF061A2EL),
-                "dark onAccentMuted" to (DarkPalette.onAccentMuted to 0xFF0E2A47L),
-                "dark accentSoft" to (DarkPalette.accentSoft to 0xFF14263AL),
-                "dark accentHover" to (DarkPalette.accentHover to 0xFFC4E4FFL),
-                "light accent" to (LightPalette.accent to 0xFF185A98L),
-                "light accent1" to (LightPalette.accent1 to 0xFF8CC4F7L),
-                "light accent2" to (LightPalette.accent2 to 0xFF4C99E6L),
-                "light onAccent" to (LightPalette.onAccent to 0xFF04213DL),
-                "light onAccentMuted" to (LightPalette.onAccentMuted to 0xFF0E2A47L),
-                "light accentSoft" to (LightPalette.accentSoft to 0xFFE1EFFCL),
-                "light accentHover" to (LightPalette.accentHover to 0xFF154F86L),
+                "dark accent" to (DarkPalette.accent to 0xFFF2F4F1L),
+                "dark accent1" to (DarkPalette.accent1 to 0xFFFFFFFFL),
+                "dark accent2" to (DarkPalette.accent2 to 0xFFCDD3CFL),
+                "dark onAccent" to (DarkPalette.onAccent to 0xFF0F1315L),
+                "dark onAccentMuted" to (DarkPalette.onAccentMuted to 0xFF4A5358L),
+                "dark accentSoft" to (DarkPalette.accentSoft to 0xFF262E32L),
+                "dark accentHover" to (DarkPalette.accentHover to 0xFFFFFFFFL),
+                "light accent" to (LightPalette.accent to 0xFF141A16L),
+                "light accent1" to (LightPalette.accent1 to 0xFF2E3539L),
+                "light accent2" to (LightPalette.accent2 to 0xFF0B0F11L),
+                "light onAccent" to (LightPalette.onAccent to 0xFFFFFFFFL),
+                "light onAccentMuted" to (LightPalette.onAccentMuted to 0xFFC9CFCBL),
+                "light accentSoft" to (LightPalette.accentSoft to 0xFFE2E6DFL),
+                "light accentHover" to (LightPalette.accentHover to 0xFF000000L),
             )
         spec.forEach { (name, pair) ->
             val actual = pair.first.toArgb().toLong() and 0xFFFFFFFFL
@@ -305,11 +305,14 @@ class MsgrColorsTest {
         }
     }
 
-    /** AC2's failure boundary: the light theme's old white fill ink fails on the fade, so the matrix is live. */
+    /**
+     * AC2's failure boundary: an ink of the wrong polarity fails on the fade, so the matrix is live. Since
+     * MSGR-27.14-ANDROID the light fade is dark (white ink), so MSGR-27.11's navy light ink #04213D fails.
+     */
     @Test
-    fun `the old white light ink fails on the light fade`() {
-        val ratio = contrast(Color.White, LightPalette.accent1)
-        assertTrue(ratio < TEXT_CONTRAST, "white on light accent1 is $ratio:1")
+    fun `the retired navy light ink fails on the light fade`() {
+        val ratio = contrast(Color(0xFF04213D), LightPalette.accent1)
+        assertTrue(ratio < TEXT_CONTRAST, "navy #04213D on light accent1 is $ratio:1")
     }
 
     /** AC6: Material's scheme maps primary to the flat accent and onPrimary to onAccent in both themes. */

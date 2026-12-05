@@ -4,10 +4,10 @@ import androidx.compose.ui.graphics.Color
 
 /**
  * The light variant (MSGR-25.3-ANDROID). The canvas has no light artboard, so each token is the dark token's role
- * re-derived for a light surface: near-white backgrounds and near-black text. The accent family is
- * design/msgr/DesignSystem.dc.html's light `.theme-root` (MSGR-27.11-ANDROID): --accent #185A98, --accent-1
- * #8CC4F7, --accent-2 #4C99E6, --on-accent #04213D, --on-accent-muted #0E2A47, --accent-soft #E1EFFC,
- * --accent-hover #154F86. Every text/background and control-boundary pair the
+ * re-derived for a light surface: near-white backgrounds and near-black text. The accent family is monochrome
+ * (MSGR-27.14-ANDROID, replacing MSGR-27.11's blue): --accent #141A16, --accent-1 #2E3539, --accent-2 #0B0F11,
+ * --on-accent #FFFFFF, --on-accent-muted #C9CFCB, --accent-soft #E2E6DF, --accent-hover #000000; the received-bubble
+ * fade --recv-1 #E4E8E1, --recv-2 #D5DAD3, --recv-muted #4A5451. Every text/background and control-boundary pair the
  * dark palette relies on is re-checked on these surfaces by MsgrColorsTest (4.5:1 text, 3:1 boundaries). Nothing stays
  * dark in this variant (AC4): the call screen and the full-screen viewers have light counterparts too.
  */
@@ -20,19 +20,19 @@ val LightPalette =
         border = Color(0xFFD5DCD8),
         text = Color(0xFF111618),
         muted = Color(0xFF5A6567),
-        accent = Color(0xFF185A98),
-        accent1 = Color(0xFF8CC4F7),
-        accent2 = Color(0xFF4C99E6),
-        accentSoft = Color(0xFFE1EFFC),
-        accentHover = Color(0xFF154F86),
-        onAccent = Color(0xFF04213D),
+        accent = Color(0xFF141A16),
+        accent1 = Color(0xFF2E3539),
+        accent2 = Color(0xFF0B0F11),
+        accentSoft = Color(0xFFE2E6DF),
+        accentHover = Color(0xFF000000),
+        onAccent = Color(0xFFFFFFFF),
         // The warn family of design/msgr/Main.dc.html's light theme (MSGR-27.9-ANDROID); warn1/warn2 match the dark.
         warn = Color(0xFFC81E28),
         warn1 = Color(0xFFDE2D35),
         warn2 = Color(0xFFB01820),
         warnSoft = Color(0xFFFDE3E4),
         warnTint = Color(0xFFFDECEC),
-        onAccentMuted = Color(0xFF0E2A47),
+        onAccentMuted = Color(0xFFC9CFCB),
         // text at 8 % over surface2.
         quoteOnSurface = Color(0x14111618),
         waveformIdle = Color(0xFFB6C0BC),
@@ -59,4 +59,8 @@ val LightPalette =
         // DesignSystem.dc.html's light --neutral-1 / --neutral-2 (MSGR-27.18-ANDROID).
         neutral1 = Color(0xFFFBFCF9),
         neutral2 = Color(0xFFE3E7DF),
+        // The received-bubble fade and its meta ink (MSGR-27.14-ANDROID).
+        recv1 = Color(0xFFE4E8E1),
+        recv2 = Color(0xFFD5DAD3),
+        recvMuted = Color(0xFF4A5451),
     )

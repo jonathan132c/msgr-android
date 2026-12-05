@@ -116,6 +116,12 @@ class MsgrPalette(
     /**
      * A received voice note's unplayed waveform bars on the received-bubble fade (MSGR-27.14-ANDROID): [waveformIdle]
      * nearly matches recv1/recv2, so these reach WCAG 1.4.11's 3:1 on both stops (MonochromeTokensTest).
+     *
+     * Dark played vs unplayed bars sit about 2.2:1 apart (the MSGR-27.14 review nit, declined in MSGR-11.220-ANDROID):
+     * 3:1 from the played [accent] needs a luminance at most (L(accent) + 0.05) / 3 - 0.05, about 0.27, while 3:1 on
+     * recv1 needs at least 3 * (L(recv1) + 0.05) - 0.05, about 0.35. The ceiling lies below the floor, so no value
+     * meets both; the floor wins (the bars must read on the bubble) and the best reachable gap, about 2.4:1, is no
+     * real gain. MonochromeTokensTest re-derives this from the committed values and goes red once it stops holding.
      */
     val recvWaveformIdle: Color,
 ) {
@@ -241,6 +247,8 @@ val DarkPalette =
         recv1 = Color(0xFF4A5358),
         recv2 = Color(0xFF3E464B),
         recvMuted = Color(0xFFC3CCCB),
+        // About 2.2:1 from the played accent #F2F4F1, kept (MSGR-11.220-ANDROID declined the nit):
+        // 3:1 from it needs luminance <= 0.27, 3:1 on recv1 #4A5358 needs >= 0.35 (MsgrPalette.recvWaveformIdle).
         recvWaveformIdle = Color(0xFF9BA7A6),
     )
 

@@ -112,7 +112,9 @@ internal fun VoiceBubble(
 /**
  * The artboard's 24 bars; the first few drawn in the accent as "played". Each bar is a thin progress mark (under
  * 4dp thick), so it stays the flat accent, not the fade (MSGR-27.11-ANDROID). A received note's unplayed bars sit on
- * the recv fade, so they take recvWaveformIdle, which reads on it (MSGR-27.14-ANDROID).
+ * the recv fade, so they take recvWaveformIdle, which reads on it (MSGR-27.14-ANDROID). In dark theme those bars sit
+ * only about 2.2:1 from the played accent: declined in MSGR-11.220-ANDROID, since no recvWaveformIdle value reaches
+ * 3:1 from accent and 3:1 on recv1 at once (the reason is on MsgrPalette.recvWaveformIdle).
  */
 @Composable
 private fun Waveform(

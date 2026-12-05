@@ -88,6 +88,31 @@ class MonochromeTokensTest {
         }
     }
 
+    // MSGR-11.220-ANDROID: the dark played-vs-unplayed nit, declined in Colors.kt. Red the day it becomes addressable.
+
+    @Test
+    fun `no dark recvWaveformIdle can reach 3 to 1 from the played accent and on the recv stops at once`() {
+        val p = DarkPalette
+        // Darkest luminance still 3:1 below the accent, and the lightest one still 3:1 above the received stops.
+        val ceiling = (luminance(p.accent) + LUMINANCE_FLARE) / GRAPHIC_CONTRAST - LUMINANCE_FLARE
+        val floor =
+            GRAPHIC_CONTRAST * (maxOf(luminance(p.recv1), luminance(p.recv2)) + LUMINANCE_FLARE) - LUMINANCE_FLARE
+        assertTrue(
+            ceiling < floor,
+            "3:1-from-accent ceiling %.4f is not below the 3:1-on-recv floor %.4f: the nit is addressable".format(
+                ceiling,
+                floor,
+            ),
+        )
+        val idle = luminance(p.recvWaveformIdle)
+        assertTrue(idle >= floor, "dark recvWaveformIdle luminance %.4f is below the floor %.4f".format(idle, floor))
+        val separation = contrast(p.accent, p.recvWaveformIdle)
+        assertTrue(
+            separation < GRAPHIC_CONTRAST,
+            "dark played vs unplayed bars are %.2f:1; the declined nit no longer applies".format(separation),
+        )
+    }
+
     @Test
     fun `the flat accent reaches 4 point 5 to 1 on the theme background`() {
         palettes.forEach { p ->

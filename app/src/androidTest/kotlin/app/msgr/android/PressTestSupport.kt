@@ -1,7 +1,9 @@
 package app.msgr.android
 
+import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -20,6 +22,7 @@ import app.msgr.core.chatlist.ChatFilter
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.messaging.MessageRow
 import org.junit.Assert.assertEquals
+import java.lang.reflect.Proxy
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -138,6 +141,33 @@ fun assertGrownBy(
 
 /** A node's own box (0,0 at its top-left) for bounds in the root. */
 fun ownBox(bounds: Rect): Rect = Rect(Offset.Zero, bounds.size)
+
+/** The frame's drawn shape in root px (the probe reports it in the node's own coordinates). */
+fun PressFrame.drawnInRoot(): Rect = drawn.translate(boundsInRoot.topLeft)
+
+/**
+ * The content window's rendered root (MSGR-27.5-ANDROID): pixels a press draws OUTSIDE a node's bounds are only here,
+ * and a clip earlier in the chain shows as those pixels staying unchanged even though the probe reports the growth.
+ */
+fun ComposeContentTestRule.rootBitmap(): Bitmap = onAllNodes(isRoot()).onFirst().captureToImage().asAndroidBitmap()
+
+/**
+ * An implementation of interface [T] whose every method does nothing — for a screen's action interface with many
+ * events, when a press test only presses (MSGR-27.5-ANDROID).
+ */
+inline fun <reified T : Any> noActions(): T {
+    val type = T::class.java
+    val proxy =
+        Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { self, method, args ->
+            when (method.name) {
+                "equals" -> self === args?.firstOrNull()
+                "hashCode" -> System.identityHashCode(self)
+                "toString" -> type.simpleName
+                else -> null
+            }
+        }
+    return proxy as T
+}
 
 /** Chat-list actions that do nothing: the press tests only press. */
 object NoChatListActions : ChatListActions {

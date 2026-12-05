@@ -12,9 +12,11 @@ import androidx.compose.ui.unit.LayoutDirection
  *   .theme-root { --neutral-fade: linear-gradient(135deg, var(--neutral-1) 0%, var(--neutral-2) 100%) }
  * owned here, once. It is drawn at rest on secondary controls (header icon buttons, unselected and outlined chips,
  * secondary and Cancel buttons), received message bubbles and tappable cards (the contact profile's call shortcuts,
- * the pinned-message bar). It shares the accent fade's geometry (AccentFill.kt's accentFillOffsets: neutral1 exactly
- * at the top-start corner, neutral2 at the bottom-end, mirrored in right-to-left layouts). Disabled controls keep
- * their flat colours; rows and the selected chip keep their own fills.
+ * the pinned-message bar, the chat list's message-request banner and the contact profile's failed-load Retry
+ * card — the last two documented and pinned by MSGR-11.219-ANDROID). It shares the accent fade's geometry
+ * (AccentFill.kt's accentFillOffsets: neutral1 exactly at the top-start corner, neutral2 at the bottom-end, mirrored
+ * in right-to-left layouts). Disabled controls keep their flat colours; rows and the selected chip keep their own
+ * fills.
  */
 
 /** The neutral fade's two stops: neutral1 (top-start) then neutral2 (bottom-end). */

@@ -71,11 +71,12 @@ class CaptureStore(
      * CameraX's Recorder finalizes an MP4 through MediaMuxer, which needs a seekable file, so it cannot write into an
      * EncryptedFile stream or a pipe. This is the one short-lived plaintext file of a clip, VoiceRecorder's rec.tmp
      * precedent (MSGR-11.22): app-private, never backed up, sealed into the encrypted store by [sealVideo] and deleted
-     * the moment the recording finalizes, and swept at process start if a killed process left it.
+     * the moment the recording finalizes, and swept at process start if a killed process left it. A path only: the
+     * directory is created off the main thread by [prepareVideoTemp] before the camera's controls exist.
      */
     fun videoTemp(id: String): File {
         require(ID.matches(id)) { "bad capture id" }
-        return File(tempDir, "$id.mp4").also { tempDir.mkdirs() }
+        return File(tempDir, "$id.mp4")
     }
 
     /**
@@ -163,6 +164,11 @@ class CaptureStore(
             val app = context.applicationContext
             val deleted = sweepStale(File(app.cacheDir, DIR)) + sweepStale(File(app.noBackupFilesDir, VIDEO_TEMP_DIR))
             if (deleted > 0) MsgrLogger.info(TAG, "capture_stale_deleted")
+        }
+
+        /** Creates [videoTemp]'s directory, so the recorder can write into it. Blocking I/O: off the main thread. */
+        fun prepareVideoTemp(context: Context) {
+            File(context.applicationContext.noBackupFilesDir, VIDEO_TEMP_DIR).mkdirs()
         }
 
         /**

@@ -43,7 +43,10 @@ internal class CameraRecordingFlow(
     var ui by mutableStateOf<RecordingUi?>(null)
         private set
 
-    /** Stopped and waiting for the recorder to finalize the file: the shutter is off until the review opens. */
+    /**
+     * Stopped, until the recorder has finalized the file and the clip has been sealed: the shutter is off until the
+     * review opens or the failure is shown.
+     */
     var finishing by mutableStateOf(false)
         private set
 
@@ -135,21 +138,25 @@ internal class CameraRecordingFlow(
         saved: Boolean,
         onFailed: () -> Unit,
     ) {
-        // The recorder ended on its own (a camera error) while the controller still records: it is over either way.
+        // The recorder ended on its own (its size or duration limit, a camera error) while the controller still
+        // records: it is over either way, and the shutter stays off until the seal ends, as for any other stop.
         controller.tapStop()
         ticker?.cancel()
-        finishing = false
+        finishing = true
         ui = null
         if (discarded || !scope.isActive) {
+            finishing = false
             Cleanup.scope.launch(io) { store.delete(id) }
             return
         }
         if (!saved) {
+            finishing = false
             Cleanup.scope.launch(io) { store.delete(id) }
             onFailed()
             return
         }
         // Main.immediate: the review is opened from here, on the main thread (NavController's rule, as for photos).
+        // `finishing` stays true through the seal, so the shutter starts nothing until the review or the failure.
         scope.launch(Dispatchers.Main.immediate) {
             try {
                 withContext(io) { store.sealVideo(id, temp) }
@@ -165,6 +172,8 @@ internal class CameraRecordingFlow(
                 MsgrLogger.error(LOG_TAG, "video_seal_failed", e)
                 withContext(io) { store.delete(id) }
                 onFailed()
+            } finally {
+                finishing = false
             }
         }
     }

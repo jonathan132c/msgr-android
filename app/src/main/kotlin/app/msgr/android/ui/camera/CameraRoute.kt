@@ -69,8 +69,12 @@ fun CameraRoute(
     SecureWindow()
     CameraStatusBarIcons()
     val context = LocalContext.current.applicationContext
-    // The stored flash and grid are read before the first frame of controls, off the main thread (Keystore IPC).
-    val start by produceState<CameraState?>(null, context) { value = storedCameraState(context) }
+    // The stored flash and grid are read before the first frame of controls, off the main thread (Keystore IPC); the
+    // recorder's temp directory is created there too, so a recording's start on the main thread does no disk I/O.
+    val start by produceState<CameraState?>(null, context) {
+        prepareVideoTemp(context)
+        value = storedCameraState(context)
+    }
     val opening = start
     if (opening == null) {
         Box(Modifier.fillMaxSize().background(CameraDimens.background))
@@ -423,6 +427,12 @@ private suspend fun awaitNextFrame() = suspendCancellableCoroutine { next ->
     choreographer.postFrameCallback(callback)
     next.invokeOnCancellation { choreographer.removeFrameCallback(callback) }
 }
+
+/** Creates the recorder's temp directory (MSGR-31.5-ANDROID) on [io], before any recording can start. */
+private suspend fun prepareVideoTemp(
+    context: Context,
+    io: CoroutineDispatcher = Dispatchers.IO,
+) = withContext(io) { CaptureStore.prepareVideoTemp(context) }
 
 /** The opening state with the device's stored flash and grid; defaults when msgr.settings cannot be opened. */
 private suspend fun storedCameraState(

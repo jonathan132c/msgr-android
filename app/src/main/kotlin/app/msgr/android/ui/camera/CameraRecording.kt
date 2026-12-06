@@ -17,6 +17,7 @@ import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.core.content.ContextCompat
 import app.msgr.android.R
+import app.msgr.android.attachments.CaptureStore
 import app.msgr.android.log.MsgrLogger
 import app.msgr.core.camera.Lens
 import app.msgr.core.camera.VideoSpec
@@ -25,7 +26,7 @@ import java.io.File
 /**
  * The Recorder's configuration (MSGR-31.5-ANDROID), from :core's [VideoSpec]: Quality.FHD (1080p) preferred, and only
  * LOWER qualities as the fallback, so a clip is never above 1080p; a 10 Mbit/s target bitrate, so 60 s fits under the
- * relay's 100 MiB attachment cap.
+ * relay's 100 MiB attachment cap; and the output itself bounded in size and duration ([outputOptions]).
  */
 internal object RecorderConfig {
     /** The preferred quality: the spec's ceiling. */
@@ -36,10 +37,28 @@ internal object RecorderConfig {
 
     val selector: QualitySelector = QualitySelector.from(preferred, fallback)
 
+    /** Room under the store's cap for what follows the limit check: the MP4's index written at finalize. */
+    private const val SIZE_HEADROOM_BYTES = 1L * 1024 * 1024
+
+    /**
+     * The recorder's own file-size bound: [CaptureStore.VIDEO_MAX_BYTES] less [SIZE_HEADROOM_BYTES], so a clip the
+     * recorder stopped at its limit is always sealed, never refused by the store's cap after encrypting it.
+     */
+    const val FILE_SIZE_LIMIT_BYTES = CaptureStore.VIDEO_MAX_BYTES - SIZE_HEADROOM_BYTES
+
     /** A Recorder built with [selector] and [VideoSpec.TARGET_BITRATE]. */
     fun recorder(): Recorder = Recorder.Builder()
         .setQualitySelector(selector)
         .setTargetVideoEncodingBitRate(VideoSpec.TARGET_BITRATE)
+        .build()
+
+    /**
+     * The output into [file], bounded by the recorder itself: at most [FILE_SIZE_LIMIT_BYTES] and [VideoSpec.LIMIT_MS]
+     * (a bitrate target is not a cap). Reaching either finalizes a kept clip (CameraVideo's KEPT_ERRORS).
+     */
+    fun outputOptions(file: File): FileOutputOptions = FileOutputOptions.Builder(file)
+        .setFileSizeLimit(FILE_SIZE_LIMIT_BYTES)
+        .setDurationLimitMillis(VideoSpec.LIMIT_MS)
         .build()
 }
 
@@ -93,7 +112,7 @@ internal class CameraVideo(
             audio &&
                 ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
                 PackageManager.PERMISSION_GRANTED
-        val pending = useCase.output.prepareRecording(context, FileOutputOptions.Builder(file).build())
+        val pending = useCase.output.prepareRecording(context, RecorderConfig.outputOptions(file))
         val main = ContextCompat.getMainExecutor(context)
         this.torch = torch
         active =

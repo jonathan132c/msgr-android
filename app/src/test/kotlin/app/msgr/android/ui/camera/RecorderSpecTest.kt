@@ -16,6 +16,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 
 /**
@@ -37,6 +38,15 @@ class RecorderSpecTest {
         val bitrate = recorder.targetVideoEncodingBitRate
         assertTrue("target bitrate $bitrate at most 10 Mbit/s", bitrate in 1..VideoSpec.MAX_BITRATE)
         assertTrue("spec admits the configuration", VideoSpec.admits(VideoSpec.MAX_HEIGHT, bitrate))
+    }
+
+    @Test
+    fun theRecorderItselfStopsUnderTheVideoCapAndAtTheOneMinuteLimit() {
+        val options = RecorderConfig.outputOptions(File("clip.mp4"))
+
+        assertEquals("recorder duration limit", VideoSpec.LIMIT_MS, options.durationLimitMillis)
+        assertEquals("recorder size limit", RecorderConfig.FILE_SIZE_LIMIT_BYTES, options.fileSizeLimit)
+        assertTrue("size limit under the store's cap", options.fileSizeLimit in 1 until CaptureStore.VIDEO_MAX_BYTES)
     }
 
     @Test

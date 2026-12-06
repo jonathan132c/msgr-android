@@ -29,10 +29,12 @@ recording; hints "Tap for a photo, hold for video" / "Tap to record" / "Tap to s
   recorded into `noBackupFilesDir/captures-rec/<id>.mp4` (app-private, never backed up), streamed into the
   `<id>.video` EncryptedFile in `cacheDir/captures` (same MasterKey as photos, capped at 100 MiB) the moment the
   recording finalizes, and the temp file is deleted whatever happens; `CaptureStore.sweepStale` clears both directories
-  at every process start. This follows the one sanctioned plaintext exception (VoiceRecorder's rec.tmp, MSGR-11.22) and
-  loosens MSGR-31.3's "never a plaintext temp file" for video only: the plaintext exists only while recording (at most
-  one minute) plus the seal. Exposure: a rooted device or a backup-excluded file read during that window. Not done:
-  `Os.memfd_create` (API 30+, minSdk is 26).
+  at every process start. This follows the voice recording's plaintext precedent (VoiceRecorder's rec.tmp, MSGR-11.22)
+  and loosens MSGR-31.3's "never a plaintext temp file" for video only: the plaintext exists only while recording (at
+  most one minute, and the Recorder's own `setFileSizeLimit` 99 MiB / `setDurationLimitMillis` 60 s bound it) plus the
+  seal. Exposure: a rooted device or a backup-excluded file read during that window. Not done: `Os.memfd_create`
+  (API 30+, minSdk is 26). **This widens a never-break invariant**: CLAUDE.md's Key Invariants bullet now names both
+  plaintext exceptions (rec.tmp and captures-rec/<id>.mp4); it needs the reviewer's explicit sign-off on the PR.
 - **RECORD_AUDIO** was already declared (MSGR-5.4); no manifest permission changed (comments only). It is asked once
   per process, at the first video started in Video mode (`MicPermission.asked`), and that video starts with the answer.
   A Photo-mode hold never shows a dialog mid-press: without the grant it records silently. `withAudioEnabled` is
@@ -70,6 +72,18 @@ LIFECYCLE asserted apart; a flip keeps `outputs` at 1; `VideoSpec.admits` refuse
   with motion off (as MSGR-31.3's shutter did); rerun of CameraRecordingScreenTest + CameraScreenTest: 16/16 green.
 - The lane's full gate (gate-plan phases, instrumented through scripts/ci/ui-tests.py) is the workflow's step, not run
   here.
+
+## Review round 1 (PR #165)
+
+- Shutter during the seal: `CameraRecordingFlow` now keeps `finishing` true until the clip is sealed and the review or
+  the failure has run. CameraRecordingFlowTest (Robolectric, the seal on a queued dispatcher) was red before the fix
+  ("finishing while the clip is sealed"), green after.
+- Recorder bounds: `RecorderConfig.outputOptions` sets `setFileSizeLimit(VIDEO_MAX_BYTES - 1 MiB)` and
+  `setDurationLimitMillis(VideoSpec.LIMIT_MS)`, so KEPT_ERRORS' limit branches can fire; RecorderSpecTest reads both
+  back from the built options.
+- `videoTemp` is a path only; `CaptureStore.prepareVideoTemp` creates the directory on IO while the camera route opens.
+  CaptureStoreVideoTempTest was red before the fix ("videoTemp created its directory"), green after.
+- The plaintext temp file: CLAUDE.md's never-break bullet amended to name both exceptions (see the security decision).
 
 ## Not established locally
 

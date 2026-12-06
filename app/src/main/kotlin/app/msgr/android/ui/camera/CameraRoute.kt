@@ -1,10 +1,7 @@
 package app.msgr.android.ui.camera
 
-import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
-import android.provider.Settings
 import android.view.Choreographer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -373,23 +370,14 @@ private fun persist(
     }
 }
 
-/** One writer for the camera's settings changes, alive as long as the process. */
+/**
+ * One writer for the camera's settings changes, alive as long as the process. Its dispatcher runs one write at a time
+ * in launch order, so the last of several quick Flash or Grid taps is the value stored.
+ */
 private object CameraSettingsWrites {
     // detekt InjectDispatcher: a process-lifetime writer of small encrypted-preferences commits (disk I/O).
     @Suppress("InjectDispatcher")
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-}
-
-/** The app's details page in system Settings, where a refused CAMERA can be allowed (FindContactsRoute's idiom). */
-internal fun openAppSettings(context: Context) {
-    val intent =
-        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    try {
-        context.startActivity(intent)
-    } catch (_: ActivityNotFoundException) {
-        MsgrLogger.warn(LOG_TAG, "camera_settings_unavailable")
-    }
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
 }
 
 private const val LOG_TAG = "msgr.camera"

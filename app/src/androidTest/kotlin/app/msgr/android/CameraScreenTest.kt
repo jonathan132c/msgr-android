@@ -2,10 +2,12 @@ package app.msgr.android
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -13,12 +15,15 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.ui.camera.CameraActions
 import app.msgr.android.ui.camera.CameraScreen
@@ -39,7 +44,8 @@ import kotlin.math.abs
 
 /**
  * MSGR-31.3-ANDROID AC9 (and AC7's on-screen half) over the stateless CameraScreen: every listed description and its
- * measured >= 44dp box; then, as separate measured assertions, the 188dp control area, the status line's polite live
+ * measured >= 44dp box; then, as separate measured assertions, the 188dp control area (grown, with the status chip, at
+ * font scale 2 on a 320dp phone so neither the hint nor the status line is clipped), the status line's polite live
  * region, the grid overlay toggle, the tablet sheet's end-edge control area, and the focus square's 1 s expiry vs the
  * long-press lock on the test clock.
  */
@@ -83,13 +89,42 @@ class CameraScreenTest {
             override fun onOpenSettings() = Unit
         }
 
-    private fun show(size: DpSize? = null) {
+    private fun show(
+        size: DpSize? = null,
+        fontScale: Float? = null,
+    ) {
         compose.setContent {
-            MsgrTheme {
-                val modifier = if (size == null) Modifier else Modifier.requiredSize(size)
-                Box(modifier) { CameraScreen(ui, actions, clock = { compose.mainClock.currentTime }) }
+            val density = LocalDensity.current
+            val scaled = if (fontScale == null) density else Density(density.density, fontScale)
+            CompositionLocalProvider(LocalDensity provides scaled) {
+                MsgrTheme {
+                    val modifier = if (size == null) Modifier else Modifier.requiredSize(size)
+                    Box(modifier) { CameraScreen(ui, actions, clock = { compose.mainClock.currentTime }) }
+                }
             }
         }
+    }
+
+    @Test
+    fun atFontScaleTwoOnANarrowPhoneTheHintAndStatusGrowInsteadOfClipping() {
+        show(DpSize(320.dp, 640.dp), fontScale = 2f)
+        val screen = compose.onNode(hasTestTag(CameraTags.SCREEN)).getUnclippedBoundsInRoot()
+        val area = compose.onNode(hasTestTag(CameraTags.CONTROL_AREA)).getUnclippedBoundsInRoot()
+        val hint = compose.onNode(hasText("Tap for a photo, hold for video")).getUnclippedBoundsInRoot()
+        val status = compose.onNode(described("Nothing is saved until you send")).getUnclippedBoundsInRoot()
+
+        val tolerance = DP_TOLERANCE.dp
+        assertTrue("control area grew past 188dp: ${area.height}", area.height.value > 188f)
+        assertTrue(
+            "hint ${hint.top}..${hint.bottom} inside the control area ${area.top}..${area.bottom}",
+            hint.top >= area.top && hint.bottom <= area.bottom + tolerance,
+        )
+        assertTrue("control area ${area.bottom} on screen ${screen.bottom}", area.bottom <= screen.bottom + tolerance)
+        assertTrue("status chip grew past 30dp: ${status.height}", status.height.value > 30f)
+        assertTrue(
+            "status chip ${status.left}..${status.right} within the screen's 12dp sides",
+            status.left >= screen.left + 12.dp - tolerance && status.right <= screen.right - 12.dp + tolerance,
+        )
     }
 
     @Test

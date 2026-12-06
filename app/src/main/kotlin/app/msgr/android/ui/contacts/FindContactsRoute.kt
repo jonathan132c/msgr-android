@@ -2,6 +2,7 @@ package app.msgr.android.ui.contacts
 
 import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -24,6 +25,7 @@ import androidx.core.app.ActivityCompat
 import app.msgr.android.contacts.ContactDiscoveryRuntime
 import app.msgr.android.contacts.ContactsReader
 import app.msgr.android.contacts.DiscoveryState
+import app.msgr.android.log.MsgrLogger
 import app.msgr.android.ui.chatlist.rememberConversationDao
 import app.msgr.android.ui.registration.SecureWindow
 import app.msgr.core.discovery.DiscoveryDecision
@@ -55,12 +57,19 @@ fun contactsPermanentlyDenied(context: Context): Boolean {
     return !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.READ_CONTACTS)
 }
 
-/** Opens this app's page in system Settings, where a permanently denied permission can still be granted. */
+/**
+ * Opens this app's page in system Settings, where a permanently denied permission can still be granted. A device with
+ * no such page is logged as an event, never a crash (shared with the camera's Open Settings, MSGR-31.3).
+ */
 fun openAppSettings(context: Context) {
     val intent =
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    context.startActivity(intent)
+    try {
+        context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        MsgrLogger.warn("msgr.settings", "app_settings_unavailable")
+    }
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

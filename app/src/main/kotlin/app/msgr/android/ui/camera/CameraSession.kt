@@ -27,6 +27,7 @@ import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import app.msgr.android.log.MsgrLogger
+import app.msgr.android.ui.contacts.openAppSettings
 import app.msgr.core.camera.FlashMode
 import app.msgr.core.camera.JpegOrientation
 import app.msgr.core.camera.Lens

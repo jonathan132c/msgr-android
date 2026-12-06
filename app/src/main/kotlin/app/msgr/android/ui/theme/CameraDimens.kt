@@ -40,6 +40,9 @@ internal object CameraDimens {
     // Status chip: `top:110px;height:30px;padding:0 12px;border-radius:15px;gap:7px;font-size:12px;font-weight:600`.
     val statusTop = 110.dp
     val statusHeight = 30.dp
+
+    /** Above and below the text once a large font wraps it past the 30dp line (not on the artboard). */
+    val statusVertical = 4.dp
     val statusSide = 12.dp
     val statusGap = 7.dp
     val statusGlyph = 13.dp

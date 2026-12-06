@@ -5,8 +5,8 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,23 +26,25 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.exifinterface.media.ExifInterface
 import app.msgr.android.R
 import app.msgr.android.attachments.CaptureStore
 import app.msgr.android.log.MsgrLogger
+import app.msgr.android.ui.conversation.rememberMotionEnabled
 import app.msgr.android.ui.registration.SecureWindow
 import app.msgr.android.ui.theme.CameraDimens
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 
@@ -65,13 +67,15 @@ fun CameraReviewRoute(
     val photo by produceState<ReviewPhoto>(ReviewPhoto.Loading, captureId) {
         value = withContext(io) { loadCapture(store, captureId) }
     }
-    // A capture is deleted as it is discarded: one unlink of a cache file, so it cannot outlive a popped screen.
+    // A capture is deleted as it is discarded, on [io] (CaptureStore is blocking file I/O) and on a process-lived
+    // scope, so leaving the screen cannot cancel the unlink.
+    val discard = { CaptureDiscards.scope.launch(io) { store.delete(captureId) } }
     val back = {
-        store.delete(captureId)
+        discard()
         onBack()
     }
     val close = {
-        store.delete(captureId)
+        discard()
         onClose()
     }
     BackHandler(onBack = back)
@@ -85,6 +89,7 @@ fun CameraReviewScreen(
     onBack: () -> Unit,
     onClose: () -> Unit,
 ) {
+    val style = CameraStyle(rememberMotionEnabled(), LocalIndication.current)
     Box(
         modifier =
         Modifier
@@ -117,30 +122,37 @@ fun CameraReviewScreen(
                 .padding(top = CameraDimens.topRowTop)
                 .padding(horizontal = CameraDimens.topRowSide),
         ) {
-            ReviewButton(CameraIcons.back, stringResource(R.string.camera_review_back), onBack)
+            ReviewButton(CameraIcons.back, stringResource(R.string.camera_review_back), style, onBack)
             Spacer(Modifier.weight(1f))
-            ReviewButton(CameraIcons.close, stringResource(R.string.camera_review_close), onClose)
+            ReviewButton(CameraIcons.close, stringResource(R.string.camera_review_close), style, onClose)
         }
     }
 }
 
+/** A top-row chip; it grows 1dp while held like the camera's own controls, and not at all with motion off. */
 @Composable
 private fun ReviewButton(
     icon: ImageVector,
     label: String,
+    style: CameraStyle,
     onClick: () -> Unit,
 ) {
     Box(
         modifier =
         Modifier
             .size(CameraDimens.reviewButton)
-            .background(CameraDimens.chip, RoundedCornerShape(CameraDimens.chipRadius))
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = label },
+            .cameraButton(label, RoundedCornerShape(CameraDimens.chipRadius), SolidColor(CameraDimens.chip), style) {
+                onClick()
+            },
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, tint = CameraDimens.ink)
     }
+}
+
+/** Where a discarded capture's delete runs: alive as long as the process, so a popped review cannot cancel it. */
+private object CaptureDiscards {
+    val scope = CoroutineScope(SupervisorJob())
 }
 
 /** Decrypts and decodes capture [id] off the main thread; any failure is the Failed state, logged as an event. */

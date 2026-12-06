@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -145,16 +146,20 @@ internal fun CameraTopRow(
     }
 }
 
-/** The status chip: a lock and "Nothing is saved until you send", a polite live region (31.5 adds recording). */
+/**
+ * The status chip: a lock and "Nothing is saved until you send", a polite live region (31.5 adds recording). At least
+ * 30dp high and kept inside the screen's 12dp sides; a large font wraps the text and grows the chip, never clips it.
+ */
 @Composable
 internal fun CameraStatusChip(modifier: Modifier = Modifier) {
     val text = stringResource(R.string.camera_status_idle)
     Row(
         modifier =
         modifier
-            .height(CameraDimens.statusHeight)
+            .padding(horizontal = CameraDimens.topRowSide)
+            .heightIn(min = CameraDimens.statusHeight)
             .background(CameraDimens.chip, RoundedCornerShape(CameraDimens.chipRadius))
-            .padding(horizontal = CameraDimens.statusSide)
+            .padding(horizontal = CameraDimens.statusSide, vertical = CameraDimens.statusVertical)
             .clearAndSetSemantics {
                 contentDescription = text
                 liveRegion = LiveRegionMode.Polite
@@ -163,7 +168,12 @@ internal fun CameraStatusChip(modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(CameraIcons.lock, contentDescription = null, tint = CameraDimens.ink)
-        Text(text = text, style = CameraDimens.statusStyle, color = CameraDimens.ink, maxLines = 1)
+        Text(
+            text = text,
+            style = CameraDimens.statusStyle,
+            color = CameraDimens.ink,
+            modifier = Modifier.weight(1f, fill = false),
+        )
     }
 }
 

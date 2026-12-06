@@ -1,6 +1,7 @@
 package app.msgr.android.ui.camera
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -21,8 +23,10 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import app.msgr.android.R
+import app.msgr.android.ui.conversation.rememberMotionEnabled
 import app.msgr.android.ui.theme.CameraDimens
 import app.msgr.android.ui.theme.MinTouchTarget
+import app.msgr.android.ui.theme.pressFill
 
 /**
  * What the viewfinder says when it shows no live camera (MSGR-31.3-ANDROID): the one-line rationale while the CAMERA
@@ -68,17 +72,26 @@ private fun Message(
     )
 }
 
-/** "Open Settings": the app's system details page, where CAMERA can be allowed; the grant is re-read on return. */
+/**
+ * "Open Settings": the app's system details page, where CAMERA can be allowed; the grant is re-read on return. Its
+ * press grows 1dp like the camera's controls, and not at all with motion off.
+ */
 @Composable
 private fun OpenSettingsButton(actions: CameraActions) {
     val shape = RoundedCornerShape(CameraDimens.chipRadius)
+    val style = CameraStyle(rememberMotionEnabled(), LocalIndication.current)
+    val fill = SolidColor(CameraDimens.pillSelected)
     Box(
         modifier =
         Modifier
             .defaultMinSize(minWidth = MinTouchTarget, minHeight = MinTouchTarget)
-            .background(CameraDimens.pillSelected, shape)
-            .clickable(role = Role.Button, onClick = actions::onOpenSettings)
-            .padding(horizontal = CameraDimens.flashEnd)
+            .then(if (style.motion) Modifier.pressFill(fill, shape) else Modifier.background(fill, shape))
+            .clickable(
+                interactionSource = null,
+                indication = style.pressIndication,
+                role = Role.Button,
+                onClick = actions::onOpenSettings,
+            ).padding(horizontal = CameraDimens.flashEnd)
             .testTag(CameraTags.OPEN_SETTINGS),
         contentAlignment = Alignment.Center,
     ) {

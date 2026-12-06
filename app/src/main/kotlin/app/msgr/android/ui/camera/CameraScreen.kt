@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import app.msgr.android.R
 import app.msgr.android.ui.conversation.rememberMotionEnabled
@@ -135,10 +136,10 @@ class CameraStyle(
 }
 
 /**
- * The camera per Camera.dc.html: the viewfinder fills the screen above a fixed 188dp control area with 28dp bottom
- * corners; always-dark chrome in both themes. On a tablet in landscape (at least 600dp wide and wider than tall) it is
- * a large centred sheet with the control area at the end edge. [preview] draws the live camera; [clock] times the focus
- * square (tests pin it).
+ * The camera per Camera.dc.html: the viewfinder fills the screen above a 188dp control area (taller only when a large
+ * font needs it) with 28dp bottom corners; always-dark chrome in both themes. On a tablet in landscape (at least 600dp
+ * wide and wider than tall) it is a large centred sheet with the control area at the end edge. [preview] draws the live
+ * camera; [clock] times the focus square (tests pin it).
  */
 @Composable
 fun CameraScreen(
@@ -174,21 +175,17 @@ private fun PhoneCamera(
 ) {
     val radius = CameraDimens.viewfinderBottomRadius
     val corners = RoundedCornerShape(bottomStart = radius, bottomEnd = radius)
-    Box(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars)) {
-        Viewfinder(
-            ui,
-            actions,
-            preview,
-            clock,
-            Modifier.fillMaxSize().padding(bottom = CameraDimens.controlArea).clip(corners),
-        )
-        Overlays(ui, actions, style, CameraDimens.zoomChipBottom)
+    Column(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars)) {
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            Viewfinder(ui, actions, preview, clock, Modifier.fillMaxSize().clip(corners))
+            Overlays(ui, actions, style, CameraDimens.zoomChipBottom - CameraDimens.controlArea)
+        }
+        // At least 188dp, and taller when a large font makes the hint need more than the artboard's line.
         Box(
             modifier =
             Modifier
-                .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(CameraDimens.controlArea)
+                .heightIn(min = CameraDimens.controlArea)
                 .testTag(CameraTags.CONTROL_AREA),
         ) {
             CameraModePills(
@@ -207,7 +204,12 @@ private fun PhoneCamera(
             ) {
                 CaptureRow(ui, actions, style)
             }
-            Hint(Modifier.align(Alignment.TopCenter).padding(top = hintTop))
+            Hint(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = hintTop)
+                    .padding(horizontal = CameraDimens.captureRowSide),
+            )
         }
     }
 }
@@ -224,6 +226,8 @@ private fun TabletCamera(
         modifier =
         Modifier
             .fillMaxSize()
+            // An edge-to-edge route: the sheet keeps its margin clear of the navigation bar, like the phone layout.
+            .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(CameraDimens.sheetMargin)
             .clip(RoundedCornerShape(CameraDimens.sheetRadius)),
     ) {
@@ -382,6 +386,7 @@ private fun Hint(modifier: Modifier = Modifier) {
         text = stringResource(R.string.camera_hint),
         style = CameraDimens.hintStyle,
         color = CameraDimens.hintInk,
+        textAlign = TextAlign.Center,
         modifier = modifier,
     )
 }

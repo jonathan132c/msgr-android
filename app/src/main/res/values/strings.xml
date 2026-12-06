@@ -858,6 +858,7 @@
     <string name="camera_qr_found">QR code found: %1$s</string>
     <string name="camera_qr_link_desktop">Link this desktop</string>
     <string name="camera_qr_add">Add %1$s</string>
+    <string name="camera_qr_looking_up">Looking up %1$s…</string>
     <string name="camera_qr_join">Join %1$s</string>
     <string name="camera_qr_group">group</string>
     <string name="camera_qr_verify">Verify safety number</string>

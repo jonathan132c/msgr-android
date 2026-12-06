@@ -1,6 +1,7 @@
 package app.msgr.android.ui.camera
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -55,15 +56,49 @@ internal class CameraQrAnalysis(
         cameras.bindToLifecycle(owner, selector, preview, capture)
     }
 
+    // Touched only on the analysis thread (CameraX runs one analyze at a time).
+    private val pace = QrAnalysisPace()
+
     private fun analyze(frame: ImageProxy) {
         frame.use {
-            val target = listener ?: return
-            val text = decoder.decode(it) ?: return
-            ContextCompat.getMainExecutor(context).execute { if (listener === target) target(text) }
+            val target = listener
+            if (target == null || !pace.due(SystemClock.uptimeMillis())) return
+            val text = decoder.decode(it)
+            pace.decoded(SystemClock.uptimeMillis(), found = text != null)
+            if (text != null) ContextCompat.getMainExecutor(context).execute { if (listener === target) target(text) }
         }
     }
 
     private companion object {
         const val TAG = "msgr.camera"
+    }
+}
+
+/**
+ * How often the camera's frames are QR-decoded (MSGR-31.13-ANDROID): at most one full decode per [EVERY_MS], and none
+ * for [AFTER_FOUND_MS] after a decode that found a code — a code held in view decodes to the same text every frame and
+ * the chip already shows it — so the shared worker the analysis runs on is not kept busy for the whole camera session.
+ * Pure (times in ms on one monotonic clock); one caller thread.
+ */
+internal class QrAnalysisPace {
+    private var nextAt = Long.MIN_VALUE
+
+    /** Whether a frame arriving at [now] is decoded. */
+    fun due(now: Long): Boolean = now >= nextAt
+
+    /** A decode ended at [now]; [found] when it read a code. */
+    fun decoded(
+        now: Long,
+        found: Boolean,
+    ) {
+        nextAt = now + if (found) AFTER_FOUND_MS else EVERY_MS
+    }
+
+    companion object {
+        /** The gap between two decodes while no code is in view: up to ten a second, well inside the 1 s chip. */
+        const val EVERY_MS = 100L
+
+        /** The pause after a decode that found a code. */
+        const val AFTER_FOUND_MS = 500L
     }
 }

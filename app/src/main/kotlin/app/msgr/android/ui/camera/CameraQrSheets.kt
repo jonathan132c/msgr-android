@@ -48,6 +48,8 @@ internal fun CameraQrSheetView(
     onBack: () -> Unit,
     onJoined: (String) -> Unit,
 ) {
+    // The sheet draws the theme background behind the status bar, so the camera's forced light icons give way.
+    ThemeStatusBarIcons()
     Box(
         modifier =
         Modifier

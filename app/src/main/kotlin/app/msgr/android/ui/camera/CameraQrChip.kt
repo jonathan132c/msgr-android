@@ -29,12 +29,14 @@ import app.msgr.core.camera.QrPayload
 
 /**
  * The QR code the camera last read (MSGR-31.13-ANDROID): what it is, and the [name] its label shows when one is known
- * locally ("Add <name>", "Join <group>"). Never prints the payload.
+ * locally ("Add <name>", "Join <group>"). [looking] is true while a tapped username is being looked up on the relay, so
+ * the chip says so instead of sitting unchanged. Never prints the payload.
  */
 @Immutable
 class CameraQrChip(
     val payload: QrPayload,
     val name: String? = null,
+    val looking: Boolean = false,
 ) {
     override fun toString(): String = "CameraQrChip($payload)"
 }
@@ -43,7 +45,10 @@ class CameraQrChip(
 @Composable
 internal fun qrChipLabel(chip: CameraQrChip): String = when (val payload = chip.payload) {
     is QrPayload.DesktopLink -> stringResource(R.string.camera_qr_link_desktop)
-    is QrPayload.UsernameLink -> stringResource(R.string.camera_qr_add, chip.name ?: payload.username)
+    is QrPayload.UsernameLink -> {
+        val who = chip.name ?: payload.username
+        stringResource(if (chip.looking) R.string.camera_qr_looking_up else R.string.camera_qr_add, who)
+    }
     is QrPayload.GroupInvite -> {
         val unnamed = stringResource(R.string.camera_qr_group)
         stringResource(R.string.camera_qr_join, chip.name ?: unnamed)

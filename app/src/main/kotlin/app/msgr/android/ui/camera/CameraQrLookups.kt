@@ -106,13 +106,29 @@ private suspend fun openUsernameConversation(
     context: Context,
     username: String,
 ): String? = Messaging.guarded("camera_qr_username_failed") {
+    val db = withContext(MsgrDb.dispatcher) { MsgrDb.get(context) }
+    // The contact the chip named (the same lookup as localContactName), compared with the account the relay names.
+    val named = db.profiles.contactsAsync().firstOrNull { it.username == username }?.aci
     val client = DefaultUsernameClient(MsgrHttp, MsgrLogger)
     val result = withContext(Dispatchers.IO) { client.resolve(username) }
     val aci = (result as? UsernameResult.Success)?.value ?: return@guarded null
-    val db = withContext(MsgrDb.dispatcher) { MsgrDb.get(context) }
+    if (!usernameOpens(named, aci)) {
+        MsgrLogger.warn(TAG, "camera_qr_username_moved")
+        return@guarded null
+    }
     db.profiles.recordUsernameAsync(aci, username)
     db.conversations.createOrOpenDirect(aci)
 }
+
+/**
+ * Whether a scanned username may open the account the relay resolved it to: always when no local contact holds the
+ * username (the chip showed the bare username), otherwise only when that contact IS the resolved account — a username
+ * that moved to another account never opens (or remaps to) it under a trusted contact's name.
+ */
+internal fun usernameOpens(
+    namedAci: String?,
+    resolvedAci: String,
+): Boolean = namedAci == null || namedAci == resolvedAci
 
 private suspend fun matchSafetyNumber(
     context: Context,
@@ -127,9 +143,9 @@ private suspend fun matchSafetyNumber(
                     .filter { it.kind == ConversationKind.Direct }
                     .mapNotNull { row -> row.peerAci?.let { it to (row.title ?: ContactTitle.UNKNOWN) } }
                     .toMap()
-            // One safety number per chat with a key on record, 5200 iterations each, on IO (safetyNumber's own hop).
-            val numbers = titles.keys.mapNotNull { aci -> runtime.safetyNumber(aci)?.let { aci to it.number } }
-            when (val match = SafetyNumberMatch.find(payload, numbers)) {
+            // One safety number per chat with a key on record, 5200 iterations each, on IO (safetyNumber's own hop),
+            // computed one chat at a time and only until a chat matches.
+            when (val match = SafetyNumberMatch.firstOf(payload, titles.keys) { runtime.safetyNumber(it)?.number }) {
                 is SafetyNumberMatch.Match -> SafetyScan.Match(titles[match.aci] ?: ContactTitle.UNKNOWN)
                 SafetyNumberMatch.NoMatch -> SafetyScan.NoMatch
                 SafetyNumberMatch.Unreadable -> SafetyScan.Unreadable

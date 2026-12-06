@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import app.msgr.core.camera.QrPayload
 import app.msgr.core.devices.LinkResult
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
@@ -11,6 +12,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -144,6 +146,44 @@ class CameraQrTest {
         settle()
         assertEquals("username taps", listOf("mara", "not found"), opened.toList())
         assertNull("a username tap opened a sheet", sheet)
+    }
+
+    @Test
+    fun `a username tap shows the lookup on the chip until the relay answers`() = withQr { settle ->
+        val answer = CompletableDeferred<String?>()
+        CameraQrLookups.openUsername = { _, _ -> answer.await() }
+        onDecoded("$BASE/u/mara.42")
+        settle()
+        val named = chip
+
+        tap(onOpenContact = { calls += "open $it" }, onNotFound = {})
+        assertTrue("looking while the relay runs", chip?.looking == true)
+        assertEquals("name kept while looking", "Mara Okafor", chip?.name)
+        tap(onOpenContact = { calls += "open again $it" }, onNotFound = {})
+        answer.complete("mara")
+        settle()
+
+        assertSame("the chip after the answer", named, chip)
+        assertEquals("opens", listOf("contactName mara.42", "open mara"), calls.toList())
+    }
+
+    @Test
+    fun `a username opens only the account the named contact is, or any account when none was named`() {
+        assertTrue("no local contact", usernameOpens(null, "aci-b"))
+        assertTrue("the named contact", usernameOpens("aci-a", "aci-a"))
+        assertFalse("moved to another account", usernameOpens("aci-a", "aci-b"))
+    }
+
+    @Test
+    fun `frames are decoded at most every 100 ms, and not for 500 ms after a code was found`() {
+        val pace = QrAnalysisPace()
+        assertTrue("first frame", pace.due(0))
+        pace.decoded(10, found = false)
+        assertFalse("109 ms", pace.due(109))
+        assertTrue("110 ms", pace.due(110))
+        pace.decoded(120, found = true)
+        assertFalse("619 ms", pace.due(619))
+        assertTrue("620 ms", pace.due(620))
     }
 
     @Test

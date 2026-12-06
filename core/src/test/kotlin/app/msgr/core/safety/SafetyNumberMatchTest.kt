@@ -1,5 +1,6 @@
 package app.msgr.core.safety
 
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -43,6 +44,33 @@ class SafetyNumberMatchTest {
     }
 
     @Test
+    fun `firstOf computes numbers one chat at a time and stops at the first match`() = runBlocking {
+        val marasCode = SafetyNumbers.compute(MARA, mara.publicKey, SELF, self.publicKey).qrPayload
+        val numbers = mapOf(JONAS to withJonas, MARA to withMara)
+        val asked = mutableListOf<String>()
+        val acis = listOf(MARA, JONAS, NO_KEY)
+
+        val match = SafetyNumberMatch.firstOf(marasCode, acis) { aci -> numbers[aci].also { asked += aci } }
+
+        assertEquals(SafetyNumberMatch.Match(MARA), match, "Mara's code")
+        assertEquals(listOf(MARA), asked.toList(), "numbers computed before the match")
+    }
+
+    @Test
+    fun `firstOf answers like find over the chats with a key`() = runBlocking {
+        val other = SafetyNumbers.compute(MARA, stranger.publicKey, SELF, self.publicKey).qrPayload
+        val numbers = mapOf(JONAS to withJonas, MARA to withMara)
+        val acis = listOf(NO_KEY, JONAS, MARA)
+
+        assertEquals(SafetyNumberMatch.NoMatch, SafetyNumberMatch.firstOf(other, acis) { numbers[it] }, "stranger")
+        assertEquals(SafetyNumberMatch.NoMatch, SafetyNumberMatch.firstOf(other, listOf(NO_KEY)) { null }, "no keys")
+        val asked = mutableListOf<String>()
+        val unreadable = SafetyNumberMatch.firstOf("abcd", acis) { numbers[it].also { _ -> asked += it } }
+        assertEquals(SafetyNumberMatch.Unreadable, unreadable, "not a code")
+        assertEquals(emptyList<String>(), asked.toList(), "numbers computed for text that is not a code")
+    }
+
+    @Test
     fun `only Base64 with the version-2 fingerprint prefix has the payload shape`() {
         assertTrue(SafetyNumbers.isScannablePayload(withMara.qrPayload), "a real payload")
         assertTrue(SafetyNumbers.isScannablePayload(" ${withMara.qrPayload}\n"), "a real payload with whitespace")
@@ -55,5 +83,6 @@ class SafetyNumberMatchTest {
         const val SELF = "0b000000-0000-4000-8000-00000000000b"
         const val MARA = "1a000000-0000-4000-8000-00000000001a"
         const val JONAS = "2c000000-0000-4000-8000-00000000002c"
+        const val NO_KEY = "3d000000-0000-4000-8000-00000000003d"
     }
 }

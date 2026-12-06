@@ -104,9 +104,17 @@ internal class CameraQr(
             is QrPayload.SafetyNumberCode -> sheet = CameraQrSheet.Safety(payload.payload)
             is QrPayload.UsernameLink -> {
                 if (opening?.isActive == true) return
+                // The chip reads "Looking up <name>…" until the relay answers (a new code replaces it as usual).
+                val looking = CameraQrChip(payload, current.name, looking = true)
+                chip = looking
                 opening =
                     scope.launch {
-                        val id = CameraQrLookups.openUsername(context, payload.username)
+                        val id =
+                            try {
+                                CameraQrLookups.openUsername(context, payload.username)
+                            } finally {
+                                if (chip === looking) chip = current
+                            }
                         if (id != null) onOpenContact(id) else onNotFound()
                     }
             }

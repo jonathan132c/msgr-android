@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -46,6 +47,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.msgr.android.R
 import app.msgr.android.ui.theme.CameraDimens
+import app.msgr.android.ui.theme.DISABLED_CONTENT_ALPHA
 import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.pressFill
 import app.msgr.core.camera.CaptureMode
@@ -302,6 +304,8 @@ internal fun CameraPickerButton(
 /**
  * The shutter: an 84dp white ring around the 66dp white disc (Photo). While pressed the disc shrinks, animated over
  * the artboard's 200 ms — snapped, never animated, with Remove animations on. Never grows: it is its own feedback.
+ * While disabled (camera refused, or a photo being taken) ring and disc are dimmed to DISABLED_CONTENT_ALPHA
+ * (MSGR-11.221), the alpha before the border and the disc so both fade, as BackupsButtons does.
  */
 @Composable
 internal fun CameraShutter(
@@ -319,6 +323,7 @@ internal fun CameraShutter(
         modifier =
         Modifier
             .size(CameraDimens.shutter)
+            .alpha(if (enabled) 1f else DISABLED_CONTENT_ALPHA)
             .border(CameraDimens.shutterRing, CameraDimens.ink, CircleShape)
             .clickable(
                 interactionSource = presses,

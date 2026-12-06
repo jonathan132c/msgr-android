@@ -17,4 +17,5 @@ object CameraTags {
     const val REVIEW = "camera.review"
     const val REVIEW_IMAGE = "camera.review.image"
     const val REVIEW_FAILED = "camera.review.failed"
+    const val REVIEW_LOADING = "camera.review.loading"
 }

@@ -845,6 +845,8 @@
     <string name="camera_flip_to_rear">Switch to rear camera</string>
     <string name="camera_hint">Tap for a photo, hold for video</string>
     <string name="camera_viewfinder">Viewfinder. Tap to focus, hold to lock focus.</string>
+    <!-- MSGR-11.221: no live camera (asking or refused), so no gesture is offered. -->
+    <string name="camera_viewfinder_inactive">Viewfinder.</string>
     <string name="camera_rationale">msgr uses the camera only while this screen is open.</string>
     <string name="camera_denied">Camera access is off. Allow it in Settings to take photos here.</string>
     <string name="camera_open_settings">Open Settings</string>
@@ -854,4 +856,5 @@
     <string name="camera_review_back">Back to camera</string>
     <string name="camera_review_close">Close</string>
     <string name="camera_review_failed">This photo could not be opened.</string>
+    <string name="camera_review_loading">Opening your photo…</string>
 </resources>

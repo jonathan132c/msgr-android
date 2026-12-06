@@ -102,6 +102,16 @@
     },
     {
       "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/camera/**",
+        "app/src/main/kotlin/app/msgr/android/ui/theme/CameraDimens.kt",
+        "app/src/main/kotlin/app/msgr/android/attachments/CaptureStore.kt"
+      ],
+      "tests": [
+        "app.msgr.android.Camera*"
+      ]
+    },
+    {
+      "paths": [
         "app/src/main/kotlin/app/msgr/android/ui/chatlist/**"
       ],
       "tests": [

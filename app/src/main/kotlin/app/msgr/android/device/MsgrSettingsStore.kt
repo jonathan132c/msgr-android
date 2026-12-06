@@ -16,9 +16,10 @@ import kotlinx.coroutines.withContext
 /**
  * The app's UI preferences (MSGR-3.5-ANDROID) in EncryptedSharedPreferences "msgr.settings", encrypted under the same
  * Android-Keystore master key as the device credential: even a folder name never lands on disk in plaintext. Holds
- * only the chat list's selected folder chip. block_screenshots moved to msgr.db's settings table in MSGR-3.8-ANDROID
- * (app.msgr.core.settings.Settings), next to every other privacy setting; 3.5 shipped no switch that could have set
- * it, so no value needed migrating.
+ * the chat list's selected folder chip and the camera's flash mode and grid choice (MSGR-31.3-ANDROID: per-device UI
+ * choices, read when the camera opens without touching msgr.db). block_screenshots moved to msgr.db's settings table
+ * in MSGR-3.8-ANDROID (app.msgr.core.settings.Settings), next to every other privacy setting; 3.5 shipped no switch
+ * that could have set it, so no value needed migrating.
  */
 class MsgrSettingsStore @VisibleForTesting internal constructor(
     private val prefs: SharedPreferences,
@@ -28,6 +29,22 @@ class MsgrSettingsStore @VisibleForTesting internal constructor(
 
     /** Remembers the chat list's selected chip; apply(): losing one chip choice to a crash costs nothing. */
     fun setSelectedFolderChip(key: String) = prefs.edit { putString(KEY_SELECTED_FOLDER_CHIP, key) }
+
+    /** The camera's stored flash mode key (app.msgr.core.camera.FlashMode.key), or null before the first change. */
+    fun cameraFlash(): String? = prefs.getString(KEY_CAMERA_FLASH, null)
+
+    /**
+     * Remembers the camera's flash mode (MSGR-31.3-ANDROID: a per-device choice). commit(): the camera is often closed
+     * right after a change and the process may go soon after, so the write lands before this returns. Off the main
+     * thread only.
+     */
+    fun setCameraFlash(key: String) = prefs.edit(commit = true) { putString(KEY_CAMERA_FLASH, key) }
+
+    /** Whether the camera's rule-of-thirds grid is on; off until the user turns it on. */
+    fun cameraGrid(): Boolean = prefs.getBoolean(KEY_CAMERA_GRID, false)
+
+    /** Remembers the camera's grid choice, committed like [setCameraFlash]. Off the main thread only. */
+    fun setCameraGrid(on: Boolean) = prefs.edit(commit = true) { putBoolean(KEY_CAMERA_GRID, on) }
 
     /** Removes every preference, back to the defaults (tests start and end here). */
     @VisibleForTesting
@@ -40,6 +57,8 @@ class MsgrSettingsStore @VisibleForTesting internal constructor(
         /** File name of the encrypted preferences (lands as shared_prefs/msgr.settings.xml, ciphertext only). */
         const val PREFS_NAME = "msgr.settings"
         private const val KEY_SELECTED_FOLDER_CHIP = "chatlist.selectedFolderChip"
+        private const val KEY_CAMERA_FLASH = "camera.flash"
+        private const val KEY_CAMERA_GRID = "camera.grid"
 
         @Volatile
         private var instance: MsgrSettingsStore? = null

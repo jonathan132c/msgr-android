@@ -20,7 +20,10 @@
     <!-- Safety numbers (MSGR-2.6-ANDROID): CAMERA is used ONLY by the "Scan" action of the Verify safety number
          screen, asked at runtime when the user taps Scan (refusing it leaves digit comparison). Frames go to the
          on-device ML Kit model bundled in the APK and are dropped: never stored, never sent, no network at scan time.
-         The camera is optional hardware: a device without one still installs and compares the 60 digits. -->
+         The camera is optional hardware: a device without one still installs and compares the 60 digits.
+         MSGR-31.3-ANDROID adds the chat list's camera (same permission, asked at its first open): a photo is written
+         only as an EncryptedFile in the app-private cacheDir/captures, deleted on discard or close and swept at every
+         start; never MediaStore, never shared storage. Comment-only change: no new permission or component. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature
         android:name="android.hardware.camera"

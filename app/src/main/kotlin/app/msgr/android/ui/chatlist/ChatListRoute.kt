@@ -34,8 +34,10 @@ import kotlinx.coroutines.withContext
  * a stored chip that is still loading shows All until the store arrives. [clock] feeds the time column, so a test
  * can pin "now". [onFolderMenuChange] gets the menu's dismiss while a folder menu is drawn and null otherwise (also
  * when the route leaves), so the shell can carry the menu's modality over the FAB and tab bar it owns
- * (MSGR-11.53-ANDROID).
+ * (MSGR-11.53-ANDROID). The header's Camera button opens the camera through [onOpenCamera] (MSGR-31.3-ANDROID).
  */
+// detekt LongParameterList: one callback per shell destination the list opens; the defaults keep test call sites short.
+@Suppress("LongParameterList")
 @Composable
 fun ChatListRoute(
     onOpenConversation: (String) -> Unit,
@@ -43,6 +45,7 @@ fun ChatListRoute(
     onEditFolders: () -> Unit = {},
     clock: () -> Long = System::currentTimeMillis,
     onFolderMenuChange: ((() -> Unit)?) -> Unit = {},
+    onOpenCamera: () -> Unit = {},
 ) {
     val context = LocalContext.current.applicationContext
     val dao = rememberConversationDao()
@@ -82,6 +85,7 @@ fun ChatListRoute(
     LaunchedEffect(chosenFolderGone) { if (chosenFolderGone) filterKey = null }
     val openRequests = onOpenRequests
     val editFolders = onEditFolders
+    val openCamera = onOpenCamera
     val menu = rememberFolderMenuController(dao, onEditFolders)
     // The folder counts feed only an open menu's header, so the GROUP BY query runs on msgr.db's single writer only
     // while a menu is open; closing it stops the collection and forgets the counts (null = not read yet), so the next
@@ -103,10 +107,10 @@ fun ChatListRoute(
 
             override fun onOpenRequests() = openRequests()
 
-            // Camera capture and the overflow menu are later tickets; the buttons exist now so the header matches the
-            // canvas and has its accessible names.
-            override fun onCamera() = Unit
+            // MSGR-31.3-ANDROID: the full-screen camera.
+            override fun onCamera() = openCamera()
 
+            // The overflow menu is a later ticket; the button exists now so the header matches the canvas.
             override fun onMoreOptions() = Unit
 
             override fun onEditFolders() = editFolders()

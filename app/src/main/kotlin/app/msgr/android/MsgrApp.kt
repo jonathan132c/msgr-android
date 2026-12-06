@@ -2,6 +2,7 @@ package app.msgr.android
 
 import android.app.Application
 import androidx.lifecycle.ProcessLifecycleOwner
+import app.msgr.android.attachments.CaptureStore
 import app.msgr.android.attachments.VoiceRecorder
 import app.msgr.android.calls.CallNotifier
 import app.msgr.android.keys.PreKeySync
@@ -22,7 +23,8 @@ import app.msgr.android.share.ShareShortcuts
  * WebSocket on every app foreground, closed 30 s after background) and the block-list reconcile (MSGR-5.6-ANDROID) on
  * every app foreground, plus the "Messages"
  * notification channel and the FCM token check on every start. All of them do nothing until a valid device credential
- * exists. Every start also deletes a plaintext voice recording a killed process left behind (MSGR-11.22-ANDROID), and
+ * exists. Every start also deletes a plaintext voice recording a killed process left behind (MSGR-11.22-ANDROID) and
+ * any camera capture left in the encrypted capture cache (MSGR-31.3-ANDROID), and
  * starts the disappearing-message expiry job (MSGR-5.2-ANDROID), which every foreground restarts if it ended.
  */
 class MsgrApp : Application() {
@@ -30,6 +32,8 @@ class MsgrApp : Application() {
         super.onCreate()
         // One unlink in noBackupFilesDir, before any recorder exists: the plaintext must not wait for the next hold.
         VoiceRecorder.sweepStale(this)
+        // MSGR-31.3-ANDROID: a camera capture a killed process left in cacheDir/captures goes before any camera opens.
+        CaptureStore.sweepStale(this)
         MessageNotifier.createChannel(this)
         // MSGR-8.2-ANDROID: incoming calls ring on their own "Calls" channel.
         CallNotifier.createChannel(this)

@@ -152,3 +152,7 @@ is missing or mismatched. GitHub authenticates with a dedicated App Distribution
 service account using OIDC. The Firebase APK keeps the first tester build's signing
 key so updates preserve existing app data; Play bundles retain their upload key.
 The workflow run number supplies the increasing Android version code.
+
+## License
+
+msgr links libsignal, which is AGPL-3.0-only, so msgr is distributed under AGPL-3.0 (see [LICENSE](LICENSE)). msgr has its own branding; the Signal name and marks are not used.

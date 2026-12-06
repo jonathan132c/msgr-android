@@ -25,6 +25,7 @@ import app.msgr.android.ui.camera.CameraPermission
 import app.msgr.android.ui.camera.CameraSession
 import app.msgr.android.ui.camera.CameraSessions
 import app.msgr.android.ui.camera.CameraTags
+import app.msgr.android.ui.camera.MicPermission
 import app.msgr.android.ui.camera.ScreenFlashLight
 import app.msgr.core.camera.FlashMode
 import app.msgr.core.camera.Lens
@@ -102,8 +103,37 @@ class FakeCameraSession(
         }
     }
 
+    /** MSGR-31.5-ANDROID: each recording's audio flag, torch flag, and each finalized file (holding [fakeVideoClip]). */
+    val recordings: MutableList<Boolean> = CopyOnWriteArrayList()
+    val torches: MutableList<Boolean> = CopyOnWriteArrayList()
+    val finalized: MutableList<File> = CopyOnWriteArrayList()
+    private var active: Pair<File, (Boolean) -> Unit>? = null
+
+    override fun startRecording(
+        output: File,
+        audio: Boolean,
+        torch: Boolean,
+        onFinalized: (Boolean) -> Unit,
+    ) {
+        recordings += audio
+        torches += torch
+        active = output to onFinalized
+    }
+
+    /** Like the Recorder: the file is written, then its Finalize arrives later on the main thread. */
+    override fun stopRecording() {
+        val (file, done) = active ?: return
+        active = null
+        file.writeBytes(fakeVideoClip)
+        finalized += file
+        Handler(Looper.getMainLooper()).post { done(true) }
+    }
+
     override fun unbind() = Unit
 }
+
+/** The fake recorder's clip: recognisable bytes standing in for an MP4 (the review never decodes a video). */
+val fakeVideoClip: ByteArray = "msgr fake mp4 clip".toByteArray()
 
 /** A solid [color] JPEG, [width] x [height]: the fake camera's photo, recognisable by its centre pixel. */
 fun fixtureJpeg(
@@ -124,13 +154,18 @@ fun fixtureJpeg(
 class FakeCameraRule(
     val session: FakeCameraSession = FakeCameraSession(),
     private val granted: Boolean = true,
+    private val mic: Boolean = true,
 ) : ExternalResource() {
     val requests: MutableList<List<String>> = CopyOnWriteArrayList()
     val settingsOpened: MutableList<String> = CopyOnWriteArrayList()
 
     override fun before() {
         captureDir().deleteRecursively()
+        recordTempDir().deleteRecursively()
         installFakeCamera(session, granted)
+        // MSGR-31.5-ANDROID: RECORD_AUDIO answered by the seam; refused, the one-time ask counts as already made.
+        MicPermission.check = { mic }
+        MicPermission.asked = !mic
         CameraPermission.openSettings = { settingsOpened += it.packageName }
         if (!granted) ActivityCompat.setPermissionCompatDelegate(DenyingDelegate(requests))
     }
@@ -140,7 +175,10 @@ class FakeCameraRule(
         CameraSessions.factory = CameraSessions.system
         CameraPermission.check = CameraPermission.system
         CameraPermission.openSettings = CameraPermission.systemSettings
+        MicPermission.check = MicPermission.system
+        MicPermission.asked = false
         captureDir().deleteRecursively()
+        recordTempDir().deleteRecursively()
     }
 }
 
@@ -183,6 +221,9 @@ private class DenyingDelegate(
 
 /** The camera's capture cache, cacheDir/captures. */
 fun captureDir(): File = File(targetContext().cacheDir, CaptureStore.DIR)
+
+/** The recorder's short-lived plaintext output directory, noBackupFilesDir/captures-rec (MSGR-31.5-ANDROID). */
+fun recordTempDir(): File = File(targetContext().noBackupFilesDir, CaptureStore.VIDEO_TEMP_DIR)
 
 /** The files in the capture cache right now. */
 fun captureFiles(): List<File> = captureDir().listFiles().orEmpty().toList()

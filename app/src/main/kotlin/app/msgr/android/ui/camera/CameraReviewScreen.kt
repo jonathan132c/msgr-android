@@ -106,6 +106,14 @@ fun CameraReviewScreen(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize().testTag(CameraTags.REVIEW_IMAGE),
                 )
+            // MSGR-31.5-ANDROID: a clip is never decoded here; MSGR-31.7's review plays it.
+            ReviewPhoto.Video ->
+                Text(
+                    text = stringResource(R.string.camera_review_video),
+                    style = CameraDimens.modeStyle,
+                    color = CameraDimens.ink,
+                    modifier = Modifier.align(Alignment.Center).testTag(CameraTags.REVIEW_VIDEO),
+                )
             ReviewPhoto.Failed ->
                 Text(
                     text = stringResource(R.string.camera_review_failed),
@@ -160,7 +168,11 @@ private fun loadCapture(
     store: CaptureStore,
     id: String,
 ): ReviewPhoto = try {
-    decodeCapture(store.read(id))?.let { ReviewPhoto.Shown(it.asImageBitmap()) } ?: ReviewPhoto.Failed
+    if (store.isVideo(id)) {
+        ReviewPhoto.Video
+    } else {
+        decodeCapture(store.read(id))?.let { ReviewPhoto.Shown(it.asImageBitmap()) } ?: ReviewPhoto.Failed
+    }
 } catch (
     // detekt TooGenericExceptionCaught: a missing file, a decrypt failure (GeneralSecurityException inside IOException)
     // or a bad id all show the same "could not be opened".

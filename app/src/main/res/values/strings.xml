@@ -854,4 +854,14 @@
     <string name="camera_review_back">Back to camera</string>
     <string name="camera_review_close">Close</string>
     <string name="camera_review_failed">This photo could not be opened.</string>
+    <string name="camera_shutter_start_recording">Start recording</string>
+    <string name="camera_shutter_stop_recording">Stop recording</string>
+    <string name="camera_hint_video">Tap to record</string>
+    <string name="camera_hint_recording">Tap to stop. Up to 1 minute.</string>
+    <string name="camera_recording_started">Recording started</string>
+    <string name="camera_recording_ten_seconds">10 seconds left</string>
+    <string name="camera_recording_stopped">Recording stopped</string>
+    <string name="camera_recording_no_sound">Recording without sound</string>
+    <string name="camera_record_failed">The video could not be recorded. Try again.</string>
+    <string name="camera_review_video">Your video</string>
 </resources>

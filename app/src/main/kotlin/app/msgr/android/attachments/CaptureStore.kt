@@ -19,15 +19,19 @@ import java.util.UUID
  * The camera's captures between the shutter and the send (MSGR-31.3-ANDROID): one androidx.security.crypto
  * [EncryptedFile] per capture under cacheDir/[DIR], on the same Keystore MasterKey as the attachments, so a photo is
  * never plaintext on disk and never reaches MediaStore or shared storage. A capture is deleted when it is discarded or
- * the camera closes ([delete]); whatever a killed process left is swept at every process start ([sweepStale]).
+ * the camera closes ([delete]); whatever a killed process left is swept at every process start ([sweepStale]). A video
+ * (MSGR-31.5-ANDROID) is recorded into [videoTemp] and sealed into its own EncryptedFile by [sealVideo].
  *
  * Blocking file I/O: call it off the main thread.
  */
+// detekt TooManyFunctions: one store, photos and (MSGR-31.5) videos share its directory, key and sweep.
+@Suppress("TooManyFunctions")
 class CaptureStore(
     context: Context,
 ) {
     private val app = context.applicationContext
     private val dir = File(app.cacheDir, DIR)
+    private val tempDir = File(app.noBackupFilesDir, VIDEO_TEMP_DIR)
 
     /** A fresh capture id (a random UUID): the review route's argument, never derived from content. */
     fun newId(): String = UUID.randomUUID().toString()
@@ -62,14 +66,64 @@ class CaptureStore(
         open(id).use { it.write(bytes) }
     }
 
-    /** Deletes capture [id] (discard, close, or a failed capture); an id that names no capture is nothing to delete. */
-    fun delete(id: String) {
-        if (ID.matches(id)) File(dir, id).delete()
+    /**
+     * Where the recorder writes video [id] while it records (MSGR-31.5-ANDROID): noBackupFilesDir/[VIDEO_TEMP_DIR].
+     * CameraX's Recorder finalizes an MP4 through MediaMuxer, which needs a seekable file, so it cannot write into an
+     * EncryptedFile stream or a pipe. This is the one short-lived plaintext file of a clip, VoiceRecorder's rec.tmp
+     * precedent (MSGR-11.22): app-private, never backed up, sealed into the encrypted store by [sealVideo] and deleted
+     * the moment the recording finalizes, and swept at process start if a killed process left it.
+     */
+    fun videoTemp(id: String): File {
+        require(ID.matches(id)) { "bad capture id" }
+        return File(tempDir, "$id.mp4").also { tempDir.mkdirs() }
     }
 
-    private fun file(id: String): File {
+    /**
+     * Copies the finished clip at [temp] into capture [id]'s EncryptedFile (marked as a video), streaming and capped at
+     * [maxBytes], then deletes [temp] whatever happens. Over the cap, the partial capture is deleted and IOException
+     * thrown.
+     */
+    fun sealVideo(
+        id: String,
+        temp: File,
+        maxBytes: Long = VIDEO_MAX_BYTES,
+    ) {
+        val target = file(id, VIDEO_SUFFIX)
+        try {
+            dir.mkdirs()
+            target.delete()
+            temp.inputStream().use { input ->
+                encrypted(target).openFileOutput().use { input.copyCapped(it, maxBytes) }
+            }
+        } catch (e: IOException) {
+            target.delete()
+            throw e
+        } finally {
+            temp.delete()
+        }
+    }
+
+    /** True when capture [id] is a video (its review shows the clip, not a decoded photo). */
+    fun isVideo(id: String): Boolean = ID.matches(id) && file(id, VIDEO_SUFFIX).isFile
+
+    /** Capture [id]'s video, decrypted as a stream (the review's playback reads it; MSGR-31.7 sends it). */
+    fun openVideo(id: String): InputStream = encrypted(file(id, VIDEO_SUFFIX)).openFileInput()
+
+    /** Deletes capture [id] (discard, close, or a failed capture); an id that names no capture is nothing to delete. */
+    fun delete(id: String) {
+        if (!ID.matches(id)) return
+        File(dir, id).delete()
+        File(dir, "$id$VIDEO_SUFFIX").delete()
+        File(tempDir, "$id.mp4").delete()
+    }
+
+    /** Capture [id]'s file: the photo's, or with [suffix] [VIDEO_SUFFIX] the video's. */
+    private fun file(
+        id: String,
+        suffix: String = "",
+    ): File {
         require(ID.matches(id)) { "bad capture id" }
-        return File(dir, id)
+        return File(dir, "$id$suffix")
     }
 
     private fun encrypted(file: File): EncryptedFile {
@@ -86,6 +140,18 @@ class CaptureStore(
 
         /** The largest capture read back or copied in: 16 MiB, the photo cap the viewer already uses. */
         const val MAX_BYTES = 16L * 1024 * 1024
+
+        /**
+         * The largest video sealed into the store: 100 MiB, the relay's attachment cap (MSGR-31.5-ANDROID). A clip
+         * within VideoSpec (60 s at 10 Mbit/s, about 75 MiB) fits with room for audio and the container.
+         */
+        const val VIDEO_MAX_BYTES = 100L * 1024 * 1024
+
+        /** A video capture's file is "<id>.video" beside the photos, so the review can tell the two apart. */
+        const val VIDEO_SUFFIX = ".video"
+
+        /** The recorder's short-lived plaintext output, under noBackupFilesDir (see [CaptureStore.videoTemp]). */
+        const val VIDEO_TEMP_DIR = "captures-rec"
         private const val BUFFER_BYTES = 64 * 1024
         private val ID = Regex("[0-9a-f-]{36}")
 
@@ -94,7 +160,8 @@ class CaptureStore(
          * camera screen exists: no capture can be pending yet, so whatever is there is stale.
          */
         fun sweepStale(context: Context) {
-            val deleted = sweepStale(File(context.applicationContext.cacheDir, DIR))
+            val app = context.applicationContext
+            val deleted = sweepStale(File(app.cacheDir, DIR)) + sweepStale(File(app.noBackupFilesDir, VIDEO_TEMP_DIR))
             if (deleted > 0) MsgrLogger.info(TAG, "capture_stale_deleted")
         }
 
@@ -104,8 +171,11 @@ class CaptureStore(
          */
         internal fun sweepStale(dir: File): Int = dir.listFiles().orEmpty().count { it.deleteRecursively() }
 
-        private fun InputStream.readCapped(maxBytes: Long): ByteArray {
-            val out = ByteArrayOutputStream()
+        /** Copies this stream into [out], throwing IOException once more than [maxBytes] have passed. */
+        internal fun InputStream.copyCapped(
+            out: OutputStream,
+            maxBytes: Long,
+        ) {
             val buffer = ByteArray(BUFFER_BYTES)
             var total = 0L
             while (true) {
@@ -115,7 +185,10 @@ class CaptureStore(
                 if (total > maxBytes) throw IOException("capture larger than $maxBytes bytes")
                 out.write(buffer, 0, read)
             }
-            return out.toByteArray()
         }
+
+        private fun InputStream.readCapped(maxBytes: Long): ByteArray = ByteArrayOutputStream()
+            .also { copyCapped(it, maxBytes) }
+            .toByteArray()
     }
 }

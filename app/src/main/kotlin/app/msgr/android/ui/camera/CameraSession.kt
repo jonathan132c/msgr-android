@@ -41,6 +41,7 @@ import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
@@ -59,10 +60,11 @@ interface ScreenFlashLight {
 }
 
 /**
- * What the camera screen needs from a camera (MSGR-31.3-ANDROID): bind a lens, show its preview, zoom, meter a point
- * and take one photo into memory. Production is [CameraXSession] (Preview + ImageCapture); instrumented tests set
- * [CameraSessions.factory] to a fake that reports a scripted zoom range and returns a fixture JPEG, so no real camera
- * decides an outcome. Main-thread use, like CameraX's own controls.
+ * What the camera screen needs from a camera (MSGR-31.3-ANDROID): bind a lens, show its preview, zoom, meter a point,
+ * take one photo into memory and (MSGR-31.5-ANDROID) record a video. Production is [CameraXSession] (Preview +
+ * ImageCapture + VideoCapture); instrumented tests set [CameraSessions.factory] to a fake that reports a scripted zoom
+ * range, returns a fixture JPEG and writes a fixture clip, so no real camera decides an outcome. Main-thread use, like
+ * CameraX's own controls.
  */
 interface CameraSession {
     /** The preview to draw, or null when the session draws none (a test fake). */
@@ -96,7 +98,24 @@ interface CameraSession {
         screen: ScreenFlashLight,
     ): ByteArray
 
-    /** Releases the camera. */
+    /**
+     * Starts recording video into [output] (MSGR-31.5-ANDROID): with sound only when [audio] (the RECORD_AUDIO grant),
+     * the rear lens's flash as a [torch] while it records. A rebind of another lens (a flip) continues the SAME
+     * recording into the same file. [onFinalized] runs once on the main thread when the file is complete: true when
+     * it holds a usable clip (also after a stop forced by the app leaving the foreground), false when nothing was
+     * recorded.
+     */
+    fun startRecording(
+        output: File,
+        audio: Boolean,
+        torch: Boolean,
+        onFinalized: (Boolean) -> Unit,
+    )
+
+    /** Stops the recording; [startRecording]'s callback follows once the file is finalized. Nothing when idle. */
+    fun stopRecording()
+
+    /** Releases the camera; a recording in progress is NOT stopped (a flip rebinds into it). */
     fun unbind()
 }
 
@@ -156,8 +175,11 @@ internal class RequestCameraPermission : ActivityResultContract<Unit, Boolean>()
  * encrypted capture file, so no plaintext JPEG touches disk; the camera's EXIF block is replaced by an Orientation-only
  * one ([JpegOrientation]), so no location is attached. The front lens's flash is CameraX's FLASH_MODE_SCREEN over the
  * screen's [ScreenFlashLight], and its Auto reads the preview's own exposure ([LowLight]). A camera that cannot be
- * bound is logged as an event and reported, never shown as a black viewfinder.
+ * bound is logged as an event and reported, never shown as a black viewfinder. Video (MSGR-31.5-ANDROID) is
+ * [CameraVideo]'s persistent recording, bound beside the photo use cases.
  */
+// detekt TooManyFunctions: it IS the CameraSession seam (eight members) plus its private CameraX helpers.
+@Suppress("TooManyFunctions")
 internal class CameraXSession(
     private val context: Context,
     // The in-memory capture's bytes are copied and re-tagged off the main thread.
@@ -177,6 +199,10 @@ internal class CameraXSession(
     private val capture =
         ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
     private val main = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val video = CameraVideo(context)
+
+    // False when this device cannot bind VideoCapture beside Preview + ImageCapture: photos still work.
+    private var videoBound = false
     private var provider: ProcessCameraProvider? = null
     private var camera: Camera? = null
     private var bound: Lens? = null
@@ -199,12 +225,14 @@ internal class CameraXSession(
                 val cameras = future.get()
                 provider = cameras
                 try {
-                    cameras.unbind(preview, capture)
+                    cameras.unbind(preview, capture, video.useCase)
                     bound = null
                     lowLight = false
-                    val opened = cameras.bindToLifecycle(owner, lens.selector(), preview, capture)
+                    val opened = bindUseCases(cameras, owner, lens)
                     camera = opened
                     bound = lens
+                    // A flip mid-recording: the persistent recording continues on this lens; the torch follows it.
+                    video.applyTorch(opened, lens)
                     val zoom = opened.cameraInfo.zoomState.value
                     onBound(ZoomRange(zoom?.minZoomRatio ?: 1f, zoom?.maxZoomRatio ?: 1f))
                 } catch (
@@ -220,9 +248,41 @@ internal class CameraXSession(
         )
     }
 
+    /**
+     * Preview + ImageCapture + VideoCapture on [lens]; a device that refuses the three together (an unsupported
+     * stream combination, IllegalArgumentException) binds the photo pair alone, and a recording then fails visibly.
+     */
+    private fun bindUseCases(
+        cameras: ProcessCameraProvider,
+        owner: LifecycleOwner,
+        lens: Lens,
+    ): Camera = try {
+        cameras.bindToLifecycle(owner, lens.selector(), preview, capture, video.useCase).also { videoBound = true }
+    } catch (e: IllegalArgumentException) {
+        MsgrLogger.error(TAG, "camera_video_bind_failed", e)
+        videoBound = false
+        cameras.bindToLifecycle(owner, lens.selector(), preview, capture)
+    }
+
     override fun setZoomRatio(ratio: Float) {
         camera?.cameraControl?.setZoomRatio(ratio)
     }
+
+    override fun startRecording(
+        output: File,
+        audio: Boolean,
+        torch: Boolean,
+        onFinalized: (Boolean) -> Unit,
+    ) {
+        if (!videoBound || bound == null) {
+            onFinalized(false)
+            return
+        }
+        video.start(output, audio, torch, onFinalized)
+        video.applyTorch(camera, bound)
+    }
+
+    override fun stopRecording() = video.stop(camera)
 
     override fun focus(
         x: Float,
@@ -291,7 +351,8 @@ internal class CameraXSession(
 
     override fun unbind() {
         closed = true
-        provider?.unbind(preview, capture)
+        // A persistent recording outlives its use case's unbind; the route stops it before leaving for good.
+        provider?.unbind(preview, capture, video.useCase)
         camera = null
         bound = null
     }

@@ -23,7 +23,10 @@
          The camera is optional hardware: a device without one still installs and compares the 60 digits.
          MSGR-31.3-ANDROID adds the chat list's camera (same permission, asked at its first open): a photo is written
          only as an EncryptedFile in the app-private cacheDir/captures, deleted on discard or close and swept at every
-         start; never MediaStore, never shared storage. Comment-only change: no new permission or component. -->
+         start; never MediaStore, never shared storage. Comment-only change: no new permission or component.
+         MSGR-31.5-ANDROID adds video from the same camera: a clip is recorded into a short-lived app-private file in
+         noBackupFilesDir/captures-rec (CameraX's MP4 muxer needs a seekable file), sealed into an EncryptedFile in
+         cacheDir/captures when the recording ends and deleted at once, and swept at every start. Comment-only change. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature
         android:name="android.hardware.camera"
@@ -31,7 +34,9 @@
     <!-- Voice messages (MSGR-5.4-ANDROID): a dangerous (runtime) permission, requested only the first time the user
          holds "Record voice message". MediaRecorder captures the microphone ONLY while that button is held, and the
          recording is encrypted and deleted from disk as soon as it is sent or released-to-cancel. Photos and files
-         come from the system pickers (PickVisualMedia, OpenDocument), so no storage or media permission is added. -->
+         come from the system pickers (PickVisualMedia, OpenDocument), so no storage or media permission is added.
+         MSGR-31.5-ANDROID: the camera asks for it once, at the first video started in Video mode; refused, the clip
+         records silently ("Recording without sound"). The mic is open only while a clip records. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Contact discovery (MSGR-2.8-ANDROID): a dangerous (runtime) permission, requested ONLY when the user opens
          "Find contacts" (never at launch, never in the background; denied means the app carries on without discovery

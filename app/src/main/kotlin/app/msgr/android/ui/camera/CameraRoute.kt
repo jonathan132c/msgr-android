@@ -2,6 +2,7 @@ package app.msgr.android.ui.camera
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import android.view.Choreographer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -31,8 +32,11 @@ import app.msgr.android.log.MsgrLogger
 import app.msgr.android.ui.registration.SecureWindow
 import app.msgr.android.ui.theme.CameraDimens
 import app.msgr.core.camera.CameraState
+import app.msgr.core.camera.CaptureMode
 import app.msgr.core.camera.FlashMode
 import app.msgr.core.camera.FocusPoint
+import app.msgr.core.camera.HoldZoom
+import app.msgr.core.camera.RecordingTrigger
 import app.msgr.core.camera.ZoomPills
 import app.msgr.core.camera.ZoomRange
 import kotlinx.coroutines.CancellationException
@@ -52,8 +56,9 @@ import kotlin.coroutines.resume
  * CAMERA the first time with a one-line rationale; refused, it shows the in-screen message with Open Settings and binds
  * no preview. The grant is re-read on every resume. Flash and grid come from, and go to, the device's msgr.settings.
  * A photo (or a photo picked through the system Photo Picker, no storage permission) is written only to the encrypted
- * capture cache and handed to [onCaptured] with its id; nothing reaches MediaStore. [lifecycleOwner] is the nav entry
- * the camera binds to.
+ * capture cache and handed to [onCaptured] with its id; nothing reaches MediaStore. A video (MSGR-31.5-ANDROID: a
+ * Video-mode tap to start and stop, or a Photo-mode hold) goes the same way, sealed from the recorder's temp file.
+ * [lifecycleOwner] is the nav entry the camera binds to.
  */
 @Composable
 fun CameraRoute(
@@ -90,12 +95,19 @@ private fun CameraContent(
     val camera =
         remember(activity) {
             val session = CameraSessions.factory(activity)
-            val capture = Capture(scope, CaptureStore(context), session, onCaptured = { id -> captured(id) })
-            CameraController(opening, context, session, capture) { close() }
+            val store = CaptureStore(context)
+            val capture = Capture(scope, store, session, onCaptured = { id -> captured(id) })
+            val video = CameraRecordingFlow(scope, store, session, SystemClock::uptimeMillis) { captured(it) }
+            CameraController(opening, context, session, capture, video) { close() }
         }
     val ask = rememberLauncherForActivityResult(RequestCameraPermission()) { camera.onPermission(it) }
     LaunchedEffect(Unit) { if (camera.access != CameraAccess.Granted) ask.launch(Unit) }
     RegrantOnResume(owner, context) { camera.onPermission(true) }
+    // RECORD_AUDIO is asked once, at the first video started from Video mode; that video starts with the answer.
+    val askMic = rememberLauncherForActivityResult(RequestRecordAudioPermission()) { camera.onMicAnswered() }
+    camera.askMic = { askMic.launch(Unit) }
+    StopRecordingOnStop(owner) { camera.onLifecycleStop() }
+    DisposableEffect(camera) { onDispose { camera.discardRecording() } }
     val pick =
         rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
             if (uri != null) camera.onPicked(uri)
@@ -120,13 +132,14 @@ private fun CameraContent(
  * The camera screen's state and actions over one [session]: the camera state, the permission, the bound zoom range, a
  * problem to show, and the capture in flight. Flash and grid changes are persisted to msgr.settings as they happen.
  */
-// detekt TooManyFunctions: it IS the screen's CameraActions (ten callbacks) plus the route's four hooks.
+// detekt TooManyFunctions: it IS the screen's CameraActions (fourteen callbacks) plus the route's hooks.
 @Suppress("TooManyFunctions")
 private class CameraController(
     opening: CameraState,
     private val context: Context,
     private val session: CameraSession,
     private val capture: Capture,
+    private val video: CameraRecordingFlow,
     private val close: () -> Unit,
 ) : CameraActions {
     var state by mutableStateOf(opening)
@@ -162,6 +175,12 @@ private class CameraController(
     /** The Photo Picker launch, set by the route once its launcher exists. */
     var pickPhoto: () -> Unit = {}
 
+    /** The RECORD_AUDIO request, set by the route once its launcher exists. */
+    var askMic: () -> Unit = {}
+
+    // The zoom a Photo-mode hold started at; dragging up multiplies it.
+    private var holdZoom = CameraState.DEFAULT_ZOOM
+
     val previewView get() = session.previewView()
 
     fun ui(): CameraUi = CameraUi(
@@ -169,8 +188,9 @@ private class CameraController(
         zoomStops = range?.let(ZoomPills::of).orEmpty(),
         access = access,
         notice = notice,
-        capturing = capturing,
+        capturing = capturing || video.finishing,
         screenFlash = screenFlash,
+        recording = video.ui,
     )
 
     fun onPermission(granted: Boolean) {
@@ -217,7 +237,26 @@ private class CameraController(
     override fun onPickPhoto() = pickPhoto()
 
     override fun onShutter() {
-        if (capturing || access != CameraAccess.Granted) return
+        when {
+            capturing || video.finishing || access != CameraAccess.Granted -> Unit
+            // A tap stops a Video-mode recording; an accessibility click during a hold stops it like the release.
+            video.recording -> if (video.trigger == RecordingTrigger.HOLD) video.release() else video.tapStop()
+            state.mode == CaptureMode.VIDEO -> startVideo()
+            else -> photo()
+        }
+    }
+
+    /** Video mode's first video asks for RECORD_AUDIO once (the answer starts it); every later one starts at once. */
+    private fun startVideo() {
+        if (!MicPermission.check(context) && !MicPermission.asked) {
+            MicPermission.asked = true
+            askMic()
+        } else {
+            record(RecordingTrigger.TAP)
+        }
+    }
+
+    private fun photo() {
         capturing = true
         notice = null
         // The session decides whether the front lens's white screen is needed (On, or Auto in metered low light).
@@ -234,6 +273,43 @@ private class CameraController(
     override fun onFlip() {
         range = null
         state = state.flip()
+        video.onFlip()
+    }
+
+    override fun onMode(mode: CaptureMode) {
+        state = state.withMode(mode, recording = video.recording || video.finishing)
+    }
+
+    override fun onShutterHold() {
+        if (busy || access != CameraAccess.Granted || state.mode != CaptureMode.PHOTO) return
+        holdZoom = state.zoomRatio
+        record(RecordingTrigger.HOLD)
+    }
+
+    /** A photo, a recording or a recording's finalize in progress: the shutter starts nothing new. */
+    private val busy get() = capturing || video.recording || video.finishing
+
+    override fun onShutterRelease() {
+        if (video.trigger == RecordingTrigger.HOLD) video.release()
+    }
+
+    override fun onHoldDrag(doublings: Float) {
+        if (video.trigger == RecordingTrigger.HOLD) onZoom(HoldZoom.ratio(holdZoom, doublings, 1f))
+    }
+
+    /** The RECORD_AUDIO answer: the video the user asked for starts now, silent when refused. */
+    fun onMicAnswered() {
+        if (state.mode == CaptureMode.VIDEO && access == CameraAccess.Granted) record(RecordingTrigger.TAP)
+    }
+
+    fun onLifecycleStop() = video.onLifecycleStop()
+
+    fun discardRecording() = video.discard()
+
+    private fun record(trigger: RecordingTrigger) {
+        notice = null
+        val audio = MicPermission.check(context)
+        video.start(trigger, audio, torch = state.flash == FlashMode.ON) { notice = CameraNotice.RecordFailed }
     }
 
     override fun onFocus(
@@ -257,6 +333,23 @@ private fun RegrantOnResume(
             LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_RESUME && CameraPermission.check(context)) granted()
             }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+}
+
+/**
+ * Calls [onStop] when [owner] goes to ON_STOP (MSGR-31.5-ANDROID): an incoming call, Home or the screen locking stop
+ * a recording and keep what was captured, which then opens in review.
+ */
+@Composable
+private fun StopRecordingOnStop(
+    owner: LifecycleOwner,
+    onStop: () -> Unit,
+) {
+    val stop by rememberUpdatedState(onStop)
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) stop() }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }

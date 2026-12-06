@@ -869,7 +869,7 @@
     <string name="camera_qr_group_title">Group invite</string>
     <string name="camera_qr_group_join">Join</string>
     <string name="camera_qr_group_joining">Joining the group…</string>
-    <string name="camera_qr_group_expired">This invite has expired</string>
+    <string name="camera_qr_group_expired">This invite is no longer valid</string>
     <string name="camera_qr_group_failed">Couldn\'t join the group. Check your connection and try again.</string>
     <string name="camera_qr_safety_title">Safety number</string>
     <string name="camera_qr_safety_checking">Comparing with your chats…</string>

@@ -48,15 +48,15 @@ object QrFixtures {
     const val USERNAME = "mara.42"
     const val GROUP_LINK = "tenants1"
     const val CONTACT = "Mara Okafor"
-    const val GROUP = "Tenants Union"
     private const val SELF = "0b000000-0000-4000-8000-00000000000b"
 }
 
 /**
  * Answers [CameraQrLookups] for one test and restores production after. [answering]: Mara Okafor for the username,
- * Tenants Union for the invite, Mara's conversation "mara" for the lookup, a match for any safety number, a linked
- * device and a joined group. Not [answering] (AC3): every seam fails, so a call would show — and every call, by name,
- * is recorded in [calls] either way.
+ * Mara's conversation "mara" for the lookup, a match for any safety number, a linked device and a joined group. Not
+ * [answering] (AC3): every seam fails, so a call would show — and every call, by name, is recorded in [calls] either
+ * way. The invite's group name is NOT answered: it stays production's (none — an invite carries only a link id), so the
+ * group chip under test is the shipped "Join group".
  */
 class CameraQrLookupsRule(
     private val answering: Boolean = true,
@@ -65,7 +65,6 @@ class CameraQrLookupsRule(
 
     override fun before() {
         CameraQrLookups.contactName = { _, name -> record("contactName $name", QrFixtures.CONTACT) }
-        CameraQrLookups.groupName = { _, id -> record("groupName $id", QrFixtures.GROUP) }
         CameraQrLookups.openUsername = { _, name -> record("openUsername $name", "mara") }
         CameraQrLookups.joinGroup = { _, id -> record("joinGroup $id", GroupOutcome.Joined("group-1", pending = true)) }
         CameraQrLookups.matchSafetyNumber = { _, _ ->

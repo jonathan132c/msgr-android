@@ -22,17 +22,18 @@ sealed interface GroupInvitePreview {
         val pending: Boolean,
     ) : GroupInvitePreview
 
-    /** The join lookup answered 410: the link was reset or turned off. Terminal. */
+    /** The join lookup answered 410 or 404: the link was reset, turned off or never existed. Terminal. */
     data object Expired : GroupInvitePreview
 
-    /** The join did not go through (offline, unknown link, full): Join is offered again. */
+    /** The join did not go through (offline, full, refused): Join is offered again. */
     data object Failed : GroupInvitePreview
 
     companion object {
         /** The preview after a join answered [outcome]. */
         fun after(outcome: GroupOutcome?): GroupInvitePreview = when (outcome) {
             is GroupOutcome.Joined -> Joined(outcome.groupId, outcome.pending)
-            GroupFailure.InviteExpired -> Expired
+            // The relay answers a reset (or never-minted) link 404 today, not 410: retrying cannot help either way.
+            GroupFailure.InviteExpired, GroupFailure.NotFound -> Expired
             else -> Failed
         }
     }

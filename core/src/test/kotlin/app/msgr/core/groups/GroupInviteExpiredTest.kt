@@ -13,7 +13,8 @@ import org.junit.jupiter.api.Test
 /**
  * MSGR-31.13-ANDROID AC4: a stubbed 410 from the join lookup (POST /groups/join/{linkId}) is the typed InviteExpired —
  * not Rejected(410), not GroupFull, not NotFound — and the camera's group preview then says expired and offers no Join,
- * for good; a 200 joins, and any other failure keeps Join on offer.
+ * for good; so does the 404 the relay answers today for a reset (or unknown) link; a 200 joins, and any other failure
+ * keeps Join on offer.
  */
 class GroupInviteExpiredTest {
     private val messages = InMemoryMessageStore()
@@ -48,6 +49,18 @@ class GroupInviteExpiredTest {
         assertEquals(GroupFailure.GroupFull, join(409), "409")
         assertEquals(GroupFailure.NotFound, join(404), "404")
         assertEquals(GroupFailure.Rejected(500), join(500), "500")
+    }
+
+    @Test
+    fun `a 404 from the join lookup - the relay's answer for a reset link - is expired too, with no Join`() {
+        val transport = RecordingTransport(HttpResponse(404, """{"error":{"code":"NOT_FOUND"}}"""))
+
+        val outcome = manager(transport).joinByLink("abc")
+
+        assertEquals(GroupFailure.NotFound, outcome, "the join lookup's 404")
+        val preview = GroupInvitePreview.after(outcome)
+        assertEquals(GroupInvitePreview.Expired, preview, "a reset link's preview")
+        assertFalse(preview.showsJoin, "a reset link's preview still offers Join")
     }
 
     @Test

@@ -68,9 +68,10 @@ internal fun CameraQrSheetView(
 }
 
 /**
- * The group preview: the group's name (when known) with Join; one tap sends one join (POST /groups/join/{linkId}). A
- * 410 from it says "This invite has expired" and offers no Join again ([GroupInvitePreview.Expired] is terminal); a
- * join that went through opens the conversation.
+ * The group preview: the group's name (when known) with Join; one tap sends one join
+ * (POST /groups/join/{linkId}). A 410 (or the 404 the relay answers a reset link today) from it
+ * says "This invite is no longer valid" and offers no Join again ([GroupInvitePreview.Expired] is
+ * terminal); a join that went through opens the conversation.
  */
 @Composable
 private fun GroupPreview(

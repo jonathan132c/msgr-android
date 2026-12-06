@@ -10,16 +10,21 @@ worktree as cwd, on this macOS host (JDK 17-23, the repo's Gradle wrapper).
   lookup or preview route, and a group's name lives only in its end-to-end-encrypted state, so nothing can name a group
   before joining it. Like iOS (MSGR-31.12-IOS, `GroupInvitePreviewModel`), the preview offers Join, and the join POST is
   the lookup whose 410 is now the typed `GroupFailure.InviteExpired` (never `Rejected(410)`); `GroupInvitePreview` makes
-  Expired terminal (no Join). The server answers an unknown or reset link **404** today (`NotFound`, shown as "Couldn't
-  join the group"), not 410: the 410 branch follows the ticket and iOS, and is a server follow-up, not this ticket.
+  Expired terminal (no Join). The server answers an unknown or reset link **404** today (`NotFound`; msgr-server
+  src/groups/routes.ts "no such invite link"), not 410, so since review round 2 the preview reads that 404 as Expired too
+  ("This invite is no longer valid", no Join; GroupInviteExpiredTest's 404 case, red against the round-2 code, which
+  showed "Couldn't join the group" and offered Join again).
+- **AC1 and AC4 as amended.** Review round 2 found "Join <group>" unreachable in production and expiry unknowable
+  before the Join tap; the ticket's criteria were amended to match what the relay allows: AC1's group chip reads
+  "Join group" (an invite QR carries only a link id; the name is end-to-end encrypted until you join), and AC4 is "when
+  Join is tapped … the preview says the invite is no longer valid and offers no Join", proven by a stubbed 404 from the
+  join POST. Review round 3 aligned the proofs: CameraQrLookupsRule no longer stubs the group-name seam, so
+  CameraQrChipTest asserts the shipped "Join group" chip and the generic "Group invite" preview title; app JVM
+  CameraQrTest pins that production names no group; the expired copy reads "This invite is no longer valid".
 - **Chip names are local.** "Add <name>" reads this device's contacts by username (no request; the profile name when
-  known, else the username itself); "Join <group>" has no local source in production, so it reads "Join group". The
-  instrumented AC1 test answers the naming seam ("Mara Okafor", "Tenants Union") through `CameraQrLookups`, the same
-  replaceable-seam pattern as `CameraSessions.factory`. A request is made only after a tap on a msgr code's chip.
-  **Open deviation, not met:** AC1's "Join <group>" is therefore NOT met in production — every real group-invite chip
-  reads "Join group" and the preview its generic title; only the stubbed seam shows "Join Tenants Union". It needs a
-  server invite-preview route (a follow-up outside this repo) and must be accepted explicitly in review, not counted
-  as met.
+  known, else the username itself); a group invite has no name source, so it reads "Join group". The instrumented AC1
+  test answers the username's naming seam ("Mara Okafor") through `CameraQrLookups`, the same replaceable-seam pattern
+  as `CameraSessions.factory`. A request is made only after a tap on a msgr code's chip.
 - **Review round 1.** The QR sheets draw the theme background behind the status bar, so while one shows the status
   bar follows the theme (`ThemeStatusBarIcons`) instead of the camera's forced light icons; instrumented
   CameraQrSheetStatusBarTest reads the window's flag under `CameraStatusBarIcons` (dark icons over a light-theme
@@ -56,6 +61,7 @@ worktree as cwd, on this macOS host (JDK 17-23, the repo's Gradle wrapper).
 | App JVM | `./gradlew :app:testDebugUnitTest --tests app.msgr.android.ui.camera.CameraQrTest` | pass (7 cases) |
 | Compile | `:app:compileDebugKotlin`, `:app:compileDebugAndroidTestKotlin`, `:app:compileDebugUnitTestKotlin` | pass |
 | Lint | `:core:detekt :app:detekt :core:ktlintCheck :app:ktlintCheck`, `:app:lintDebug` | pass |
+| Review round 3 | `:core:test --tests GroupInviteExpiredTest`, `:app:testDebugUnitTest --tests …CameraQrTest`, `:app:compileDebugAndroidTestKotlin`, `:app:ktlintCheck` | pass (instrumented CameraQrChipTest left to the lane gate) |
 
 Not run in the implementation step: the instrumented suites (CameraQrChipTest, CameraQrNonMsgrTest,
 CameraQrShutterTest and the LinkDevice* suites the shared confirm step touches) and the full gate; both are the lane's

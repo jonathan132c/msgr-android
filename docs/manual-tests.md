@@ -1560,9 +1560,8 @@ once; TalkBack available on A.
 2. Point A at B's username QR: "Add <B's name>" (or "Add <username>" when A has no profile of B). Tap it: B's contact
    profile opens; Message opens the chat with B.
 3. Point A at a group invite QR from a group A is not in: "Join group". Tap it: the preview offers Join; Join joins
-   (or waits for approval). Have the admin reset the link, then scan the old code: the server answers 404 today, so the
-   preview says "Couldn't join the group"; with a server that answers 410 it says "This invite has expired" with no
-   Join.
+   (or waits for approval). Have the admin reset the link, then scan the old code and tap Join: the join POST answers
+   404 (410 alike), and the preview says "This invite is no longer valid" with no Join.
 4. Point A at B's safety-number QR (B: chat with A → contact profile → Verify safety number): "Verify safety number".
    Tap it: "Safety number matches <B's name>"; A's Verify screen for B still shows Not verified.
 5. Point A at a QR code of `https://example.com`: the chip shows the URL with Copy only; tapping the text does nothing;

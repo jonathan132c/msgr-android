@@ -28,9 +28,10 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * MSGR-31.13-ANDROID: the camera's QR state on the JVM, over [CameraQrLookups] answered by recorders. A read code shows
- * its chip (the same code read again changes nothing; any other text asks nothing of anyone); a username or group chip
- * takes its LOCAL name, or none once the name budget passes; a tap opens the matching sheet — a desktop link's confirm
- * sheet sends NOTHING until confirmed, then exactly one link (AC2 at the app layer) — and a flip clears the chip.
+ * its chip (the same code read again changes nothing; any other text asks nothing of anyone); a username chip takes
+ * its LOCAL name, or none once the name budget passes, and a group chip none ("Join group"); a tap opens the
+ * matching sheet — a desktop link's confirm sheet sends NOTHING until confirmed, then exactly one link
+ * (AC2 at the app layer) — and a flip clears the chip.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -44,7 +45,6 @@ class CameraQrTest {
     fun answerLookups() {
         context = RuntimeEnvironment.getApplication()
         CameraQrLookups.contactName = { _, name -> "Mara Okafor".also { calls += "contactName $name" } }
-        CameraQrLookups.groupName = { _, id -> "Tenants Union".also { calls += "groupName $id" } }
         CameraQrLookups.openUsername = { _, name ->
             calls += "openUsername $name"
             "mara".takeIf { name == "mara.42" }
@@ -78,15 +78,17 @@ class CameraQrTest {
     }
 
     @Test
-    fun `username and group chips take their local names`() = withQr { settle ->
+    fun `a username chip takes its local name, and a group chip none - it reads Join group`() = withQr { settle ->
         onDecoded("$BASE/u/mara.42")
         settle()
         assertEquals("username chip name", "Mara Okafor", chip?.name)
 
+        // Production's group-name seam: an invite carries only a link id, so nothing names the group.
         onDecoded("$BASE/g/tenants1")
         settle()
-        assertEquals("group chip name", "Tenants Union", chip?.name)
-        assertEquals("lookups", listOf("contactName mara.42", "groupName tenants1"), calls.toList())
+        assertTrue("chip ${chip?.payload}", chip?.payload is QrPayload.GroupInvite)
+        assertNull("group chip name", chip?.name)
+        assertEquals("lookups", listOf("contactName mara.42"), calls.toList())
     }
 
     @Test
@@ -127,7 +129,9 @@ class CameraQrTest {
         onDecoded("$BASE/g/tenants1")
         settle()
         tap({}, {})
-        assertEquals("group sheet", "Tenants Union", (sheet as? CameraQrSheet.Group)?.name)
+        val group = sheet as? CameraQrSheet.Group ?: error("sheet $sheet")
+        assertEquals("group sheet link", "tenants1", group.linkId)
+        assertNull("group sheet name", group.name)
         closeSheet()
 
         onDecoded(SAFETY_CODE)

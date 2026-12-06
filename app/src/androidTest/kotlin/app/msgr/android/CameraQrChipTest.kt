@@ -104,12 +104,13 @@ class CameraQrChipTest {
     }
 
     @Test
-    fun groupInviteChipReadsJoinTenantsUnionAndOpensThePreviewWithJoin() {
-        chipFor(QrFixtures.groupInvite, "Join ${QrFixtures.GROUP}")
+    fun groupInviteChipReadsJoinGroupAndOpensThePreviewWithJoin() {
+        // Production's group-name seam (no stub): an invite carries only a link id, so the chip is "Join group".
+        chipFor(QrFixtures.groupInvite, "Join group")
 
-        compose.onNode(qrChip("Join ${QrFixtures.GROUP}")).performClick()
+        compose.onNode(qrChip("Join group")).performClick()
 
-        compose.awaitNode(hasTestTag(CameraTags.QR_GROUP_NAME) and hasText(QrFixtures.GROUP))
+        compose.awaitNode(hasTestTag(CameraTags.QR_GROUP_NAME) and hasText("Group invite"))
         compose.onNode(hasTestTag(CameraTags.QR_GROUP_JOIN) and hasText("Join")).assertExists()
         assertEquals("joins before Join", emptyList<String>(), lookups.calls.filter { it.startsWith("joinGroup") })
     }

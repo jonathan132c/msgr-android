@@ -15,7 +15,7 @@ import org.junit.runner.RunWith
  * MSGR-31.3-ANDROID AC5: a capture that is discarded (review's Back) or closed (review's Close) leaves the capture
  * cache empty and MediaStore's image count unchanged. Without READ_MEDIA_IMAGES the count covers only images this app
  * contributed — exactly what a MediaStore write by the camera would add. The launch sweep of a file a killed process
- * left is proven across a real process start by CameraPrefsForceStopTest, and its handler by CaptureStoreSweepTest.
+ * left is proven by CaptureStoreSweepTest (the sweep MsgrApp.onCreate runs at every process start).
  */
 @RunWith(AndroidJUnit4::class)
 class CameraCacheTest {

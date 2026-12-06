@@ -14,9 +14,7 @@ msgr.device flag), MSGR-3.20-ANDROID AC1 (NoteToSelfForceStopTest: a text sent t
 chat-list preview, not re-sent), MSGR-20.4-ANDROID AC1 (InAppSoundsForceStopTest: In-app sounds turned off from
 Privacy -> still off in Privacy, in msgr.db and at the tones' gate), MSGR-25.2-ANDROID AC2 (AppearanceForceStopTest:
 Appearance set to Dark with the device light -> still dark at launch and Dark selected; AppearanceLightForceStopTest:
-Light with the device dark -> still light at launch and Light selected), MSGR-31.3-ANDROID AC6 (CameraPrefsForceStopTest:
-camera Flash Off and grid on -> the camera reopens with both, and a capture the killed process left is swept at start).
-The app's data is cleared before and after each proof (`pm clear`) whatever the
+Light with the device dark -> still light at launch and Light selected). The app's data is cleared before and after each proof (`pm clear`) whatever the
 outcome. On its own `--avd` emulator the driver first disables the image's unused background apps; on any device it
 AOT-compiles both APKs after install. Before each proof it waits (bounded) for consecutive quiet samples — CPU busy,
 available memory and no dex2oat — and warns by name when the device never settles. A stage killed by a startup ANR
@@ -87,8 +85,6 @@ PROOFS = (
      'pidFile': 'msgr-25-2-force-stop.pid'},
     {'ticket': 'MSGR-25.2-ANDROID', 'criterion': 'AC2', 'testClass': f'{PACKAGE}.AppearanceLightForceStopTest',
      'pidFile': 'msgr-25-2-light-force-stop.pid'},
-    {'ticket': 'MSGR-31.3-ANDROID', 'criterion': 'AC6', 'testClass': f'{PACKAGE}.CameraPrefsForceStopTest',
-     'pidFile': 'msgr-31-3-force-stop.pid'},
 )
 # The system's own lines on why an app process went away (ActivityManager kills/ANRs, lmkd, the events log).
 KILL_TAGS = ('ActivityManager:I', 'ActivityTaskManager:W', 'am_kill:I', 'am_proc_died:I', 'am_anr:I', 'am_crash:I',

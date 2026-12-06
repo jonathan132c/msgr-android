@@ -73,6 +73,11 @@ written with the wiring. The red of the sweep's SIGNAL is therefore argued, not 
 `verify` asserts the planted file is gone before any camera opens, which nothing but `MsgrApp.onCreate` deletes. The
 full lane gate (`make gate`, AC10) is the workflow's step and was not run here.
 
+CameraPrefsForceStopTest and its force_stop_relaunch.py PROOFS entry were later removed from this change: AC6 now
+names a JVM rebuilt-store test and an instrumented seeded-store test (both green above), and AC5 names a
+startup-sweep unit test (CaptureStoreSweepTest), so no criterion needs the device-exclusive force-stop driver. The
+rows above that cite it record runs made before the removal.
+
 ## Caveats
 
 - AC5's MediaStore count is one-sided on API 35: without READ_MEDIA_IMAGES the app sees only its own contributions —

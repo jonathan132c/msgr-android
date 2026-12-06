@@ -123,10 +123,17 @@ class GroupClient(
         return GroupOutcome.InviteLink(link.linkId)
     }
 
-    /** POST /groups/join/{[linkId]}: on the roster, or pending when the group has invite-link approval on. */
+    /**
+     * POST /groups/join/{[linkId]}: on the roster, or pending when the group has invite-link approval on. A 409 is
+     * [GroupFailure.GroupFull]; a 410 is [GroupFailure.InviteExpired] (MSGR-31.13-ANDROID).
+     */
     fun join(linkId: String): GroupOutcome {
         val response = execute(HttpMethod.POST, "$GROUPS/join/$linkId", null) ?: return offline()
         if (response.status == HTTP_CONFLICT) return GroupFailure.GroupFull
+        if (response.status == HTTP_GONE) {
+            logger?.warn(TAG, "group_invite_expired")
+            return GroupFailure.InviteExpired
+        }
         if (!response.ok) return failure(response)
         val joined = parse<JoinGroupResponse>(response) ?: return GroupFailure.InvalidResponse
         val role = GroupRole.fromWire(joined.role) ?: return GroupFailure.InvalidResponse
@@ -181,6 +188,7 @@ class GroupClient(
         const val HTTP_FORBIDDEN = 403
         const val HTTP_NOT_FOUND = 404
         const val HTTP_CONFLICT = 409
+        const val HTTP_GONE = 410
 
         fun b64(bytes: ByteArray): String = Base64.getEncoder().encodeToString(bytes)
 

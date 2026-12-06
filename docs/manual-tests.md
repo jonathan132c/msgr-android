@@ -1542,3 +1542,30 @@ Also, on the same phone:
    gallery shows no new photo. Force-stop the app during a capture, relaunch: the directory is empty again.
 8. Compare the screen (dark and light device theme) against design/msgr/Camera.dc.html: always-dark chrome, the
    188 dp control area with 28 dp bottom corners, the top row 54 dp from the top.
+
+## MSGR-31.13-ANDROID — msgr QR codes scanned by the real camera (pending)
+
+The instrumented QR suites feed ZXing-encoded fixture frames through the production decoder to a fake camera; they do
+not point a real lens at a printed or on-screen code, hear TalkBack, or reach the real relay. Not yet run; nothing here
+is claimed by local checks.
+
+Preconditions: two phones with this build, both registered (A and B), and a desktop showing a link QR code
+(MSGR-7.2's `msgr://link?…`); B has a username and has shared it (Settings → Username → Share link, shown as a QR on
+B's screen); A is in a group with invite links on (Group info → Invite link, shown as a QR); A and B have messaged
+once; TalkBack available on A.
+
+1. On A, open Camera from the chat list and point it at the desktop's link code: within about a second "Link this
+   desktop" appears above the zoom pills. Tap it: the confirm screen asks for a device name and warns that the device
+   will see your messages. Cancel: the desktop shows nothing linked. Scan again, tap Link this device: it links.
+2. Point A at B's username QR: "Add <B's name>" (or "Add <username>" when A has no profile of B). Tap it: B's contact
+   profile opens; Message opens the chat with B.
+3. Point A at a group invite QR from a group A is not in: "Join group". Tap it: the preview offers Join; Join joins
+   (or waits for approval). Have the admin reset the link, then scan the old code and tap Join: the join POST answers
+   404 (410 alike), and the preview says "This invite is no longer valid" with no Join.
+4. Point A at B's safety-number QR (B: chat with A → contact profile → Verify safety number): "Verify safety number".
+   Tap it: "Safety number matches <B's name>"; A's Verify screen for B still shows Not verified.
+5. Point A at a QR code of `https://example.com`: the chip shows the URL with Copy only; tapping the text does nothing;
+   Copy puts it on the clipboard; no browser opens.
+6. With a chip showing, tap the shutter: the photo is taken and its review opens.
+7. With TalkBack on, scan any msgr code: TalkBack says "QR code found: …" without moving focus; the chip is announced as
+   a button.

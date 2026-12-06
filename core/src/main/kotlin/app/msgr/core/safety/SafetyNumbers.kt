@@ -101,6 +101,25 @@ object SafetyNumbers {
         }
     }
 
+    /**
+     * Whether [text] has the shape of a safety-number QR payload (MSGR-31.13-ANDROID): Base64 whose bytes start like
+     * libsignal's serialized scannable fingerprint — field 1 (version) = [VERSION], `0x08 0x02`. Base64 alone matches
+     * far too much ordinary text, so the version prefix is what tells a safety-number code apart. Shape only: nothing
+     * is compared, and nothing here says whose number it is.
+     */
+    fun isScannablePayload(text: String): Boolean {
+        val bytes =
+            try {
+                Base64.getDecoder().decode(text.trim())
+            } catch (_: IllegalArgumentException) {
+                return false
+            }
+        return bytes.size > SCANNABLE_PREFIX.size && SCANNABLE_PREFIX.indices.all { bytes[it] == SCANNABLE_PREFIX[it] }
+    }
+
+    /** The serialized scannable fingerprint's first two bytes: protobuf field 1, varint, value [VERSION]. */
+    private val SCANNABLE_PREFIX = byteArrayOf(0x08, VERSION.toByte())
+
     /** [aci]'s 16 UUID bytes, most significant first: the stable identifier both platforms hash. */
     fun stableIdentifier(aci: String): ByteArray {
         val uuid = UUID.fromString(aci)

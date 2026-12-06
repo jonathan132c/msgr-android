@@ -857,4 +857,27 @@
     <string name="camera_review_close">Close</string>
     <string name="camera_review_failed">This photo could not be opened.</string>
     <string name="camera_review_loading">Opening your photo…</string>
+    <!-- MSGR-31.13-ANDROID: the QR chip and what its taps open. -->
+    <string name="camera_qr_found">QR code found: %1$s</string>
+    <string name="camera_qr_link_desktop">Link this desktop</string>
+    <string name="camera_qr_add">Add %1$s</string>
+    <string name="camera_qr_looking_up">Looking up %1$s…</string>
+    <string name="camera_qr_join">Join %1$s</string>
+    <string name="camera_qr_group">group</string>
+    <string name="camera_qr_verify">Verify safety number</string>
+    <string name="camera_qr_copy">Copy</string>
+    <string name="camera_qr_copy_label">QR code text</string>
+    <string name="camera_qr_back">Back to camera</string>
+    <string name="camera_qr_user_failed">That username could not be found. Check your connection and try again.</string>
+    <string name="camera_qr_group_title">Group invite</string>
+    <string name="camera_qr_group_join">Join</string>
+    <string name="camera_qr_group_joining">Joining the group…</string>
+    <string name="camera_qr_group_expired">This invite is no longer valid</string>
+    <string name="camera_qr_group_failed">Couldn\'t join the group. Check your connection and try again.</string>
+    <string name="camera_qr_safety_title">Safety number</string>
+    <string name="camera_qr_safety_checking">Comparing with your chats…</string>
+    <string name="camera_qr_safety_match">Safety number matches %1$s</string>
+    <string name="camera_qr_safety_no_match">This safety number doesn\'t match any of your chats</string>
+    <string name="camera_qr_safety_unreadable">This isn\'t a safety number msgr can read</string>
+    <string name="camera_qr_safety_note">Scanning never marks anyone verified. To verify, open the chat and compare there.</string>
 </resources>

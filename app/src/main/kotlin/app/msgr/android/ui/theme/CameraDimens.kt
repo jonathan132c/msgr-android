@@ -127,4 +127,24 @@ internal object CameraDimens {
 
     /** The review's still loading arc with Remove animations on (MSGR-11.221; not on the artboard). */
     const val REVIEW_LOADING_STILL_ARC = 0.25f
+
+    // MSGR-31.13-ANDROID QR chip. Camera.dc.html does not draw it, so the ticket's written values are the spec: the
+    // camera's translucent dark chip ([chip], radius [chipRadius]), 44dp tall, white 13sp weight-600 text, centred
+    // above the zoom pills. Its gap above the pills' 44dp chip and its side padding are not given; the top row's 8dp
+    // gap and the Flash chip's 14dp end padding are reused.
+    val qrChipHeight = 44.dp
+    val qrChipStyle = MsgrTypography.bodyStrong.copy(fontSize = 13.sp)
+    val qrChipSide = 14.dp
+    val qrChipGap = 8.dp
+
+    /** How far the QR chip sits above the zoom pills' bottom: their 44dp chip ([zoomChipBottom]'s) plus [qrChipGap]. */
+    val qrChipAbovePills = 44.dp + qrChipGap
+
+    /** The side margin the chip keeps from the viewfinder's edges, so long text is cut, never drawn edge to edge. */
+    val qrChipMargin = 16.dp
+
+    /** The chip's Copy button for any other code: the zoom pill's selected fill and ink, so it reads as a button. */
+    val qrCopyHeight = 32.dp
+    val qrCopySide = 12.dp
+    val qrCopyRadius = 16.dp
 }

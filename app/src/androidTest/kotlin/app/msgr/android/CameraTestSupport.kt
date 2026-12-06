@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.view.View
 import androidx.activity.ComponentActivity
@@ -25,11 +26,19 @@ import app.msgr.android.ui.camera.CameraPermission
 import app.msgr.android.ui.camera.CameraSession
 import app.msgr.android.ui.camera.CameraSessions
 import app.msgr.android.ui.camera.CameraTags
+import app.msgr.android.ui.camera.QrFrameDecoder
 import app.msgr.android.ui.camera.ScreenFlashLight
 import app.msgr.core.camera.FlashMode
 import app.msgr.core.camera.Lens
 import app.msgr.core.camera.ScreenFlash
 import app.msgr.core.camera.ZoomRange
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.rules.ExternalResource
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -103,6 +112,48 @@ class FakeCameraSession(
     }
 
     override fun unbind() = Unit
+
+    // MSGR-31.13-ANDROID: the fixture frame source. The listener the camera installs (null while it is not reading).
+    private val qrListener = MutableStateFlow<((String) -> Unit)?>(null)
+
+    override fun setQrListener(listener: ((String) -> Unit)?) {
+        qrListener.value = listener
+    }
+
+    /**
+     * Feeds the camera's analyzer one fixture QR frame showing [text]: a ZXing-encoded luminance image decoded by the
+     * production [QrFrameDecoder] (the real decode, not a string hand-off), then delivered on the main thread as the
+     * real session delivers it. Waits (bounded) until the camera is reading codes; returns the uptime at which the
+     * frame reached the analyzer, the clock AC1's 1 s is measured on.
+     */
+    fun showQr(text: String): Long {
+        val listener = awaitQrListener()
+        val frameAt = SystemClock.uptimeMillis()
+        val (luminance, edge) = qrFrame(text)
+        val decoded = QrFrameDecoder().decode(luminance, edge, edge, edge)
+        check(decoded == text) { "the fixture frame decoded to '$decoded', not '$text'" }
+        Handler(Looper.getMainLooper()).post { listener(decoded) }
+        return frameAt
+    }
+
+    private fun awaitQrListener(): (String) -> Unit = runBlocking {
+        withTimeoutOrNull(QR_LISTENER_WAIT_MS) { qrListener.filterNotNull().first() }
+    } ?: error("the camera did not start reading QR codes within $QR_LISTENER_WAIT_MS ms")
+
+    /** Whether the camera is reading codes right now (false under a sheet the chip opened). */
+    val readingQr: Boolean get() = qrListener.value != null
+
+    private companion object {
+        const val QR_LISTENER_WAIT_MS = 10_000L
+        const val QR_EDGE = 360
+    }
+
+    /** [text] as a [QR_EDGE]-pixel square QR frame: one luminance byte per pixel, black 0, white 255. */
+    private fun qrFrame(text: String): Pair<ByteArray, Int> {
+        val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, QR_EDGE, QR_EDGE)
+        val bytes = ByteArray(QR_EDGE * QR_EDGE) { i -> if (matrix[i % QR_EDGE, i / QR_EDGE]) 0 else -1 }
+        return bytes to QR_EDGE
+    }
 }
 
 /** A solid [color] JPEG, [width] x [height]: the fake camera's photo, recognisable by its centre pixel. */

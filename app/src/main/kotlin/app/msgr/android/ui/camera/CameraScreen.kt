@@ -65,15 +65,20 @@ enum class CameraAccess {
     Denied,
 }
 
-/** A problem the viewfinder shows instead of failing silently: the camera would not bind, or a photo failed. */
+/**
+ * A problem the viewfinder shows instead of failing silently: the camera would not bind, a photo failed, or
+ * (MSGR-31.13-ANDROID) a scanned username link could not be looked up.
+ */
 enum class CameraNotice {
     BindFailed,
     CaptureFailed,
+    QrUserNotFound,
 }
 
 /**
  * What the stateless [CameraScreen] shows (MSGR-31.3-ANDROID): the camera [state], the zoom stops the bound lens
- * supports, the permission, a problem, whether a photo is being taken, and the front lens's white screen flash.
+ * supports, the permission, a problem, whether a photo is being taken, the front lens's white screen flash, and
+ * (MSGR-31.13-ANDROID) the [qr] chip for the code the camera last read.
  */
 @Immutable
 data class CameraUi(
@@ -83,6 +88,7 @@ data class CameraUi(
     val notice: CameraNotice? = null,
     val capturing: Boolean = false,
     val screenFlash: Boolean = false,
+    val qr: CameraQrChip? = null,
 )
 
 /** The review placeholder's photo (CameraReviewScreen): still decrypting, decoded, or unreadable. */
@@ -97,6 +103,8 @@ sealed interface ReviewPhoto {
 }
 
 /** Every user action on the camera screen; the route binds them to the session, the store and navigation. */
+// detekt TooManyFunctions: one callback per control, plus MSGR-31.13's two QR chip actions (both default no-ops).
+@Suppress("TooManyFunctions")
 interface CameraActions {
     fun onClose()
 
@@ -123,6 +131,12 @@ interface CameraActions {
 
     /** The white screen flash has been drawn: the capture waiting on it may go ahead. */
     fun onScreenFlashDrawn() = Unit
+
+    /** MSGR-31.13-ANDROID: the QR chip of a msgr code was tapped. */
+    fun onQrTap() = Unit
+
+    /** MSGR-31.13-ANDROID: Copy on the chip of any other code. */
+    fun onQrCopy() = Unit
 }
 
 /** Whether motion is on (Remove animations off), and the press indication the controls use while it is. */
@@ -263,7 +277,10 @@ private fun CaptureRow(
     CameraFlipButton(ui.state.lens, actions, style)
 }
 
-/** The top row, the status chip and (once bound) the zoom pills [zoomBottom] above the viewfinder's bottom. */
+/**
+ * The top row, the status chip and (once bound) the zoom pills [zoomBottom] above the viewfinder's bottom, with the
+ * QR chip (MSGR-31.13-ANDROID) centred above the pills.
+ */
 @Composable
 private fun Overlays(
     ui: CameraUi,
@@ -288,6 +305,14 @@ private fun Overlays(
                 style,
                 Modifier.align(Alignment.BottomCenter).padding(bottom = zoomBottom),
             )
+            ui.qr?.let {
+                CameraQrChipView(
+                    it,
+                    actions,
+                    style,
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = zoomBottom + CameraDimens.qrChipAbovePills),
+                )
+            }
         }
     }
 }

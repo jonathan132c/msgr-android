@@ -3,6 +3,7 @@ package app.msgr.android.ui.camera
 import android.content.Context
 import android.net.Uri
 import android.view.Choreographer
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -54,12 +55,18 @@ import kotlin.coroutines.resume
  * A photo (or a photo picked through the system Photo Picker, no storage permission) is written only to the encrypted
  * capture cache and handed to [onCaptured] with its id; nothing reaches MediaStore. [lifecycleOwner] is the nav entry
  * the camera binds to.
+ *
+ * MSGR-31.13-ANDROID: while the camera is open its frames are also QR-decoded ([CameraSession.setQrListener]); a code
+ * shows its chip ([CameraQr]). A username link's chip opens [onOpenContact] with its conversation id, a joined group
+ * [onOpenConversation]; a desktop link, a group invite and a safety number open their sheet over the camera.
  */
 @Composable
 fun CameraRoute(
     lifecycleOwner: LifecycleOwner,
     onClose: () -> Unit,
     onCaptured: (String) -> Unit,
+    onOpenContact: (String) -> Unit = {},
+    onOpenConversation: (String) -> Unit = {},
 ) {
     SecureWindow()
     CameraStatusBarIcons()
@@ -71,27 +78,34 @@ fun CameraRoute(
         Box(Modifier.fillMaxSize().background(CameraDimens.background))
         return
     }
-    CameraContent(opening, lifecycleOwner, onClose, onCaptured)
+    CameraContent(opening, lifecycleOwner, CameraExits(onClose, onCaptured, onOpenContact, onOpenConversation))
 }
+
+/** Where the camera leaves to: close, a capture's review, a scanned contact's profile, a joined group's chat. */
+private class CameraExits(
+    val close: () -> Unit,
+    val captured: (String) -> Unit,
+    val contact: (String) -> Unit,
+    val conversation: (String) -> Unit,
+)
 
 @Composable
 private fun CameraContent(
     opening: CameraState,
     owner: LifecycleOwner,
-    onClose: () -> Unit,
-    onCaptured: (String) -> Unit,
+    exits: CameraExits,
 ) {
     // The preview view is built on the activity's context (display rotation); files and settings use the app's.
     val activity = LocalContext.current
     val context = activity.applicationContext
     val scope = rememberCoroutineScope()
-    val close by rememberUpdatedState(onClose)
-    val captured by rememberUpdatedState(onCaptured)
+    val leave by rememberUpdatedState(exits)
     val camera =
         remember(activity) {
             val session = CameraSessions.factory(activity)
-            val capture = Capture(scope, CaptureStore(context), session, onCaptured = { id -> captured(id) })
-            CameraController(opening, context, session, capture) { close() }
+            val capture = Capture(scope, CaptureStore(context), session, onCaptured = { id -> leave.captured(id) })
+            val qr = CameraQr(context, scope)
+            CameraController(opening, context, session, capture, qr, { leave.close() }) { id -> leave.contact(id) }
         }
     val ask = rememberLauncherForActivityResult(RequestCameraPermission()) { camera.onPermission(it) }
     LaunchedEffect(Unit) { if (camera.access != CameraAccess.Granted) ask.launch(Unit) }
@@ -108,6 +122,18 @@ private fun CameraContent(
         if (granted) camera.bind(owner)
         onDispose { if (granted) camera.unbind() }
     }
+    // MSGR-31.13-ANDROID: codes are read while the viewfinder shows, not under a sheet the chip opened.
+    val sheet = camera.qr.sheet
+    val scanning = granted && sheet == null
+    DisposableEffect(scanning) {
+        camera.scanQr(scanning)
+        onDispose { camera.scanQr(false) }
+    }
+    BackHandler(enabled = sheet != null) { camera.qr.closeSheet() }
+    if (sheet != null) {
+        CameraQrSheetView(sheet, onBack = camera.qr::closeSheet, onJoined = { id -> leave.conversation(id) })
+        return
+    }
     val view = camera.previewView
     CameraScreen(
         ui = camera.ui(),
@@ -120,14 +146,17 @@ private fun CameraContent(
  * The camera screen's state and actions over one [session]: the camera state, the permission, the bound zoom range, a
  * problem to show, and the capture in flight. Flash and grid changes are persisted to msgr.settings as they happen.
  */
-// detekt TooManyFunctions: it IS the screen's CameraActions (ten callbacks) plus the route's four hooks.
-@Suppress("TooManyFunctions")
+// detekt TooManyFunctions: it IS the screen's CameraActions (twelve callbacks) plus the route's five hooks.
+// LongParameterList: the opening state, the session, the capture writer, the QR state and two exits.
+@Suppress("TooManyFunctions", "LongParameterList")
 private class CameraController(
     opening: CameraState,
     private val context: Context,
     private val session: CameraSession,
     private val capture: Capture,
+    val qr: CameraQr,
     private val close: () -> Unit,
+    private val openContact: (String) -> Unit,
 ) : CameraActions {
     var state by mutableStateOf(opening)
         private set
@@ -171,7 +200,11 @@ private class CameraController(
         notice = notice,
         capturing = capturing,
         screenFlash = screenFlash,
+        qr = qr.chip,
     )
+
+    /** MSGR-31.13-ANDROID: start or stop reading QR codes from the bound lens's frames. */
+    fun scanQr(on: Boolean) = session.setQrListener(if (on) qr::onDecoded else null)
 
     fun onPermission(granted: Boolean) {
         access = if (granted) CameraAccess.Granted else CameraAccess.Denied
@@ -234,7 +267,15 @@ private class CameraController(
     override fun onFlip() {
         range = null
         state = state.flip()
+        qr.clear()
     }
+
+    override fun onQrTap() {
+        if (notice == CameraNotice.QrUserNotFound) notice = null
+        qr.tap(openContact) { notice = CameraNotice.QrUserNotFound }
+    }
+
+    override fun onQrCopy() = qr.copy()
 
     override fun onFocus(
         point: FocusPoint,

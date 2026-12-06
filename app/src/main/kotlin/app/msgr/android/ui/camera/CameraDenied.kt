@@ -53,6 +53,7 @@ internal fun CameraMessage(
             ui.notice == CameraNotice.BindFailed -> Message(R.string.camera_bind_failed, CameraTags.UNAVAILABLE)
             ui.notice == CameraNotice.CaptureFailed ->
                 Message(R.string.camera_capture_failed, CameraTags.CAPTURE_FAILED)
+            ui.notice == CameraNotice.QrUserNotFound -> Message(R.string.camera_qr_user_failed, CameraTags.QR_NOTICE)
             else -> Unit
         }
     }

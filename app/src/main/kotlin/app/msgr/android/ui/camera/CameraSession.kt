@@ -98,6 +98,13 @@ interface CameraSession {
 
     /** Releases the camera. */
     fun unbind()
+
+    /**
+     * MSGR-31.13-ANDROID: hands [listener] the text of every QR code the bound lens's frames show, on the main thread;
+     * null stops it. Frames are decoded on the device and dropped — never stored, never sent. Analysis runs beside the
+     * preview and the photo use case and never gates a capture.
+     */
+    fun setQrListener(listener: ((String) -> Unit)?)
 }
 
 /** Where the camera route gets its session: CameraX in production, a fake in instrumented tests. */
@@ -156,12 +163,17 @@ internal class RequestCameraPermission : ActivityResultContract<Unit, Boolean>()
  * encrypted capture file, so no plaintext JPEG touches disk; the camera's EXIF block is replaced by an Orientation-only
  * one ([JpegOrientation]), so no location is attached. The front lens's flash is CameraX's FLASH_MODE_SCREEN over the
  * screen's [ScreenFlashLight], and its Auto reads the preview's own exposure ([LowLight]). A camera that cannot be
- * bound is logged as an event and reported, never shown as a black viewfinder.
+ * bound is logged as an event and reported, never shown as a black viewfinder. MSGR-31.13-ANDROID adds a third use
+ * case, [CameraQrAnalysis]'s keep-only-latest ImageAnalysis, bound and unbound with the other two (so a flip keeps it).
  */
+// detekt TooManyFunctions: one override per CameraSession call (MSGR-31.13 added the QR listener) plus its helpers.
+@Suppress("TooManyFunctions")
 internal class CameraXSession(
     private val context: Context,
     // The in-memory capture's bytes are copied and re-tagged off the main thread.
     private val io: Executor = Dispatchers.IO.asExecutor(),
+    // MSGR-31.13-ANDROID: one frame at a time is QR-decoded off the main thread (the decoder is not thread-safe).
+    analysisThread: Executor = Dispatchers.Default.limitedParallelism(1).asExecutor(),
 ) : CameraSession {
     // COMPATIBLE draws through a TextureView in the window, so FLAG_SECURE covers the preview like the rest of it.
     private val view =
@@ -177,6 +189,7 @@ internal class CameraXSession(
     private val capture =
         ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
     private val main = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val analysis = CameraQrAnalysis(context, analysisThread)
     private var provider: ProcessCameraProvider? = null
     private var camera: Camera? = null
     private var bound: Lens? = null
@@ -199,10 +212,10 @@ internal class CameraXSession(
                 val cameras = future.get()
                 provider = cameras
                 try {
-                    cameras.unbind(preview, capture)
+                    cameras.unbind(preview, capture, analysis.useCase)
                     bound = null
                     lowLight = false
-                    val opened = cameras.bindToLifecycle(owner, lens.selector(), preview, capture)
+                    val opened = analysis.bindWith(cameras, owner, lens.selector(), preview, capture)
                     camera = opened
                     bound = lens
                     val zoom = opened.cameraInfo.zoomState.value
@@ -291,9 +304,13 @@ internal class CameraXSession(
 
     override fun unbind() {
         closed = true
-        provider?.unbind(preview, capture)
+        provider?.unbind(preview, capture, analysis.useCase)
         camera = null
         bound = null
+    }
+
+    override fun setQrListener(listener: ((String) -> Unit)?) {
+        analysis.listener = listener
     }
 
     /** The front lens's screen flash as CameraX drives it: [apply] lights [light], then reports it drawn. */

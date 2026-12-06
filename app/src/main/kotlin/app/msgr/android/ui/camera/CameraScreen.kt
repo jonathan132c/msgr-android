@@ -68,11 +68,15 @@ enum class CameraAccess {
     Denied,
 }
 
-/** A problem the viewfinder shows instead of failing silently: the camera would not bind, or a photo failed. */
+/**
+ * A problem the viewfinder shows instead of failing silently: the camera would not bind, a photo failed, or
+ * (MSGR-31.13-ANDROID) a scanned username link could not be looked up.
+ */
 enum class CameraNotice {
     BindFailed,
     CaptureFailed,
     RecordFailed,
+    QrUserNotFound,
 }
 
 /**
@@ -89,8 +93,9 @@ data class RecordingUi(
 
 /**
  * What the stateless [CameraScreen] shows (MSGR-31.3-ANDROID): the camera [state], the zoom stops the bound lens
- * supports, the permission, a problem, whether a photo is being taken, the front lens's white screen flash, and
- * (MSGR-31.5-ANDROID) the recording in progress, if any.
+ * supports, the permission, a problem, whether a photo is being taken, the front lens's white screen flash,
+ * (MSGR-31.5-ANDROID) the recording in progress, if any, and (MSGR-31.13-ANDROID) the [qr] chip for the code the
+ * camera last read.
  */
 @Immutable
 data class CameraUi(
@@ -101,6 +106,7 @@ data class CameraUi(
     val capturing: Boolean = false,
     val screenFlash: Boolean = false,
     val recording: RecordingUi? = null,
+    val qr: CameraQrChip? = null,
 )
 
 /** The review placeholder's capture (CameraReviewScreen): still decrypting, decoded, a video clip, or unreadable. */
@@ -118,7 +124,8 @@ sealed interface ReviewPhoto {
 }
 
 /** Every user action on the camera screen; the route binds them to the session, the store and navigation. */
-// detekt TooManyFunctions: one callback per control of the artboard (and MSGR-31.5's mode, hold and drag).
+// detekt TooManyFunctions: one callback per control of the artboard, MSGR-31.5's mode, hold and drag, and
+// MSGR-31.13's two QR chip actions (all default no-ops).
 @Suppress("TooManyFunctions")
 interface CameraActions {
     fun onClose()
@@ -161,6 +168,12 @@ interface CameraActions {
      * doubling the hold's starting ratio per unit (MSGR-31.5-ANDROID).
      */
     fun onHoldDrag(doublings: Float) = Unit
+
+    /** MSGR-31.13-ANDROID: the QR chip of a msgr code was tapped. */
+    fun onQrTap() = Unit
+
+    /** MSGR-31.13-ANDROID: Copy on the chip of any other code. */
+    fun onQrCopy() = Unit
 }
 
 /** Whether motion is on (Remove animations off), and the press indication the controls use while it is. */
@@ -303,7 +316,10 @@ private fun CaptureRow(
     CameraFlipButton(ui.state.lens, actions, style)
 }
 
-/** The top row, the status chip and (once bound) the zoom pills [zoomBottom] above the viewfinder's bottom. */
+/**
+ * The top row, the status chip and (once bound) the zoom pills [zoomBottom] above the viewfinder's bottom, with the
+ * QR chip (MSGR-31.13-ANDROID) centred above the pills.
+ */
 @Composable
 private fun Overlays(
     ui: CameraUi,
@@ -328,6 +344,14 @@ private fun Overlays(
                 style,
                 Modifier.align(Alignment.BottomCenter).padding(bottom = zoomBottom),
             )
+            ui.qr?.let {
+                CameraQrChipView(
+                    it,
+                    actions,
+                    style,
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = zoomBottom + CameraDimens.qrChipAbovePills),
+                )
+            }
         }
     }
 }
@@ -353,8 +377,9 @@ private fun Viewfinder(
     val current by rememberUpdatedState(actions)
     val zoom by rememberUpdatedState(ui.state.zoomRatio)
     val dismissPx = with(LocalDensity.current) { CameraDimens.dismissDrag.toPx() }
-    val description = stringResource(R.string.camera_viewfinder)
     val live = ui.access == CameraAccess.Granted
+    // MSGR-11.221: the focus gestures exist only over a live camera, so only then does the description offer them.
+    val description = stringResource(if (live) R.string.camera_viewfinder else R.string.camera_viewfinder_inactive)
     Box(
         modifier =
         modifier

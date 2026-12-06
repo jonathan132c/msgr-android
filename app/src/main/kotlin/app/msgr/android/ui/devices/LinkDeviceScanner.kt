@@ -50,16 +50,10 @@ import app.msgr.android.R
 import app.msgr.android.log.MsgrLogger
 import app.msgr.android.ui.backups.PrimaryButton
 import app.msgr.android.ui.backups.SecondaryButton
+import app.msgr.android.ui.camera.QrFrameDecoder
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.BinaryBitmap
-import com.google.zxing.DecodeHintType
-import com.google.zxing.PlanarYUVLuminanceSource
-import com.google.zxing.ReaderException
-import com.google.zxing.common.HybridBinarizer
-import com.google.zxing.qrcode.QRCodeReader
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -237,8 +231,9 @@ private class LinkScanSession(
     private val onScanned: (String) -> Unit,
 ) {
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
-    private val reader = QRCodeReader()
-    private val hints = mapOf(DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE))
+
+    // MSGR-31.13-ANDROID: the decoder the chat-list camera shares; it lives on [executor]'s one thread.
+    private val decoder = QrFrameDecoder()
     private val preview = Preview.Builder().build()
     private val analysis =
         ImageAnalysis
@@ -278,26 +273,8 @@ private class LinkScanSession(
     private fun analyze(frame: ImageProxy) {
         frame.use {
             if (closed) return
-            val text = decode(it) ?: return
+            val text = decoder.decode(it) ?: return
             ContextCompat.getMainExecutor(context).execute { if (!closed) onScanned(text) }
-        }
-    }
-
-    private fun decode(frame: ImageProxy): String? {
-        val plane = frame.planes.firstOrNull() ?: return null
-        val rowStride = plane.rowStride
-        val buffer = plane.buffer.duplicate().apply { rewind() }
-        val luminance = ByteArray(rowStride * frame.height)
-        buffer.get(luminance, 0, minOf(buffer.remaining(), luminance.size))
-        val (width, height) = frame.width to frame.height
-        val source = PlanarYUVLuminanceSource(luminance, rowStride, height, 0, 0, width, height, false)
-        return try {
-            reader.decode(BinaryBitmap(HybridBinarizer(source)), hints).text
-        } catch (_: ReaderException) {
-            // NotFoundException (no code in this frame, the usual case), ChecksumException or FormatException.
-            null
-        } finally {
-            reader.reset()
         }
     }
 

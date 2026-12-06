@@ -90,9 +90,9 @@ internal fun ScreenFlashOverlay(onDrawn: () -> Unit) {
 }
 
 /**
- * Light status-bar icons over the always-dark camera and review in either theme, the app-wide value back when they
- * leave (StoryViewerStatusBarIcons' pattern; keyed on the theme so a live switch re-applies it after
- * SystemBarsFollowTheme).
+ * Light status-bar AND navigation-bar icons over the always-dark camera and review in either theme (MSGR-11.221: the
+ * navigation bar sits over the same black chrome), each bar's app-wide value back when they leave
+ * (StoryViewerStatusBarIcons' pattern; keyed on the theme so a live switch re-applies it after SystemBarsFollowTheme).
  */
 @Composable
 internal fun CameraStatusBarIcons() {
@@ -101,8 +101,31 @@ internal fun CameraStatusBarIcons() {
     DisposableEffect(view, dark) {
         val window = view.context.findActivity()?.window
         val bars = window?.let { WindowCompat.getInsetsController(it, view) }
-        val before = bars?.isAppearanceLightStatusBars
+        val statusBefore = bars?.isAppearanceLightStatusBars
+        val navigationBefore = bars?.isAppearanceLightNavigationBars
         bars?.isAppearanceLightStatusBars = false
+        bars?.isAppearanceLightNavigationBars = false
+        onDispose {
+            if (bars != null && statusBefore != null) bars.isAppearanceLightStatusBars = statusBefore
+            if (bars != null && navigationBefore != null) bars.isAppearanceLightNavigationBars = navigationBefore
+        }
+    }
+}
+
+/**
+ * MSGR-31.13-ANDROID: the theme's status-bar icons while a QR sheet ([CameraQrSheetView]) draws the theme background
+ * over the camera — dark icons on the light theme, light on the dark — so they never vanish into a near-white bar;
+ * the camera's own light icons ([CameraStatusBarIcons]) are back when the sheet leaves.
+ */
+@Composable
+internal fun ThemeStatusBarIcons() {
+    val view = LocalView.current
+    val dark = MsgrColors.current.isDark
+    DisposableEffect(view, dark) {
+        val window = view.context.findActivity()?.window
+        val bars = window?.let { WindowCompat.getInsetsController(it, view) }
+        val before = bars?.isAppearanceLightStatusBars
+        bars?.isAppearanceLightStatusBars = !dark
         onDispose {
             if (bars != null && before != null) bars.isAppearanceLightStatusBars = before
         }

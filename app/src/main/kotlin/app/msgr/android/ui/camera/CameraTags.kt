@@ -26,4 +26,17 @@ object CameraTags {
     const val HINT = "camera.hint"
     const val RECORD_FAILED = "camera.recordFailed"
     const val REVIEW_VIDEO = "camera.review.video"
+    const val REVIEW_LOADING = "camera.review.loading"
+
+    // MSGR-31.13-ANDROID: the QR chip and the screens its tap opens over the camera.
+    const val QR_CHIP = "camera.qr.chip"
+    const val QR_COPY = "camera.qr.copy"
+    const val QR_BACK = "camera.qr.back"
+    const val QR_GROUP = "camera.qr.group"
+    const val QR_GROUP_NAME = "$QR_GROUP.title"
+    const val QR_GROUP_JOIN = "camera.qr.group.join"
+    const val QR_GROUP_MESSAGE = "camera.qr.group.message"
+    const val QR_SAFETY = "camera.qr.safety"
+    const val QR_SAFETY_RESULT = "camera.qr.safety.result"
+    const val QR_NOTICE = "camera.qr.notice"
 }

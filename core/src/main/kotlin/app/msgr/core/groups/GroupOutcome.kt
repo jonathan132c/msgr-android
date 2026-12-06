@@ -58,6 +58,12 @@ sealed interface GroupFailure : GroupOutcome {
     /** The group already holds the relay's 1,000-member cap (a link join's 409). */
     data object GroupFull : GroupFailure
 
+    /**
+     * The invite link was reset or turned off: the join lookup (POST /groups/join/{linkId}) answered 410
+     * (MSGR-31.13-ANDROID; iOS's `GroupFailure.inviteExpired`). Kept apart from [Rejected] so the preview can say so.
+     */
+    data object InviteExpired : GroupFailure
+
     /** The encrypted state is over [GroupStateCipher.MAX_CIPHERTEXT_BYTES]; refused before any request. */
     data object StateTooLarge : GroupFailure
 

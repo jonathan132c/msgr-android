@@ -7,12 +7,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -25,6 +28,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.msgr.android.ui.camera.CameraAccess
 import app.msgr.android.ui.camera.CameraActions
 import app.msgr.android.ui.camera.CameraScreen
 import app.msgr.android.ui.camera.CameraTags
@@ -35,6 +39,7 @@ import app.msgr.core.camera.FocusPoint
 import app.msgr.core.camera.ZoomPills
 import app.msgr.core.camera.ZoomRange
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -47,7 +52,8 @@ import kotlin.math.abs
  * measured >= 44dp box; then, as separate measured assertions, the 188dp control area (grown, with the status chip, at
  * font scale 2 on a 320dp phone so neither the hint nor the status line is clipped), the status line's polite live
  * region, the grid overlay toggle, the tablet sheet's end-edge control area, and the focus square's 1 s expiry vs the
- * long-press lock on the test clock.
+ * long-press lock on the test clock. MSGR-11.221-ANDROID: a viewfinder with no live camera claims no focus gesture,
+ * and a disabled shutter (camera refused, photo being taken) is drawn dimmed, measured on its captured pixels.
  */
 @RunWith(AndroidJUnit4::class)
 class CameraScreenTest {
@@ -231,7 +237,61 @@ class CameraScreenTest {
         assertEquals("metering requests (lock?)", listOf(true), focuses)
     }
 
+    @Test
+    fun aViewfinderWithNoLiveCameraClaimsNoFocusGesture() {
+        ui = ui.copy(access = CameraAccess.Denied)
+        show()
+        val refused = viewfinderDescription()
+        assertFalse("refused camera's viewfinder description: $refused", refused.contains("Tap to focus"))
+        assertEquals("refused camera's viewfinder description", "Viewfinder.", refused)
+
+        compose.runOnIdle { ui = ui.copy(access = CameraAccess.Granted) }
+        assertEquals(
+            "live camera's viewfinder description",
+            "Viewfinder. Tap to focus, hold to lock focus.",
+            viewfinderDescription(),
+        )
+    }
+
+    @Test
+    fun aDisabledShutterIsDrawnDimmedAndRefusesTaps() {
+        show()
+        val live = shutterPixels()
+        assertTrue("live ring ${hex(live.first)} is white", sameColor(live.first, WHITE))
+        assertTrue("live disc ${hex(live.second)} is white", sameColor(live.second, WHITE))
+
+        listOf(
+            "camera refused" to ui.copy(access = CameraAccess.Denied),
+            "photo being taken" to ui.copy(capturing = true),
+        ).forEach { (what, state) ->
+            compose.runOnIdle { ui = state }
+            compose.onNode(described("Take photo")).assertIsNotEnabled()
+            val (ring, disc) = shutterPixels()
+            assertTrue("$what: ring ${hex(ring)} dimmed below half white", channel(ring) < HALF_WHITE)
+            assertTrue("$what: disc ${hex(disc)} dimmed below half white", channel(disc) < HALF_WHITE)
+            assertTrue("$what: ring ${hex(ring)} still drawn over black", channel(ring) > 0)
+        }
+    }
+
+    private fun viewfinderDescription(): String = compose.onNode(hasTestTag(CameraTags.VIEWFINDER))
+        .fetchSemanticsNode().config[SemanticsProperties.ContentDescription].joinToString()
+
+    /** The shutter's ring pixel (top centre, mid-border) and its disc pixel (centre), from its captured image. */
+    private fun shutterPixels(): Pair<Int, Int> {
+        val image = compose.onNode(described("Take photo")).captureToImage().asAndroidBitmap()
+        val ringY = with(compose.density) { (RING_DP / 2).dp.roundToPx() }
+        return image.getPixel(image.width / 2, ringY) to image.getPixel(image.width / 2, image.height / 2)
+    }
+
+    /** The red channel: the shutter is drawn white (or white faded over black), so one channel says how bright. */
+    private fun channel(argb: Int): Int = argb shr RED_SHIFT and BYTE
+
     private companion object {
+        const val WHITE = 0xFFFFFFFF.toInt()
+        const val HALF_WHITE = 0x80
+        const val RING_DP = 4
+        const val RED_SHIFT = 16
+        const val BYTE = 0xFF
         const val DP_TOLERANCE = 0.5f
         const val SHOWN_BEFORE_MS = 900L
         const val GONE_AFTER_MS = 1_100L

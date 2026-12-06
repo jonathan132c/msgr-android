@@ -117,6 +117,13 @@ interface CameraSession {
 
     /** Releases the camera; a recording in progress is NOT stopped (a flip rebinds into it). */
     fun unbind()
+
+    /**
+     * MSGR-31.13-ANDROID: hands [listener] the text of every QR code the bound lens's frames show, on the main thread;
+     * null stops it. Frames are decoded on the device and dropped — never stored, never sent. Analysis runs beside the
+     * preview and the photo use case and never gates a capture.
+     */
+    fun setQrListener(listener: ((String) -> Unit)?)
 }
 
 /** Where the camera route gets its session: CameraX in production, a fake in instrumented tests. */
@@ -176,14 +183,18 @@ internal class RequestCameraPermission : ActivityResultContract<Unit, Boolean>()
  * one ([JpegOrientation]), so no location is attached. The front lens's flash is CameraX's FLASH_MODE_SCREEN over the
  * screen's [ScreenFlashLight], and its Auto reads the preview's own exposure ([LowLight]). A camera that cannot be
  * bound is logged as an event and reported, never shown as a black viewfinder. Video (MSGR-31.5-ANDROID) is
- * [CameraVideo]'s persistent recording, bound beside the photo use cases.
+ * [CameraVideo]'s persistent recording, bound beside the photo use cases. MSGR-31.13-ANDROID adds
+ * [CameraQrAnalysis]'s keep-only-latest ImageAnalysis, bound and unbound with the others (so a flip keeps it).
  */
-// detekt TooManyFunctions: it IS the CameraSession seam (eight members) plus its private CameraX helpers.
+// detekt TooManyFunctions: it IS the CameraSession seam (nine members, MSGR-31.13 added the QR listener) plus its
+// private CameraX helpers.
 @Suppress("TooManyFunctions")
 internal class CameraXSession(
     private val context: Context,
     // The in-memory capture's bytes are copied and re-tagged off the main thread.
     private val io: Executor = Dispatchers.IO.asExecutor(),
+    // MSGR-31.13-ANDROID: one frame at a time is QR-decoded off the main thread (the decoder is not thread-safe).
+    analysisThread: Executor = Dispatchers.Default.limitedParallelism(1).asExecutor(),
 ) : CameraSession {
     // COMPATIBLE draws through a TextureView in the window, so FLAG_SECURE covers the preview like the rest of it.
     private val view =
@@ -203,6 +214,7 @@ internal class CameraXSession(
 
     // False when this device cannot bind VideoCapture beside Preview + ImageCapture: photos still work.
     private var videoBound = false
+    private val analysis = CameraQrAnalysis(context, analysisThread)
     private var provider: ProcessCameraProvider? = null
     private var camera: Camera? = null
     private var bound: Lens? = null
@@ -225,7 +237,7 @@ internal class CameraXSession(
                 val cameras = future.get()
                 provider = cameras
                 try {
-                    cameras.unbind(preview, capture, video.useCase)
+                    cameras.unbind(preview, capture, video.useCase, analysis.useCase)
                     bound = null
                     lowLight = false
                     val opened = bindUseCases(cameras, owner, lens)
@@ -249,19 +261,32 @@ internal class CameraXSession(
     }
 
     /**
-     * Preview + ImageCapture + VideoCapture on [lens]; a device that refuses the three together (an unsupported
-     * stream combination, IllegalArgumentException) binds the photo pair alone, and a recording then fails visibly.
+     * Preview + ImageCapture + VideoCapture + the QR ImageAnalysis (MSGR-31.13-ANDROID) on [lens]. A device that
+     * refuses the four together (an unsupported stream combination, IllegalArgumentException) drops the QR analysis
+     * first and binds the video trio; one that refuses that too binds the photo pair with the QR analysis when it can
+     * ([CameraQrAnalysis.bindWith], which falls back to the pair alone), and a recording then fails visibly.
      */
     private fun bindUseCases(
         cameras: ProcessCameraProvider,
         owner: LifecycleOwner,
         lens: Lens,
-    ): Camera = try {
-        cameras.bindToLifecycle(owner, lens.selector(), preview, capture, video.useCase).also { videoBound = true }
-    } catch (e: IllegalArgumentException) {
-        MsgrLogger.error(TAG, "camera_video_bind_failed", e)
-        videoBound = false
-        cameras.bindToLifecycle(owner, lens.selector(), preview, capture)
+    ): Camera {
+        val selector = lens.selector()
+        return try {
+            cameras.bindToLifecycle(owner, selector, preview, capture, video.useCase, analysis.useCase)
+                .also { videoBound = true }
+        } catch (all: IllegalArgumentException) {
+            MsgrLogger.error(TAG, "qr_analysis_unavailable", all)
+            cameras.unbind(analysis.useCase)
+            try {
+                cameras.bindToLifecycle(owner, selector, preview, capture, video.useCase).also { videoBound = true }
+            } catch (trio: IllegalArgumentException) {
+                MsgrLogger.error(TAG, "camera_video_bind_failed", trio)
+                cameras.unbind(video.useCase)
+                videoBound = false
+                analysis.bindWith(cameras, owner, selector, preview, capture)
+            }
+        }
     }
 
     override fun setZoomRatio(ratio: Float) {
@@ -352,9 +377,13 @@ internal class CameraXSession(
     override fun unbind() {
         closed = true
         // A persistent recording outlives its use case's unbind; the route stops it before leaving for good.
-        provider?.unbind(preview, capture, video.useCase)
+        provider?.unbind(preview, capture, video.useCase, analysis.useCase)
         camera = null
         bound = null
+    }
+
+    override fun setQrListener(listener: ((String) -> Unit)?) {
+        analysis.listener = listener
     }
 
     /** The front lens's screen flash as CameraX drives it: [apply] lights [light], then reports it drawn. */

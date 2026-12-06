@@ -14,6 +14,7 @@ import app.msgr.android.R
 import app.msgr.android.messaging.LinkedDevices
 import app.msgr.android.messaging.Messaging
 import app.msgr.android.ui.registration.SecureWindow
+import app.msgr.core.devices.LinkConfirmation
 import app.msgr.core.devices.LinkResult
 import app.msgr.core.devices.ProvisioningQr
 import app.msgr.core.devices.ProvisioningQrResult
@@ -46,11 +47,7 @@ fun LinkDeviceRoute(
     val context = LocalContext.current.applicationContext
     var target by remember { mutableStateOf<ProvisioningTarget?>(null) }
     var invalid by remember { mutableStateOf(false) }
-    val defaultName = stringResource(R.string.link_device_name_default)
-    var name by remember { mutableStateOf(defaultName) }
     var notice by remember { mutableStateOf<Int?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     val scanned = target
     if (scanned == null) {
         LinkDeviceScanScreen(invalid = invalid, notice = notice?.let { stringResource(it) }, onBack = onBack) {
@@ -68,32 +65,59 @@ fun LinkDeviceRoute(
             }
         }
     } else {
-        SecureWindow()
-        LinkDeviceConfirmScreen(
-            state = LinkConfirmUiState(name = name, notice = notice?.let { stringResource(it) }, busy = busy),
-            onNameChange = { name = it },
-            onConfirm = {
-                if (!busy) {
-                    busy = true
-                    notice = null
-                    scope.launch {
-                        val result = Messaging.guarded("link_failed") { link(context, scanned, name) }
-                        busy = false
-                        when (result) {
-                            LinkResult.Linked -> onLinked()
-                            LinkResult.LimitReached -> notice = R.string.link_limit_reached
-                            // A fresh code carries a new address and key, so a retry must rescan: back to the
-                            // viewfinder, which shows the notice until the next scan.
-                            else -> {
-                                notice = R.string.link_failed
-                                invalid = false
-                                target = null
-                            }
-                        }
-                    }
-                }
+        val confirmation = remember(scanned) { LinkConfirmation(scanned) { t, name -> link(context, t, name) } }
+        LinkDeviceConfirm(
+            confirmation = confirmation,
+            onLinked = onLinked,
+            // A fresh code carries a new address and key, so a retry must rescan: back to the viewfinder, which shows
+            // the notice until the next scan.
+            onRescan = { failure ->
+                notice = failure
+                invalid = false
+                target = null
             },
             onCancel = onBack,
         )
     }
+}
+
+/**
+ * The confirm step every device link takes (MSGR-7.2-ANDROID; reused by the chat-list camera's QR chip,
+ * MSGR-31.13-ANDROID): [LinkDeviceConfirmScreen] under [SecureWindow] over [confirmation], which sends nothing until
+ * "Link this device". Success calls [onLinked]; a 409 shows "You already have 5 devices" here; any other failure hands
+ * [onRescan] the notice to show, since a retry needs a fresh code. The typed device name defaults to "New device".
+ */
+@Composable
+fun LinkDeviceConfirm(
+    confirmation: LinkConfirmation,
+    onLinked: () -> Unit,
+    onRescan: (Int) -> Unit,
+    onCancel: () -> Unit,
+) {
+    SecureWindow()
+    val defaultName = stringResource(R.string.link_device_name_default)
+    var name by remember { mutableStateOf(defaultName) }
+    var notice by remember { mutableStateOf<Int?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LinkDeviceConfirmScreen(
+        state = LinkConfirmUiState(name = name, notice = notice?.let { stringResource(it) }, busy = busy),
+        onNameChange = { name = it },
+        onConfirm = {
+            if (!busy) {
+                busy = true
+                notice = null
+                scope.launch {
+                    val result = Messaging.guarded("link_failed") { confirmation.confirm(name) }
+                    busy = false
+                    when (result) {
+                        LinkResult.Linked -> onLinked()
+                        LinkResult.LimitReached -> notice = R.string.link_limit_reached
+                        else -> onRescan(R.string.link_failed)
+                    }
+                }
+            }
+        },
+        onCancel = onCancel,
+    )
 }

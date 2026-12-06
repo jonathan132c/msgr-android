@@ -827,4 +827,31 @@
     <!-- MSGR-28.3-ANDROID: msgr.db could not be opened for the picker; "Try again" opens it again. -->
     <string name="share_picker_failed">Could not load your chats</string>
     <string name="share_picker_retry">Try again</string>
+    <!-- MSGR-31.3-ANDROID: the camera (Camera.dc.html) and its review placeholder. Descriptions are the ticket's list. -->
+    <string name="camera_close">Close camera</string>
+    <string name="camera_flash_description">Flash %1$s (tap to change)</string>
+    <string name="camera_flash_auto">Auto</string>
+    <string name="camera_flash_on">On</string>
+    <string name="camera_flash_off">Off</string>
+    <string name="camera_grid_show">Show grid</string>
+    <string name="camera_grid_hide">Hide grid</string>
+    <string name="camera_status_idle">Nothing is saved until you send</string>
+    <string name="camera_zoom">Zoom %1$s</string>
+    <string name="camera_mode_photo">Photo</string>
+    <string name="camera_mode_video">Video</string>
+    <string name="camera_picker">Choose from your photos</string>
+    <string name="camera_shutter">Take photo</string>
+    <string name="camera_flip_to_front">Switch to front camera</string>
+    <string name="camera_flip_to_rear">Switch to rear camera</string>
+    <string name="camera_hint">Tap for a photo, hold for video</string>
+    <string name="camera_viewfinder">Viewfinder. Tap to focus, hold to lock focus.</string>
+    <string name="camera_rationale">msgr uses the camera only while this screen is open.</string>
+    <string name="camera_denied">Camera access is off. Allow it in Settings to take photos here.</string>
+    <string name="camera_open_settings">Open Settings</string>
+    <string name="camera_bind_failed">The camera could not be started.</string>
+    <string name="camera_capture_failed">The photo could not be taken. Try again.</string>
+    <string name="camera_review_photo">Your photo</string>
+    <string name="camera_review_back">Back to camera</string>
+    <string name="camera_review_close">Close</string>
+    <string name="camera_review_failed">This photo could not be opened.</string>
 </resources>

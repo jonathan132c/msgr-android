@@ -1509,3 +1509,36 @@ by local checks.
    follows at once, without a relaunch.
 5. Settings > Accessibility > Remove animations on: holding a primary button shows the grown press at once, no
    animation.
+
+## MSGR-31.3-ANDROID — Camera warm start under 500 ms
+
+The instrumented camera suites run over a fake camera on the emulator: they cannot time a real lens opening, show a
+real flash firing only in low light, the front lens's white screen flash lighting a face, pinch-zoom feel, real
+tap-to-focus optics, the system Photo Picker sheet, or the screen against the design of record
+(design/msgr/Camera.dc.html). Not yet run; nothing here is claimed by local checks.
+
+Preconditions: a mid-range Android phone (e.g. a Pixel 6a class device, Android 13 or later) with this build installed,
+registered and onboarded; CAMERA already allowed for msgr; the app open on the chat list; a stopwatch or a screen
+recording at 60 fps or more.
+
+1. Tap Camera in the chat list header, wait for the live picture, then tap Close camera: this is the first (cold) open
+   of the session and is not timed.
+2. Start the screen recording. Tap Camera in the chat list header again (the second open in the same session).
+3. In the recording, count the frames from the frame where the Camera button shows its press to the first frame of
+   live picture in the viewfinder.
+
+Expected: the second open shows the first live frame less than 500 ms after the tap (fewer than 30 frames at 60 fps),
+with the rear lens at 1×, the 1× pill white with dark ink and the Photo pill selected.
+
+Also, on the same phone:
+
+4. In a dark room with Flash Auto, take a rear photo: the flash fires; in daylight it does not. Flash On fires every
+   time; Flash Off never. Switch to the front camera with Flash On: the whole screen turns white while the photo is
+   taken.
+5. Pinch on the viewfinder: the zoom moves smoothly between the pills, and the nearest pill is marked. Tap the
+   viewfinder: the 78 dp focus square shows for about a second; hold: it stays until the next tap.
+6. Tap the photo tile: the system Photo Picker opens with no permission prompt; a picked photo opens in the review.
+7. After a capture, Back returns to the camera; `adb shell run-as app.msgr.android ls cache/captures` is empty and the
+   gallery shows no new photo. Force-stop the app during a capture, relaunch: the directory is empty again.
+8. Compare the screen (dark and light device theme) against design/msgr/Camera.dc.html: always-dark chrome, the
+   188 dp control area with 28 dp bottom corners, the top row 54 dp from the top.

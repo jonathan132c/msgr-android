@@ -51,7 +51,6 @@ import app.msgr.android.registration.RegistrationDependencies
 import app.msgr.android.registration.RegistrationFlowState
 import app.msgr.android.registration.RegistrationStep
 import app.msgr.android.registration.defaultRegistrationDependencies
-import app.msgr.android.ui.chatlist.ChatListRoute
 import app.msgr.android.ui.chatlist.MessageRequestsRoute
 import app.msgr.android.ui.chatlist.NewMessageFab
 import app.msgr.android.ui.notify.InAppBannerHost
@@ -78,10 +77,12 @@ import kotlinx.coroutines.launch
  * screen and its Timer screen, the group
  * screens (MSGR-6.2-ANDROID: New group, Group info and the group's timer), the link-a-device scanner / confirm flow
  * (MSGR-7.2-ANDROID), a call (MSGR-8.2-ANDROID), and Chat folders (MSGR-3.14-ANDROID: the Folders artboard has no tab
- * bar), and the story viewer (MSGR-23.11-ANDROID).
+ * bar), the story viewer (MSGR-23.11-ANDROID), and the camera and its review (MSGR-31.3-ANDROID).
  */
 internal val FULL_SCREEN_ROUTES =
     setOf(
+        MsgrRoutes.CAMERA,
+        MsgrRoutes.CAMERA_REVIEW,
         MsgrRoutes.CHAT_FOLDERS,
         MsgrRoutes.CONVERSATION,
         MsgrRoutes.CONTACT_PROFILE,
@@ -95,6 +96,10 @@ internal val FULL_SCREEN_ROUTES =
         MsgrRoutes.CALL,
         MsgrRoutes.STORY_VIEWER,
     )
+
+/** Full-screen routes that draw under the system bars and pad for them themselves (no Scaffold insets). */
+private val EDGE_TO_EDGE_ROUTES =
+    setOf(MsgrRoutes.CALL, MsgrRoutes.STORY_VIEWER, MsgrRoutes.CAMERA, MsgrRoutes.CAMERA_REVIEW)
 
 /** Route strings for every destination; later tickets fill the stubs without touching [MsgrNavHost]. */
 object MsgrRoutes {
@@ -138,6 +143,13 @@ object MsgrRoutes {
 
     /** The call screen (MSGR-8.2-ANDROID): the conversation header's call buttons and call notifications open it. */
     const val CALL = "call"
+
+    /** The camera (MSGR-31.3-ANDROID), from the chat list's Camera button; under "chats/" so Chats stays selected. */
+    const val CAMERA = "chats/camera"
+
+    /** The camera's review placeholder (MSGR-31.3-ANDROID) for one capture in the encrypted capture cache. */
+    const val CAMERA_REVIEW = "chats/camera/review/{captureId}"
+    const val CAPTURE_ARG = "captureId"
 
     /** The message-request list the chat list's request banner opens (MSGR-5.6-ANDROID). */
     const val MESSAGE_REQUESTS = "chats/requests"
@@ -360,10 +372,10 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
     Scaffold(
         containerColor = MsgrColors.background,
         contentColor = MsgrColors.text,
-        // Call and story viewer backgrounds draw edge to edge and handle system bars themselves. Applying Scaffold's
-        // insets as well would stop their background short and pad the navigation bar twice.
+        // Call, story viewer and camera backgrounds draw edge to edge and handle system bars themselves. Applying
+        // Scaffold's insets as well would stop their background short and pad the navigation bar twice.
         contentWindowInsets =
-        if (backStackEntry?.destination?.route in setOf(MsgrRoutes.CALL, MsgrRoutes.STORY_VIEWER)) {
+        if (backStackEntry?.destination?.route in EDGE_TO_EDGE_ROUTES) {
             WindowInsets(0, 0, 0, 0)
         } else {
             ScaffoldDefaults.contentWindowInsets
@@ -383,15 +395,9 @@ fun MsgrShell(navController: NavHostController = rememberNavController()) {
             startDestination = MsgrRoutes.CHATS,
             modifier = Modifier.padding(innerPadding),
         ) {
-            composable(MsgrRoutes.CHATS) {
-                ChatListRoute(
-                    onOpenConversation = { id -> navController.openConversation(id) },
-                    onOpenRequests = { navController.navigate(MsgrRoutes.MESSAGE_REQUESTS) },
-                    onEditFolders = { navController.navigate(MsgrRoutes.CHAT_FOLDERS) { launchSingleTop = true } },
-                    onFolderMenuChange = { dismiss -> folderMenuDismiss = dismiss },
-                )
-            }
+            chatListDestination(navController, onFolderMenuChange = { dismiss -> folderMenuDismiss = dismiss })
             chatFoldersDestinations(navController)
+            cameraDestinations(navController)
             // MSGR-23.2-ANDROID: the Stories tab (New / Viewed over msgr.db's stories table).
             storiesDestinations(navController)
             // MSGR-8.7-ANDROID: the Calls tab's history.

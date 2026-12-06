@@ -338,8 +338,9 @@ private fun Viewfinder(
     val current by rememberUpdatedState(actions)
     val zoom by rememberUpdatedState(ui.state.zoomRatio)
     val dismissPx = with(LocalDensity.current) { CameraDimens.dismissDrag.toPx() }
-    val description = stringResource(R.string.camera_viewfinder)
     val live = ui.access == CameraAccess.Granted
+    // MSGR-11.221: the focus gestures exist only over a live camera, so only then does the description offer them.
+    val description = stringResource(if (live) R.string.camera_viewfinder else R.string.camera_viewfinder_inactive)
     Box(
         modifier =
         modifier

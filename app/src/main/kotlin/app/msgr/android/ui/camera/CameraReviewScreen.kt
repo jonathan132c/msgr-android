@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +34,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.exifinterface.media.ExifInterface
 import app.msgr.android.R
 import app.msgr.android.attachments.CaptureStore
@@ -113,7 +116,7 @@ fun CameraReviewScreen(
                     color = CameraDimens.ink,
                     modifier = Modifier.align(Alignment.Center).testTag(CameraTags.REVIEW_FAILED),
                 )
-            ReviewPhoto.Loading -> Unit
+            ReviewPhoto.Loading -> ReviewLoading(style, Modifier.align(Alignment.Center))
         }
         Row(
             modifier =
@@ -126,6 +129,31 @@ fun CameraReviewScreen(
             Spacer(Modifier.weight(1f))
             ReviewButton(CameraIcons.close, stringResource(R.string.camera_review_close), style, onClose)
         }
+    }
+}
+
+/**
+ * While the capture decrypts (MSGR-11.221): an announced white progress indicator instead of a blank black screen.
+ * With motion off it is a still arc rather than a spinning one — it still says "working", without animating.
+ */
+@Composable
+private fun ReviewLoading(
+    style: CameraStyle,
+    modifier: Modifier,
+) {
+    val description = stringResource(R.string.camera_review_loading)
+    val tagged =
+        modifier
+            .semantics { contentDescription = description }
+            .testTag(CameraTags.REVIEW_LOADING)
+    if (style.motion) {
+        CircularProgressIndicator(modifier = tagged, color = CameraDimens.ink)
+    } else {
+        CircularProgressIndicator(
+            progress = { CameraDimens.REVIEW_LOADING_STILL_ARC },
+            modifier = tagged,
+            color = CameraDimens.ink,
+        )
     }
 }
 

@@ -50,8 +50,8 @@ internal object CameraDimens {
 
     // Zoom pills: `bottom:206px;padding:4px;border-radius:20px;gap:4px`; each `min-width:36px;height:32px;
     // padding:0 8px;border-radius:16px;font:600 12px`. The touch box around each pill is 44dp (AC9), so the chip is
-    // 44dp high around the 32dp pills instead of the artboard's 40.
-    val zoomBottom = 206.dp
+    // 44dp high around the 32dp pills instead of the artboard's 40. The artboard's 206px bottom lives on only through
+    // zoomChipBottom, and a pill's 16px radius is its height / 2, so neither is a token of its own (MSGR-11.221).
 
     /** The 44dp-high chip's bottom, so its centre stays where the artboard's 40dp chip's is: 206 - (44 - 40) / 2. */
     val zoomChipBottom = 204.dp
@@ -61,7 +61,6 @@ internal object CameraDimens {
     val zoomPillMinWidth = 36.dp
     val zoomPillHeight = 32.dp
     val zoomPillSide = 8.dp
-    val zoomPillRadius = 16.dp
     val zoomStyle = MsgrTypography.bodyStrong.copy(fontSize = 12.sp)
 
     // A selected zoom or mode pill: `bg rgba(255,255,255,.95); ink #0F1315`, else transparent with white ink.
@@ -125,6 +124,9 @@ internal object CameraDimens {
 
     // Review placeholder (until MSGR-31.7): the capture over black, Back and Close in the top row's chips.
     val reviewButton = 44.dp
+
+    /** The review's still loading arc with Remove animations on (MSGR-11.221; not on the artboard). */
+    const val REVIEW_LOADING_STILL_ARC = 0.25f
 
     // MSGR-31.13-ANDROID QR chip. Camera.dc.html does not draw it, so the ticket's written values are the spec: the
     // camera's translucent dark chip ([chip], radius [chipRadius]), 44dp tall, white 13sp weight-600 text, centred

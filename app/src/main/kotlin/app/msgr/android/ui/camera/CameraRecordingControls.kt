@@ -32,6 +32,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
@@ -53,6 +54,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import app.msgr.android.R
 import app.msgr.android.ui.theme.CameraDimens
+import app.msgr.android.ui.theme.DISABLED_CONTENT_ALPHA
 import app.msgr.core.camera.CaptureMode
 import app.msgr.core.camera.RecordingAnnouncement
 import app.msgr.core.camera.RecordingTimer
@@ -63,6 +65,8 @@ import app.msgr.core.camera.RecordingTimer
  * (dragging up zooms in). Video: the disc is the warn fade; a tap starts recording, a second tap stops, and while
  * recording the disc becomes a 30dp square with 8dp corners. Every change animates over the artboard's 200 ms, and
  * with Remove animations on it is instant. Its description is Take photo, or Start / Stop recording in Video mode.
+ * While disabled (camera refused, or a photo being taken) ring and disc are dimmed to DISABLED_CONTENT_ALPHA
+ * (MSGR-11.221), the alpha before the border and the disc so both fade, as BackupsButtons does.
  */
 @Composable
 internal fun CameraShutter(
@@ -75,12 +79,7 @@ internal fun CameraShutter(
     val video = ui.state.mode == CaptureMode.VIDEO
     val recording = ui.recording != null
     var pressed by remember { mutableStateOf(false) }
-    val size =
-        when {
-            recording -> CameraDimens.shutterRecording
-            pressed && !video -> CameraDimens.shutterPressedFill
-            else -> CameraDimens.shutterFill
-        }
+    val size = shutterDiscSize(recording = recording, pressed = pressed && !video)
     val corner = if (recording) CameraDimens.shutterRecordingRadius else size / 2
     val spec: AnimationSpec<Dp> = tween(CameraDimens.SHUTTER_ANIMATION_MS)
     val animatedSize by animateDpAsState(size, spec, label = "shutterSize")
@@ -95,6 +94,7 @@ internal fun CameraShutter(
         modifier =
         Modifier
             .size(CameraDimens.shutter)
+            .alpha(if (enabled) 1f else DISABLED_CONTENT_ALPHA)
             .border(CameraDimens.shutterRing, CameraDimens.ink, CircleShape)
             .pointerInput(enabled, video) {
                 if (!enabled) return@pointerInput
@@ -112,6 +112,13 @@ internal fun CameraShutter(
     ) {
         Box(Modifier.size(shownSize).background(fill, RoundedCornerShape(shownCorner)))
     }
+}
+
+/** The disc's target size: the recording square, the pressed Photo disc, or the resting disc. */
+private fun shutterDiscSize(recording: Boolean, pressed: Boolean): Dp = when {
+    recording -> CameraDimens.shutterRecording
+    pressed -> CameraDimens.shutterPressedFill
+    else -> CameraDimens.shutterFill
 }
 
 /**

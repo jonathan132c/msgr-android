@@ -172,6 +172,8 @@ class CameraRecordingFlowTest {
 
         override fun unbind() = Unit
 
+        override fun setQrListener(listener: ((String) -> Unit)?) = Unit
+
         fun finalize(saved: Boolean) {
             val callback = checkNotNull(done) { "no recording to finalize" }
             done = null

@@ -11,6 +11,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -37,6 +38,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -66,7 +72,9 @@ import app.msgr.core.camera.RecordingTimer
  * recording the disc becomes a 30dp square with 8dp corners. Every change animates over the artboard's 200 ms, and
  * with Remove animations on it is instant. Its description is Take photo, or Start / Stop recording in Video mode.
  * While disabled (camera refused, or a photo being taken) ring and disc are dimmed to DISABLED_CONTENT_ALPHA
- * (MSGR-11.221), the alpha before the border and the disc so both fade, as BackupsButtons does.
+ * (MSGR-11.221), the alpha before the border and the disc so both fade, as BackupsButtons does. A keyboard or D-pad
+ * user can focus it while enabled and take a photo (or start / stop recording) with D-pad centre, Enter or Space, as
+ * the clickable it replaced allowed, with no indication drawn (MSGR-11.224-ANDROID).
  */
 @Composable
 internal fun CameraShutter(
@@ -99,7 +107,8 @@ internal fun CameraShutter(
             .pointerInput(enabled, video) {
                 if (!enabled) return@pointerInput
                 shutterGestures(holdable = !video, doublingPx = doublingPx, onPressed = { pressed = it }) { current }
-            }.semantics {
+            }.shutterKeys(enabled) { current.onShutter() }
+            .semantics {
                 role = Role.Button
                 contentDescription = label
                 onClick {
@@ -114,6 +123,22 @@ internal fun CameraShutter(
     }
 }
 
+/** The hardware keys that activate a focused shutter, the ones clickable() answered (MSGR-11.224-ANDROID). */
+private val activationKeys = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.Spacebar)
+
+/**
+ * Keyboard / D-pad access to the shutter (MSGR-11.224-ANDROID): focusable while [enabled], and an activation key's
+ * release is [onActivate]. The key handler sits before the focus target so it receives the focused node's keys.
+ */
+private fun Modifier.shutterKeys(
+    enabled: Boolean,
+    onActivate: () -> Unit,
+): Modifier = onKeyEvent {
+    val activates = enabled && it.type == KeyEventType.KeyUp && it.key in activationKeys
+    if (activates) onActivate()
+    activates
+}.focusable(enabled)
+
 /** The disc's target size: the recording square, the pressed Photo disc, or the resting disc. */
 private fun shutterDiscSize(recording: Boolean, pressed: Boolean): Dp = when {
     recording -> CameraDimens.shutterRecording
@@ -125,8 +150,24 @@ private fun shutterDiscSize(recording: Boolean, pressed: Boolean): Dp = when {
  * A tap (onShutter) is a press released before the long-press timeout; in Photo mode ([holdable]) a press held past it
  * is a hold: onShutterHold, then every move's upward travel, in units of [doublingPx], to onHoldDrag until the finger
  * lifts or the gesture is cancelled, then onShutterRelease. A cancelled tap does nothing. [actions] is read per event.
+ * The disc is un-pressed however the gesture ends, also when this coroutine is cancelled mid-press because the
+ * pointerInput's `enabled` or `video` key flipped (MSGR-11.224-ANDROID); a second false is harmless.
  */
 private suspend fun PointerInputScope.shutterGestures(
+    holdable: Boolean,
+    doublingPx: Float,
+    onPressed: (Boolean) -> Unit,
+    actions: () -> CameraActions,
+) {
+    try {
+        shutterGestureLoop(holdable, doublingPx, onPressed, actions)
+    } finally {
+        onPressed(false)
+    }
+}
+
+/** The gesture loop of [shutterGestures], which resets the press however it ends. */
+private suspend fun PointerInputScope.shutterGestureLoop(
     holdable: Boolean,
     doublingPx: Float,
     onPressed: (Boolean) -> Unit,

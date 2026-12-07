@@ -27,6 +27,7 @@ import app.msgr.android.ui.camera.CameraSession
 import app.msgr.android.ui.camera.CameraSessions
 import app.msgr.android.ui.camera.CameraTags
 import app.msgr.android.ui.camera.MicPermission
+import app.msgr.android.ui.camera.QrAnalysisPace
 import app.msgr.android.ui.camera.QrFrameDecoder
 import app.msgr.android.ui.camera.ScreenFlashLight
 import app.msgr.core.camera.FlashMode
@@ -75,6 +76,7 @@ class FakeCameraSession(
         onFailed: () -> Unit,
     ) {
         binds += lens
+        bound = true
         onBound(zoom)
     }
 
@@ -138,7 +140,17 @@ class FakeCameraSession(
         Handler(Looper.getMainLooper()).post { done(true) }
     }
 
-    override fun unbind() = Unit
+    /** MSGR-11.222-ANDROID: each unbind, and whether a lens is bound right now (bind sets it, unbind clears it). */
+    val unbinds: MutableList<Long> = CopyOnWriteArrayList()
+
+    @Volatile
+    var bound: Boolean = false
+        private set
+
+    override fun unbind() {
+        unbinds += SystemClock.uptimeMillis()
+        bound = false
+    }
 
     // MSGR-31.13-ANDROID: the fixture frame source. The listener the camera installs (null while it is not reading).
     private val qrListener = MutableStateFlow<((String) -> Unit)?>(null)
@@ -152,6 +164,10 @@ class FakeCameraSession(
      * production [QrFrameDecoder] (the real decode, not a string hand-off), then delivered on the main thread as the
      * real session delivers it. Waits (bounded) until the camera is reading codes; returns the uptime at which the
      * frame reached the analyzer, the clock AC1's 1 s is measured on.
+     *
+     * MSGR-11.222-ANDROID: the code then stays in view until [hideQr], as a code held in front of the real camera does:
+     * it is delivered again every [QrAnalysisPace.AFTER_FOUND_MS] to whatever listener is installed (none under a
+     * sheet), so the chip's linger never runs out under a test that is still looking at it.
      */
     fun showQr(text: String): Long {
         val listener = awaitQrListener()
@@ -159,9 +175,32 @@ class FakeCameraSession(
         val (luminance, edge) = qrFrame(text)
         val decoded = QrFrameDecoder().decode(luminance, edge, edge, edge)
         check(decoded == text) { "the fixture frame decoded to '$decoded', not '$text'" }
-        Handler(Looper.getMainLooper()).post { listener(decoded) }
+        hideQr()
+        inView = decoded
+        main.post { listener(decoded) }
+        main.postDelayed(repeatRead, QrAnalysisPace.AFTER_FOUND_MS)
         return frameAt
     }
+
+    /** The code leaves the frame: nothing is delivered again. */
+    fun hideQr() {
+        inView = null
+        main.removeCallbacks(repeatRead)
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+
+    @Volatile
+    private var inView: String? = null
+
+    private val repeatRead: Runnable =
+        object : Runnable {
+            override fun run() {
+                val text = inView ?: return
+                qrListener.value?.invoke(text)
+                main.postDelayed(this, QrAnalysisPace.AFTER_FOUND_MS)
+            }
+        }
 
     private fun awaitQrListener(): (String) -> Unit = runBlocking {
         withTimeoutOrNull(QR_LISTENER_WAIT_MS) { qrListener.filterNotNull().first() }
@@ -222,6 +261,7 @@ class FakeCameraRule(
     }
 
     override fun after() {
+        session.hideQr()
         ActivityCompat.setPermissionCompatDelegate(null)
         CameraSessions.factory = CameraSessions.system
         CameraPermission.check = CameraPermission.system

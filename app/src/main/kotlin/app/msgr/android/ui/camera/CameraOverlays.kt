@@ -95,22 +95,7 @@ internal fun ScreenFlashOverlay(onDrawn: () -> Unit) {
  * (StoryViewerStatusBarIcons' pattern; keyed on the theme so a live switch re-applies it after SystemBarsFollowTheme).
  */
 @Composable
-internal fun CameraStatusBarIcons() {
-    val view = LocalView.current
-    val dark = MsgrColors.current.isDark
-    DisposableEffect(view, dark) {
-        val window = view.context.findActivity()?.window
-        val bars = window?.let { WindowCompat.getInsetsController(it, view) }
-        val statusBefore = bars?.isAppearanceLightStatusBars
-        val navigationBefore = bars?.isAppearanceLightNavigationBars
-        bars?.isAppearanceLightStatusBars = false
-        bars?.isAppearanceLightNavigationBars = false
-        onDispose {
-            if (bars != null && statusBefore != null) bars.isAppearanceLightStatusBars = statusBefore
-            if (bars != null && navigationBefore != null) bars.isAppearanceLightNavigationBars = navigationBefore
-        }
-    }
-}
+internal fun CameraStatusBarIcons() = BarIconsWhileComposed(navigationToo = true) { false }
 
 /**
  * MSGR-31.13-ANDROID: the theme's status-bar icons while a QR sheet ([CameraQrSheetView]) draws the theme background
@@ -118,16 +103,32 @@ internal fun CameraStatusBarIcons() {
  * the camera's own light icons ([CameraStatusBarIcons]) are back when the sheet leaves.
  */
 @Composable
-internal fun ThemeStatusBarIcons() {
+internal fun ThemeStatusBarIcons() = BarIconsWhileComposed(navigationToo = false) { dark -> !dark }
+
+/**
+ * The one body behind [CameraStatusBarIcons] and [ThemeStatusBarIcons] (MSGR-11.222-ANDROID): while composed, the
+ * status bar's — and with [navigationToo] the navigation bar's — `isAppearanceLight…` (true = dark icons) is
+ * [darkIcons] of the current theme's darkness; each bar's previous value is back when it leaves. Keyed on the theme so
+ * a live switch re-applies it after SystemBarsFollowTheme.
+ */
+@Composable
+private fun BarIconsWhileComposed(
+    navigationToo: Boolean,
+    darkIcons: (dark: Boolean) -> Boolean,
+) {
     val view = LocalView.current
     val dark = MsgrColors.current.isDark
     DisposableEffect(view, dark) {
         val window = view.context.findActivity()?.window
         val bars = window?.let { WindowCompat.getInsetsController(it, view) }
-        val before = bars?.isAppearanceLightStatusBars
-        bars?.isAppearanceLightStatusBars = !dark
+        val icons = darkIcons(dark)
+        val statusBefore = bars?.isAppearanceLightStatusBars
+        val navigationBefore = if (navigationToo) bars?.isAppearanceLightNavigationBars else null
+        bars?.isAppearanceLightStatusBars = icons
+        if (navigationToo) bars?.isAppearanceLightNavigationBars = icons
         onDispose {
-            if (bars != null && before != null) bars.isAppearanceLightStatusBars = before
+            if (bars != null && statusBefore != null) bars.isAppearanceLightStatusBars = statusBefore
+            if (bars != null && navigationBefore != null) bars.isAppearanceLightNavigationBars = navigationBefore
         }
     }
 }

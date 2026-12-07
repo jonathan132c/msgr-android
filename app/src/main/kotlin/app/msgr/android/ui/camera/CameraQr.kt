@@ -11,9 +11,11 @@ import app.msgr.android.BuildConfig
 import app.msgr.android.R
 import app.msgr.core.camera.QrClassification
 import app.msgr.core.camera.QrPayload
+import app.msgr.core.camera.QrText
 import app.msgr.core.devices.LinkConfirmation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -42,11 +44,18 @@ sealed interface CameraQrSheet {
  * chip asks [CameraQrLookups] for a LOCAL name for at most [NAME_BUDGET_MS], so the chip shows within the 1 s the
  * ticket allows. The same code read again changes nothing. Any other code's text only ever reaches the chip and,
  * through Copy, the clipboard (marked sensitive): it is never opened, followed or fetched. Main thread only.
+ *
+ * MSGR-11.222-ANDROID: that text is [QrText.neutralise]d first (bidi and control characters shown as U+FFFD), so the
+ * chip and the clipboard carry the same safe text; and the chip goes away [CHIP_LINGER_MS] after the analysis last read
+ * its code (the analysis reports codes only, never "nothing in view", so silence is the signal), after which the same
+ * code read again shows it again. [timers] and [wait] run that linger; tests replace them to drive it.
  */
 internal class CameraQr(
     private val context: Context,
     private val scope: CoroutineScope,
     private val base: String = BuildConfig.MSGR_PUBLIC_BASE_URL,
+    private val timers: CoroutineScope = scope,
+    private val wait: suspend (Long) -> Unit = { delay(it) },
 ) {
     var chip by mutableStateOf<CameraQrChip?>(null)
         private set
@@ -55,13 +64,20 @@ internal class CameraQr(
     private var lastText: String? = null
     private var naming: Job? = null
     private var opening: Job? = null
+    private var lingering: Job? = null
 
-    /** A code the analysis read: a new chip for a new code. */
+    /** A code the analysis read: a new chip for a new code; any read, new or not, keeps the chip for the linger. */
     fun onDecoded(text: String) {
+        linger()
         if (text == lastText) return
         lastText = text
         naming?.cancel()
-        val payload = QrClassification.classify(text, base)
+        val payload =
+            when (val classified = QrClassification.classify(text, base)) {
+                // The copy, too: what the chip shows is exactly what Copy puts on the clipboard.
+                is QrPayload.Other -> QrPayload.Other(QrText.neutralise(classified.text))
+                else -> classified
+            }
         val lookup =
             when (payload) {
                 is QrPayload.UsernameLink -> CameraQrLookups.contactName to payload.username
@@ -79,8 +95,23 @@ internal class CameraQr(
             }
     }
 
-    /** The lens changed (or the camera left): no chip until a code is read again. */
+    /**
+     * (Re)arms the chip's linger: [CHIP_LINGER_MS] with no read clears it. A username lookup the chip started is let
+     * finish first, so "Looking up …" never vanishes under the user's tap.
+     */
+    private fun linger() {
+        lingering?.cancel()
+        lingering =
+            timers.launch {
+                wait(CHIP_LINGER_MS)
+                opening?.join()
+                clear()
+            }
+    }
+
+    /** The lens changed (or the camera left, or the code left the frame): no chip until a code is read again. */
     fun clear() {
+        lingering?.cancel()
         naming?.cancel()
         lastText = null
         chip = null
@@ -135,11 +166,18 @@ internal class CameraQr(
         sheet = null
     }
 
-    private companion object {
+    companion object {
         /** How long a chip waits for a local name before it shows the fallback label. */
-        const val NAME_BUDGET_MS = 400L
+        private const val NAME_BUDGET_MS = 400L
+
+        /**
+         * How long a chip stays after its code was last read (MSGR-11.222-ANDROID). A code held in view is read again
+         * about every [QrAnalysisPace.AFTER_FOUND_MS] plus one decode, so this spans several reads: a steady code never
+         * flickers, and a missed read or two (blur, a moving hand) does not drop it.
+         */
+        const val CHIP_LINGER_MS = 2_000L
 
         /** ClipDescription.EXTRA_IS_SENSITIVE's value (API 33), as UsernameRoute uses it; older platforms ignore it. */
-        const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
+        private const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
     }
 }

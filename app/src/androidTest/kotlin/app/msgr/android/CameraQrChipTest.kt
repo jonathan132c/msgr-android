@@ -9,9 +9,11 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.msgr.android.ui.camera.CameraQrLookups
 import app.msgr.android.ui.camera.CameraTags
 import app.msgr.android.ui.contact.ContactProfileTags
 import app.msgr.android.ui.devices.LinkedDevicesTags
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -125,6 +127,25 @@ class CameraQrChipTest {
             hasTestTag(CameraTags.QR_SAFETY_RESULT) and hasText("Safety number matches ${QrFixtures.CONTACT}"),
         )
         assertEquals("comparisons", listOf("matchSafetyNumber"), lookups.calls.toList())
+    }
+
+    // MSGR-11.222-ANDROID: while a tapped username is looked up, the chip is announced as the lookup itself, never as
+    // "QR code found: Looking up …"; once the relay answers, the found chip's announcement is back.
+    @Test
+    fun aUsernameLookupIsAnnouncedAsLookingUpNotAsAFoundCode() {
+        val answer = CompletableDeferred<String?>()
+        CameraQrLookups.openUsername = { _, _ -> answer.await() }
+        val added = "Add ${QrFixtures.CONTACT}"
+        val looking = "Looking up ${QrFixtures.CONTACT}…"
+        chipFor(QrFixtures.usernameLink, added)
+
+        compose.onNode(qrChip(added)).performClick()
+
+        compose.awaitNode(qrChip(looking))
+        compose.onNode(qrChip(looking) and hasContentDescription(looking) and politeLiveRegion).assertExists()
+        compose.onNode(hasContentDescription("QR code found:", substring = true)).assertDoesNotExist()
+        answer.complete(null)
+        compose.awaitNode(qrChip(added) and hasContentDescription("QR code found: $added") and politeLiveRegion)
     }
 
     private companion object {

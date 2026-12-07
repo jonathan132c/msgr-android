@@ -1,6 +1,7 @@
 package app.msgr.android.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -124,6 +125,27 @@ internal object CameraDimens {
 
     // Review placeholder (until MSGR-31.7): the capture over black, Back and Close in the top row's chips.
     val reviewButton = 44.dp
+
+    // Recording (MSGR-31.5-ANDROID). Video mode's shutter fill is the warn fade, `--warn-fade: linear-gradient(135deg,
+    // var(--warn-1) 0%, var(--warn-2) 100%)` with warn-1 #DE2D35 and warn-2 #B01820 (the same in both themes, so fixed
+    // here like every camera colour). Idle `innerSize:66;innerRadius:33`, recording `innerSize:30;innerRadius:8`.
+    val warn1 = Color(0xFFDE2D35)
+    val warn2 = Color(0xFFB01820)
+    val shutterRecording = 30.dp
+    val shutterRecordingRadius = 8.dp
+
+    // Status chip while recording: `.recdot{width:8px;height:8px;border-radius:4px;background:var(--warn-1)}` and the
+    // timer `font-family:'JetBrains Mono';font-size:13px` (weight 500, the one bundled JetBrains Mono).
+    val recordingDot = 8.dp
+    val recordingTimerStyle = MsgrTypography.mono.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium)
+
+    // `@keyframes rec{0%,100%{opacity:1}50%{opacity:.35}}`, `.recdot{animation:rec 1.2s ease-in-out infinite}`; none
+    // under prefers-reduced-motion (Remove animations): the dot stays at full opacity.
+    const val RECORDING_PULSE_MS = 1_200
+    const val RECORDING_DOT_DIM = 0.35f
+
+    /** Dragging up this far while holding the shutter in Photo mode doubles the zoom (not on the artboard). */
+    val holdZoomDoubling = 120.dp
 
     /** The review's still loading arc with Remove animations on (MSGR-11.221; not on the artboard). */
     const val REVIEW_LOADING_STILL_ARC = 0.25f

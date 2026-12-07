@@ -1543,6 +1543,39 @@ Also, on the same phone:
 8. Compare the screen (dark and light device theme) against design/msgr/Camera.dc.html: always-dark chrome, the
    188 dp control area with 28 dp bottom corners, the top row 54 dp from the top.
 
+## MSGR-31.5-ANDROID — Video capture on a real phone (pending)
+
+The instrumented suites record over a fake camera that writes fixture bytes: they cannot show a real clip, real sound,
+a real incoming call or screen lock, the torch, a lens flip inside one real file, or the real one-minute limit on the
+wall clock. Not yet run; nothing here is claimed by local checks.
+
+Preconditions: an Android phone (Android 13 or later) with this build installed, registered and onboarded; CAMERA
+allowed for msgr; RECORD_AUDIO not yet granted (Settings > Apps > msgr > Permissions > Microphone: Ask every time or
+Don't allow); a second phone to call it; `adb` attached.
+
+1. Open Camera, tap Video. The shutter's disc turns red (the warn fade) and the hint reads "Tap to record". Tap the
+   shutter: the microphone prompt appears once. Allow it. Recording starts: the disc becomes a small rounded square,
+   the status chip shows a pulsing red dot and "00:01 / 01:00" in a monospaced font, and the hint reads "Tap to stop.
+   Up to 1 minute." Tap again: the review opens with "Your video".
+2. With TalkBack on, repeat step 1: TalkBack says "Recording started", "10 seconds left" at 00:50 and "Recording
+   stopped"; the shutter reads "Start recording" / "Stop recording". With Remove animations on, the dot does not pulse
+   and the shutter changes shape at once.
+3. Let a recording run untouched: it stops by itself at 01:00 and opens the review.
+4. With the microphone refused, record in Video mode: the chip also reads "Recording without sound"; the clip (once
+   MSGR-31.7 plays it) is silent.
+5. In Photo mode, hold the shutter: recording starts after the long-press delay; drag the finger up: the zoom rises;
+   release: the review opens. A quick tap still takes a photo.
+6. While recording on the rear camera with Flash On, the flash stays lit as a torch; it goes off when the recording
+   stops or the front camera is chosen.
+7. While recording, tap Switch to front camera, then stop: `adb shell run-as app.msgr.android ls cache/captures` lists
+   ONE `<id>.video` file (one continuous clip).
+8. While recording, call the phone from the second phone; separately, press the power button to lock the screen;
+   separately, press Home: each stops the recording, and the review shows the clip when msgr is back.
+9. After any capture, `adb shell run-as app.msgr.android ls no_backup/captures-rec` is empty (the plaintext recorder
+   file is gone) and the gallery shows no new video. Force-stop during a recording and relaunch: both `cache/captures`
+   and `no_backup/captures-rec` are empty.
+10. Compare the recording state against design/msgr/Camera.dc.html (dark and light device theme).
+
 ## MSGR-31.13-ANDROID — msgr QR codes scanned by the real camera (pending)
 
 The instrumented QR suites feed ZXing-encoded fixture frames through the production decoder to a fake camera; they do

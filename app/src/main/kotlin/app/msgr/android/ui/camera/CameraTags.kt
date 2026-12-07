@@ -17,6 +17,15 @@ object CameraTags {
     const val REVIEW = "camera.review"
     const val REVIEW_IMAGE = "camera.review.image"
     const val REVIEW_FAILED = "camera.review.failed"
+
+    // MSGR-31.5-ANDROID: video.
+    const val SHUTTER = "camera.shutter"
+    const val RECORDING_DOT = "camera.recording.dot"
+    const val RECORDING_TIMER = "camera.recording.timer"
+    const val RECORDING_NO_SOUND = "camera.recording.noSound"
+    const val HINT = "camera.hint"
+    const val RECORD_FAILED = "camera.recordFailed"
+    const val REVIEW_VIDEO = "camera.review.video"
     const val REVIEW_LOADING = "camera.review.loading"
 
     // MSGR-31.13-ANDROID: the QR chip and the screens its tap opens over the camera.

@@ -13,7 +13,7 @@ enum class Lens {
     fun flipped(): Lens = if (this == REAR) FRONT else REAR
 }
 
-/** Photo / Video, the control area's switch. MSGR-31.3 ships Photo only; MSGR-31.5 makes Video record. */
+/** Photo / Video, the control area's switch: Photo takes a photo on a tap; Video records (MSGR-31.5-ANDROID). */
 enum class CaptureMode {
     PHOTO,
     VIDEO,
@@ -98,6 +98,15 @@ data class CameraState(
 
     /** The grid overlay on/off. */
     fun toggleGrid(): CameraState = copy(grid = !grid)
+
+    /**
+     * Photo / Video (MSGR-31.5-ANDROID). Refused (unchanged) while [recording]: switching never discards a capture in
+     * progress.
+     */
+    fun withMode(
+        mode: CaptureMode,
+        recording: Boolean = false,
+    ): CameraState = if (recording) this else copy(mode = mode)
 
     /** The other lens, which starts at 1× like the first. */
     fun flip(): CameraState = copy(lens = lens.flipped(), zoomRatio = DEFAULT_ZOOM)

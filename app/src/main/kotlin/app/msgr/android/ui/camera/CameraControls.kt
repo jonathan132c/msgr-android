@@ -1,12 +1,8 @@
 package app.msgr.android.ui.camera
 
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -24,11 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -47,7 +40,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.msgr.android.R
 import app.msgr.android.ui.theme.CameraDimens
-import app.msgr.android.ui.theme.DISABLED_CONTENT_ALPHA
 import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.pressFill
 import app.msgr.core.camera.CaptureMode
@@ -149,11 +141,20 @@ internal fun CameraTopRow(
 }
 
 /**
- * The status chip: a lock and "Nothing is saved until you send", a polite live region (31.5 adds recording). At least
- * 30dp high and kept inside the screen's 12dp sides; a large font wraps the text and grows the chip, never clips it.
+ * The status chip: a lock and "Nothing is saved until you send", a polite live region; while [recording], the
+ * recording chip instead (MSGR-31.5-ANDROID, CameraRecordingControls.kt). At least 30dp high and kept inside the
+ * screen's 12dp sides; a large font wraps the text and grows the chip, never clips it.
  */
 @Composable
-internal fun CameraStatusChip(modifier: Modifier = Modifier) {
+internal fun CameraStatusChip(
+    recording: RecordingUi?,
+    style: CameraStyle,
+    modifier: Modifier = Modifier,
+) {
+    if (recording != null) {
+        RecordingChip(recording, style, modifier)
+        return
+    }
     val text = stringResource(R.string.camera_status_idle)
     Row(
         modifier =
@@ -264,10 +265,11 @@ private fun Pill(
     }
 }
 
-/** Photo / Video (32dp uppercase pills, tabs). Photo is selected; Video is present but inert until MSGR-31.5. */
+/** Photo / Video (32dp uppercase pills, tabs); a tap switches the mode (MSGR-31.5-ANDROID), never while recording. */
 @Composable
 internal fun CameraModePills(
     mode: CaptureMode,
+    actions: CameraActions,
     style: CameraStyle,
     modifier: Modifier = Modifier,
 ) {
@@ -278,8 +280,7 @@ internal fun CameraModePills(
         listOf(CaptureMode.PHOTO to R.string.camera_mode_photo, CaptureMode.VIDEO to R.string.camera_mode_video)
             .forEach { (each, name) ->
                 val label = stringResource(name)
-                // MSGR-31.5-ANDROID makes Video record; until then neither pill changes anything.
-                Pill(PillText(label.uppercase(), label), each == mode, PillKind.Mode, style) {}
+                Pill(PillText(label.uppercase(), label), each == mode, PillKind.Mode, style) { actions.onMode(each) }
             }
     }
 }
@@ -299,43 +300,6 @@ internal fun CameraPickerButton(
             .cameraButton(stringResource(R.string.camera_picker), shape, fade, style) { actions.onPickPhoto() }
             .border(CameraDimens.pickerBorder, CameraDimens.pickerBorderColor, shape),
     )
-}
-
-/**
- * The shutter: an 84dp white ring around the 66dp white disc (Photo). While pressed the disc shrinks, animated over
- * the artboard's 200 ms — snapped, never animated, with Remove animations on. Never grows: it is its own feedback.
- * While disabled (camera refused, or a photo being taken) ring and disc are dimmed to DISABLED_CONTENT_ALPHA
- * (MSGR-11.221), the alpha before the border and the disc so both fade, as BackupsButtons does.
- */
-@Composable
-internal fun CameraShutter(
-    actions: CameraActions,
-    style: CameraStyle,
-    enabled: Boolean,
-) {
-    val presses = remember { MutableInteractionSource() }
-    val pressed by presses.collectIsPressedAsState()
-    val target = if (pressed) CameraDimens.shutterPressedFill else CameraDimens.shutterFill
-    val animated by animateDpAsState(target, tween(CameraDimens.SHUTTER_ANIMATION_MS), label = "shutter")
-    val fill = if (style.motion) animated else target
-    val label = stringResource(R.string.camera_shutter)
-    Box(
-        modifier =
-        Modifier
-            .size(CameraDimens.shutter)
-            .alpha(if (enabled) 1f else DISABLED_CONTENT_ALPHA)
-            .border(CameraDimens.shutterRing, CameraDimens.ink, CircleShape)
-            .clickable(
-                interactionSource = presses,
-                indication = null,
-                enabled = enabled,
-                role = Role.Button,
-                onClick = actions::onShutter,
-            ).semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(Modifier.size(fill).background(CameraDimens.ink, CircleShape))
-    }
 }
 
 /** Flip camera: 52dp round chip; its name says which lens it switches to. */

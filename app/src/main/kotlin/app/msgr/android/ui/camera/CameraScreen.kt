@@ -51,9 +51,12 @@ import app.msgr.android.ui.conversation.rememberMotionEnabled
 import app.msgr.android.ui.theme.CameraDimens
 import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.core.camera.CameraState
+import app.msgr.core.camera.CaptureMode
 import app.msgr.core.camera.Focus
 import app.msgr.core.camera.FocusPoint
 import app.msgr.core.camera.FocusRules
+import app.msgr.core.camera.RecordingAnnouncement
+import app.msgr.core.camera.RecordingTrigger
 import app.msgr.core.camera.ZoomStop
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -72,13 +75,27 @@ enum class CameraAccess {
 enum class CameraNotice {
     BindFailed,
     CaptureFailed,
+    RecordFailed,
     QrUserNotFound,
 }
 
 /**
+ * A recording in progress (MSGR-31.5-ANDROID): [elapsedMs] on the controller's clock, whether it records [audio], the
+ * live region's [announcement], and how it was started ([trigger]: a Video-mode tap or a Photo-mode hold).
+ */
+@Immutable
+data class RecordingUi(
+    val elapsedMs: Long,
+    val audio: Boolean,
+    val announcement: RecordingAnnouncement?,
+    val trigger: RecordingTrigger = RecordingTrigger.TAP,
+)
+
+/**
  * What the stateless [CameraScreen] shows (MSGR-31.3-ANDROID): the camera [state], the zoom stops the bound lens
- * supports, the permission, a problem, whether a photo is being taken, the front lens's white screen flash, and
- * (MSGR-31.13-ANDROID) the [qr] chip for the code the camera last read.
+ * supports, the permission, a problem, whether a photo is being taken, the front lens's white screen flash,
+ * (MSGR-31.5-ANDROID) the recording in progress, if any, and (MSGR-31.13-ANDROID) the [qr] chip for the code the
+ * camera last read.
  */
 @Immutable
 data class CameraUi(
@@ -88,10 +105,11 @@ data class CameraUi(
     val notice: CameraNotice? = null,
     val capturing: Boolean = false,
     val screenFlash: Boolean = false,
+    val recording: RecordingUi? = null,
     val qr: CameraQrChip? = null,
 )
 
-/** The review placeholder's photo (CameraReviewScreen): still decrypting, decoded, or unreadable. */
+/** The review placeholder's capture (CameraReviewScreen): still decrypting, decoded, a video clip, or unreadable. */
 sealed interface ReviewPhoto {
     data object Loading : ReviewPhoto
 
@@ -99,11 +117,15 @@ sealed interface ReviewPhoto {
         val image: ImageBitmap,
     ) : ReviewPhoto
 
+    /** A recorded clip (MSGR-31.5-ANDROID), kept encrypted; the placeholder names it and never decodes it. */
+    data object Video : ReviewPhoto
+
     data object Failed : ReviewPhoto
 }
 
 /** Every user action on the camera screen; the route binds them to the session, the store and navigation. */
-// detekt TooManyFunctions: one callback per control, plus MSGR-31.13's two QR chip actions (both default no-ops).
+// detekt TooManyFunctions: one callback per control of the artboard, MSGR-31.5's mode, hold and drag, and
+// MSGR-31.13's two QR chip actions (all default no-ops).
 @Suppress("TooManyFunctions")
 interface CameraActions {
     fun onClose()
@@ -131,6 +153,21 @@ interface CameraActions {
 
     /** The white screen flash has been drawn: the capture waiting on it may go ahead. */
     fun onScreenFlashDrawn() = Unit
+
+    /** A Photo / Video pill (MSGR-31.5-ANDROID); ignored while recording, so no capture is discarded. */
+    fun onMode(mode: CaptureMode) = Unit
+
+    /** The shutter held past the long-press timeout in Photo mode: record while held (MSGR-31.5-ANDROID). */
+    fun onShutterHold() = Unit
+
+    /** The finger lifted (or the gesture was cancelled) after [onShutterHold]: stop and keep the clip. */
+    fun onShutterRelease() = Unit
+
+    /**
+     * While holding, the finger is [doublings] x CameraDimens.holdZoomDoubling above where the hold started: zoom in,
+     * doubling the hold's starting ratio per unit (MSGR-31.5-ANDROID).
+     */
+    fun onHoldDrag(doublings: Float) = Unit
 
     /** MSGR-31.13-ANDROID: the QR chip of a msgr code was tapped. */
     fun onQrTap() = Unit
@@ -204,6 +241,7 @@ private fun PhoneCamera(
         ) {
             CameraModePills(
                 ui.state.mode,
+                actions,
                 style,
                 Modifier.align(Alignment.TopCenter).padding(top = CameraDimens.modeTop - pillInset),
             )
@@ -219,6 +257,7 @@ private fun PhoneCamera(
                 CaptureRow(ui, actions, style)
             }
             Hint(
+                ui,
                 Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = hintTop)
@@ -258,9 +297,9 @@ private fun TabletCamera(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(CameraDimens.captureRowTop, Alignment.CenterVertically),
         ) {
-            CameraModePills(ui.state.mode, style)
+            CameraModePills(ui.state.mode, actions, style)
             CaptureRow(ui, actions, style)
-            Hint()
+            Hint(ui)
         }
     }
 }
@@ -273,7 +312,7 @@ private fun CaptureRow(
     style: CameraStyle,
 ) {
     CameraPickerButton(actions, style)
-    CameraShutter(actions, style, enabled = ui.access == CameraAccess.Granted && !ui.capturing)
+    CameraShutter(ui, actions, style, enabled = ui.access == CameraAccess.Granted && !ui.capturing)
     CameraFlipButton(ui.state.lens, actions, style)
 }
 
@@ -296,7 +335,7 @@ private fun Overlays(
             style,
             Modifier.fillMaxWidth().padding(top = CameraDimens.topRowTop),
         )
-        CameraStatusChip(Modifier.align(Alignment.TopCenter).padding(top = CameraDimens.statusTop))
+        CameraStatusChip(ui.recording, style, Modifier.align(Alignment.TopCenter).padding(top = CameraDimens.statusTop))
         if (ui.access == CameraAccess.Granted) {
             CameraZoomPills(
                 ui.zoomStops,
@@ -407,13 +446,16 @@ private suspend fun PointerInputScope.pinchOrDismiss(
 }
 
 @Composable
-private fun Hint(modifier: Modifier = Modifier) {
+private fun Hint(
+    ui: CameraUi,
+    modifier: Modifier = Modifier,
+) {
     Text(
-        text = stringResource(R.string.camera_hint),
+        text = stringResource(hintRes(ui)),
         style = CameraDimens.hintStyle,
         color = CameraDimens.hintInk,
         textAlign = TextAlign.Center,
-        modifier = modifier,
+        modifier = modifier.testTag(CameraTags.HINT),
     )
 }
 

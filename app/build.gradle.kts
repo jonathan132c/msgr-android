@@ -409,6 +409,11 @@ dependencies {
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
+    // Camera video (MSGR-31.5-ANDROID): CameraX's VideoCapture + Recorder (Apache-2.0), same pinned cameraX. Security:
+    // it merges no permission (RECORD_AUDIO and CAMERA are already declared for MSGR-5.4 / MSGR-2.6) and no component;
+    // audio is enabled on a recording only when RECORD_AUDIO is granted, and every clip ends in the encrypted capture
+    // cache (CaptureStore), never MediaStore.
+    implementation(libs.androidx.camera.video)
     implementation(libs.mlkit.barcode.scanning)
     // Attachments (MSGR-5.4-ANDROID): androidx ExifInterface (Apache-2.0, pure Java, no manifest entries or permissions)
     // reads a photo's orientation before it is re-encoded, and proves the re-encoded JPEG holds no GPS tag before upload.

@@ -42,6 +42,15 @@ class CameraRulesTest {
     }
 
     @Test
+    fun `switching mode changes only the mode, and is refused while recording (MSGR-31-5)`() {
+        val start = CameraState.initial()
+
+        assertEquals(start.copy(mode = CaptureMode.VIDEO), start.withMode(CaptureMode.VIDEO), "to Video")
+        val video = start.withMode(CaptureMode.VIDEO)
+        assertEquals(video, video.withMode(CaptureMode.PHOTO, recording = true), "refused while recording")
+    }
+
+    @Test
     fun `state changes are single-field updates`() {
         val start = CameraState.initial()
 

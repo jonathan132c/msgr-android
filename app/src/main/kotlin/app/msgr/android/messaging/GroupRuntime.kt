@@ -20,6 +20,7 @@ import app.msgr.core.groups.PermissionLevel
 import app.msgr.core.messaging.ContentSender
 import app.msgr.core.messaging.GroupInbound
 import app.msgr.core.messaging.MessageStore
+import app.msgr.core.messaging.OwnDeviceSessions
 import app.msgr.core.messaging.StoryInbound
 import app.msgr.core.messaging.TypingState
 import kotlinx.coroutines.Dispatchers
@@ -149,7 +150,8 @@ class GroupRuntime internal constructor(
 
 /**
  * Builds the group runtime over [db] for [selfAci] (MSGR-6.2-ANDROID), with [protocol], [messages] and [oneToOne] the
- * messaging runtime's own (already hopping) store, message store and 1:1 sender, so a group action shares their lock.
+ * messaging runtime's own (already hopping) store, message store and 1:1 sender, so a group action shares their lock;
+ * [ownSessions] (the same MessageSender) builds sessions with this account's own linked devices (MSGR-6.17-ANDROID).
  */
 // detekt InjectDispatcher: the device id is a Keystore-backed preference read, which belongs on IO.
 @Suppress("InjectDispatcher", "LongParameterList")
@@ -159,6 +161,7 @@ internal suspend fun groupRuntime(
     protocol: SignalProtocolStore,
     messages: MessageStore,
     oneToOne: ContentSender,
+    ownSessions: OwnDeviceSessions,
     selfAci: String,
     clock: () -> Long,
     typing: TypingState,
@@ -167,7 +170,7 @@ internal suspend fun groupRuntime(
     val deviceId = withContext(Dispatchers.IO) { DeviceCredentialStore.get(app).load()?.deviceId } ?: PRIMARY_DEVICE_ID
     val store = dbHopping(GroupStore::class.java, db.groups, MsgrDb.dispatcher)
     val client = GroupClient(MsgrHttp, MsgrLogger)
-    val sender = GroupSender(protocol, store, client, oneToOne, selfAci, deviceId, MsgrLogger)
+    val sender = GroupSender(protocol, store, client, oneToOne, selfAci, deviceId, MsgrLogger, ownSessions)
     val manager = GroupManager(store, messages, client, sender, oneToOne, selfAci, clock, logger = MsgrLogger)
     val inbound = GroupReceiver(protocol, store, messages, manager, client, selfAci, clock, MsgrLogger, typing, stories)
     return GroupRuntime(db.groups, manager, inbound, sender)

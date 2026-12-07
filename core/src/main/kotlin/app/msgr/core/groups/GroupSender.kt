@@ -5,6 +5,7 @@ import app.msgr.core.content.ContentCodec
 import app.msgr.core.log.Logger
 import app.msgr.core.messaging.ContentSender
 import app.msgr.core.messaging.EnvelopeType
+import app.msgr.core.messaging.OwnDeviceSessions
 import app.msgr.core.messaging.SendFailure
 import app.msgr.core.messaging.SendResult
 import kotlinx.serialization.SerializationException
@@ -29,8 +30,12 @@ import java.util.Base64
  *   archives the staleDevices' sessions and re-distributes to their members; either is retried ONCE. A 403 means this
  *   account is no longer a member: the group is marked [GroupStatus.Left].
  *
- * A device with no other active member sends nothing and succeeds. This account's own other devices are not addressed
- * (multi-device sync is out of this ticket's scope). Blocking and NOT thread-safe, like MessageSender.
+ * Own linked devices (MSGR-6.17-ANDROID, Jira MSGR-635): every batch addresses each device of every active member
+ * except this sending device — this account's other devices included, as the relay expects them (before, the own aci
+ * was dropped and every send from an account with a linked device met a 409 twice). An own device gets NO sender-key
+ * distribution (it drops what it cannot decrypt, unrecorded); a 409/410 naming one only builds its session through
+ * [ownSessions], never a 1:1 send to the own aci. A device with nobody else to address sends nothing and succeeds.
+ * Blocking and NOT thread-safe, like MessageSender.
  */
 // detekt LongParameterList: each collaborator is a distinct seam the tests replace.
 // ReturnCount: send's attempt loop ends early on each typed failure.
@@ -43,6 +48,8 @@ class GroupSender(
     private val selfAci: String,
     private val selfDeviceId: Int = PRIMARY_DEVICE_ID,
     private val logger: Logger? = null,
+    /** Own-device sessions for a 409/410 (MSGR-6.17-ANDROID); required, so no wiring can silently omit it. */
+    private val ownSessions: OwnDeviceSessions,
 ) {
     private val self: SignalProtocolAddress get() = SignalProtocolAddress(selfAci, selfDeviceId)
 
@@ -127,7 +134,6 @@ class GroupSender(
         val content = Base64.getEncoder().encodeToString(ciphertext)
         val envelopes =
             record.activeMembers
-                .filter { it.aci != selfAci }
                 .flatMap { member ->
                     devices(member.aci).map { device ->
                         envelope(SignalProtocolAddress(member.aci, device), type, content)
@@ -147,8 +153,10 @@ class GroupSender(
                     parse<GroupMismatchResponse>(response.body) ?: return Attempt(GroupFailure.InvalidResponse)
                 Attempt(GroupFailure.Rejected(response.status)) { current ->
                     mismatch.extraDevices.forEach { archive(SignalProtocolAddress(it.aci, it.deviceId)) }
+                    establishOwn(mismatch.missingDevices)
                     // Only members with a NEW device get the sender key again; an extra device's member never does
-                    // (a removed member's devices are all extra, and must not be handed the current key).
+                    // (a removed member's devices are all extra, and must not be handed the current key). The own
+                    // aci in it is inert: distribute never sends to selfAci.
                     val redo = mismatch.missingDevices.map { it.aci.lowercase() }.toSet()
                     current.copy(senderKeySentTo = current.senderKeySentTo - redo)
                 }
@@ -158,6 +166,7 @@ class GroupSender(
                 val stale = parse<GroupStaleResponse>(response.body) ?: return Attempt(GroupFailure.InvalidResponse)
                 Attempt(GroupFailure.Rejected(response.status)) { current ->
                     stale.staleDevices.forEach { archive(SignalProtocolAddress(it.aci, it.deviceId)) }
+                    establishOwn(stale.staleDevices)
                     current.copy(senderKeySentTo = current.senderKeySentTo - stale.staleDevices.map { it.aci }.toSet())
                 }
             }
@@ -187,11 +196,32 @@ class GroupSender(
         else -> EnvelopeType.CIPHERTEXT
     }
 
-    /** [aci]'s devices with a usable 1:1 session — the ones its sender-key distribution reached. */
-    private fun devices(aci: String): List<Int> = (listOf(PRIMARY_DEVICE_ID) + protocol.getSubDeviceSessions(aci))
-        .distinct()
-        .sorted()
-        .filter { protocol.loadSession(SignalProtocolAddress(aci, it))?.hasSenderChain() == true }
+    /**
+     * [aci]'s devices with a usable 1:1 session — the ones its sender-key distribution reached. For the own aci
+     * (MSGR-6.17-ANDROID): never this device, and only devices presenting this account's identity key — a genuine
+     * sibling shares it (linking copies it), while TOFU alone would trust any key a relay-served device id carried.
+     */
+    private fun devices(aci: String): List<Int> {
+        val own = if (aci == selfAci) protocol.identityKeyPair.publicKey else null
+        return (listOf(PRIMARY_DEVICE_ID) + protocol.getSubDeviceSessions(aci))
+            .distinct()
+            .sorted()
+            .filterNot { own != null && it == selfDeviceId }
+            .filter { protocol.loadSession(SignalProtocolAddress(aci, it))?.hasSenderChain() == true }
+            .filter { own == null || protocol.getIdentity(SignalProtocolAddress(aci, it)) == own }
+    }
+
+    /**
+     * Builds a session with each own device [addresses] names, other than this one (MSGR-6.17-ANDROID), sending it
+     * nothing; one that fails stays unaddressed, so the retry's answer reports it.
+     */
+    private fun establishOwn(addresses: List<WireAddress>) {
+        addresses
+            .filter { it.aci.equals(selfAci, ignoreCase = true) && it.deviceId != selfDeviceId }
+            .forEach { device ->
+                ownSessions.establish(selfAci, device.deviceId)?.let { logger?.warn(TAG, "own_device_session_failed") }
+            }
+    }
 
     private fun archive(address: SignalProtocolAddress) {
         val record = protocol.loadSession(address) ?: return

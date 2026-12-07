@@ -20,7 +20,8 @@ class GroupLinkJoinTest {
     private val store = InMemoryGroupStore(messages)
     private val client = GroupClient(transport)
     private val oneToOne = ContentSender { _, _, _ -> SendResult.Sent }
-    private val sender = GroupSender(NoProtocol.store, store, client, oneToOne, SELF)
+    private val sender =
+        GroupSender(NoProtocol.store, store, client, oneToOne, SELF, ownSessions = NoProtocol.ownSessions)
     private val manager = GroupManager(store, messages, client, sender, oneToOne, SELF, { 1L })
 
     @Test
@@ -71,7 +72,8 @@ class GroupLinkJoinTest {
     fun `a member reply joins actively and an unknown link is NotFound`() {
         val member = RecordingTransport(FakeGroupServer.ok("""{"id":"$GROUP","role":"member","revision":3}"""))
         val memberClient = GroupClient(member)
-        val memberSender = GroupSender(NoProtocol.store, store, memberClient, oneToOne, SELF)
+        val memberSender =
+            GroupSender(NoProtocol.store, store, memberClient, oneToOne, SELF, ownSessions = NoProtocol.ownSessions)
         val memberManager =
             GroupManager(store, messages, memberClient, memberSender, oneToOne, SELF, { 1L })
 

@@ -26,7 +26,16 @@ class GroupParty(
     val groups = InMemoryGroupStore(party.messages)
     val client = GroupClient(party.http, party.logger)
     val sender =
-        GroupSender(party.protocol, groups, client, party.sender, aci, selfDeviceId = deviceId, logger = party.logger)
+        GroupSender(
+            party.protocol,
+            groups,
+            client,
+            party.sender,
+            aci,
+            selfDeviceId = deviceId,
+            logger = party.logger,
+            ownSessions = party.sender,
+        )
     val manager =
         GroupManager(groups, party.messages, client, sender, party.sender, aci, clock, logger = party.logger)
 
@@ -34,7 +43,9 @@ class GroupParty(
     val typing = TypingState(clock)
     val inbound =
         GroupReceiver(party.protocol, groups, party.messages, manager, client, aci, clock, party.logger, typing)
-    private val receiver =
+
+    /** The device's receive path; MSGR-6.17-ANDROID feeds it through an EnvelopeProcessor. */
+    val receiver =
         MessageReceiver(
             party.protocol,
             party.protocol,

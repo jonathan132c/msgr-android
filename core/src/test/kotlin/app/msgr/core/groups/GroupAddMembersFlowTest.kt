@@ -93,7 +93,7 @@ class GroupAddMembersFlowTest {
                 if (content is Content.GroupKey) keysTo += peer
                 a.party.sender.send(peer, content, timestamp)
             }
-        val sender = GroupSender(a.party.protocol, a.groups, a.client, counting, A)
+        val sender = GroupSender(a.party.protocol, a.groups, a.client, counting, A, ownSessions = a.party.sender)
         val manager = GroupManager(a.groups, a.party.messages, a.client, sender, counting, A, clock)
 
         val outcome = manager.addMembers(groupId, listOf(MARA, JONAS), names)
@@ -130,7 +130,7 @@ class GroupAddMembersFlowTest {
             ContentSender { peer, content, timestamp ->
                 if (peer == JONAS) SendResult.Blocked else a.party.sender.send(peer, content, timestamp)
             }
-        val sender = GroupSender(a.party.protocol, a.groups, a.client, refusing, A)
+        val sender = GroupSender(a.party.protocol, a.groups, a.client, refusing, A, ownSessions = a.party.sender)
         val manager = GroupManager(a.groups, a.party.messages, a.client, sender, refusing, A, clock)
 
         val outcome = manager.addMembers(groupId, listOf(MARA, JONAS), names)

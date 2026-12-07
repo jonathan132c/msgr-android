@@ -171,7 +171,8 @@ object Messaging {
         val stories = storyReceiver(db, messages, settings::stories)
         // MSGR-23.5-ANDROID: story replies are resolved against the same table, hopped like every store.
         val storyStore = dbHopping(StoryStore::class.java, db.stories, MsgrDb.dispatcher)
-        val groups = groupRuntime(app, db, protocol, messages, sender, selfAci, clock, typing, stories)
+        // MSGR-6.17-ANDROID: the same sender builds sessions with own linked devices for group sends.
+        val groups = groupRuntime(app, db, protocol, messages, sender, sender, selfAci, clock, typing, stories)
         // MSGR-18.4-ANDROID: private nicknames over msgr.db, hopped like every store; a change syncs to own devices.
         val nicknameStore = dbHopping(NicknameStore::class.java, db.nicknames, MsgrDb.dispatcher)
         val receiver =

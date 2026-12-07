@@ -119,7 +119,8 @@ class GroupPermissionsStateTest {
         val client = GroupClient(transport)
         val sends = mutableListOf<String>()
         val oneToOne = app.msgr.core.messaging.ContentSender { peer, _, _ -> SendResult.Sent.also { sends += peer } }
-        val sender = GroupSender(NoProtocol.store, store, client, oneToOne, MEMBER)
+        val sender =
+            GroupSender(NoProtocol.store, store, client, oneToOne, MEMBER, ownSessions = NoProtocol.ownSessions)
         val manager = GroupManager(store, messages, client, sender, oneToOne, MEMBER, { 1L })
         store.putGroup(record(GroupPermissions(editInfo = PermissionLevel.Members)))
 

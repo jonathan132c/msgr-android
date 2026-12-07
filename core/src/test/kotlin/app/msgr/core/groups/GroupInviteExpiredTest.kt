@@ -23,7 +23,7 @@ class GroupInviteExpiredTest {
 
     private fun manager(transport: RecordingTransport): GroupManager {
         val client = GroupClient(transport)
-        val sender = GroupSender(NoProtocol.store, store, client, oneToOne, SELF)
+        val sender = GroupSender(NoProtocol.store, store, client, oneToOne, SELF, ownSessions = NoProtocol.ownSessions)
         return GroupManager(store, messages, client, sender, oneToOne, SELF, { 1L })
     }
 

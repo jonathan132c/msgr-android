@@ -31,7 +31,7 @@ class GroupDistributionRecoveryTest {
             val refuse = peer == B && blocked && (!failOnSenderKey || content is Content.SenderKeyDistribution)
             if (refuse) SendResult.Blocked else a.party.sender.send(peer, content, timestamp)
         }
-        val sender = GroupSender(a.party.protocol, a.groups, a.client, transport, A)
+        val sender = GroupSender(a.party.protocol, a.groups, a.client, transport, A, ownSessions = a.party.sender)
         val manager = GroupManager(a.groups, a.party.messages, a.client, sender, transport, A, clock)
 
         val outcome = manager.create("Recovery", "", listOf(B, C))

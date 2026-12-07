@@ -109,6 +109,7 @@ class SelfSync(
  *
  * Account state (MSGR-18.4-ANDROID, [syncNickname]): a `nicknameSync` document goes ONLY to the own siblings,
  * unwrapped, in `sync`-tagged envelopes — whatever peer [send] is handed, it is never addressed to anyone else.
+ * Group sends (MSGR-6.17-ANDROID, [establish]) build an own-device session with no request but the bundle fetch.
  *
  * All cryptography is libsignal's. Blocking and NOT thread-safe — callers serialize every use of [store] (:app holds
  * one protocol mutex). Logs event names only, never content.
@@ -125,7 +126,8 @@ class MessageSender(
     private val isBlocked: (peerAci: String) -> Boolean = { false },
     /** This account's other devices get a sentSync copy of each sent message (MSGR-7.2-ANDROID); null: none. */
     private val selfSync: SelfSync? = null,
-) : ContentSender {
+) : ContentSender,
+    OwnDeviceSessions {
     /**
      * Own siblings of the listing [unservedFor] (ids + [SelfSync.listGeneration]) whose GET /keys/{ownAci}/{id}
      * answered but built no session (MSGR-11.31): not fetched again on every synced send, only after the next GET
@@ -294,6 +296,15 @@ class MessageSender(
         return failures
     }
 
+    /**
+     * MSGR-6.17-ANDROID: a session with own device [deviceId] for a group send, nothing posted; the served identity
+     * must be this device's own even without [selfSync]. Leaves the sentSync bookkeeping ([unserved]) untouched.
+     */
+    override fun establish(
+        ownAci: String,
+        deviceId: Int,
+    ): SendFailure? = fetchBundles(ownAci, "$deviceId", own = true)
+
     /** The kinds a linked device must see as sent: never receipts, typing, or a sentSync (which would loop). */
     private fun isSynced(content: Content): Boolean = when (content) {
         is Content.Text, is Content.Reaction, is Content.Edit, is Content.Pin, is Content.TimerUpdate -> true
@@ -398,10 +409,12 @@ class MessageSender(
 
     /**
      * GET /keys/{aci}/{[device]} and a new session from every served bundle. Returns null on success, else why not.
+     * [own] (MSGR-6.17-ANDROID) requires this device's identity key whether or not [selfSync] names [peerAci].
      */
     private fun fetchBundles(
         peerAci: String,
         device: String,
+        own: Boolean = false,
     ): SendFailure? {
         val response =
             execute(HttpRequest(HttpMethod.GET, "/keys/$peerAci/$device", jsonBody = null, authenticated = true))
@@ -410,7 +423,7 @@ class MessageSender(
         val bundles = parse<KeyBundleResponse>(response) ?: return SendFailure.InvalidResponse
         return try {
             val identity = IdentityKey(unb64(bundles.identityKey))
-            if (!isOwnIdentity(peerAci, identity)) {
+            if (!isOwnIdentity(peerAci, identity) || (own && identity != store.identityKeyPair.publicKey)) {
                 logger?.warn(TAG, "own_device_identity_mismatch")
                 return SendFailure.UntrustedIdentity
             }

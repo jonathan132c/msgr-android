@@ -143,8 +143,9 @@ private suspend fun matchSafetyNumber(
                     .filter { it.kind == ConversationKind.Direct }
                     .mapNotNull { row -> row.peerAci?.let { it to (row.title ?: ContactTitle.UNKNOWN) } }
                     .toMap()
-            // One safety number per chat with a key on record, 5200 iterations each, on IO (safetyNumber's own hop),
-            // computed one chat at a time and only until a chat matches.
+            // One safety number per chat with a key on record, 5200 iterations each, on IO (safetyNumber's own hop);
+            // MSGR-11.222-ANDROID: a few chats at once rather than one at a time, the first chat in order that
+            // matches winning and the rest cancelled (SafetyNumberMatch.firstOf).
             when (val match = SafetyNumberMatch.firstOf(payload, titles.keys) { runtime.safetyNumber(it)?.number }) {
                 is SafetyNumberMatch.Match -> SafetyScan.Match(titles[match.aci] ?: ContactTitle.UNKNOWN)
                 SafetyNumberMatch.NoMatch -> SafetyScan.NoMatch

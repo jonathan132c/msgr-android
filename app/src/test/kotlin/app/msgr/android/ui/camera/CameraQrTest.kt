@@ -1,15 +1,18 @@
 package app.msgr.android.ui.camera
 
 import android.app.Application
+import android.content.ClipboardManager
 import android.content.Context
 import app.msgr.core.camera.QrPayload
 import app.msgr.core.devices.LinkResult
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -58,11 +61,23 @@ class CameraQrTest {
     @After
     fun restore() = CameraQrLookups.reset()
 
-    /** Runs [block] with a [CameraQr] on this coroutine's scope; [settle] waits for what it launched. */
+    /** The chip's linger timer, driven by hand (MSGR-11.222-ANDROID): it records each wait and runs out on [expire]. */
+    private val linger = LingerTimer()
+
+    /**
+     * Runs [block] with a [CameraQr] on this coroutine's scope; [settle] waits for what it launched. The linger runs on
+     * its own detached job (so [settle] never waits on a timer that has not run out) over [linger].
+     */
     private fun withQr(block: suspend CameraQr.(settle: suspend () -> Unit) -> Unit) = runBlocking {
         val scope = CoroutineScope(coroutineContext)
-        val qr = CameraQr(context, scope, BASE)
-        qr.block { currentCoroutineContext().job.children.forEach { it.join() } }
+        val timers = Job()
+        linger.timers = timers
+        val qr = CameraQr(context, scope, BASE, CoroutineScope(coroutineContext + timers), linger::wait)
+        try {
+            qr.block { currentCoroutineContext().job.children.forEach { it.join() } }
+        } finally {
+            timers.cancel()
+        }
     }
 
     @Test
@@ -199,6 +214,127 @@ class CameraQrTest {
         onDecoded(linkCode)
         settle()
         assertTrue("chip after the code again", chip?.payload is QrPayload.DesktopLink)
+    }
+
+    @Test
+    fun `another code's text reaches chip and clipboard with bidi and control characters neutralised`() = withQr {
+        // RIGHT-TO-LEFT OVERRIDE and BELL, built from their code points (no invisible character in this source).
+        onDecoded("https://bank.example${Char(0x202E)}lmth.exe${Char(0x07)}")
+        copy()
+
+        val shown = (chip?.payload as? QrPayload.Other)?.text
+        val r = Char(0xFFFD)
+        assertEquals("chip text", "https://bank.example${r}lmth.exe$r", shown)
+        val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
+        assertEquals("copied text", shown, clip?.getItemAt(0)?.text?.toString())
+        val extras = clip?.description?.extras
+        assertEquals("sensitive", true, extras?.getBoolean("android.content.extra.IS_SENSITIVE"))
+    }
+
+    @Test
+    fun `clean text is copied exactly as read, line breaks included`() = withQr {
+        onDecoded("WIFI:S:home;\nP:pass;;")
+        copy()
+
+        val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
+        assertEquals("copied text", "WIFI:S:home;\nP:pass;;", clip?.getItemAt(0)?.text?.toString())
+    }
+
+    // MSGR-11.222-ANDROID: the analysis reports codes only, so a chip whose code left the frame used to stay forever.
+    @Test
+    fun `the chip goes once its code is not read for the linger, and the same code then shows it again`() = withQr {
+        onDecoded(linkCode)
+        yield()
+        assertEquals("linger asked for", listOf(CameraQr.CHIP_LINGER_MS), linger.asked.toList())
+        assertEquals("waits running", 1, linger.running())
+        assertTrue("chip before the linger ran out", chip?.payload is QrPayload.DesktopLink)
+
+        linger.expire()
+
+        assertNull("chip after the linger ran out with no read", chip)
+        onDecoded(linkCode)
+        assertTrue("the same code after expiry shows again", chip?.payload is QrPayload.DesktopLink)
+    }
+
+    @Test
+    fun `each read of the same code restarts the linger, so a steady code's chip never goes`() = withQr {
+        onDecoded(linkCode)
+        yield()
+        val first = chip
+        repeat(3) {
+            onDecoded(linkCode)
+            yield()
+        }
+
+        assertEquals("waits started, one per read", 4, linger.asked.size)
+        assertEquals("waits still running (each read restarted the one before)", 1, linger.running())
+        assertSame("the chip across the reads", first, chip)
+    }
+
+    @Test
+    fun `the linger spans several reads of a steady code, and a flip still clears at once`() = withQr {
+        val steadyRead = QrAnalysisPace.AFTER_FOUND_MS + QrAnalysisPace.EVERY_MS
+        val lingerMs = CameraQr.CHIP_LINGER_MS
+        assertTrue("linger $lingerMs ms vs a read every ~$steadyRead ms", lingerMs >= 3 * steadyRead)
+
+        onDecoded(linkCode)
+        yield()
+        clear()
+
+        assertNull("chip right after a flip, before any linger ran out", chip)
+        yield()
+        assertEquals("waits still running after the flip", 0, linger.running())
+    }
+
+    @Test
+    fun `a username lookup in flight keeps its chip past the linger, which then clears it`() = withQr { settle ->
+        val answer = CompletableDeferred<String?>()
+        CameraQrLookups.openUsername = { _, _ -> answer.await() }
+        onDecoded("$BASE/u/mara.42")
+        settle()
+        tap(onOpenContact = {}, onNotFound = {})
+
+        linger.release()
+        yield()
+        assertTrue("looking after the linger ran out mid-lookup", chip?.looking == true)
+        answer.complete("mara")
+        settle()
+        linger.settle()
+
+        assertNull("chip once the lookup ended", chip)
+    }
+
+    /** A linger timer under the test's control: [wait] suspends until [release] (or [expire], which also waits). */
+    private class LingerTimer {
+        val asked = CopyOnWriteArrayList<Long>()
+        lateinit var timers: Job
+        private val gates = CopyOnWriteArrayList<CompletableDeferred<Unit>>()
+
+        suspend fun wait(ms: Long) {
+            asked += ms
+            val gate = CompletableDeferred<Unit>()
+            gates += gate
+            try {
+                gate.await()
+            } finally {
+                gates -= gate
+            }
+        }
+
+        /** How many waits are still running (not restarted, not cancelled, not run out). */
+        fun running(): Int = gates.size
+
+        /** The running wait runs out. */
+        fun release() = gates.forEach { it.complete(Unit) }
+
+        /** Waits for the timers' coroutines to finish. */
+        suspend fun settle() = timers.children.forEach { it.join() }
+
+        /** The running wait runs out, and its expiry has run. */
+        suspend fun expire() {
+            release()
+            settle()
+        }
     }
 
     private companion object {

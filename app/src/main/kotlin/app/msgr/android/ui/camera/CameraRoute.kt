@@ -133,15 +133,17 @@ private fun CameraContent(
             if (uri != null) camera.onPicked(uri)
         }
     camera.pickPhoto = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-    // No preview is bound while access is refused; a lens change rebinds.
+    // No preview is bound while access is refused; a lens change rebinds. MSGR-11.222-ANDROID: nor under a full-screen
+    // QR sheet, unless a photo or video is still in flight (unbinding would end it); closing the sheet binds again.
     val granted = camera.access == CameraAccess.Granted
     val lens = camera.state.lens
-    DisposableEffect(granted, lens, owner) {
-        if (granted) camera.bind(owner)
-        onDispose { if (granted) camera.unbind() }
+    val sheet = camera.qr.sheet
+    val bound = granted && (sheet == null || camera.inFlight)
+    DisposableEffect(bound, lens, owner) {
+        if (bound) camera.bind(owner)
+        onDispose { if (bound) camera.unbind(parked = camera.qr.sheet != null) }
     }
     // MSGR-31.13-ANDROID: codes are read while the viewfinder shows, not under a sheet the chip opened.
-    val sheet = camera.qr.sheet
     val scanning = granted && sheet == null
     DisposableEffect(scanning) {
         camera.scanQr(scanning)
@@ -237,8 +239,13 @@ private class CameraController(
         access = if (granted) CameraAccess.Granted else CameraAccess.Denied
     }
 
+    // Unbound under a QR sheet (MSGR-11.222-ANDROID): the rebind after it keeps what the camera showed.
+    private var parked = false
+
+    /** Binds [state]'s lens; its zoom is re-applied. A notice clears, except across a QR sheet's unbind/rebind. */
     fun bind(owner: LifecycleOwner) {
-        notice = null
+        if (!parked || notice == CameraNotice.BindFailed) notice = null
+        parked = false
         session.bind(
             owner,
             state.lens,
@@ -250,7 +257,11 @@ private class CameraController(
         )
     }
 
-    fun unbind() = session.unbind()
+    /** Unbinds the session; [parked] when a QR sheet covers the viewfinder and closing it binds again. */
+    fun unbind(parked: Boolean) {
+        this.parked = parked
+        session.unbind()
+    }
 
     fun onPicked(uri: Uri) = capture.picked(context, uri) { notice = it }
 
@@ -329,6 +340,9 @@ private class CameraController(
 
     /** A photo, a recording or a recording's finalize in progress: the shutter starts nothing new. */
     private val busy get() = capturing || video.recording || video.finishing
+
+    /** [busy] read from snapshot state only (a recording's ui), so the route recomposes when the capture ends. */
+    val inFlight get() = capturing || video.ui != null
 
     override fun onShutterRelease() {
         if (video.trigger == RecordingTrigger.HOLD) video.release()

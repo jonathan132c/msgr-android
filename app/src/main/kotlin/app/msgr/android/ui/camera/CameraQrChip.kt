@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import app.msgr.android.R
 import app.msgr.android.ui.theme.CameraDimens
 import app.msgr.core.camera.QrPayload
+import app.msgr.core.camera.QrText
 
 /**
  * The QR code the camera last read (MSGR-31.13-ANDROID): what it is, and the [name] its label shows when one is known
@@ -54,14 +55,16 @@ internal fun qrChipLabel(chip: CameraQrChip): String = when (val payload = chip.
         stringResource(R.string.camera_qr_join, chip.name ?: unnamed)
     }
     is QrPayload.SafetyNumberCode -> stringResource(R.string.camera_qr_verify)
-    is QrPayload.Other -> payload.text
+    // MSGR-11.222-ANDROID: CameraQr already neutralised its bidi/control characters; one line for the chip.
+    is QrPayload.Other -> QrText.singleLine(payload.text)
 }
 
 /**
  * The QR chip per the ticket (Camera.dc.html does not draw it): the camera's translucent dark chip, 15dp corners, 44dp
  * tall, white 13sp weight-600 text, centred above the zoom pills. A msgr code's chip is one button named by its
  * action; any other code's chip shows its text with Copy only, and nothing else is tappable. Either way it is a polite
- * live region announcing "QR code found: <label>" when it appears.
+ * live region announcing "QR code found: <label>" when it appears — except while a tapped username is looked up
+ * (MSGR-11.222-ANDROID), when it announces just "Looking up <name>…": the code was found already.
  */
 @Composable
 internal fun CameraQrChipView(
@@ -71,7 +74,7 @@ internal fun CameraQrChipView(
     modifier: Modifier = Modifier,
 ) {
     val label = qrChipLabel(chip)
-    val announcement = stringResource(R.string.camera_qr_found, label)
+    val announcement = if (chip.looking) label else stringResource(R.string.camera_qr_found, label)
     val shape = RoundedCornerShape(CameraDimens.chipRadius)
     val other = chip.payload is QrPayload.Other
     val chrome =

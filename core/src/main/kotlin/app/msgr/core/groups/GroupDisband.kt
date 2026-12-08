@@ -48,6 +48,13 @@ class GroupDisband(
         if (deleted != GroupOutcome.Done) return deleted
         val now = clock()
         val document = Content.GroupDisband(groupId, now)
+        // MSGR-11.231-ANDROID (the MSGR-33.3 review nit): one blocking 1:1 send per roster aci, one at a time,
+        // under the protocol lock — declined, kept sequential. Every leg advances libsignal session state in the
+        // single-writer protocol store through a ContentSender that is not thread-safe, so the legs cannot run in
+        // parallel; dropping the lock between legs would let other protocol work see a group the relay deleted but
+        // this device has not wiped yet (step 3 before step 4). GroupSender's SKDM fan-out and SelfSync send per
+        // member the same way. The cost is bounded: a disband runs once per group, and a member that a slow or
+        // failed leg misses wipes on its next 404.
         val undelivered = roster.count { aci -> oneToOne.send(aci, document, now) != SendResult.Sent }
         if (undelivered > 0) logger?.warn(TAG, "group_disband_undelivered")
         wiper.wipe(groupId)

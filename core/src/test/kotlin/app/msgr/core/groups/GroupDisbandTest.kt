@@ -225,6 +225,52 @@ class GroupDisbandTest {
         assertNull(b.party.messages.findDirectConversation(D), "a 1:1 conversation or request with the stranger")
     }
 
+    /** MSGR-11.230-ANDROID: like the SKDM gate, only an active member on record can make B ask the relay. */
+    @Test
+    fun `a groupDisband from a sender who is not an active member asks nothing and changes nothing`() {
+        val groupId = heldGroup()
+        val stranger = GroupParty(D, relay, clock)
+        val gets = { relay.calls.count { it.method == HttpMethod.GET && it.path == "/groups/$groupId" } }
+        val before = gets()
+
+        assertEquals(SendResult.Sent, stranger.party.sender.send(B, Content.GroupDisband(groupId, now), now), "send")
+        val outcome = relay.drain(B, 1).map(processor::process).single()
+
+        assertEquals(EnvelopeOutcome.Ack(ReceiveResult.Ignored), outcome, "B's handling of a non-member's disband")
+        assertEquals(0, gets() - before, "GET /groups/{id} requests a non-member's disband made")
+        assertHeld(groupId, rows = 1, why = "after a non-member's disband")
+        assertEquals(emptyList<String>(), b.groups.disbandsPending(), "a non-member's disband marked pending")
+        assertNull(b.party.messages.findDirectConversation(D), "a 1:1 conversation or request with the stranger")
+        assertNoOneToOne("after a non-member's disband")
+        assertSilent(outcome, "after a non-member's disband")
+    }
+
+    /** MSGR-11.230-ANDROID: a disband already waiting for a connect costs no second GET (one timeout per document). */
+    @Test
+    fun `a groupDisband already pending asks no second GET and the retry still confirms it`() {
+        val groupId = heldGroup()
+        scriptGet(groupId) { throw IOException("offline") }
+        val gets = { relay.calls.count { it.method == HttpMethod.GET && it.path == "/groups/$groupId" } }
+        val before = gets()
+        disbandReachesB(groupId)
+        assertEquals(listOf(groupId), b.groups.disbandsPending(), "the first disband waits for a connect")
+        val afterFirst = gets()
+
+        val outcome = disbandReachesB(groupId).single()
+
+        assertEquals(EnvelopeOutcome.Ack(ReceiveResult.Ignored), outcome, "B's handling of a repeated disband")
+        assertEquals(1, afterFirst - before, "GET /groups/{id} requests the first disband made")
+        assertEquals(0, gets() - afterFirst, "GET /groups/{id} requests the repeated disband made")
+        assertEquals(listOf(groupId), b.groups.disbandsPending(), "still exactly one pending confirmation")
+        assertHeld(groupId, rows = 1, why = "after a repeated disband")
+
+        relay.extraRoutes = serverRoutes
+        server.disband(groupId)
+        assertEquals(1, b.inbound.retryPendingDisbands(), "the next connect's confirmation")
+        assertWiped(b, groupId, "after the retried GET answered 404")
+        assertEquals(emptyList<String>(), b.groups.disbandsPending(), "nothing left to confirm")
+    }
+
     /**
      * A SenderKeyDistributionMessage only records its distribution id for a wipe when its groupId names a group this
      * device holds and its sender is an active member of it: otherwise any 1:1 sender could file another group's id

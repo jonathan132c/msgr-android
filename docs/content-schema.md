@@ -28,7 +28,7 @@ Implementation: `core/src/main/kotlin/app/msgr/core/content/` (`Content`, `Conte
 | `typing` | `action` (`"started"` or `"stopped"`), `timestamp`, optional `groupId` (as for `groupKey`) |
 | `timerUpdate` | `timestamp`, `expireTimerSeconds` (0 = off) |
 | `sentSync` | `destinationAci`, `timestamp`, `content` (the original document, verbatim, as a nested object) |
-| `attachment` | `timestamp`, `attachments` (non-empty array of pointers, below), optional `expireTimerSeconds`, optional `profileKey` |
+| `attachment` | `timestamp`, `attachments` (non-empty array of pointers, below), optional `body` (a caption, MSGR-6.14-ANDROID), optional `expireTimerSeconds`, optional `groupId` (as for `groupKey`; a sorted-key document when present — "Group attachments" below), optional `profileKey` |
 | `groupKey` | `groupId` (1–128 of `A-Z a-z 0-9 _ -`, one path segment), `key` (32 bytes, standard padded base64), `revision` (integer ≥ 0) |
 | `senderKeyDistribution` | `groupId` (as for `groupKey`), `distributionMessage` (libsignal `SenderKeyDistributionMessage.serialize()`, standard padded base64, non-empty) |
 | `reaction` | `targetTimestamp`, `targetAuthorAci`, `emoji`, `remove` (always written, `true` or `false`), optional `story` (written only when `true`, then with the reaction's own `timestamp`, as a sorted-key document — "Story replies and reactions" below) |
@@ -92,6 +92,26 @@ within 24 h of its `sent_at`; a receiver drops any other edit, and drops a react
 hold. A reaction replaces the reactor's previous one on that message; `remove: true` deletes it (its `emoji` is the
 one being removed). `emoji` is a non-empty string; `remove` and `unpin` are JSON booleans (a string or a number makes
 the document Unsupported).
+
+### Group attachments (MSGR-6.14-ANDROID; iOS MSGR-6.12-IOS owns the contract and the vector)
+
+An `attachment` document that also carries `groupId` — the group's lowercase UUID — is a valid group fan-out document,
+quoting msgr-ios's docs/content-schema.md "Group messages": "The sender uploads the sealed file ONCE, then
+group-encrypts the document ONCE and sends it in ONE `PUT /groups/{id}/messages` with envelope type `ciphertext`,
+exactly like a group text; every member gets the same pointer. A receiver group-decrypts it and stores it in that
+group's conversation, its files pending and downloaded after the ack like a 1:1 attachment, only when the document's
+`groupId` names the same group as the envelope's tag (one naming another group, or none, is ignored: only the guid is
+recorded) and the sender is an active member (`admin` / `member`) of a group it holds — the same roster rule as a group
+text, so a stranger, a pending joiner or a removed member writes nothing. Like a group text, it earns no 1:1 delivery
+receipt." `groupId` is optional: a 1:1 attachment omits it and keeps its bytes (the attachment vectors below are
+unchanged). One that is present but not one safe id string makes the document Unsupported, and an attachment WITH
+`groupId` arriving 1:1 is Unsupported — it is never filed in a 1:1 conversation.
+
+iOS writes this document with its keys **sorted** (`groupId` between `expireTimerSeconds` and `kind`, the pointer's keys
+sorted too), so this codec writes an `attachment` carrying `groupId` in that sorted-key form, like the story reply
+(below): the `attachment-group` vector is copied byte for byte from msgr-ios's "Group photo attachment" vector. The
+optional caption `body` is read and written (iOS sends one); this build does not yet draw it under the photo. Group
+sends carry no `profileKey`.
 
 ### Story replies and reactions (MSGR-23.5-ANDROID; iOS MSGR-23.6-IOS owns the send-side bytes)
 
@@ -498,6 +518,17 @@ The `attachment-photo` pointer as a first message in a chat with a 1-week timer:
 
 ```json vector=attachment-profile-key bytes=433 padded=480
 {"v":1,"kind":"attachment","timestamp":1700000000000,"attachments":[{"attachmentId":"5b0e4c1a-2f3d-4e6a-9b8c-7d1e0f2a3b4c","key":"ERERERERERERERERERERERERERERERERERERERERERE=","nonce":"IiIiIiIiIiIiIiIi","digest":"MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM=","size":48213,"contentType":"image/jpeg","viewOnce":false,"width":1600,"height":1200}],"expireTimerSeconds":604800,"profileKey":"REREREREREREREREREREREREREREREREREREREREREQ="}
+```
+
+### `attachment-group`
+
+MSGR-6.12-IOS's "Group photo attachment", copied byte for byte from msgr-ios's docs/content-schema.md (MSGR-6.14-ANDROID):
+a 2048x1536 JPEG with the caption "Meeting notes" for the `group-key`-style group `0f7a2b8e-…-5d4c3b2a1f00`, in the
+sorted-key form ("Group attachments" above; key 0x11, nonce 0x33, digest 0x22 filler). 418 bytes of JSON, padded to
+480 bytes. Sent through the group send path only.
+
+```json vector=attachment-group bytes=418 padded=480
+{"attachments":[{"attachmentId":"0f8e2a64-5b3c-4d1e-9a7f-2c6b8d4e1a35","contentType":"image/jpeg","digest":"IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI=","height":1536,"key":"ERERERERERERERERERERERERERERERERERERERERERE=","nonce":"MzMzMzMzMzMzMzMz","size":412337,"viewOnce":false,"width":2048}],"body":"Meeting notes","groupId":"0f7a2b8e-6c1d-4f3a-9b2e-5d4c3b2a1f00","kind":"attachment","timestamp":1800000720000,"v":1}
 ```
 
 ### `text-mentions`

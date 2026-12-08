@@ -86,6 +86,13 @@ sealed interface Content {
         val expireTimerSeconds: Int? = null,
         /** The sender's profile key, shared in its first message to this peer (MSGR-2.8-ANDROID); never printed. */
         val profileKey: ProfileKey? = null,
+        /** MSGR-6.14-ANDROID: the optional caption iOS sends (MSGR-6.12-IOS's vector carries one); never printed. */
+        val body: String? = null,
+        /**
+         * MSGR-6.14-ANDROID: the group this attachment fans out to (MSGR-6.12-IOS); null for a 1:1 attachment. Present,
+         * the document is written in iOS's sorted-key form, and a receiver files it only in that same group.
+         */
+        val groupId: String? = null,
     ) : Content {
         override fun toString(): String = "Attachment(timestamp=$timestamp, count=${attachments.size})"
     }

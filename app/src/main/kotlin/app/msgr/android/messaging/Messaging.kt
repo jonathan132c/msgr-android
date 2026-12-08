@@ -23,6 +23,7 @@ import app.msgr.core.content.Quote
 import app.msgr.core.content.ReceiptType
 import app.msgr.core.discovery.DefaultDiscoveryClient
 import app.msgr.core.discovery.DiscoverabilitySync
+import app.msgr.core.groups.AttachmentDelivery
 import app.msgr.core.messaging.EnvelopeOutcome
 import app.msgr.core.messaging.EnvelopeProcessor
 import app.msgr.core.messaging.IncomingEnvelope
@@ -218,7 +219,9 @@ object Messaging {
         // MSGR-2.8-ANDROID: the first message to each contact carries this account's profile key.
         val keyShare = StoreProfileKeyShare(profiles.store)
         val outbox = Outbox(messages, sender, selfAci, clock, keyShare, store::deleteOutboxFile)
-        val attachments = attachmentRuntime(app, messages, outbox, store).also { it.downloadPending() }
+        // MSGR-6.14-ANDROID: a group's attachments go through the group send path, everything else the Outbox.
+        val delivery = AttachmentDelivery(outbox, groups.attachments, store::deleteOutboxFile, store::deleteMessage)
+        val attachments = attachmentRuntime(app, messages, delivery, store).also { it.downloadPending() }
         reconcileDiscoverability(db)
         return MessagingRuntime(
             db = db,
@@ -272,14 +275,14 @@ object Messaging {
     private fun attachmentRuntime(
         app: Context,
         messages: MessageStore,
-        outbox: Outbox,
+        delivery: AttachmentDelivery,
         store: EncryptedAttachmentStore,
     ): AttachmentRuntime {
         val blobs = MsgrBlobs()
         return AttachmentRuntime(
             app = app,
             messages = messages,
-            outbox = outbox,
+            delivery = delivery,
             uploader = AttachmentUploader(MsgrHttp, blobs, store.outboxDir, MsgrLogger),
             downloader =
             AttachmentDownloader(

@@ -3,6 +3,7 @@ package app.msgr.core.groups
 import app.msgr.core.content.Content
 import app.msgr.core.content.ContentCodec
 import app.msgr.core.log.Logger
+import app.msgr.core.messaging.AttachmentState
 import app.msgr.core.messaging.DecryptFailure
 import app.msgr.core.messaging.ExpiryRules
 import app.msgr.core.messaging.GroupInbound
@@ -12,10 +13,12 @@ import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.MessageStatus
 import app.msgr.core.messaging.MessageStore
 import app.msgr.core.messaging.ReceiveResult
+import app.msgr.core.messaging.StoredAttachment
 import app.msgr.core.messaging.StoryInbound
 import app.msgr.core.messaging.StoryRefusal
 import app.msgr.core.messaging.TypingScope
 import app.msgr.core.messaging.TypingState
+import app.msgr.core.messaging.attachmentKind
 import org.signal.libsignal.protocol.DuplicateMessageException
 import org.signal.libsignal.protocol.InvalidKeyException
 import org.signal.libsignal.protocol.InvalidMessageException
@@ -42,6 +45,8 @@ import java.util.UUID
  *   conversation (whose id is the group id). A sender not on the roster on record triggers one re-read of the roster;
  *   still not a member, the envelope is ignored. A text that lists this account in `mentions` is stored with
  *   [MessageRow.mentionsSelf], which puts the "@" badge and "@you" on the chat-list row;
+ * - a group attachment (MSGR-6.14-ANDROID, MSGR-6.12-IOS's contract) is stored there too, its files Pending and
+ *   downloaded after the ack like a 1:1 attachment — only when its document's groupId names this same group;
  * - a typing document naming the group (MSGR-22.1-ANDROID) updates that group's entry in the shared [TypingState] —
  *   never a row — and a stored message from a member clears that member's entry;
  * - a story (MSGR-23.2-ANDROID) goes to the same [StoryInbound] gate as a 1:1 one, never a row;
@@ -247,15 +252,7 @@ class GroupReceiver(
         val content = ContentCodec.decode(plaintext)
         stateOutcome(groupId, source, content, now)?.let { return it }
         val conversation = store.groupConversation(groupId, record.title, record.state?.timerSeconds ?: 0, now)
-        val row =
-            when (content) {
-                is Content.Text ->
-                    message(conversation.id, source, content.timestamp, now)
-                        .copy(body = content.body, quote = content.quote, mentionsSelf = selfAci in content.mentions)
-                        .let { ExpiryRules.incoming(it, content.expireTimerSeconds) }
-                // Group attachments, receipts and the rest are a later ticket's: shown, never dropped.
-                else -> message(conversation.id, source, envelope.timestamp, now).copy(kind = MessageKind.Unsupported)
-            }
+        val row = rowOf(conversation.id, source, content, envelope.timestamp, now)
         if (!messages.insertMessage(row, incoming = true, envelopeGuid = envelope.guid)) return ReceiveResult.Duplicate
         // MSGR-22.1-ANDROID: a message from a member ends that member's typing in this group, nowhere else.
         typing?.clear(TypingScope.Group(groupId), source)
@@ -285,8 +282,9 @@ class GroupReceiver(
     /**
      * Content inside a group's own envelope that is never a message row: a typing document (MSGR-22.1-ANDROID,
      * [onEnvelopeTyping]); and (MSGR-23.2-ANDROID) a story, through the SAME gate as a 1:1 one ([stories], which checks
-     * the document's groupId against the roster), or an unreadable story document, acknowledged and dropped. Null for
-     * any other content.
+     * the document's groupId against the roster), or an unreadable story document, acknowledged and dropped; and
+     * (MSGR-6.14-ANDROID, MSGR-6.12-IOS's rule) an attachment whose groupId names another group, or none — ignored,
+     * only the guid recorded. Null for any other content.
      */
     private fun stateOutcome(
         groupId: String,
@@ -294,12 +292,52 @@ class GroupReceiver(
         content: Content,
         now: Long,
     ): ReceiveResult? = when {
+        content is Content.Attachment && content.groupId?.lowercase() != groupId ->
+            ReceiveResult.Ignored.also { logger?.info(TAG, "group_attachment_ignored") }
         content is Content.Typing -> onEnvelopeTyping(groupId, source, content, now)
         content is Content.Story ->
             stories?.onStory(source, content, now) ?: ReceiveResult.StoryDropped(StoryRefusal.Unwired)
         content is Content.Unsupported && content.kind == ContentCodec.KIND_STORY ->
             ReceiveResult.StoryDropped(StoryRefusal.Unreadable)
         else -> null
+    }
+
+    /** The row a group message from [source] makes in [conversationId]; anything but a text or attachment is shown. */
+    private fun rowOf(
+        conversationId: String,
+        source: String,
+        content: Content,
+        envelopeTimestamp: Long,
+        now: Long,
+    ): MessageRow = when (content) {
+        is Content.Text ->
+            message(conversationId, source, content.timestamp, now)
+                .copy(body = content.body, quote = content.quote, mentionsSelf = selfAci in content.mentions)
+                .let { ExpiryRules.incoming(it, content.expireTimerSeconds) }
+        is Content.Attachment -> attachmentRow(message(conversationId, source, content.timestamp, now), content)
+        // Receipts and the rest are a later ticket's: shown, never dropped.
+        else -> message(conversationId, source, envelopeTimestamp, now).copy(kind = MessageKind.Unsupported)
+    }
+
+    /**
+     * MSGR-6.14-ANDROID: [base] as the row a 1:1 attachment makes (MessageReceiver's rule): its kind from the pointers,
+     * a voice note's duration as body, every file Pending — so :app downloads it after the ack exactly like a 1:1 one —
+     * and the sender's timer counted from first read. The caption is not stored, as for a 1:1 attachment.
+     */
+    private fun attachmentRow(
+        base: MessageRow,
+        document: Content.Attachment,
+    ): MessageRow {
+        val kind = attachmentKind(document)
+        return base
+            .copy(
+                kind = kind,
+                body = if (kind == MessageKind.Voice) document.attachments.single().durationMs.toString() else null,
+                attachments =
+                document.attachments.mapIndexed { index, pointer ->
+                    StoredAttachment(index, pointer, AttachmentState.Pending)
+                },
+            ).let { ExpiryRules.incoming(it, document.expireTimerSeconds) }
     }
 
     /** Group [groupId] when [source] is an active member of it, re-reading the roster once when it is not. */

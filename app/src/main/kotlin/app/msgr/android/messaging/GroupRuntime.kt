@@ -151,7 +151,9 @@ class GroupRuntime internal constructor(
 /**
  * Builds the group runtime over [db] for [selfAci] (MSGR-6.2-ANDROID), with [protocol], [messages] and [oneToOne] the
  * messaging runtime's own (already hopping) store, message store and 1:1 sender, so a group action shares their lock;
- * [ownSessions] (the same MessageSender) builds sessions with this account's own linked devices (MSGR-6.17-ANDROID).
+ * [ownSessions] (the same MessageSender) builds sessions with this account's own linked devices (MSGR-6.17-ANDROID);
+ * [listGeneration] (OwnDevices.generation, required so no wiring omits it) re-asks a sessionless own device once per
+ * GET /devices, not on every group send (MSGR-11.227-ANDROID).
  */
 // detekt InjectDispatcher: the device id is a Keystore-backed preference read, which belongs on IO.
 @Suppress("InjectDispatcher", "LongParameterList")
@@ -162,6 +164,7 @@ internal suspend fun groupRuntime(
     messages: MessageStore,
     oneToOne: ContentSender,
     ownSessions: OwnDeviceSessions,
+    listGeneration: () -> Long,
     selfAci: String,
     clock: () -> Long,
     typing: TypingState,
@@ -170,7 +173,8 @@ internal suspend fun groupRuntime(
     val deviceId = withContext(Dispatchers.IO) { DeviceCredentialStore.get(app).load()?.deviceId } ?: PRIMARY_DEVICE_ID
     val store = dbHopping(GroupStore::class.java, db.groups, MsgrDb.dispatcher)
     val client = GroupClient(MsgrHttp, MsgrLogger)
-    val sender = GroupSender(protocol, store, client, oneToOne, selfAci, deviceId, MsgrLogger, ownSessions)
+    val sender =
+        GroupSender(protocol, store, client, oneToOne, selfAci, deviceId, MsgrLogger, ownSessions, listGeneration)
     val manager = GroupManager(store, messages, client, sender, oneToOne, selfAci, clock, logger = MsgrLogger)
     val inbound = GroupReceiver(protocol, store, messages, manager, client, selfAci, clock, MsgrLogger, typing, stories)
     return GroupRuntime(db.groups, manager, inbound, sender)

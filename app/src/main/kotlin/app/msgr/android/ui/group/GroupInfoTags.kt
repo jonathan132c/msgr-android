@@ -23,6 +23,13 @@ object GroupInfoTags {
     const val ADD_MEMBERS = "group_add_members"
     const val LEAVE = "group_leave"
     const val LEAVE_CONFIRM = "group_leave_confirm"
+
+    /** MSGR-33.3-ANDROID: an admin's "Disband group" row, its dialog's buttons, progress and failure dialog. */
+    const val DISBAND = "group_disband"
+    const val DISBAND_CONFIRM = "group_disband_confirm"
+    const val DISBAND_CANCEL = "group_disband_cancel"
+    const val DISBAND_PROGRESS = "group_disband_progress"
+    const val DISBAND_ERROR = "group_disband_error"
     const val CHOOSER = "group_permission_chooser"
 
     /** A Permissions row, by its [app.msgr.core.groups.GroupPermission] name. */

@@ -70,6 +70,11 @@ data class GroupInfoState(
      * admits the caller's role (MSGR-6.4-ANDROID) — the same rule GroupManager.addMembers checks before any request.
      */
     val canAddMembers: Boolean = false,
+    /**
+     * The destructive "Disband group" row below "Leave group" shows only to an admin of an active group
+     * (MSGR-33.3-ANDROID) — the same rule [GroupDisband.disband] checks before DELETE /groups/{id}.
+     */
+    val canDisband: Boolean = false,
 )
 
 /** The Group info screen's rules (MSGR-6.2-ANDROID), pure so the permission matrix is unit-tested. */
@@ -132,6 +137,7 @@ object GroupInfoRules {
             canLeave = active,
             composer = composerMode(record, selfAci),
             canAddMembers = active && record.permissions.allows(GroupPermission.AddMembers, role),
+            canDisband = admin,
         )
     }
 

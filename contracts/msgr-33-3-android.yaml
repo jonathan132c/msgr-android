@@ -1,0 +1,35 @@
+# MSGR-33.3-ANDROID — an admin disbands a group: what this client sends on the disband contract shared with
+# MSGR-33.1-SERVER, MSGR-33.4-IOS and MSGR-33.5-DESKTOP (core/.../groups/GroupClient.kt disband, GroupDisband.kt).
+#
+# disband-group-request: DELETE /v1/groups/{id}, device-authenticated, no body and no Content-Type. 204 → the group,
+#   its roster and its invite link are gone; 403 (a member or pending caller) → "Only admins can disband this group",
+#   nothing sent, nothing deleted; 404 (unknown id) → the existing MSGR-33.13 wipe, nothing sent; no answer →
+#   "Couldn't disband the group. Try again.", nothing sent, nothing deleted. The client refuses a non-admin before any
+#   request.
+# content-document-group-disband: after the 204 only, the content document (docs/content-schema.md vector
+#   `group-disband`, landed by MSGR-33.13-ANDROID) {"groupId":"<id>","kind":"groupDisband","timestamp":<ms>,"v":1} in
+#   sorted-key form, sent 1:1 (ordinary session encryption, PUT /v1/messages/{aci}, envelope type by libsignal's message
+#   type: `ciphertext` on an established session) to every device of every active member on the sender's last-known
+#   roster except the sending device; to the own aci it goes unwrapped (never a sentSync) to every own sibling the
+#   device list names. Then the sender wipes the group through the MSGR-33.13 entry point.
+key: MSGR-33.3-ANDROID
+
+exposes:
+  - name: disband-group-request
+    type: mock
+    spec:
+      fields: []
+      wire: {}
+  - name: content-document-group-disband
+    type: mock
+    spec:
+      fields: [groupId, kind, timestamp, v]
+      wire:
+        groupId: {name: groupId, nullable: false, optional: false}
+        kind: {name: kind, nullable: false, optional: false}
+        timestamp: {name: timestamp, nullable: false, optional: false}
+        v: {name: v, nullable: false, optional: false}
+
+# MSGR-33.1-SERVER publishes no contract record yet (the route is the ticket's disband contract), so nothing is
+# declared as a dependency.
+dependsOn: []

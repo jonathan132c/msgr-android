@@ -36,7 +36,8 @@ import kotlinx.coroutines.launch
  * [SecureWindow] like the conversation behind it: [GroupInfoScreen] over the stored group (re-read after every write)
  * and the messaging runtime's GroupRuntime. Opening it re-reads the roster from the relay once, so an admin sees new
  * join requests. Member names come from this device's direct conversations (their contact titles). A refused or failed
- * action shows "That did not go through"; leaving returns to the chat list.
+ * action shows "That did not go through"; leaving returns to the chat list. Disbanding (MSGR-33.3-ANDROID) shows
+ * progress, then returns to the chat list once the group is gone, or names why it is not ([DisbandOutcomes]).
  */
 // detekt LongParameterList: one navigation callback per screen Group info opens, plus the link base URL tests replace.
 @Suppress("LongParameterList")
@@ -63,6 +64,7 @@ fun GroupInfoRoute(
     }
     var panel by remember { mutableStateOf<GroupPanel?>(null) }
     var problem by remember { mutableStateOf(false) }
+    var disband by remember { mutableStateOf(DisbandUi()) }
     val scope = rememberCoroutineScope()
     val group = record ?: return
     val selfAci = runtime?.selfAci ?: return
@@ -137,7 +139,23 @@ fun GroupInfoRoute(
                     if (outcome is GroupOutcome.Patched) left() else problem = true
                 }
             }
+
+            override fun onDisband() {
+                val ready = runtime ?: return
+                disband = DisbandUi(busy = true)
+                scope.launch {
+                    val outcome = Messaging.guarded("group_disband_failed") { ready.groups.disband(groupId) }
+                    val error = DisbandOutcomes.error(outcome)
+                    disband = DisbandUi(error = error)
+                    if (error == null) left()
+                }
+            }
+
+            override fun onDisbandErrorClosed() {
+                disband = DisbandUi()
+            }
         },
+        disband = disband,
     )
     GroupPanels(
         panel = panel,

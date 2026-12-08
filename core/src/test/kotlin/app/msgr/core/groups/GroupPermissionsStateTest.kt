@@ -111,6 +111,26 @@ class GroupPermissionsStateTest {
         assertFalse(GroupInfoRules.state(pending, MEMBER).canAddMembers, "a join waiting for approval")
     }
 
+    /**
+     * MSGR-33.3-ANDROID AC1: "Disband group" shows to an admin of an active group only — never to a member, even one
+     * who may leave (so the row is not gated on canLeave), nor to a pending join or a group this device left.
+     */
+    @Test
+    fun `canDisband is true only for an admin of an active group`() {
+        val group = record(GroupPermissions()).copy(members = record(GroupPermissions()).members + PENDING_MEMBER)
+
+        val admin = GroupInfoRules.state(group, ADMIN)
+        val member = GroupInfoRules.state(group, MEMBER)
+
+        assertTrue(admin.canDisband, "an admin of an active group")
+        assertFalse(member.canDisband, "a member (who can leave: ${member.canLeave})")
+        assertTrue(member.canLeave, "the member case must be one that may leave")
+        val pending = group.copy(status = GroupStatus.PendingApproval)
+        assertFalse(GroupInfoRules.state(pending, PENDING).canDisband, "a join waiting for approval")
+        val left = group.copy(status = GroupStatus.Left)
+        assertFalse(GroupInfoRules.state(left, ADMIN).canDisband, "an admin of a group this device left")
+    }
+
     @Test
     fun `a member's admin-only actions are refused with no request, and the timer write goes into the group state`() {
         val transport = RecordingTransport(FakeGroupServer.ok("""{"revision":4}"""))
@@ -154,5 +174,6 @@ class GroupPermissionsStateTest {
         const val ADMIN = "0a000000-0000-4000-8000-00000000000a"
         const val MEMBER = "0b000000-0000-4000-8000-00000000000b"
         const val PENDING = "0e000000-0000-4000-8000-00000000000e"
+        val PENDING_MEMBER = GroupMember(PENDING, GroupRole.Pending)
     }
 }

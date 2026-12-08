@@ -50,9 +50,10 @@ import app.msgr.core.groups.GroupInfoState
  * Group info (MSGR-6.2-ANDROID), exactly as the Group artboard draws it: the header (back "Back to chats", "Edit"), the
  * 68dp initials avatar with the name and "<N> members · <description>", the four action chips (Call — disabled, group
  * calls are a discovery item —, Mentions, Search, Poll — disabled, "Coming soon"), the Permissions card, the Invite
- * link / Disappearing messages card, the Members list (admins see "<N> requests" on top) and "Leave group". Stateless
- * but for its own menus and dialogs: [state] comes from :core's GroupInfoRules, [inviteUrl] is the shareable link
- * once one exists, and every decision goes to [actions]. Every row is one semantics node at least 44dp tall.
+ * link / Disappearing messages card, the Members list (admins see "<N> requests" on top), "Leave group" and, for an
+ * admin, "Disband group" (MSGR-33.3-ANDROID; its progress and failure in [disband]). Stateless but for its own menus
+ * and dialogs: [state] comes from :core's GroupInfoRules, [inviteUrl] is the shareable link once one exists, and every
+ * decision goes to [actions]. Every row is one semantics node at least 44dp tall.
  */
 @Composable
 fun GroupInfoScreen(
@@ -60,6 +61,7 @@ fun GroupInfoScreen(
     inviteUrl: String?,
     actions: GroupInfoActions,
     modifier: Modifier = Modifier,
+    disband: DisbandUi = DisbandUi(),
 ) {
     LazyColumn(
         modifier =
@@ -79,7 +81,10 @@ fun GroupInfoScreen(
         if (state.pendingRequests.isNotEmpty()) item(key = "requests") { RequestsRow(state.pendingRequests, actions) }
         items(state.members, key = { it.aci }) { member -> MemberRow(member, actions) }
         if (state.canLeave) item(key = "leave") { LeaveButton(state.title, actions::onLeave) }
+        if (state.canDisband) item(key = "disband") { DisbandButton(state.title, disband.busy, actions::onDisband) }
     }
+    if (disband.busy) DisbandDialog(state.title, busy = true, onConfirm = {}, onCancel = {})
+    disband.error?.let { DisbandErrorDialog(it, actions::onDisbandErrorClosed) }
 }
 
 @Composable

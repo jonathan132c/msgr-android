@@ -600,6 +600,14 @@
     <string name="group_leave_body">You will stop getting this group\'s messages. The chat stays on this device.</string>
     <string name="group_leave_confirm">Leave</string>
     <string name="group_cancel">Cancel</string>
+    <!-- MSGR-33.3-ANDROID: an admin's Disband group row, its confirmation and its two failures. -->
+    <string name="group_disband">Disband group</string>
+    <string name="group_disband_title">Disband %1$s?</string>
+    <string name="group_disband_body">This deletes the group and all of its messages and media from every member\'s devices. This can\'t be undone.</string>
+    <string name="group_disband_confirm">Disband</string>
+    <string name="group_disband_progress">Disbanding</string>
+    <string name="group_disband_forbidden">Only admins can disband this group</string>
+    <string name="group_disband_failed">Couldn\'t disband the group. Try again.</string>
     <string name="group_save">Save</string>
     <string name="group_edit_title">Edit group</string>
     <string name="group_name">Group name</string>

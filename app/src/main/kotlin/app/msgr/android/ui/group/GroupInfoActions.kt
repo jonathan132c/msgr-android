@@ -57,4 +57,10 @@ interface GroupInfoActions {
 
     /** "Leave group", confirmed. */
     fun onLeave()
+
+    /** "Disband group", confirmed with "Disband" (MSGR-33.3-ANDROID; admins only). "Cancel" never calls it. */
+    fun onDisband() = Unit
+
+    /** The disband failure dialog's "Close" (MSGR-33.3-ANDROID). */
+    fun onDisbandErrorClosed() = Unit
 }

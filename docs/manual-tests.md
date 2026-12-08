@@ -1641,3 +1641,33 @@ build, all three in one group (the MSGR-6.2 three-device procedure above).
 3. Turn A's network off and send a photo to the group: the send fails at once (no bubble left Sending, no Outbox
    retries); turn the network on and send again: it reaches Sent.
 4. Remove B from the group on A, then send a photo from A: B receives nothing.
+
+## MSGR-33.3-ANDROID — Disband a group across devices
+
+The JVM suites prove the admin side against the fake relay: GroupDisbandSendTest (one DELETE, one groupDisband per
+other roster device incl. the admin's own linked device, each confirmed and wiped by that device's receive path; a 403
+or no answer sends and deletes nothing; a 404 is the existing wipe), GroupDisbandWipeTest (the real DAOs on
+Robolectric's SQLite: rows, keys and attachment files gone after a 204, all kept after a 403 or no answer); the
+instrumented GroupDisbandScreenTest proves the row, the dialog and its messages. A live disband needs the relay's
+`DELETE /v1/groups/{id}` (MSGR-33.1-SERVER). Not yet run (pending MSGR-33.1-SERVER); nothing here is claimed by local
+checks.
+
+Preconditions: a relay with MSGR-33.1-SERVER; phone A with this build, admin of a group "Disband test" with member
+phones B and C, A also having a linked device A2 (MSGR-7.2); the group holding a photo, a reaction and a pin on every
+device; B backgrounded with an unread group notification showing.
+
+1. On C (a plain member), open the group, tap the header, scroll Group info to the bottom: "Leave group" is there,
+   "Disband group" is not.
+2. On A, open Group info: "Disband group" is the last row, below "Leave group", in the destructive colour. Tap it: the
+   dialog reads "Disband Disband test?", "This deletes the group and all of its messages and media from every member's
+   devices. This can't be undone.", with "Cancel" and "Disband". Tap "Cancel": the dialog closes; the group is
+   unchanged on every device.
+3. Turn A's network off, tap "Disband group" → "Disband": a progress indicator shows, then "Couldn't disband the group.
+   Try again."; the group is unchanged on every device. Turn the network back on.
+4. On A, tap "Disband group" → "Disband": a progress indicator shows, then A returns to the chat list without the
+   group. A2, B and C each lose the group from the chat list (B on its next connect); B's notification leaves the
+   shade; no 1:1 chat, message request or notification from A appears on any device.
+5. On each Android device, `adb shell run-as app.msgr.android ls files/attachments` lists no directory for the group's
+   photo message.
+6. Have the relay demote A to member while A's Group info still shows the row, then tap "Disband group" → "Disband" on
+   A: "Only admins can disband this group"; nothing changes on any device.

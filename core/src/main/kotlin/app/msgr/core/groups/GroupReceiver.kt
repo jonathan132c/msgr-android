@@ -176,14 +176,33 @@ class GroupReceiver(
      * again on the next connect — the 1:1 envelope is acknowledged either way, since its spent ratchet key could not
      * decrypt a redelivery. A group not held is ignored with no request. Nothing here reads or writes a 1:1
      * conversation, a message request or a row, so no notification can follow.
+     *
+     * MSGR-11.230-ANDROID: each GET is authenticated and blocking under the protocol lock, so before asking, the
+     * sender must be an active member on the held record's roster (as for a sender-key distribution), and a group whose
+     * disband is already pending is not asked again — [retryPendingDisbands] owns that confirmation, so N copies in
+     * one drain cost one timeout, not N. The relay's 404 still alone decides a wipe. Declined: the SKDM gate's
+     * `status != Left` sub-clause — a group held read-only after a 403 is never refreshed again, so this document is
+     * its only route to a wipe; its last-known roster still has to list the sender. A disband from an admin a stale
+     * roster does not list is dropped here; the group still goes on the next 404 from any other group route.
      */
     override fun onGroupDisband(
         sourceAci: String,
         document: Content.GroupDisband,
     ): ReceiveResult {
         val groupId = document.groupId.lowercase()
-        if (store.group(groupId) == null) {
+        val record = store.group(groupId)
+        if (record == null) {
             logger?.info(TAG, "group_disband_unknown")
+            return ReceiveResult.Ignored
+        }
+        if (record.roleOf(sourceAci)?.isActive != true) {
+            logger?.info(TAG, "group_disband_nonmember")
+            return ReceiveResult.Ignored
+        }
+        // A full-list read: only groups awaiting a disband confirmation are in it, and a keyed lookup would add a
+        // store method to every GroupStore for no measurable gain.
+        if (groupId in store.disbandsPending()) {
+            logger?.info(TAG, "group_disband_already_pending")
             return ReceiveResult.Ignored
         }
         return if (confirmDisband(groupId) == Disband.Wiped) ReceiveResult.GroupWiped else ReceiveResult.Ignored

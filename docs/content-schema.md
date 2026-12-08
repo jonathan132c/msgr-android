@@ -270,7 +270,8 @@ one over **64 KiB** (65 536 bytes) before any request. Implementation: `core/...
   (its draft with it), every message, reaction, pin, edit and attachment row, the group key and the group's sender
   keys, then the attachment files and the conversation's notifications — leaving no system row. A `groupDisband`
   never creates or touches a 1:1 conversation, message request or notification; for a group the receiver does not
-  hold it is ignored with no request.
+  hold it is ignored with no request. Nor is a request made (MSGR-11.230-ANDROID) when the sender is not an active
+  member on the held group's roster, or while a disband for that group already waits for the next connect.
 
 Vector (checked by `GroupStateCipherTest`): the state `{"name":"Tenants Union","description":"Building updates and
 meeting notes","timerSeconds":2419200}` (98 bytes) under the key 32 × `0x55` with the nonce 12 × `0x66` seals to

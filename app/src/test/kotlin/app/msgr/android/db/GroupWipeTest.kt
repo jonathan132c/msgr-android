@@ -7,12 +7,14 @@ import android.database.sqlite.SQLiteException
 import androidx.core.app.NotificationCompat
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.SupportSQLiteStatement
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import app.msgr.android.attachments.EncryptedAttachmentStore
 import app.msgr.android.messaging.AppGroupWiper
 import app.msgr.android.notify.MessageNotifier
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.content.AttachmentPointer
+import app.msgr.core.content.Quote
 import app.msgr.core.db.MsgrMigrations
 import app.msgr.core.db.SchemaMigrator
 import app.msgr.core.db.SqlExecutor
@@ -269,6 +271,44 @@ class GroupWipeTest {
         assertEquals("notifications after a failed wipe", 1, notifications.activeNotifications.size)
     }
 
+    /**
+     * The wipe deletes the conversation's rows set-based: its statement count does not grow with the message count, and
+     * the per-row quote scrub (a conversation-wide UPDATE per message, ~N²/2 row visits) never runs — every reply that
+     * could quote a deleted row goes in the same transaction. Every child table of those messages is left empty.
+     */
+    @Test
+    fun `a wipe deletes a long quoting thread set-based, with no per-message quote scrub`() {
+        seed()
+        val thread =
+            (1..THREAD).map { i ->
+                val sender = if (i % 2 == 0) SELF else PEER
+                val quoted = if (i == 1) null else Quote(T0 + 100 + i - 1, PEER, "earlier")
+                row("q-$i", sender, T0 + 100 + i).copy(quote = quoted)
+            }
+        thread.forEach { check(messages.insertMessage(it, incoming = it.senderAci != SELF)) { "insert ${it.id}" } }
+        real.execSQL("INSERT INTO outbox (message_id, next_attempt_at) VALUES ('q-2', 0)")
+        real.execSQL("INSERT INTO message_link_previews (message_id, url) VALUES ('q-3', 'https://example.org')")
+        real.execSQL(
+            """INSERT INTO message_story_quotes (message_id, author_aci, story_timestamp) VALUES ('q-4', ?, 1)""",
+            arrayOf<Any?>(PEER),
+        )
+        db.executions = 0
+        db.quoteScrubs = 0
+
+        val wiped = wiper.wipe(GROUP)
+
+        assertEquals("wiped message ids", THREAD + 3, wiped?.messageIds?.size)
+        assertEquals("per-message quote scrubs the wipe ran", 0, db.quoteScrubs)
+        assertTrue("compiled statements executed for $THREAD messages: ${db.executions}", db.executions < THREAD)
+        val wipedIds = "message_id LIKE 'q-%' OR message_id IN ('m-photo', 'm-text', 'm-system')"
+        val children =
+            listOf("attachments", "outbox", "reactions", "message_edits", "pins", "message_link_previews")
+                .plus("message_story_quotes")
+                .associateWith { count("SELECT COUNT(*) FROM $it WHERE $wipedIds") }
+        assertTrue("child rows left: $children", children.values.all { it == 0L })
+        assertEquals("messages left", 0L, count("SELECT COUNT(*) FROM messages WHERE conversation_id = ?", GROUP))
+    }
+
     @Test
     fun `a group envelope for the wiped group is acknowledged and dropped without recreating any row`() {
         seed()
@@ -312,12 +352,29 @@ class GroupWipeTest {
         return MessageReceiver(protocol, protocol, messages, oneToOne, typing, prefs, SELF, { T0 }, groups = inbound)
     }
 
-    /** Counts top-level transactions; a nested begin (MessageDao's, inside the wipe) is part of the outer one. */
+    /**
+     * Counts top-level transactions (a nested begin — MessageDao's, inside the wipe — is part of the outer one), every
+     * execution of a compiled statement, and how many of those were MessageSql's per-message quote scrub.
+     */
     private class CountingDatabase(
         private val inner: SupportSQLiteDatabase,
     ) : SupportSQLiteDatabase by inner {
         var transactions = 0
+        var executions = 0
+        var quoteScrubs = 0
         private var depth = 0
+
+        override fun compileStatement(sql: String): SupportSQLiteStatement {
+            val statement = inner.compileStatement(sql)
+            val scrub = sql.contains("quote_text = NULL")
+            return object : SupportSQLiteStatement by statement {
+                override fun executeUpdateDelete(): Int {
+                    executions++
+                    if (scrub) quoteScrubs++
+                    return statement.executeUpdateDelete()
+                }
+            }
+        }
 
         override fun beginTransaction() {
             if (depth++ == 0) transactions++
@@ -377,6 +434,7 @@ class GroupWipeTest {
         const val PEER = "0b000000-0000-4000-8000-00000000000b"
         const val THIRD = "0c000000-0000-4000-8000-00000000000c"
         const val MESSAGE_NOTIFICATION_ID = 1
+        const val THREAD = 40
         const val SENDER_KEY_BY_ID = "SELECT COUNT(*) FROM sender_keys WHERE distribution_id = ?"
         val OWN_DISTRIBUTION: UUID = UUID.fromString("11111111-2222-4333-8444-555555555555")
         val MEMBER_DISTRIBUTION: UUID = UUID.fromString("22222222-3333-4444-8555-666666666666")

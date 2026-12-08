@@ -49,6 +49,18 @@ internal object MessageSql {
             "DELETE FROM messages WHERE id = ?1",
         )
 
+    /**
+     * What deleting EVERY message of conversation ?1 takes, set-based (MSGR-33.13-ANDROID: a disbanded group's wipe):
+     * [DELETE_STEPS]' child tables keyed on the conversation's ids, then the rows — the last step's count is the rows
+     * deleted. No quote scrub: every reply that could quote a deleted row is in the conversation and goes too.
+     */
+    val DELETE_CONVERSATION_STEPS =
+        DELETE_STEPS.drop(1).map { step ->
+            step
+                .replace("message_id = ?1", "message_id IN (SELECT id FROM messages WHERE conversation_id = ?1)")
+                .replace("WHERE id = ?1", "WHERE conversation_id = ?1")
+        }
+
     /** sent_at values bound per IN (...) query: well under SQLite's 999 bound-parameter floor. */
     const val IN_CHUNK = 500
 

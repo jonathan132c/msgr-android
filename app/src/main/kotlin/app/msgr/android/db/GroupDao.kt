@@ -129,8 +129,9 @@ class GroupDao internal constructor(
     /**
      * MSGR-33.13-ANDROID: the database half of wiping a disbanded group, as ONE transaction: the conversation's message
      * ids are read first (the caller deletes their files after the commit, ExpiryWorker's order), then every row of
-     * theirs goes through [MessageDao.deleteMessages] (attachments, outbox, reactions, edits, pins, previews, story
-     * quotes — nested, so inside this transaction), then any pin still filed under the conversation, the sender keys
+     * theirs goes through [MessageDao.deleteConversationMessages] (attachments, outbox, reactions, edits, pins,
+     * previews, story quotes, set-based with no per-row quote scrub — nested, so inside this transaction), then any pin
+     * still filed under the conversation, the sender keys
      * recorded for the group — each exactly its (address, device, distribution id), so an id another group shares keeps
      * that group's keys — plus every key of its own and initial ids, the roster and the group row (its
      * key), the bookkeeping rows, and the conversation itself through [ConversationDao] — no system row is written.
@@ -143,7 +144,7 @@ class GroupDao internal constructor(
             val conversation = conversations.conversationNow(groupId)?.takeIf { it.kind == ConversationKind.Group }
             if (record != null || conversation != null) {
                 val ids = messageIdsNow(groupId)
-                messages.deleteMessages(ids)
+                messages.deleteConversationMessages(groupId)
                 sql.execSQL("DELETE FROM pins WHERE conversation_id = ?", arrayOf<Any?>(groupId))
                 val own = record?.distributionId ?: GroupDistribution.initialId(groupId)
                 sql.execSQL(DELETE_SENDER_KEYS, arrayOf<Any?>(groupId, own.toString(), initial(groupId)))

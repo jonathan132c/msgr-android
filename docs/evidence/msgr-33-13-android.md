@@ -104,3 +104,21 @@ phase. The live relay-driven disband is pending in docs/manual-tests.md, blocked
 - [nit] `retryPendingDisbands` stops at the first unanswered GET and leaves the rest pending, so a bad link holds the
   protocol lock and the drain for at most one timeout. Test: `GroupDisbandTest` "a connect's retry stops at the first
   unanswered GET and leaves the rest pending" (one GET for two pending groups).
+
+## Review round 2
+
+- [important] Wiping a group ran `MessageDao.deleteMessages(ids)`, i.e. all nine `MessageSql.DELETE_STEPS` once per
+  message. The first step is a conversation-wide quote scrub (`UPDATE messages SET quote_text = NULL ...`) that no index
+  serves past `conversation_id`, so a wipe of N messages visited about N²/2 rows inside the one transaction, on the
+  single writer, under the protocol lock. `GroupDao.wipeGroup` now calls `MessageDao.deleteConversationMessages(groupId)`,
+  which runs each of `MessageSql.DELETE_CONVERSATION_STEPS` once: `DELETE_STEPS`' child-table deletes rewritten to
+  `message_id IN (SELECT id FROM messages WHERE conversation_id = ?1)` (derived from that list, so the two cannot
+  diverge), then `DELETE FROM messages WHERE conversation_id = ?1`. No quote scrub: every reply that could quote a
+  deleted row is in the same conversation and goes in the same transaction. The message ids are still read first for
+  the caller's file cleanup.
+- Test: `GroupWipeTest` "a wipe deletes a long quoting thread set-based, with no per-message quote scrub" — 40 replies
+  each quoting the one before, plus outbox, link-preview and story-quote rows; counts compiled-statement executions at
+  the database seam. Pre-fix red: `per-message quote scrubs the wipe ran expected:<0> but was:<43>`. Post-fix: green
+  (no scrub, fewer executions than messages, every child table of the wiped ids empty), with the other four
+  GroupWipeTest cases (incl. the mid-wipe rollback) still green.
+- Command: `./gradlew --console=plain :app:testDebugUnitTest --tests app.msgr.android.db.GroupWipeTest`.

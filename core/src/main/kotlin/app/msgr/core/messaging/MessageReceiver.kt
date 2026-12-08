@@ -162,7 +162,8 @@ class MessageReceiver(
             is Content.TimerUpdate -> onTimer(source, content, now, guid)
             is Content.SentSync -> onSentSync(source, content, now, guid)
             is Content.Attachment -> onAttachment(source, content, now, guid)
-            is Content.GroupKey, is Content.SenderKeyDistribution -> onGroupDocument(source, deviceId, content)
+            is Content.GroupKey, is Content.SenderKeyDistribution, is Content.GroupDisband ->
+                onGroupDocument(source, deviceId, content)
             // MSGR-5.6 mutations and MSGR-8.2 call signaling: content that acts on state, stored as no new row.
             // MSGR-23.5-ANDROID: a story reaction names a story, never a message row (StoryReactionInbound).
             is Content.Reaction ->
@@ -403,7 +404,7 @@ class MessageReceiver(
         return inbound.onGroupEnvelope(envelope)
     }
 
-    /** A groupKey or senderKeyDistribution document, handed to the group half. */
+    /** A groupKey, senderKeyDistribution or (MSGR-33.13-ANDROID) groupDisband document, handed to the group half. */
     private fun onGroupDocument(
         source: String,
         deviceId: Int,
@@ -412,6 +413,7 @@ class MessageReceiver(
         val inbound = groups ?: return ReceiveResult.Ignored
         return when (content) {
             is Content.GroupKey -> inbound.onGroupKey(source, content)
+            is Content.GroupDisband -> inbound.onGroupDisband(source, content)
             is Content.SenderKeyDistribution -> inbound.onSenderKeyDistribution(source, deviceId, content)
             else -> ReceiveResult.Ignored
         }

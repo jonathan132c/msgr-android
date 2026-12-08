@@ -62,9 +62,10 @@ class MsgrDb private constructor(
 
     /**
      * The groups and roster tables (MSGR-6.2-ANDROID) as :core's GroupStore: blocking, on [dispatcher] like
-     * [messages]; a group's conversation goes through [conversations].
+     * [messages]; a group's conversation goes through [conversations], and a disbanded group's rows are deleted
+     * through [messages] (MSGR-33.13-ANDROID), so each table keeps its one writer.
      */
-    val groups: GroupDao = GroupDao(sql, conversations)
+    val groups: GroupDao = GroupDao(sql, conversations, messages)
 
     /** The typed privacy settings (app lock, block screenshots, receipts, ...) over [settings]. */
     val privacy: Settings = Settings(settings)

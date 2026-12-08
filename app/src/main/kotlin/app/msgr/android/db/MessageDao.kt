@@ -511,6 +511,24 @@ class MessageDao internal constructor(
         return deleted
     }
 
+    /** Every message of [conversationId] and its child rows, set-based ([MessageSql.DELETE_CONVERSATION_STEPS]). */
+    fun deleteConversationMessages(conversationId: String): Int {
+        var deleted = 0
+        inTransaction {
+            val statements = MessageSql.DELETE_CONVERSATION_STEPS.map(sql::compileStatement)
+            try {
+                statements.forEach { statement ->
+                    statement.bindString(1, conversationId)
+                    deleted = statement.executeUpdateDelete()
+                }
+            } finally {
+                statements.forEach { it.close() }
+            }
+        }
+        changed()
+        return deleted
+    }
+
     override fun setPreview(
         conversationId: String,
         preview: MessagePreviewLine?,

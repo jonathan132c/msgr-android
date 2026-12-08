@@ -59,6 +59,9 @@ object ContentCodec {
     /** MSGR-23.2-ANDROID: a story, sent under envelope type `story` and kept 24 h ([StoryJson]). */
     const val KIND_STORY = "story"
 
+    /** MSGR-33.13-ANDROID: an admin disbanded a group; confirmed by GET /groups/{id} before anything is wiped. */
+    const val KIND_GROUP_DISBAND = "groupDisband"
+
     /** A group key is exactly this many bytes (AES-256). */
     const val GROUP_KEY_BYTES = 32
 
@@ -69,8 +72,9 @@ object ContentCodec {
     fun encodeJson(content: Content): String {
         val json = toJson(content)
         // MSGR-23.5-ANDROID: a story reply / reaction is written in its iOS producer's sorted-key form
-        // (StoryReplyJson).
-        return (if (StoryReplyJson.isSorted(content)) StoryReplyJson.sortKeys(json) else json).toString()
+        // (StoryReplyJson); MSGR-33.13-ANDROID: so is a groupDisband, the disband contract's form.
+        val sorted = StoryReplyJson.isSorted(content) || content is Content.GroupDisband
+        return (if (sorted) StoryReplyJson.sortKeys(json) else json).toString()
     }
 
     /** Reads a decrypted, padded document: trailing zero bytes are stripped first. */
@@ -166,7 +170,7 @@ object ContentCodec {
                 content.expireTimerSeconds?.let { put("expireTimerSeconds", it) }
                 content.profileKey?.let { put(PROFILE_KEY, it.toBase64()) }
             }
-            is Content.GroupKey, is Content.SenderKeyDistribution -> putGroupDocument(content)
+            is Content.GroupKey, is Content.SenderKeyDistribution, is Content.GroupDisband -> putGroupDocument(content)
             // MSGR-5.6's kinds, 8.2's call, 18.4's nicknameSync, 23.2's story and Unsupported (throws): one helper
             // keeps this dispatch flat.
             is Content.Reaction, is Content.Edit, is Content.Pin, is Content.Call, is Content.Story,
@@ -222,7 +226,7 @@ object ContentCodec {
         }
     }
 
-    /** The two group kinds' fields (MSGR-6.2-ANDROID), after `v`. */
+    /** The group kinds' fields (MSGR-6.2-ANDROID; groupDisband since MSGR-33.13-ANDROID), after `v`. */
     private fun JsonObjectBuilder.putGroupDocument(content: Content) {
         when (content) {
             is Content.GroupKey -> {
@@ -235,6 +239,10 @@ object ContentCodec {
                 put("kind", KIND_SENDER_KEY_DISTRIBUTION)
                 put("groupId", content.groupId)
                 put("distributionMessage", b64(content.distributionMessage))
+            }
+            is Content.GroupDisband -> {
+                put("kind", KIND_GROUP_DISBAND)
+                with(GroupDisbandJson) { putGroupDisband(content) }
             }
             else -> throw IllegalArgumentException("not a group document")
         }
@@ -264,6 +272,7 @@ object ContentCodec {
         KIND_CALL -> CallJson.read(document)
         KIND_NICKNAME_SYNC -> NicknameSyncJson.read(document)
         KIND_STORY -> StoryJson.read(document)
+        KIND_GROUP_DISBAND -> GroupDisbandJson.read(document)
         else -> null
     }
 

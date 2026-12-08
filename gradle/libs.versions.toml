@@ -129,6 +129,9 @@ libsignal-android = { group = "org.signal", name = "libsignal-android", version.
 libsignal-client = { group = "org.signal", name = "libsignal-client", version.ref = "libsignal" }
 sqlcipher-android = { group = "net.zetetic", name = "sqlcipher-android", version.ref = "sqlcipherAndroid" }
 androidx-sqlite = { group = "androidx.sqlite", name = "sqlite", version.ref = "androidxSqlite" }
+# MSGR-33.13-ANDROID, test-only: the framework SupportSQLiteOpenHelper (Apache-2.0, already in the APK through
+# androidx.work's room-runtime), so a JVM test runs the real DAOs on Robolectric's in-memory SQLite.
+androidx-sqlite-framework = { group = "androidx.sqlite", name = "sqlite-framework", version.ref = "androidxSqlite" }
 kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutines" }
 androidx-lifecycle-process = { group = "androidx.lifecycle", name = "lifecycle-process", version.ref = "lifecycle" }
 # DefaultLifecycleObserver/LifecycleOwner, which lifecycle-process only brings transitively; declared so the observer

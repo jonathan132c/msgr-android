@@ -38,6 +38,16 @@ class InMemoryMessageStore(
         conversations[row.id] = row
     }
 
+    /**
+     * MSGR-33.13-ANDROID: removes conversation [id] and any pin still filed under it (InMemoryGroupStore's wipe, after
+     * [deleteMessages] took its rows); true when the conversation existed.
+     */
+    @Synchronized
+    fun removeConversation(id: String): Boolean {
+        pinRows.keys.removeAll { it.first == id }
+        return conversations.remove(id) != null
+    }
+
     @Synchronized
     override fun conversation(id: String): ConversationRow? = conversations[id]
 

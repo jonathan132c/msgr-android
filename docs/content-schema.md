@@ -37,6 +37,7 @@ Implementation: `core/src/main/kotlin/app/msgr/core/content/` (`Content`, `Conte
 | `call` | `callId`, `type` (`"offer"`, `"answer"`, `"ice"`, `"hangup"` or `"busy"`), optional `sdp`, optional `candidates: [{sdpMid, sdpMLineIndex, candidate}]`, `video` (always written), optional `reason` (`"normal"`, `"timeout"`, `"declined"` or `"failed"`) |
 | `nicknameSync` | `timestamp`, `peerAci` (lowercase UUID), `nickname` (`""` = removed) — all three required, none nullable |
 | `story` | `timestamp`, exactly one of `text: {body, background, font}` or `attachment` (one pointer, below), optional `caption`, optional `link: {url}` (https only), optional `groupId` (as for `groupKey`) |
+| `groupDisband` | `groupId` (as for `groupKey`), `timestamp` — both required; a sorted-key document (`groupId`, `kind`, `timestamp`, `v`), "Group state" below |
 
 `story` (MSGR-23.2-ANDROID; iOS MSGR-23.3-IOS and desktop MSGR-23.4-DESKTOP read the same bytes) is sent under envelope
 type **`story`** whatever libsignal's message type (a receiver reads either form by its bytes, as for `call`).
@@ -237,6 +238,19 @@ one over **64 KiB** (65 536 bytes) before any request. Implementation: `core/...
 - Group messages are the padded content document `GroupCipher.encrypt`-ed once and posted with
   `PUT /groups/{id}/messages` as one envelope per member device, envelope type `ciphertext`; the relay tags each
   delivered copy with `groupId`.
+- Disband (MSGR-33.13-ANDROID; the contract MSGR-33.1-SERVER, MSGR-33.3-ANDROID, MSGR-33.4-IOS and MSGR-33.5-DESKTOP
+  share): an admin's `DELETE /v1/groups/{id}` → 204 deletes the group, roster and invite link, and from then on every
+  group route answers 404 for that id. The admin's client then sends `groupDisband` 1:1 (envelope type `ciphertext`,
+  `PUT /v1/messages/{aci}`) to every device of every member on its last-known roster but the sending device. It is
+  written with its keys in ascending order — `{"groupId":…,"kind":"groupDisband","timestamp":…,"v":1}` — unlike the
+  kinds above. A receiver never acts on the document alone: it calls `GET /v1/groups/{id}` and wipes the group only
+  on **404**; on 200 or 403 it drops the document; with no answer (a network error) it asks again on the next connect.
+  Any 404 from a route naming a group the client holds (`GET`/`PATCH /groups/{id}`, `POST /groups/{id}/invite-link`,
+  `PUT /groups/{id}/messages`) wipes it the same way. A wipe deletes, in one database transaction, the conversation
+  (its draft with it), every message, reaction, pin, edit and attachment row, the group key and the group's sender
+  keys, then the attachment files and the conversation's notifications — leaving no system row. A `groupDisband`
+  never creates or touches a 1:1 conversation, message request or notification; for a group the receiver does not
+  hold it is ignored with no request.
 
 Vector (checked by `GroupStateCipherTest`): the state `{"name":"Tenants Union","description":"Building updates and
 meeting notes","timerSeconds":2419200}` (98 bytes) under the key 32 × `0x55` with the nonce 12 × `0x66` seals to
@@ -537,6 +551,15 @@ serialized SenderKeyDistributionMessage). 176 bytes of JSON, padded to 320 bytes
 
 ```json vector=sender-key-distribution bytes=176 padded=320
 {"v":1,"kind":"senderKeyDistribution","groupId":"5e1b8a3c-0d2f-4b6a-9c7e-1f2a3b4c5d6e","distributionMessage":"d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3"}
+```
+
+### `group-disband`
+
+MSGR-33.13-ANDROID: group `00000000-0000-4000-8000-0000000000aa` disbanded at 1800000000000, in the disband
+contract's sorted-key form (`groupId`, `kind`, `timestamp`, `v`). 104 bytes of JSON, padded to 160 bytes.
+
+```json vector=group-disband bytes=104 padded=160
+{"groupId":"00000000-0000-4000-8000-0000000000aa","kind":"groupDisband","timestamp":1800000000000,"v":1}
 ```
 
 ### `reaction`

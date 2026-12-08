@@ -1602,3 +1602,21 @@ once; TalkBack available on A.
 6. With a chip showing, tap the shutter: the photo is taken and its review opens.
 7. With TalkBack on, scan any msgr code: TalkBack says "QR code found: …" without moving focus; the chip is announced as
    a button.
+
+## MSGR-33.13-ANDROID — a disbanded group wiped from a real phone (pending)
+
+The JVM suites (GroupDisbandTest over FakeGroupServer, GroupWipeTest over the real DAOs on Robolectric's SQLite) and
+SqlGroupStoreContractTest's wipe case on the emulator prove the receive rule and the wipe. A live disband needs the
+relay's `DELETE /v1/groups/{id}` (MSGR-33.1-SERVER) and a sending client (the later Disband action), neither available
+to this ticket. Not yet run; nothing here is claimed by local checks.
+
+Preconditions: a relay with MSGR-33.1-SERVER; phone B with this build in a group with admin A (any client that can
+disband), the group holding a photo, a reaction, a pin and a draft on B; B backgrounded with an unread group message
+notification showing.
+
+1. A disbands the group. B (foreground or on its next connect) loses the group from the chat list; its notification
+   leaves the shade; no chat or message request from A appears.
+2. On B, `adb shell run-as app.msgr.android ls files/attachments` lists no directory for the group's photo message.
+3. Turn B's network off, have A disband a second group, turn B's network on while msgr is backgrounded, then open
+   msgr: the second group disappears on that connect.
+4. A group B has merely left (403) stays read-only in the list; one A did not disband stays untouched.

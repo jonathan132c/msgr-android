@@ -346,6 +346,33 @@ object MsgrMigrations {
             )
         }
 
+    /**
+     * 0022 (MSGR-33.13-ANDROID): what wiping a disbanded group needs. `group_distributions` names every sender-key
+     * (address, device_id, distribution_id) an active member's SenderKeyDistributionMessage filed for a group (a member
+     * rotates its id at random after a removal), so a wipe deletes exactly those sender_keys rows, never another
+     * group's keys that happen to share a distribution id; `group_disbands_pending`
+     * holds a group whose groupDisband could not be confirmed (GET /groups/{id} offline), re-checked on the next
+     * connect — the 1:1 envelope itself cannot be redelivered once its ratchet key was spent. Both are deleted with the
+     * group. Numbered after 0021 (MSGR-29.1), which shipped first; no shipped table changes. An install upgraded
+     * from 21 already holds sender keys no SKDM filed (members rotated before this table existed), so
+     * group_distributions is backfilled: each held group's roster member's every sender_keys row (sender_keys.address
+     * is the member's aci, as SignalProtocolAddress names it). A key of a member two groups share is filed under both,
+     * and the wipe keeps a key another group files (GroupDao's DELETE_SENDER_KEYS), so the backfill never makes a wipe
+     * delete another group's key.
+     */
+    val GROUP_DISBAND =
+        Migration(22) { db ->
+            listOf(
+                """CREATE TABLE group_distributions (
+                    group_id TEXT NOT NULL, address TEXT NOT NULL, device_id INTEGER NOT NULL,
+                    distribution_id TEXT NOT NULL, PRIMARY KEY (group_id, address, device_id, distribution_id))""",
+                "CREATE TABLE group_disbands_pending (group_id TEXT PRIMARY KEY)",
+                """INSERT OR IGNORE INTO group_distributions (group_id, address, device_id, distribution_id)
+                    SELECT gm.group_id, sk.address, sk.device_id, sk.distribution_id
+                    FROM group_members gm JOIN sender_keys sk ON sk.address = gm.aci""",
+            ).forEach { db.execSQL(it) }
+        }
+
     /** Every migration, in order; what the app's database opens with. */
     val ALL: List<Migration> =
         listOf(
@@ -370,5 +397,6 @@ object MsgrMigrations {
             STORY_QUOTES,
             STORY_QUOTES_EXPIRY_INDEX,
             CONVERSATION_BACKGROUNDS,
+            GROUP_DISBAND,
         )
 }

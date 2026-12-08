@@ -445,6 +445,9 @@ dependencies {
     testImplementation(libs.junit4)
     testImplementation(libs.robolectric)
     testImplementation(libs.mockito.core)
+    // MSGR-33.13-ANDROID AC3: the group wipe's DAOs over an in-memory database on the JVM — androidx's framework
+    // SupportSQLiteOpenHelper (Apache-2.0; already in the APK via androidx.work). Test-only: no APK/manifest surface.
+    testImplementation(libs.androidx.sqlite.framework)
     // Robolectric uses a JUnit 4 runner; Vintage (EPL-2.0) runs it alongside all existing Jupiter tests.
     testRuntimeOnly(libs.junit.vintage.engine)
     testRuntimeOnly(libs.junit.platform.launcher)

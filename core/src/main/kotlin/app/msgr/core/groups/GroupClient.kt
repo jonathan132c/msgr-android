@@ -18,6 +18,11 @@ import java.util.Base64
  * - [mintInviteLink] POST /groups/{id}/invite-link; [join] POST /groups/join/{linkId};
  * - [submit] PUT /groups/{id}/messages, whose 409/410 repair belongs to [GroupSender].
  *
+ * MSGR-33.13-ANDROID: a 404 from a route naming a group id ([fetch], [patch], [mintInviteLink], [submit]) means the
+ * relay no longer has that group — it was disbanded — so [onGroupGone] is told before the failure is returned; :app and
+ * the test harness wire it to the [GroupWiper], which wipes the group when this device holds it. [create] and [join]
+ * name no held group, so their 404 is only a failure (an invite link's 404 stays "expired").
+ *
  * Blocking, like every :core client; ids and bodies never reach a log line.
  */
 // detekt TooManyFunctions: one function per relay route plus the shared request/parse helpers.
@@ -26,6 +31,8 @@ import java.util.Base64
 class GroupClient(
     private val http: HttpTransport,
     private val logger: Logger? = null,
+    /** MSGR-33.13-ANDROID: group [String] answered 404 on a group-id route (wired to the one group wipe). */
+    private val onGroupGone: (groupId: String) -> Unit = {},
 ) {
     /** POST /groups with [members] (the caller is added as admin by the relay) and the sealed state. */
     fun create(
@@ -51,7 +58,7 @@ class GroupClient(
     /** GET /groups/{[groupId]}: roster, permissions, revision and the sealed state, for an active member. */
     fun fetch(groupId: String): GroupOutcome {
         val response = execute(HttpMethod.GET, "$GROUPS/$groupId", null) ?: return offline()
-        if (!response.ok) return failure(response)
+        if (!response.ok) return failure(groupId, response)
         val group = parse<GroupResponse>(response) ?: return GroupFailure.InvalidResponse
         val permissions = group.permissions.toPermissions() ?: return GroupFailure.InvalidResponse
         val state = unb64(group.stateCiphertext) ?: return GroupFailure.InvalidResponse
@@ -100,7 +107,7 @@ class GroupClient(
                 val patched = parse<RevisionResponse>(response) ?: return GroupFailure.InvalidResponse
                 return GroupOutcome.Patched(patched.revision)
             }
-            if (response.status != HTTP_CONFLICT) return failure(response)
+            if (response.status != HTTP_CONFLICT) return failure(groupId, response)
             logger?.warn(TAG, "group_revision_conflict")
             if (attempt == PATCH_ATTEMPTS - 1) return GroupFailure.RevisionConflict
             current = parse<RevisionResponse>(response)?.revision ?: return GroupFailure.InvalidResponse
@@ -118,7 +125,7 @@ class GroupClient(
     /** POST /groups/{[groupId]}/invite-link (admins only): a fresh link id, replacing any earlier one. */
     fun mintInviteLink(groupId: String): GroupOutcome {
         val response = execute(HttpMethod.POST, "$GROUPS/$groupId/invite-link", null) ?: return offline()
-        if (!response.ok) return failure(response)
+        if (!response.ok) return failure(groupId, response)
         val link = parse<InviteLinkResponse>(response) ?: return GroupFailure.InvalidResponse
         return GroupOutcome.InviteLink(link.linkId)
     }
@@ -140,11 +147,27 @@ class GroupClient(
         return GroupOutcome.Joined(joined.id.lowercase(), pending = role == GroupRole.Pending)
     }
 
-    /** PUT /groups/{[groupId]}/messages; the raw answer (null: no response), whose 409/410 [GroupSender] repairs. */
+    /**
+     * PUT /groups/{[groupId]}/messages; the raw answer (null: no response), whose 409/410 [GroupSender] repairs. A 404
+     * tells [onGroupGone] first (MSGR-33.13-ANDROID).
+     */
     internal fun submit(
         groupId: String,
         body: GroupMessagesRequest,
     ): HttpResponse? = execute(HttpMethod.PUT, "$GROUPS/$groupId/messages", GroupsJson.encodeToString(body))
+        ?.also { if (it.status == HTTP_NOT_FOUND) gone(groupId) }
+
+    /** MSGR-33.13-ANDROID: group [groupId] answered 404 on one of its own routes: the relay no longer has it. */
+    private fun gone(groupId: String) {
+        logger?.warn(TAG, "group_gone")
+        onGroupGone(groupId)
+    }
+
+    /** [failure] of a route naming [groupId]: a 404 also reports the group gone ([gone]). */
+    private fun failure(
+        groupId: String,
+        response: HttpResponse,
+    ): GroupFailure = failure(response).also { if (it == GroupFailure.NotFound) gone(groupId) }
 
     private fun execute(
         method: HttpMethod,

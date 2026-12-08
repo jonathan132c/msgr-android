@@ -43,6 +43,14 @@ class FakeGroupServer(
         relay.extraRoutes = ::handle
     }
 
+    /**
+     * MSGR-33.1-SERVER's disband as the relay sees it (MSGR-33.13-ANDROID): the group, its roster and its invite link
+     * are gone, so every group route answers 404 for [id] from now on.
+     */
+    fun disband(id: String) {
+        groups.remove(id)
+    }
+
     /** The next PATCH /groups/{id} calls answer [replies] in order, skipping every check. */
     fun scriptPatch(vararg replies: () -> HttpResponse) {
         scriptedPatches += replies

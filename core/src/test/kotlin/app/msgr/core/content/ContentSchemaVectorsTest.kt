@@ -122,6 +122,8 @@ class ContentSchemaVectorsTest {
             "text-link-preview-invalid" to Content.Text(T0, "see $ORG_URL"),
             "group-key" to Content.GroupKey(GROUP, filler(0x55, 32), 3),
             "sender-key-distribution" to Content.SenderKeyDistribution(GROUP, filler(0x77, 48)),
+            // MSGR-33.13-ANDROID: the disband contract's vector, byte for byte, in its sorted-key form.
+            "group-disband" to Content.GroupDisband("00000000-0000-4000-8000-0000000000aa", 1_800_000_000_000),
             "reaction" to Content.Reaction(T0, A, "\uD83D\uDC4D", remove = false),
             "reaction-remove" to Content.Reaction(T0, A, "\u2764", remove = true),
             "edit" to Content.Edit(T0, "Meet at 6 pm, not 5"),

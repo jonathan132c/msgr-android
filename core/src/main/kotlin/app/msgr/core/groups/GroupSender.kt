@@ -35,6 +35,7 @@ import java.util.Base64
  * was dropped and every send from an account with a linked device met a 409 twice). An own device gets NO sender-key
  * distribution (it drops what it cannot decrypt, unrecorded); a 409/410 naming one only builds its session through
  * [ownSessions], never a 1:1 send to the own aci. A device with nobody else to address sends nothing and succeeds.
+ * An own device whose fetch built no session is not fetched again until [listGeneration] changes (MSGR-11.227-ANDROID).
  * Blocking and NOT thread-safe, like MessageSender.
  */
 // detekt LongParameterList: each collaborator is a distinct seam the tests replace.
@@ -50,8 +51,21 @@ class GroupSender(
     private val logger: Logger? = null,
     /** Own-device sessions for a 409/410 (MSGR-6.17-ANDROID); required, so no wiring can silently omit it. */
     private val ownSessions: OwnDeviceSessions,
+    /**
+     * Changes with every successful GET /devices (OwnDevices.generation, MSGR-11.227-ANDROID): an own device whose
+     * session could not be built is asked again once per listing, not on every group send.
+     */
+    private val listGeneration: () -> Long = { 0L },
 ) {
     private val self: SignalProtocolAddress get() = SignalProtocolAddress(selfAci, selfDeviceId)
+
+    /**
+     * Own devices of generation [unservedFor] whose GET /keys/{ownAci}/{id} answered but built no session
+     * (MSGR-11.227-ANDROID, as MessageSender's MSGR-11.31 sentSync bookkeeping): a 409/410 naming one again does not
+     * re-fetch it until the device list changes. A fetch with no answer at all (offline) is never remembered.
+     */
+    private val unserved = mutableSetOf<Int>()
+    private var unservedFor: Long? = null
 
     /**
      * Sends this device's current sender key to every active member not in [GroupRecord.senderKeySentTo], records
@@ -213,13 +227,23 @@ class GroupSender(
 
     /**
      * Builds a session with each own device [addresses] names, other than this one (MSGR-6.17-ANDROID), sending it
-     * nothing; one that fails stays unaddressed, so the retry's answer reports it.
+     * nothing; one that fails stays unaddressed, so the retry's answer reports it. One already in [unserved] for the
+     * current [listGeneration] is skipped; one whose fetch answered without a session joins it (MSGR-11.227-ANDROID).
      */
     private fun establishOwn(addresses: List<WireAddress>) {
+        val generation = listGeneration()
+        if (generation != unservedFor) {
+            unservedFor = generation
+            unserved.clear()
+        }
         addresses
             .filter { it.aci.equals(selfAci, ignoreCase = true) && it.deviceId != selfDeviceId }
+            .map { it.deviceId }
+            .filterNot { it in unserved }
             .forEach { device ->
-                ownSessions.establish(selfAci, device.deviceId)?.let { logger?.warn(TAG, "own_device_session_failed") }
+                val failure = ownSessions.establish(selfAci, device) ?: return@forEach
+                logger?.warn(TAG, "own_device_session_failed")
+                if (failure != SendFailure.NetworkUnavailable) unserved += device
             }
     }
 

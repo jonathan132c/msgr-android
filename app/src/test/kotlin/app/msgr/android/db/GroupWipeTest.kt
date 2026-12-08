@@ -135,7 +135,7 @@ class GroupWipeTest {
         messages.putReaction("m-photo", SELF, "👍")
         messages.putPin(GROUP, "m-text", T0 + 4)
         check(messages.applyEdit("m-text", "edited", T0 + 5)) { "edit" }
-        groups.recordDistribution(GROUP, MEMBER_DISTRIBUTION)
+        groups.recordDistribution(GROUP, PEER, 1, MEMBER_DISTRIBUTION)
         groups.markDisbandPending(GROUP)
         listOf(OWN_DISTRIBUTION, MEMBER_DISTRIBUTION, GroupDistribution.initialId(GROUP), OTHER_DISTRIBUTION)
             .forEach { senderKey(it) }
@@ -164,10 +164,13 @@ class GroupWipeTest {
         AttachmentState.Ready,
     )
 
-    private fun senderKey(distribution: UUID) {
+    private fun senderKey(
+        distribution: UUID,
+        address: String = PEER,
+    ) {
         real.execSQL(
             "INSERT INTO sender_keys (address, device_id, distribution_id, record) VALUES (?, 1, ?, ?)",
-            arrayOf<Any?>(PEER, distribution.toString(), byteArrayOf(1, 2, 3)),
+            arrayOf<Any?>(address, distribution.toString(), byteArrayOf(1, 2, 3)),
         )
     }
 
@@ -229,6 +232,27 @@ class GroupWipeTest {
         assertEquals("the 1:1 chat's kind", ConversationKind.Direct, direct?.kind)
         assertEquals("the 1:1 chat's rows", listOf("d-text"), messages.messages(checkNotNull(direct).id).map { it.id })
         assertNull("a second wipe", wiper.wipe(GROUP))
+    }
+
+    /**
+     * A distribution id filed under this group by one sender (here another group's id, as a hostile SKDM could name)
+     * deletes only THAT sender's key for it: this device's own key and every other member's key for the other group's
+     * id survive the wipe.
+     */
+    @Test
+    fun `a wipe deletes only the recorded sender's key for a recorded id, never another group's keys`() {
+        seed()
+        groups.recordDistribution(GROUP, PEER, 1, OTHER_DISTRIBUTION)
+        senderKey(OTHER_DISTRIBUTION, address = SELF)
+        senderKey(OTHER_DISTRIBUTION, address = THIRD)
+
+        wiper.wipe(GROUP)
+
+        val keyOf = "SELECT COUNT(*) FROM sender_keys WHERE distribution_id = ? AND address = ?"
+        val other = OTHER_DISTRIBUTION.toString()
+        assertEquals("this device's own key for the other group", 1L, count(keyOf, other, SELF))
+        assertEquals("another member's key for the other group", 1L, count(keyOf, other, THIRD))
+        assertEquals("the recorded sender's key for the recorded id", 0L, count(keyOf, other, PEER))
     }
 
     @Test
@@ -351,6 +375,7 @@ class GroupWipeTest {
         const val GROUP = "00000000-0000-4000-8000-0000000000aa"
         const val SELF = "0a000000-0000-4000-8000-00000000000a"
         const val PEER = "0b000000-0000-4000-8000-00000000000b"
+        const val THIRD = "0c000000-0000-4000-8000-00000000000c"
         const val MESSAGE_NOTIFICATION_ID = 1
         const val SENDER_KEY_BY_ID = "SELECT COUNT(*) FROM sender_keys WHERE distribution_id = ?"
         val OWN_DISTRIBUTION: UUID = UUID.fromString("11111111-2222-4333-8444-555555555555")

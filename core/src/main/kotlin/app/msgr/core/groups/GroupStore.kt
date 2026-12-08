@@ -35,21 +35,24 @@ interface GroupStore {
     ): ConversationRow
 
     /**
-     * MSGR-33.13-ANDROID: remembers that sender-key distribution [distributionId] belongs to group [groupId] (a
-     * member's SenderKeyDistributionMessage), so [wipeGroup] can delete exactly that group's sender keys.
+     * MSGR-33.13-ANDROID: remembers that the sender key of [address] device [deviceId] for [distributionId] belongs to
+     * group [groupId] (an active member's SenderKeyDistributionMessage), so [wipeGroup] deletes exactly that
+     * (address, device, distribution id) row — never every member's key for an id another group may also use.
      */
     fun recordDistribution(
         groupId: String,
+        address: String,
+        deviceId: Int,
         distributionId: UUID,
     )
 
     /**
      * MSGR-33.13-ANDROID: deletes everything this device holds of group [groupId] in ONE transaction — the group row
-     * (its key and roster), the sender keys of every distribution id recorded for it (and of its own and initial
-     * ones), its pending-disband mark, its conversation (the draft is a column of it) and every message, reaction,
-     * pin, edit, link preview, story quote, outbox and attachment row in it — writing no system row. Returns what went,
-     * so the caller can delete attachment files and notifications after the commit; null when nothing of the group was
-     * held, so a second call is a no-op.
+     * (its key and roster), the sender key recorded for it per (address, device, distribution id) (and every key of
+     * its own and initial distribution ids), its pending-disband mark, its conversation (the draft is a column of it)
+     * and every message, reaction, pin, edit, link preview, story quote, outbox and attachment row in it — writing no
+     * system row. Returns what went, so the caller can delete attachment files and notifications after the commit;
+     * null when nothing of the group was held, so a second call is a no-op.
      */
     fun wipeGroup(groupId: String): GroupWipe?
 
@@ -78,7 +81,7 @@ class InMemoryGroupStore(
     private val messages: InMemoryMessageStore,
 ) : GroupStore {
     private val records = LinkedHashMap<String, GroupRecord>()
-    private val distributions = LinkedHashMap<String, MutableSet<UUID>>()
+    private val distributions = LinkedHashMap<String, MutableSet<Triple<String, Int, UUID>>>()
     private val pending = LinkedHashSet<String>()
 
     @Synchronized
@@ -116,14 +119,16 @@ class InMemoryGroupStore(
     @Synchronized
     override fun recordDistribution(
         groupId: String,
+        address: String,
+        deviceId: Int,
         distributionId: UUID,
     ) {
-        distributions.getOrPut(groupId) { LinkedHashSet() } += distributionId
+        distributions.getOrPut(groupId) { LinkedHashSet() } += Triple(address, deviceId, distributionId)
     }
 
     /** The distribution ids recorded for [groupId] (tests: a wipe forgets them). */
     @Synchronized
-    fun distributions(groupId: String): Set<UUID> = distributions[groupId].orEmpty().toSet()
+    fun distributions(groupId: String): Set<UUID> = distributions[groupId].orEmpty().map { it.third }.toSet()
 
     @Synchronized
     override fun wipeGroup(groupId: String): GroupWipe? {

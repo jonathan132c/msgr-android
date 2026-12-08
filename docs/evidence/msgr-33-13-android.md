@@ -89,3 +89,18 @@ next connect.
 
 The full gate (`build check`, r8, detekt-fixture, app-release-unit, coverage, instrumented) belongs to the lane's Gate
 phase. The live relay-driven disband is pending in docs/manual-tests.md, blocked by MSGR-33.1-SERVER.
+
+## Review round 1
+
+- [important] A wipe could delete another group's sender keys through a distribution id any 1:1 sender filed.
+  `GroupReceiver.onSenderKeyDistribution` now files a distribution only for a group held here, not left, whose roster
+  lists the sender as active, and records it per (address, device_id, distribution_id): migration 0022's
+  `group_distributions` carries those columns (0022 is unshipped, new in this PR). `GroupDao`'s wipe deletes exactly
+  those `sender_keys` rows, plus every key of the group's own and initial ids (both derived from this device's record).
+  Pre-fix reds: `GroupDisbandTest` "a sender-key distribution from a non-member or for an unknown group records nothing
+  for a wipe" (GroupDisbandTest.kt:227, 2 ids recorded, expected 1) and `GroupWipeTest` "a wipe deletes only the
+  recorded sender's key for a recorded id, never another group's keys" (GroupWipeTest.kt:252, this device's own key
+  for the other group deleted).
+- [nit] `retryPendingDisbands` stops at the first unanswered GET and leaves the rest pending, so a bad link holds the
+  protocol lock and the drain for at most one timeout. Test: `GroupDisbandTest` "a connect's retry stops at the first
+  unanswered GET and leaves the rest pending" (one GET for two pending groups).

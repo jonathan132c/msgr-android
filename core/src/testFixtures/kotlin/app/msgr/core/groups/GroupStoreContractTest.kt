@@ -120,7 +120,7 @@ abstract class GroupStoreContractTest {
         val stores = newStores()
         stores.groups.putGroup(full())
         stores.groups.groupConversation(GROUP, "Tenants Union", 0, T0)
-        stores.groups.recordDistribution(GROUP, UUID.fromString(DISTRIBUTION))
+        stores.groups.recordDistribution(GROUP, MEMBER, 1, UUID.fromString(DISTRIBUTION))
         stores.groups.markDisbandPending(GROUP)
         listOf(row("g1", GROUP, MEMBER, T0 + 1), row("g2", GROUP, ADMIN, T0 + 2)).forEach {
             check(stores.messages.insertMessage(it, incoming = it.senderAci != ADMIN)) { "insert ${it.id}" }

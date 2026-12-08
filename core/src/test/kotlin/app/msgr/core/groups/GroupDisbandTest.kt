@@ -15,6 +15,8 @@ import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.signal.libsignal.protocol.SignalProtocolAddress
+import org.signal.libsignal.protocol.groups.GroupSessionBuilder
 import java.io.IOException
 import java.util.Base64
 import java.util.UUID
@@ -171,6 +173,30 @@ class GroupDisbandTest {
         assertNoOneToOne("after the retry")
     }
 
+    /** Each GET of a retry can wait out a timeout under the protocol lock, so a bad link stops the retry at once. */
+    @Test
+    fun `a connect's retry stops at the first unanswered GET and leaves the rest pending`() {
+        val first = heldGroup()
+        val second = heldGroup()
+        val offline = relay.extraRoutes
+        relay.extraRoutes = { caller, device, request ->
+            if (request.method == HttpMethod.GET && request.path.startsWith("/groups/")) {
+                throw IOException("offline")
+            }
+            offline?.invoke(caller, device, request)
+        }
+        disbandReachesB(first)
+        disbandReachesB(second)
+        assertEquals(listOf(first, second).sorted(), b.groups.disbandsPending().sorted(), "both wait for a connect")
+        val gets = { relay.calls.count { it.method == HttpMethod.GET && it.path.startsWith("/groups/") } }
+        val before = gets()
+
+        assertEquals(0, b.inbound.retryPendingDisbands(), "an offline connect's retry")
+
+        assertEquals(1, gets() - before, "GET /groups/{id} requests one offline retry made")
+        assertEquals(listOf(first, second).sorted(), b.groups.disbandsPending().sorted(), "both still pending")
+    }
+
     @Test
     fun `a retried confirmation that answers 200 drops the pending disband with nothing deleted`() {
         val groupId = heldGroup()
@@ -197,6 +223,34 @@ class GroupDisbandTest {
         val getsAfter = relay.calls.count { it.method == HttpMethod.GET && it.path == "/groups/$groupId" }
         assertEquals(getsBefore, getsAfter, "GET /groups/{id} for a group B never held")
         assertNull(b.party.messages.findDirectConversation(D), "a 1:1 conversation or request with the stranger")
+    }
+
+    /**
+     * A SenderKeyDistributionMessage only records its distribution id for a wipe when its groupId names a group this
+     * device holds and its sender is an active member of it: otherwise any 1:1 sender could file another group's id
+     * under a group it can get wiped, and that wipe would delete the other group's sender keys.
+     */
+    @Test
+    fun `a sender-key distribution from a non-member or for an unknown group records nothing for a wipe`() {
+        val groupId = heldGroup()
+        assertEquals(1, b.groups.distributions(groupId).size, "A's own distribution id is recorded on B")
+        val stranger = GroupParty(D, relay, clock)
+        val foreignId = UUID.randomUUID()
+        val unknownGroup = UUID.randomUUID().toString()
+        val skdm =
+            GroupSessionBuilder(stranger.party.protocol)
+                .create(SignalProtocolAddress(D, 1), foreignId)
+                .serialize()
+
+        listOf(groupId, unknownGroup).forEach {
+            val sent = stranger.party.sender.send(B, Content.SenderKeyDistribution(it, skdm), now)
+            assertEquals(SendResult.Sent, sent, "the stranger's SKDM for $it")
+        }
+        relay.drain(B, 1).forEach(processor::process)
+
+        assertEquals(1, b.groups.distributions(groupId).size, "ids recorded for B's group after a non-member's SKDM")
+        assertTrue(foreignId !in b.groups.distributions(groupId), "the non-member's id filed under B's group")
+        assertEquals(emptySet<UUID>(), b.groups.distributions(unknownGroup), "ids recorded for a group B never held")
     }
 
     @Test

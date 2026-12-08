@@ -151,8 +151,16 @@ class GroupReceiver(
                 null
             } ?: return ReceiveResult.Ignored.also { logger?.warn(TAG, "sender_key_unreadable") }
         GroupSessionBuilder(protocol).process(SignalProtocolAddress(sourceAci, sourceDeviceId), message)
-        // MSGR-33.13-ANDROID: so a wipe of this group can find this member's sender key, whatever id it rotated to.
-        store.recordDistribution(document.groupId.lowercase(), message.distributionId)
+        // MSGR-33.13-ANDROID: so a wipe of this group can find this member's sender key, whatever id it rotated to —
+        // filed only for a group held here whose roster lists the sender as active, and per (address, device), so a
+        // 1:1 sender cannot name another group's distribution id under a group it can get wiped.
+        val groupId = document.groupId.lowercase()
+        val record = store.group(groupId)
+        if (record != null && record.status != GroupStatus.Left && record.roleOf(sourceAci)?.isActive == true) {
+            store.recordDistribution(groupId, sourceAci, sourceDeviceId, message.distributionId)
+        } else {
+            logger?.info(TAG, "sender_key_unfiled")
+        }
         return ReceiveResult.GroupUpdated
     }
 
@@ -173,17 +181,28 @@ class GroupReceiver(
             logger?.info(TAG, "group_disband_unknown")
             return ReceiveResult.Ignored
         }
-        return confirmDisband(groupId)
+        return if (confirmDisband(groupId) == Disband.Wiped) ReceiveResult.GroupWiped else ReceiveResult.Ignored
     }
 
     /**
-     * MSGR-33.13-ANDROID: re-asks GET /groups/{id} for every groupDisband an earlier connect could not confirm
-     * ([GroupStore.disbandsPending]); :app calls it on each connect, before the mailbox drain. Returns how many groups
-     * were wiped.
+     * MSGR-33.13-ANDROID: re-asks GET /groups/{id} for the groupDisbands an earlier connect could not confirm
+     * ([GroupStore.disbandsPending]); :app calls it on each connect, before the mailbox drain, under the protocol lock.
+     * It stops at the first GET that goes unanswered — the link is bad, so the rest stay pending for the next connect
+     * instead of holding the lock and the drain for one more timeout each. Returns how many groups were wiped.
      */
-    fun retryPendingDisbands(): Int = store.disbandsPending().count { confirmDisband(it) == ReceiveResult.GroupWiped }
+    fun retryPendingDisbands(): Int {
+        var wiped = 0
+        for (groupId in store.disbandsPending()) {
+            when (confirmDisband(groupId)) {
+                Disband.Wiped -> wiped++
+                Disband.Unanswered -> break
+                Disband.Refused -> Unit
+            }
+        }
+        return wiped
+    }
 
-    private fun confirmDisband(groupId: String): ReceiveResult {
+    private fun confirmDisband(groupId: String): Disband {
         val answer = client.fetch(groupId)
         val unanswered = answer == GroupFailure.NetworkUnavailable ||
             (answer is GroupFailure.Rejected && answer.status >= HTTP_SERVER_ERROR)
@@ -193,20 +212,23 @@ class GroupReceiver(
                 // independent of how the client is wired.
                 wiper.wipe(groupId)
                 logger?.info(TAG, "group_disband_wiped")
-                ReceiveResult.GroupWiped
+                Disband.Wiped
             }
             unanswered -> {
                 store.markDisbandPending(groupId)
                 logger?.warn(TAG, "group_disband_unconfirmed")
-                ReceiveResult.Ignored
+                Disband.Unanswered
             }
             else -> {
                 store.clearDisbandPending(groupId)
                 logger?.info(TAG, "group_disband_refused")
-                ReceiveResult.Ignored
+                Disband.Refused
             }
         }
     }
+
+    /** What one GET /groups/{id} decided for a groupDisband. */
+    private enum class Disband { Wiped, Unanswered, Refused }
 
     override fun onGroupEnvelope(envelope: IncomingEnvelope): ReceiveResult {
         val source = envelope.sourceAci ?: return ReceiveResult.DecryptFailed(DecryptFailure.Malformed)

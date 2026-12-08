@@ -115,11 +115,14 @@ class GroupDao internal constructor(
 
     override fun recordDistribution(
         groupId: String,
+        address: String,
+        deviceId: Int,
         distributionId: UUID,
     ) {
         sql.execSQL(
-            "INSERT OR IGNORE INTO group_distributions (group_id, distribution_id) VALUES (?, ?)",
-            arrayOf<Any?>(groupId, distributionId.toString()),
+            """INSERT OR IGNORE INTO group_distributions (group_id, address, device_id, distribution_id)
+                VALUES (?, ?, ?, ?)""",
+            arrayOf<Any?>(groupId, address, deviceId, distributionId.toString()),
         )
     }
 
@@ -127,8 +130,9 @@ class GroupDao internal constructor(
      * MSGR-33.13-ANDROID: the database half of wiping a disbanded group, as ONE transaction: the conversation's message
      * ids are read first (the caller deletes their files after the commit, ExpiryWorker's order), then every row of
      * theirs goes through [MessageDao.deleteMessages] (attachments, outbox, reactions, edits, pins, previews, story
-     * quotes — nested, so inside this transaction), then any pin still filed under the conversation, the sender keys of
-     * every distribution id recorded for the group plus its own and initial ones, the roster and the group row (its
+     * quotes — nested, so inside this transaction), then any pin still filed under the conversation, the sender keys
+     * recorded for the group — each exactly its (address, device, distribution id), so an id another group shares keeps
+     * that group's keys — plus every key of its own and initial ids, the roster and the group row (its
      * key), the bookkeeping rows, and the conversation itself through [ConversationDao] — no system row is written.
      */
     override fun wipeGroup(groupId: String): GroupWipe? {
@@ -176,10 +180,15 @@ class GroupDao internal constructor(
         .use { buildList { while (it.moveToNext()) add(it.getString(0)) } }
 
     private companion object {
-        /** ?1 the group id (its recorded distribution ids), ?2 its own distribution id, ?3 its initial one. */
+        /**
+         * ?1 the group id (its recorded (address, device, distribution id) rows), ?2 its own distribution id, ?3 its
+         * initial one — both derived from this device's own record, never from a sender's word.
+         */
         const val DELETE_SENDER_KEYS =
             """DELETE FROM sender_keys WHERE distribution_id IN (?2, ?3)
-                OR distribution_id IN (SELECT distribution_id FROM group_distributions WHERE group_id = ?1)"""
+                OR EXISTS (SELECT 1 FROM group_distributions d WHERE d.group_id = ?1
+                    AND d.address = sender_keys.address AND d.device_id = sender_keys.device_id
+                    AND d.distribution_id = sender_keys.distribution_id)"""
 
         fun initial(groupId: String): String = GroupDistribution.initialId(groupId).toString()
 

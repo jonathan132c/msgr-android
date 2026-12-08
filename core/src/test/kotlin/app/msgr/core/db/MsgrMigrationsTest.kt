@@ -96,8 +96,13 @@ class MsgrMigrationsTest {
 
         assertEquals(2, ddl.size, "0022 ran $statements")
         val distributions = ddl.single { it.startsWith("CREATE TABLE group_distributions (") }
-        listOf("group_id TEXT NOT NULL", "distribution_id TEXT NOT NULL", "PRIMARY KEY (group_id, distribution_id)")
-            .forEach { assertTrue(it in distributions, "group_distributions lacks '$it': $distributions") }
+        listOf(
+            "group_id TEXT NOT NULL",
+            "address TEXT NOT NULL",
+            "device_id INTEGER NOT NULL",
+            "distribution_id TEXT NOT NULL",
+            "PRIMARY KEY (group_id, address, device_id, distribution_id)",
+        ).forEach { assertTrue(it in distributions, "group_distributions lacks '$it': $distributions") }
         assertTrue(
             "CREATE TABLE group_disbands_pending (group_id TEXT PRIMARY KEY)" in ddl,
             "no pending table in $ddl",

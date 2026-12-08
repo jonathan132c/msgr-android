@@ -105,6 +105,25 @@ class ContentSchemaVectorsTest {
                     expireTimerSeconds = 604_800,
                     profileKey = PROFILE_KEY,
                 ),
+            // MSGR-6.14-ANDROID: iOS's (MSGR-6.12-IOS) group photo, byte for byte, sorted keys, caption included.
+            "attachment-group" to
+                Content.Attachment(
+                    1_800_000_720_000,
+                    listOf(
+                        AttachmentPointer(
+                            attachmentId = "0f8e2a64-5b3c-4d1e-9a7f-2c6b8d4e1a35",
+                            key = filler(0x11, 32),
+                            nonce = filler(0x33, 12),
+                            digest = filler(0x22, 32),
+                            size = 412_337,
+                            contentType = "image/jpeg",
+                            width = 2048,
+                            height = 1536,
+                        ),
+                    ),
+                    body = "Meeting notes",
+                    groupId = "0f7a2b8e-6c1d-4f3a-9b2e-5d4c3b2a1f00",
+                ),
             "text-mentions" to Content.Text(T0, "@Ines can you bring the minutes?", mentions = listOf(B)),
             // MSGR-5.12-ANDROID: the optional linkPreview, after mentions and before profileKey.
             "text-link-preview" to

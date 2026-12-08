@@ -1,0 +1,47 @@
+# MSGR-6.14-ANDROID — the ONE change this ticket makes to the shared content document: `attachment` gains the optional
+# `groupId` and caption `body` of MSGR-6.12-IOS's contract (msgr-ios docs/content-schema.md "Group messages" + its
+# "Group photo attachment" vector). Every other kind's fields and bytes are unchanged (MSGR-5.4-ANDROID's record stays as
+# published; this record adds the fields rather than editing that one).
+#
+# Producer truth (core/src/main/kotlin/app/msgr/core/content/ContentCodec.kt `toJson` / `readAttachment`,
+# Content.Attachment):
+#   - groupId absent  → a 1:1 attachment, byte for byte the MSGR-5.4 document (vectors attachment-photo /
+#                       attachment-voice / attachment-profile-key, unedited); this build writes no `body` for one;
+#   - groupId present → one safe id (1–128 of A-Z a-z 0-9 _ -, the groupKey rule), and the whole document is written in
+#                       iOS's sorted-key form (groupId between expireTimerSeconds and kind, the pointer's keys sorted);
+#                       a present groupId that is not one, or a present body that is not a string, makes the document
+#                       Unsupported as a whole — never re-read as a 1:1 attachment (GroupAttachmentCodecTest).
+#   Vector: docs/content-schema.md `attachment-group` (418 bytes, padded 480), copied byte for byte from msgr-ios and
+#   checked by ContentSchemaVectorsTest (decode, re-encode to the same bytes).
+#
+# Send path: a group conversation's attachment (AttachmentRuntime.send → AttachmentDelivery → GroupAttachments) is
+#   uploaded ONCE (POST /v1/attachments/upload-url + one object PUT, MSGR-5.4-ANDROID's record) and sent through
+#   GroupSender.send (MSGR-6.2-ANDROID): encrypted once, ONE PUT /v1/groups/{id}/messages, items `ciphertext`, members'
+#   devices and this account's own other devices (MSGR-6.17-ANDROID). The PUT body is unchanged (MSGR-6.2's record).
+#   No profileKey and no sentSync copy (the batch already reaches the own devices).
+# Receive path: a group envelope's attachment is stored in that group's conversation, files Pending and downloaded after
+#   the ack like a 1:1 attachment, only when its groupId names the envelope's group and the sender is an active member
+#   (GroupReceiver); otherwise Ignored with no row. An attachment with a groupId arriving 1:1 is an Unsupported row.
+key: MSGR-6.14-ANDROID
+
+exposes:
+  - name: content-document-attachment-group-id
+    type: mock
+    spec:
+      fields: [v, kind, timestamp, attachments, body, expireTimerSeconds, groupId, profileKey]
+      kinds:
+        attachment: [timestamp, attachments, body, expireTimerSeconds, groupId, profileKey]
+      vectors: [attachment-photo, attachment-voice, attachment-profile-key, attachment-group]
+      wire:
+        v: {name: v, nullable: false, optional: false}
+        kind: {name: kind, nullable: false, optional: false}
+        timestamp: {name: timestamp, nullable: false, optional: false}
+        attachments: {name: attachments, nullable: false, optional: false}
+        body: {name: body, nullable: false, optional: true}
+        expireTimerSeconds: {name: expireTimerSeconds, nullable: false, optional: true}
+        groupId: {name: groupId, nullable: false, optional: true}
+        profileKey: {name: profileKey, nullable: false, optional: true}
+
+# The content document is end-to-end encrypted, so msgr-server never reads it; MSGR-6.12-IOS, whose bytes this mirrors,
+# publishes no contract record for the field yet, so nothing is declared as a dependency.
+dependsOn: []

@@ -40,6 +40,17 @@ private fun preKeyMessageOrNull(bytes: ByteArray): PreKeySignalMessage? = try {
     null
 }
 
+/** What MessageReceiver's decrypt step produced: the plaintext, or the typed reason it failed. */
+internal sealed interface Decrypted {
+    class Bytes(
+        val bytes: ByteArray,
+    ) : Decrypted
+
+    class Failed(
+        val reason: DecryptFailure,
+    ) : Decrypted
+}
+
 /** One view-once image is a ViewOnce row, one voice note a Voice row; anything else is an Attachment row. */
 internal fun attachmentKind(document: Content.Attachment): MessageKind {
     val single = document.attachments.singleOrNull()

@@ -17,10 +17,11 @@ import app.msgr.core.attachments.AttachmentUploadResult
 import app.msgr.core.attachments.AttachmentUploader
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.content.AttachmentPointer
+import app.msgr.core.groups.AttachmentDelivered
+import app.msgr.core.groups.AttachmentDelivery
 import app.msgr.core.messaging.AttachmentState
 import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageStore
-import app.msgr.core.messaging.Outbox
 import app.msgr.core.messaging.StoredAttachment
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +35,15 @@ import java.util.UUID
 
 /** What a send of attachments came to, for the screen: sent (queued), too large, or failed. */
 enum class AttachmentSendOutcome { Queued, TooLarge, Failed }
+
+/**
+ * MSGR-6.14-ANDROID: the screen's outcome of a delivered send — a queued 1:1 message or a group batch the relay took is
+ * Queued (the outgoing tone plays); a group send that failed or was refused is Failed, never reported as sent.
+ */
+internal fun AttachmentDelivered.toSendOutcome(): AttachmentSendOutcome = when (this) {
+    AttachmentDelivered.Queued, AttachmentDelivered.Sent -> AttachmentSendOutcome.Queued
+    AttachmentDelivered.Failed, AttachmentDelivered.Refused -> AttachmentSendOutcome.Failed
+}
 
 /** One file picked to send, already prepared: its [source] and what its pointer says beyond the bytes. */
 class PreparedAttachment(
@@ -49,7 +59,8 @@ class PreparedAttachment(
  * - send: images are re-encoded first ([ImageSanitizer], no GPS EXIF survives; a GIF is not re-encoded so it stays
  *   animated, MSGR-5.14-ANDROID, only its metadata blocks dropped, MSGR-11.68-ANDROID), then each file is encrypted and
  *   uploaded on IO OUTSIDE the protocol lock — a 100 MiB PUT must not hold PreKeySync.mutex — and only then is the
- *   pointer message queued under the lock ([Outbox.enqueueAttachment]) and the OutboxRunner woken. A non-view-once
+ *   pointer message queued under the lock (Outbox.enqueueAttachment) and the OutboxRunner woken — or, in a group
+ *   (MSGR-6.14-ANDROID), sent once through the group send path ([AttachmentDelivery]). A non-view-once
  *   attachment keeps a local copy in the [store] (an EncryptedFile) so the sender can open it; a view-once original
  *   is never kept at all.
  * - receive: each stored attachment row is downloaded off the lock, store writes hopped onto msgr.db's writer by
@@ -65,7 +76,8 @@ class PreparedAttachment(
 class AttachmentRuntime internal constructor(
     private val app: Context,
     private val messages: MessageStore,
-    private val outbox: Outbox,
+    /** Outbox for a 1:1 chat, the group send path for a group (MSGR-6.14-ANDROID). */
+    private val delivery: AttachmentDelivery,
     private val uploader: AttachmentUploader,
     private val downloader: AttachmentDownloader,
     /** The encrypted attachment store the screen reads from. */
@@ -272,11 +284,11 @@ class AttachmentRuntime internal constructor(
             withContext(Dispatchers.IO) { uploadAll(id, prepared) }
                 ?: return AttachmentSendOutcome.Failed
         if (stored.isEmpty()) return AttachmentSendOutcome.TooLarge
-        Messaging.protocolWork { outbox.enqueueAttachment(conversation.id, kind, stored, body, id) }
-        OutboxRunner.start(app)
-        // MSGR-5.2-ANDROID: a timed attachment's countdown started at enqueue.
-        ExpiryRunner.wake()
-        return AttachmentSendOutcome.Queued
+        val delivered = Messaging.protocolWork { delivery.deliver(conversation, kind, stored, body, id) }
+        if (delivered == AttachmentDelivered.Queued) OutboxRunner.start(app)
+        // MSGR-5.2-ANDROID: a timed attachment's countdown started at enqueue (or at the group send).
+        if (delivered != AttachmentDelivered.Refused) ExpiryRunner.wake()
+        return delivered.toSendOutcome()
     }
 
     /**

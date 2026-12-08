@@ -72,8 +72,10 @@ object ContentCodec {
     fun encodeJson(content: Content): String {
         val json = toJson(content)
         // MSGR-23.5-ANDROID: a story reply / reaction is written in its iOS producer's sorted-key form
-        // (StoryReplyJson); MSGR-33.13-ANDROID: so is a groupDisband, the disband contract's form.
-        val sorted = StoryReplyJson.isSorted(content) || content is Content.GroupDisband
+        // (StoryReplyJson); MSGR-33.13-ANDROID: so is a groupDisband, the disband contract's form; MSGR-6.14-ANDROID:
+        // and a group attachment, MSGR-6.12-IOS's form.
+        val groupAttachment = content is Content.Attachment && content.groupId != null
+        val sorted = StoryReplyJson.isSorted(content) || content is Content.GroupDisband || groupAttachment
         return (if (sorted) StoryReplyJson.sortKeys(json) else json).toString()
     }
 
@@ -167,7 +169,10 @@ object ContentCodec {
                 put("kind", KIND_ATTACHMENT)
                 put("timestamp", content.timestamp)
                 put("attachments", AttachmentJson.write(content.attachments))
+                content.body?.let { put("body", it) }
                 content.expireTimerSeconds?.let { put("expireTimerSeconds", it) }
+                // MSGR-6.14-ANDROID: present only on a group attachment, which encodeJson writes sorted.
+                content.groupId?.let { put("groupId", it) }
                 content.profileKey?.let { put(PROFILE_KEY, it.toBase64()) }
             }
             is Content.GroupKey, is Content.SenderKeyDistribution, is Content.GroupDisband -> putGroupDocument(content)
@@ -366,12 +371,18 @@ object ContentCodec {
         null
     }
 
+    /**
+     * An attachment document. MSGR-6.14-ANDROID: the optional caption `body` must be a string, and the optional
+     * `groupId` one safe id string (the typing rule), or the whole document is unreadable — never re-read as 1:1.
+     */
     private fun readAttachment(document: JsonObject): Content? {
         val timestamp = document.long("timestamp") ?: return null
         val pointers = AttachmentJson.read(document["attachments"]) ?: return null
         val timer =
             if (document.containsKey("expireTimerSeconds")) document.int("expireTimerSeconds") ?: return null else null
-        return Content.Attachment(timestamp, pointers, timer, profileKey(document))
+        val body = if (document.containsKey("body")) document.string("body") ?: return null else null
+        val groupId = if (document.containsKey("groupId")) groupId(document) ?: return null else null
+        return Content.Attachment(timestamp, pointers, timer, profileKey(document), body, groupId)
     }
 
     private fun readReaction(document: JsonObject): Content? {

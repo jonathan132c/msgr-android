@@ -1620,3 +1620,24 @@ notification showing.
 3. Turn B's network off, have A disband a second group, turn B's network on while msgr is backgrounded, then open
    msgr: the second group disappears on that connect.
 4. A group B has merely left (403) stays read-only in the list; one A did not disband stays untouched.
+
+## MSGR-6.14-ANDROID — a group photo between iOS and Android phones (pending)
+
+The JVM suites prove both halves against the fake relay: iOS's `attachment-group` vector decodes and re-encodes byte
+for byte (ContentSchemaVectorsTest), an active member's group photo is stored Pending in the group
+(GroupAttachmentReceiveTest), a stranger's writes no row (GroupReceiveGuardsTest), and a photo sent through the
+composer's funnel is uploaded once and carried by one PUT /groups/{id}/messages to every member, who downloads the same
+bytes (GroupAttachmentSendTest). They cannot show a real iPhone's photo arriving, the image drawn on a real screen, or
+the live relay's fan-out. Not yet run; nothing here is claimed by local checks.
+
+Preconditions: the live relay; an iPhone with a build carrying MSGR-6.12-IOS and two Android phones A and B with this
+build, all three in one group (the MSGR-6.2 three-device procedure above).
+
+1. On the iPhone, send a photo with the caption "Meeting notes" to the group. On A and B the group shows the photo, not
+   "Unsupported message"; it downloads and opens full screen in the image viewer. The caption is not drawn (this build
+   does not show attachment captions).
+2. On A, attach a photo from the gallery and send it to the group: A's bubble reaches Sent; B and the iPhone show it.
+   Repeat from the camera and from the share sheet (MSGR-28.3) into the group: same result.
+3. Turn A's network off and send a photo to the group: the send fails at once (no bubble left Sending, no Outbox
+   retries); turn the network on and send again: it reaches Sent.
+4. Remove B from the group on A, then send a photo from A: B receives nothing.

@@ -8,6 +8,7 @@ import app.msgr.android.keys.dbHopping
 import app.msgr.android.log.MsgrLogger
 import app.msgr.android.net.MsgrHttp
 import app.msgr.core.content.Content
+import app.msgr.core.groups.GroupAttachments
 import app.msgr.core.groups.GroupClient
 import app.msgr.core.groups.GroupManager
 import app.msgr.core.groups.GroupOutcome
@@ -44,6 +45,8 @@ class GroupRuntime internal constructor(
     private val receiver: GroupReceiver,
     private val sender: GroupSender,
     private val wiper: GroupWiper,
+    /** MSGR-6.14-ANDROID: uploaded attachments to a group, through [sender]; called under the protocol lock. */
+    internal val attachments: GroupAttachments,
 ) {
     /** The group half of receiving, handed to the MessageReceiver. */
     internal val inbound: GroupInbound get() = receiver
@@ -199,7 +202,8 @@ internal suspend fun groupRuntime(
     val manager = GroupManager(store, messages, client, sender, oneToOne, selfAci, clock, logger = MsgrLogger)
     val receiver =
         GroupReceiver(protocol, store, messages, manager, client, selfAci, clock, MsgrLogger, typing, stories, wiper)
-    return GroupRuntime(db.groups, manager, receiver, sender, wiper)
+    val attachments = GroupAttachments(store, messages, sender, selfAci, clock, MsgrLogger)
+    return GroupRuntime(db.groups, manager, receiver, sender, wiper, attachments)
 }
 
 private const val PRIMARY_DEVICE_ID = 1

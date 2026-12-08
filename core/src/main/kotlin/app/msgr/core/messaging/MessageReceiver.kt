@@ -419,12 +419,16 @@ class MessageReceiver(
         }
     }
 
+    /** A 1:1 attachment; MSGR-6.14-ANDROID: one naming a group is Unsupported, never filed in a 1:1 conversation. */
+    // detekt ReturnCount: the group refusal and a duplicate each end early with their own result.
+    @Suppress("ReturnCount")
     private fun onAttachment(
         source: String,
         document: Content.Attachment,
         now: Long,
         guid: String,
     ): ReceiveResult {
+        if (document.groupId != null) return onUnsupported(source, document.timestamp, now, guid)
         val conversation = messages.directConversation(source, now, request = true)
         val kind = attachmentKind(document)
         val row =
@@ -682,16 +686,6 @@ class MessageReceiver(
         address: SignalProtocolAddress,
         preKey: PreKeySignalMessage,
     ): Boolean = address.name == selfAci && preKey.identityKey != protocol.identityKeyPair.publicKey
-
-    private sealed interface Decrypted {
-        class Bytes(
-            val bytes: ByteArray,
-        ) : Decrypted
-
-        class Failed(
-            val reason: DecryptFailure,
-        ) : Decrypted
-    }
 
     private companion object {
         const val TAG = "msgr.receive"

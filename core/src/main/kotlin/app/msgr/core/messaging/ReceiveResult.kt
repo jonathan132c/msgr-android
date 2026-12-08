@@ -36,6 +36,12 @@ sealed interface ReceiveResult {
     data object GroupUpdated : ReceiveResult
 
     /**
+     * MSGR-33.13-ANDROID: a groupDisband was confirmed by GET /groups/{id} answering 404, and the group was wiped from
+     * this device — conversation, messages, keys, files and notifications. Nothing was stored, nothing is notified.
+     */
+    data object GroupWiped : ReceiveResult
+
+    /**
      * A private nickname change from this account's own device was applied (MSGR-18.4-ANDROID: a `nicknameSync`
      * newer than the stored one); no message row was stored.
      */
@@ -211,5 +217,14 @@ interface GroupInbound {
         sourceAci: String,
         document: Content.Typing,
         at: Long,
+    ): ReceiveResult = ReceiveResult.Ignored
+
+    /**
+     * MSGR-33.13-ANDROID: [sourceAci] says group [document] was disbanded. Never acted on alone: the group half
+     * confirms with GET /groups/{id} and wipes only on 404. It never creates or touches a 1:1 conversation or request.
+     */
+    fun onGroupDisband(
+        sourceAci: String,
+        document: Content.GroupDisband,
     ): ReceiveResult = ReceiveResult.Ignored
 }

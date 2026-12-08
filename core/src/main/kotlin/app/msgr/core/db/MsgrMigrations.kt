@@ -346,6 +346,23 @@ object MsgrMigrations {
             )
         }
 
+    /**
+     * 0022 (MSGR-33.13-ANDROID): what wiping a disbanded group needs. `group_distributions` names every sender-key
+     * distribution id seen for a group (each member's SenderKeyDistributionMessage, whose id a member rotates at
+     * random after a removal), so a wipe can delete exactly that group's sender_keys rows; `group_disbands_pending`
+     * holds a group whose groupDisband could not be confirmed (GET /groups/{id} offline), re-checked on the next
+     * connect — the 1:1 envelope itself cannot be redelivered once its ratchet key was spent. Both are deleted with the
+     * group. Numbered after 0021 (MSGR-29.1), which shipped first; no shipped table changes.
+     */
+    val GROUP_DISBAND =
+        Migration(22) { db ->
+            listOf(
+                """CREATE TABLE group_distributions (
+                    group_id TEXT NOT NULL, distribution_id TEXT NOT NULL, PRIMARY KEY (group_id, distribution_id))""",
+                "CREATE TABLE group_disbands_pending (group_id TEXT PRIMARY KEY)",
+            ).forEach { db.execSQL(it) }
+        }
+
     /** Every migration, in order; what the app's database opens with. */
     val ALL: List<Migration> =
         listOf(
@@ -370,5 +387,6 @@ object MsgrMigrations {
             STORY_QUOTES,
             STORY_QUOTES_EXPIRY_INDEX,
             CONVERSATION_BACKGROUNDS,
+            GROUP_DISBAND,
         )
 }

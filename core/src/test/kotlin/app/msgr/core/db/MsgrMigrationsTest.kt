@@ -40,10 +40,10 @@ class MsgrMigrationsTest {
     }
 
     @Test
-    fun `0003 settings through 0021 the chat backgrounds, contiguous`() {
+    fun `0003 settings through 0022 the group disband tables, contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals((1..21).toList(), versions, "shipped versions $versions")
+        assertEquals((1..22).toList(), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
         val fifth = MsgrMigrations.ALL[4]
@@ -79,8 +79,32 @@ class MsgrMigrationsTest {
         assertEquals(MsgrMigrations.STORY_QUOTES, nineteenth, "nineteenth migration $nineteenth")
         val twentieth = MsgrMigrations.ALL[19]
         assertEquals(MsgrMigrations.STORY_QUOTES_EXPIRY_INDEX, twentieth, "twentieth migration $twentieth")
-        assertEquals(MsgrMigrations.CONVERSATION_BACKGROUNDS, last, "last migration $last")
-        assertEquals(21, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        val twentyFirst = MsgrMigrations.ALL[20]
+        assertEquals(MsgrMigrations.CONVERSATION_BACKGROUNDS, twentyFirst, "twenty-first migration $twentyFirst")
+        assertEquals(MsgrMigrations.GROUP_DISBAND, last, "last migration $last")
+        assertEquals(22, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+    }
+
+    /**
+     * MSGR-33.13-ANDROID: the two tables a disbanded group's wipe reads — every distribution id seen per group, and the
+     * groups whose groupDisband waits for an online GET — as NEW tables, seeding nothing and editing no shipped one.
+     */
+    @Test
+    fun `0022 creates group_distributions and group_disbands_pending without touching an older migration`() {
+        val statements = RecordingSql().also { MsgrMigrations.GROUP_DISBAND.apply(it) }.statements
+        val ddl = statements.map { it.replace(Regex("\\s+"), " ") }
+
+        assertEquals(2, ddl.size, "0022 ran $statements")
+        val distributions = ddl.single { it.startsWith("CREATE TABLE group_distributions (") }
+        listOf("group_id TEXT NOT NULL", "distribution_id TEXT NOT NULL", "PRIMARY KEY (group_id, distribution_id)")
+            .forEach { assertTrue(it in distributions, "group_distributions lacks '$it': $distributions") }
+        assertTrue(
+            "CREATE TABLE group_disbands_pending (group_id TEXT PRIMARY KEY)" in ddl,
+            "no pending table in $ddl",
+        )
+        assertEquals(22, MsgrMigrations.GROUP_DISBAND.version, "0022's version")
+        val older = statementsBefore(22).filter { "group_distributions" in it || "group_disbands" in it }
+        assertTrue(older.isEmpty(), "an older migration was edited: $older")
     }
 
     /**

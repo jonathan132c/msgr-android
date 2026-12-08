@@ -324,6 +324,19 @@ class ConversationDao internal constructor(
     }
 
     /**
+     * MSGR-33.13-ANDROID: deletes group conversation [groupId] (its draft is a column of the row) and its chat
+     * background, inside the caller's transaction — GroupDao's one-transaction wipe of a disbanded group. True when a
+     * row went. Call on [MsgrDb.dispatcher].
+     */
+    internal fun deleteGroupConversationNow(groupId: String): Boolean {
+        val deleted =
+            sql.delete("conversations", "id = ? AND kind = ?", arrayOf<Any?>(groupId, ConversationKind.Group.sql)) > 0
+        dropBackground(groupId)
+        if (deleted) changed()
+        return deleted
+    }
+
+    /**
      * A message landed in [id]: [preview] (MSGR-5.4-ANDROID: kind, text and meta, from :core's MessagePreview) becomes
      * its preview, last_message_at moves forward to [sentAt], and an [incoming] one counts as unread. Call on
      * [MsgrDb.dispatcher].

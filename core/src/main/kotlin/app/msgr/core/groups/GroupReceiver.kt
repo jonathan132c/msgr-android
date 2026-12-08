@@ -44,13 +44,17 @@ import java.util.UUID
  *   [MessageRow.mentionsSelf], which puts the "@" badge and "@you" on the chat-list row;
  * - a typing document naming the group (MSGR-22.1-ANDROID) updates that group's entry in the shared [TypingState] —
  *   never a row — and a stored message from a member clears that member's entry;
- * - a story (MSGR-23.2-ANDROID) goes to the same [StoryInbound] gate as a 1:1 one, never a row.
+ * - a story (MSGR-23.2-ANDROID) goes to the same [StoryInbound] gate as a 1:1 one, never a row;
+ * - a groupDisband (MSGR-33.13-ANDROID) is confirmed by GET /groups/{id} and wipes the group only on 404
+ *   ([onGroupDisband]); a group envelope for a wiped group finds no record, its refresh answers 404, and it is
+ *   acknowledged and dropped with no row written.
  *
  * Group messages send no delivery receipts (each would be one 1:1 send per member). Blocking and NOT thread-safe.
  */
 // detekt LongParameterList: each collaborator is a distinct seam the tests replace.
 // ReturnCount: each handler is a guard-clause sequence ending in one typed result.
-@Suppress("LongParameterList", "ReturnCount")
+// TooManyFunctions: one handler per GroupInbound kind (MSGR-33.13-ANDROID added the disband's) plus their shared steps.
+@Suppress("LongParameterList", "ReturnCount", "TooManyFunctions")
 class GroupReceiver(
     private val protocol: SignalProtocolStore,
     private val store: GroupStore,
@@ -64,6 +68,8 @@ class GroupReceiver(
     private val typing: TypingState? = null,
     /** MSGR-23.2-ANDROID: where a story inside a group envelope goes; null: dropped. */
     private val stories: StoryInbound? = null,
+    /** MSGR-33.13-ANDROID: the one group wipe a confirmed groupDisband runs (:app adds files and notifications). */
+    private val wiper: GroupWiper = GroupWiper.of(store),
 ) : GroupInbound {
     /**
      * MSGR-22.1-ANDROID: a typing document naming a group, 1:1 or inside that group's own envelope. It changes the
@@ -145,7 +151,61 @@ class GroupReceiver(
                 null
             } ?: return ReceiveResult.Ignored.also { logger?.warn(TAG, "sender_key_unreadable") }
         GroupSessionBuilder(protocol).process(SignalProtocolAddress(sourceAci, sourceDeviceId), message)
+        // MSGR-33.13-ANDROID: so a wipe of this group can find this member's sender key, whatever id it rotated to.
+        store.recordDistribution(document.groupId.lowercase(), message.distributionId)
         return ReceiveResult.GroupUpdated
+    }
+
+    /**
+     * MSGR-33.13-ANDROID: a groupDisband is never acted on alone. For a group this device holds, GET /groups/{id}
+     * decides: 404 wipes it through [wiper] ([ReceiveResult.GroupWiped]); 200, 403 or any other answer drops the
+     * document with nothing deleted; no answer (offline, or a 5xx) marks it pending, and [retryPendingDisbands] asks
+     * again on the next connect — the 1:1 envelope is acknowledged either way, since its spent ratchet key could not
+     * decrypt a redelivery. A group not held is ignored with no request. Nothing here reads or writes a 1:1
+     * conversation, a message request or a row, so no notification can follow.
+     */
+    override fun onGroupDisband(
+        sourceAci: String,
+        document: Content.GroupDisband,
+    ): ReceiveResult {
+        val groupId = document.groupId.lowercase()
+        if (store.group(groupId) == null) {
+            logger?.info(TAG, "group_disband_unknown")
+            return ReceiveResult.Ignored
+        }
+        return confirmDisband(groupId)
+    }
+
+    /**
+     * MSGR-33.13-ANDROID: re-asks GET /groups/{id} for every groupDisband an earlier connect could not confirm
+     * ([GroupStore.disbandsPending]); :app calls it on each connect, before the mailbox drain. Returns how many groups
+     * were wiped.
+     */
+    fun retryPendingDisbands(): Int = store.disbandsPending().count { confirmDisband(it) == ReceiveResult.GroupWiped }
+
+    private fun confirmDisband(groupId: String): ReceiveResult {
+        val answer = client.fetch(groupId)
+        val unanswered = answer == GroupFailure.NetworkUnavailable ||
+            (answer is GroupFailure.Rejected && answer.status >= HTTP_SERVER_ERROR)
+        return when {
+            answer == GroupFailure.NotFound -> {
+                // GroupClient already told the wiper; this second call is the idempotent no-op that makes the wipe
+                // independent of how the client is wired.
+                wiper.wipe(groupId)
+                logger?.info(TAG, "group_disband_wiped")
+                ReceiveResult.GroupWiped
+            }
+            unanswered -> {
+                store.markDisbandPending(groupId)
+                logger?.warn(TAG, "group_disband_unconfirmed")
+                ReceiveResult.Ignored
+            }
+            else -> {
+                store.clearDisbandPending(groupId)
+                logger?.info(TAG, "group_disband_refused")
+                ReceiveResult.Ignored
+            }
+        }
     }
 
     override fun onGroupEnvelope(envelope: IncomingEnvelope): ReceiveResult {
@@ -276,5 +336,6 @@ class GroupReceiver(
     private companion object {
         const val TAG = "msgr.groups"
         const val PRIMARY_DEVICE_ID = 1
+        const val HTTP_SERVER_ERROR = 500
     }
 }

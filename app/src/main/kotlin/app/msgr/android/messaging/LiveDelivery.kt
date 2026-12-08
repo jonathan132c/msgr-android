@@ -123,6 +123,8 @@ object LiveDelivery {
     ) {
         connecting.withLock {
             val runtime = Messaging.guarded("live_open_failed") { Messaging.get(app) } ?: return
+            // MSGR-33.13-ANDROID: a groupDisband an earlier connect could not confirm is confirmed again now.
+            Messaging.guarded("group_disband_retry_failed") { runtime.groups.retryDisbandChecks() }
             drainWith(app, runtime, deadlineMs = null)
             if (!force && !foreground) return
             Messaging.guarded("socket_start_failed") { clientFor(app, runtime).start() }

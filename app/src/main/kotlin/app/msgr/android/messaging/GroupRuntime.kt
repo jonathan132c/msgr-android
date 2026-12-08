@@ -16,6 +16,8 @@ import app.msgr.core.groups.GroupReceiver
 import app.msgr.core.groups.GroupRecord
 import app.msgr.core.groups.GroupSender
 import app.msgr.core.groups.GroupStore
+import app.msgr.core.groups.GroupWipe
+import app.msgr.core.groups.GroupWiper
 import app.msgr.core.groups.PermissionLevel
 import app.msgr.core.messaging.ContentSender
 import app.msgr.core.messaging.GroupInbound
@@ -39,10 +41,27 @@ import org.signal.libsignal.protocol.state.SignalProtocolStore
 class GroupRuntime internal constructor(
     private val dao: GroupDao,
     private val manager: GroupManager,
-    /** The group half of receiving, handed to the MessageReceiver. */
-    internal val inbound: GroupInbound,
+    private val receiver: GroupReceiver,
     private val sender: GroupSender,
+    private val wiper: GroupWiper,
 ) {
+    /** The group half of receiving, handed to the MessageReceiver. */
+    internal val inbound: GroupInbound get() = receiver
+
+    /**
+     * MSGR-33.13-ANDROID: THE group-wipe entry point — msgr.db's one transaction, then the group's attachment files and
+     * notifications ([AppGroupWiper]) — under the protocol lock, since a wipe deletes sender keys. A confirmed
+     * groupDisband and any group-route 404 already wipe through the same [wiper]; the later Disband action calls this.
+     * Null when the group was not held.
+     */
+    suspend fun wipe(groupId: String): GroupWipe? = act { wiper.wipe(groupId) }
+
+    /**
+     * MSGR-33.13-ANDROID: re-asks GET /groups/{id} for each groupDisband an earlier connect could not confirm;
+     * LiveDelivery calls it on every connect, before the mailbox drain. How many groups it wiped.
+     */
+    suspend fun retryDisbandChecks(): Int = act { receiver.retryPendingDisbands() }
+
     /**
      * MSGR-22.1-ANDROID: one typing document of [groupId]'s composer, through the same sender-key send path a group
      * message takes ([GroupSender.send]), under the protocol lock. Main-safe; a failure is logged, never thrown.
@@ -172,12 +191,15 @@ internal suspend fun groupRuntime(
 ): GroupRuntime {
     val deviceId = withContext(Dispatchers.IO) { DeviceCredentialStore.get(app).load()?.deviceId } ?: PRIMARY_DEVICE_ID
     val store = dbHopping(GroupStore::class.java, db.groups, MsgrDb.dispatcher)
-    val client = GroupClient(MsgrHttp, MsgrLogger)
+    // MSGR-33.13-ANDROID: the one wipe, told by the client of every 404 on a held group's own routes.
+    val wiper = AppGroupWiper.of(app, store)
+    val client = GroupClient(MsgrHttp, MsgrLogger) { wiper.wipe(it) }
     val sender =
         GroupSender(protocol, store, client, oneToOne, selfAci, deviceId, MsgrLogger, ownSessions, listGeneration)
     val manager = GroupManager(store, messages, client, sender, oneToOne, selfAci, clock, logger = MsgrLogger)
-    val inbound = GroupReceiver(protocol, store, messages, manager, client, selfAci, clock, MsgrLogger, typing, stories)
-    return GroupRuntime(db.groups, manager, inbound, sender)
+    val receiver =
+        GroupReceiver(protocol, store, messages, manager, client, selfAci, clock, MsgrLogger, typing, stories, wiper)
+    return GroupRuntime(db.groups, manager, receiver, sender, wiper)
 }
 
 private const val PRIMARY_DEVICE_ID = 1

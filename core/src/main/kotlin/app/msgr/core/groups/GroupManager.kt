@@ -279,15 +279,16 @@ class GroupManager(
 
     /**
      * Re-reads group [groupId] from the relay and stores it (with [key] when a new group key arrived); null when the
-     * relay could not be read. A 403/404 marks the group [GroupStatus.Left].
+     * relay could not be read. A 403 marks the group [GroupStatus.Left] (read-only, kept). A 404 is null and saves
+     * nothing (MSGR-33.13-ANDROID): the group is gone from the relay, [GroupClient] has already reported it to the one
+     * wipe, and saving a Left record here would bring its conversation back ([save] creates it).
      */
     fun refresh(
         groupId: String,
         key: ByteArray? = null,
     ): GroupRecord? = when (val fetched = client.fetch(groupId)) {
         is GroupOutcome.Fetched -> adopt(fetched.snapshot, key)
-        GroupFailure.NotAllowed, GroupFailure.NotFound ->
-            store.group(groupId)?.copy(status = GroupStatus.Left)?.also(::save)
+        GroupFailure.NotAllowed -> store.group(groupId)?.copy(status = GroupStatus.Left)?.also(::save)
         else -> null
     }
 

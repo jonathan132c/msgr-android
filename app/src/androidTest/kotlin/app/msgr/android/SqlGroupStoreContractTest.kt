@@ -30,7 +30,8 @@ class SqlGroupStoreContractTest : GroupStoreContractTest() {
         val db = MsgrDb.openEncrypted(targetContext(), name, key)
         databases += name to db
         val conversations = ConversationDao(db)
-        return Stores(GroupDao(db, conversations), MessageDao(db, conversations))
+        val messages = MessageDao(db, conversations)
+        return Stores(GroupDao(db, conversations, messages), messages)
     }
 
     @After
@@ -52,6 +53,12 @@ class SqlGroupStoreContractTest : GroupStoreContractTest() {
 
     @Test
     override fun groupConversationIsCreatedOnceAndRetitled() = super.groupConversationIsCreatedOnceAndRetitled()
+
+    @Test
+    override fun wipeDeletesTheGroupAndEveryRowOnce() = super.wipeDeletesTheGroupAndEveryRowOnce()
+
+    @Test
+    override fun pendingDisbandsAreRememberedUntilCleared() = super.pendingDisbandsAreRememberedUntilCleared()
 
     private companion object {
         const val KEY_BYTES = 32

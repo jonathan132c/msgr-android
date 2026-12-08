@@ -131,6 +131,18 @@ sealed interface Content {
     }
 
     /**
+     * MSGR-33.13-ANDROID: an admin disbanded group [groupId] at [timestamp] (sent 1:1 after the relay's DELETE
+     * /groups/{id} answered 204). Never acted on alone: the receiver confirms with GET /groups/{id} and wipes only on
+     * 404. Written in sorted-key form (docs/content-schema.md `group-disband`); toString never prints the id.
+     */
+    data class GroupDisband(
+        val groupId: String,
+        val timestamp: Long,
+    ) : Content {
+        override fun toString(): String = "GroupDisband(timestamp=$timestamp)"
+    }
+
+    /**
      * A reaction (MSGR-5.6-ANDROID) to the message [targetAuthorAci] sent at [targetTimestamp]: [emoji] replaces the
      * reactor's previous one on that message, and [remove] deletes it instead. The reactor is the envelope's sender.
      *

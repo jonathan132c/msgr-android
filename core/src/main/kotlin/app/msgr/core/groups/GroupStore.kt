@@ -3,6 +3,7 @@ package app.msgr.core.groups
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.messaging.InMemoryMessageStore
+import java.util.UUID
 
 /**
  * The groups seam (MSGR-6.2-ANDROID): what this device knows about each group, and the group conversation every group
@@ -32,13 +33,53 @@ interface GroupStore {
         timerSeconds: Int,
         now: Long,
     ): ConversationRow
+
+    /**
+     * MSGR-33.13-ANDROID: remembers that sender-key distribution [distributionId] belongs to group [groupId] (a
+     * member's SenderKeyDistributionMessage), so [wipeGroup] can delete exactly that group's sender keys.
+     */
+    fun recordDistribution(
+        groupId: String,
+        distributionId: UUID,
+    )
+
+    /**
+     * MSGR-33.13-ANDROID: deletes everything this device holds of group [groupId] in ONE transaction — the group row
+     * (its key and roster), the sender keys of every distribution id recorded for it (and of its own and initial
+     * ones), its pending-disband mark, its conversation (the draft is a column of it) and every message, reaction,
+     * pin, edit, link preview, story quote, outbox and attachment row in it — writing no system row. Returns what went,
+     * so the caller can delete attachment files and notifications after the commit; null when nothing of the group was
+     * held, so a second call is a no-op.
+     */
+    fun wipeGroup(groupId: String): GroupWipe?
+
+    /** MSGR-33.13-ANDROID: [groupId]'s groupDisband could not be confirmed (offline); re-checked on next connect. */
+    fun markDisbandPending(groupId: String)
+
+    /** MSGR-33.13-ANDROID: [groupId]'s groupDisband was answered (200/403), so it is no longer re-checked. */
+    fun clearDisbandPending(groupId: String)
+
+    /** MSGR-33.13-ANDROID: every group whose groupDisband waits for a GET /groups/{id} that answers. */
+    fun disbandsPending(): List<String>
 }
+
+/**
+ * MSGR-33.13-ANDROID: what one [GroupStore.wipeGroup] deleted: the conversation id (= the group id) whose notifications
+ * the caller cancels, and the ids of the deleted messages whose attachment files (filesDir/attachments/<id>/) it
+ * deletes once the transaction committed.
+ */
+data class GroupWipe(
+    val conversationId: String,
+    val messageIds: List<String>,
+)
 
 /** [GroupStore] in memory, writing its conversations into the tests' [InMemoryMessageStore]. Synchronized. */
 class InMemoryGroupStore(
     private val messages: InMemoryMessageStore,
 ) : GroupStore {
     private val records = LinkedHashMap<String, GroupRecord>()
+    private val distributions = LinkedHashMap<String, MutableSet<UUID>>()
+    private val pending = LinkedHashSet<String>()
 
     @Synchronized
     override fun group(id: String): GroupRecord? = records[id]
@@ -71,4 +112,42 @@ class InMemoryGroupStore(
         if (row != existing) messages.putConversation(row)
         return row
     }
+
+    @Synchronized
+    override fun recordDistribution(
+        groupId: String,
+        distributionId: UUID,
+    ) {
+        distributions.getOrPut(groupId) { LinkedHashSet() } += distributionId
+    }
+
+    /** The distribution ids recorded for [groupId] (tests: a wipe forgets them). */
+    @Synchronized
+    fun distributions(groupId: String): Set<UUID> = distributions[groupId].orEmpty().toSet()
+
+    @Synchronized
+    override fun wipeGroup(groupId: String): GroupWipe? {
+        val conversation = messages.conversation(groupId)?.takeIf { it.kind == ConversationKind.Group }
+        val held = records.remove(groupId) != null
+        distributions.remove(groupId)
+        pending.remove(groupId)
+        if (!held && conversation == null) return null
+        val ids = messages.messages(groupId).map { it.id }
+        messages.deleteMessages(ids)
+        if (conversation != null) messages.removeConversation(groupId)
+        return GroupWipe(groupId, ids)
+    }
+
+    @Synchronized
+    override fun markDisbandPending(groupId: String) {
+        pending += groupId
+    }
+
+    @Synchronized
+    override fun clearDisbandPending(groupId: String) {
+        pending -= groupId
+    }
+
+    @Synchronized
+    override fun disbandsPending(): List<String> = pending.toList()
 }

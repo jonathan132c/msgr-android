@@ -2,6 +2,7 @@ package app.msgr.android.db
 
 import android.database.Cursor
 import androidx.sqlite.db.SupportSQLiteDatabase
+import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.groups.GroupDistribution
 import app.msgr.core.groups.GroupMember
@@ -11,6 +12,7 @@ import app.msgr.core.groups.GroupRole
 import app.msgr.core.groups.GroupState
 import app.msgr.core.groups.GroupStatus
 import app.msgr.core.groups.GroupStore
+import app.msgr.core.groups.GroupWipe
 import app.msgr.core.groups.PermissionLevel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,11 +29,16 @@ import java.util.UUID
  *
  * The [GroupStore] calls are BLOCKING and must run on [MsgrDb.dispatcher], the one writer (Messaging wraps this class
  * with dbHopping). A group's conversation goes through [conversations], the only writer of that table. Every write here
- * bumps [version], so [observe] re-queries for the Group info screen.
+ * bumps [version], so [observe] re-queries for the Group info screen. MSGR-33.13-ANDROID: migration 0022's
+ * group_distributions and group_disbands_pending are this class's too, and [wipeGroup] deletes a disbanded group.
  */
+// detekt TooManyFunctions: the GroupStore seam, one interface on purpose, plus its row readers.
+@Suppress("TooManyFunctions")
 class GroupDao internal constructor(
     private val sql: SupportSQLiteDatabase,
     private val conversations: ConversationDao,
+    /** MSGR-33.13-ANDROID: the messages table's one writer, through which a disbanded group's rows are deleted. */
+    private val messages: MessageDao,
 ) : GroupStore {
     private val version = MutableStateFlow(0L)
 
@@ -106,7 +113,76 @@ class GroupDao internal constructor(
         now: Long,
     ): ConversationRow = conversations.groupConversationNow(groupId, title, timerSeconds, now)
 
+    override fun recordDistribution(
+        groupId: String,
+        distributionId: UUID,
+    ) {
+        sql.execSQL(
+            "INSERT OR IGNORE INTO group_distributions (group_id, distribution_id) VALUES (?, ?)",
+            arrayOf<Any?>(groupId, distributionId.toString()),
+        )
+    }
+
+    /**
+     * MSGR-33.13-ANDROID: the database half of wiping a disbanded group, as ONE transaction: the conversation's message
+     * ids are read first (the caller deletes their files after the commit, ExpiryWorker's order), then every row of
+     * theirs goes through [MessageDao.deleteMessages] (attachments, outbox, reactions, edits, pins, previews, story
+     * quotes — nested, so inside this transaction), then any pin still filed under the conversation, the sender keys of
+     * every distribution id recorded for the group plus its own and initial ones, the roster and the group row (its
+     * key), the bookkeeping rows, and the conversation itself through [ConversationDao] — no system row is written.
+     */
+    override fun wipeGroup(groupId: String): GroupWipe? {
+        var wiped: GroupWipe? = null
+        sql.beginTransaction()
+        try {
+            val record = group(groupId)
+            val conversation = conversations.conversationNow(groupId)?.takeIf { it.kind == ConversationKind.Group }
+            if (record != null || conversation != null) {
+                val ids = messageIdsNow(groupId)
+                messages.deleteMessages(ids)
+                sql.execSQL("DELETE FROM pins WHERE conversation_id = ?", arrayOf<Any?>(groupId))
+                val own = record?.distributionId ?: GroupDistribution.initialId(groupId)
+                sql.execSQL(DELETE_SENDER_KEYS, arrayOf<Any?>(groupId, own.toString(), initial(groupId)))
+                sql.execSQL("DELETE FROM group_members WHERE group_id = ?", arrayOf<Any?>(groupId))
+                sql.execSQL("DELETE FROM groups WHERE id = ?", arrayOf<Any?>(groupId))
+                conversations.deleteGroupConversationNow(groupId)
+                wiped = GroupWipe(groupId, ids)
+            }
+            sql.execSQL("DELETE FROM group_distributions WHERE group_id = ?", arrayOf<Any?>(groupId))
+            sql.execSQL("DELETE FROM group_disbands_pending WHERE group_id = ?", arrayOf<Any?>(groupId))
+            sql.setTransactionSuccessful()
+        } finally {
+            sql.endTransaction()
+        }
+        if (wiped != null) version.update { it + 1 }
+        return wiped
+    }
+
+    override fun markDisbandPending(groupId: String) {
+        sql.execSQL("INSERT OR IGNORE INTO group_disbands_pending (group_id) VALUES (?)", arrayOf<Any?>(groupId))
+    }
+
+    override fun clearDisbandPending(groupId: String) {
+        sql.execSQL("DELETE FROM group_disbands_pending WHERE group_id = ?", arrayOf<Any?>(groupId))
+    }
+
+    override fun disbandsPending(): List<String> = sql
+        .query("SELECT group_id FROM group_disbands_pending ORDER BY group_id")
+        .use { buildList { while (it.moveToNext()) add(it.getString(0)) } }
+
+    /** Every message id of conversation [conversationId], system rows included. */
+    private fun messageIdsNow(conversationId: String): List<String> = sql
+        .query("SELECT id FROM messages WHERE conversation_id = ?", arrayOf<Any?>(conversationId))
+        .use { buildList { while (it.moveToNext()) add(it.getString(0)) } }
+
     private companion object {
+        /** ?1 the group id (its recorded distribution ids), ?2 its own distribution id, ?3 its initial one. */
+        const val DELETE_SENDER_KEYS =
+            """DELETE FROM sender_keys WHERE distribution_id IN (?2, ?3)
+                OR distribution_id IN (SELECT distribution_id FROM group_distributions WHERE group_id = ?1)"""
+
+        fun initial(groupId: String): String = GroupDistribution.initialId(groupId).toString()
+
         const val MEMBERS_SQL = "SELECT aci, role FROM group_members WHERE group_id = ? ORDER BY position"
 
         const val SELECT_GROUP =

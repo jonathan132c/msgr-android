@@ -24,7 +24,10 @@ class GroupParty(
     val party = Party(aci, relay, clock, deviceId = deviceId, identity = identity)
     val aci: String get() = party.aci
     val groups = InMemoryGroupStore(party.messages)
-    val client = GroupClient(party.http, party.logger)
+
+    /** MSGR-33.13-ANDROID: the one group wipe, as :app's GroupRuntime wires it into the client and the receiver. */
+    val wiper = GroupWiper.of(groups)
+    val client = GroupClient(party.http, party.logger) { wiper.wipe(it) }
     val sender =
         GroupSender(
             party.protocol,
@@ -42,7 +45,18 @@ class GroupParty(
     /** The member's shared typing map (MSGR-22.1-ANDROID): 1:1 and group typing both land here. */
     val typing = TypingState(clock)
     val inbound =
-        GroupReceiver(party.protocol, groups, party.messages, manager, client, aci, clock, party.logger, typing)
+        GroupReceiver(
+            party.protocol,
+            groups,
+            party.messages,
+            manager,
+            client,
+            aci,
+            clock,
+            party.logger,
+            typing,
+            wiper = wiper,
+        )
 
     /** The device's receive path; MSGR-6.17-ANDROID feeds it through an EnvelopeProcessor. */
     val receiver =

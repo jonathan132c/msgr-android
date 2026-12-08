@@ -10,6 +10,7 @@ import app.msgr.android.net.MsgrHttp
 import app.msgr.core.content.Content
 import app.msgr.core.groups.GroupAttachments
 import app.msgr.core.groups.GroupClient
+import app.msgr.core.groups.GroupDisband
 import app.msgr.core.groups.GroupManager
 import app.msgr.core.groups.GroupOutcome
 import app.msgr.core.groups.GroupPermission
@@ -38,7 +39,8 @@ import org.signal.libsignal.protocol.state.SignalProtocolStore
  * suspend function here is main-safe and returns a [GroupOutcome] value, never throws one.
  */
 // detekt TooManyFunctions: one door per Group info action, so screens never hold the manager or the lock themselves.
-@Suppress("TooManyFunctions")
+// LongParameterList: each :core collaborator is built once by groupRuntime and handed in, never rebuilt here.
+@Suppress("TooManyFunctions", "LongParameterList")
 class GroupRuntime internal constructor(
     private val dao: GroupDao,
     private val manager: GroupManager,
@@ -47,6 +49,8 @@ class GroupRuntime internal constructor(
     private val wiper: GroupWiper,
     /** MSGR-6.14-ANDROID: uploaded attachments to a group, through [sender]; called under the protocol lock. */
     internal val attachments: GroupAttachments,
+    /** MSGR-33.3-ANDROID: the admin's Disband action (DELETE, the groupDisband documents, then [wiper]). */
+    private val disbander: GroupDisband,
 ) {
     /** The group half of receiving, handed to the MessageReceiver. */
     internal val inbound: GroupInbound get() = receiver
@@ -54,7 +58,8 @@ class GroupRuntime internal constructor(
     /**
      * MSGR-33.13-ANDROID: THE group-wipe entry point — msgr.db's one transaction, then the group's attachment files and
      * notifications ([AppGroupWiper]) — under the protocol lock, since a wipe deletes sender keys. A confirmed
-     * groupDisband and any group-route 404 already wipe through the same [wiper]; the later Disband action calls this.
+     * groupDisband, any group-route 404 and the Disband action ([disband], MSGR-33.3-ANDROID) wipe through the same
+     * [wiper].
      * Null when the group was not held.
      */
     suspend fun wipe(groupId: String): GroupWipe? = act { wiper.wipe(groupId) }
@@ -156,6 +161,13 @@ class GroupRuntime internal constructor(
     /** Leaves the group (the self-removing PATCH). */
     suspend fun leave(groupId: String): GroupOutcome = act { manager.leave(groupId) }
 
+    /**
+     * Disbands the group (admins, MSGR-33.3-ANDROID): DELETE /groups/{id}; after its 204 one groupDisband 1:1 to every
+     * other roster device, this account's linked devices included, then [wipe]'s same entry point. A refusal or no
+     * answer sends and deletes nothing.
+     */
+    suspend fun disband(groupId: String): GroupOutcome = act { disbander.disband(groupId) }
+
     /** Mints a new invite link (admins); its id is stored on the group. */
     suspend fun createInviteLink(groupId: String): GroupOutcome = act { manager.createInviteLink(groupId) }
 
@@ -203,7 +215,8 @@ internal suspend fun groupRuntime(
     val receiver =
         GroupReceiver(protocol, store, messages, manager, client, selfAci, clock, MsgrLogger, typing, stories, wiper)
     val attachments = GroupAttachments(store, messages, sender, selfAci, clock, MsgrLogger)
-    return GroupRuntime(db.groups, manager, receiver, sender, wiper, attachments)
+    val disbander = GroupDisband(store, client, oneToOne, wiper, selfAci, clock, MsgrLogger)
+    return GroupRuntime(db.groups, manager, receiver, sender, wiper, attachments, disbander)
 }
 
 private const val PRIMARY_DEVICE_ID = 1

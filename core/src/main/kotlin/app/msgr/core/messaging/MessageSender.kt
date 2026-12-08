@@ -105,7 +105,8 @@ class SelfSync(
  * sync is logged and does not change the peer's [SendResult]: the message did reach the peer.
  *
  * Note to Self (MSGR-3.20-ANDROID, with [selfSync]): a document to the own aci is [SendResult.Sent] with no request
- * when there is no sibling, else it is only the sentSync batch to the siblings ([sendToSelf]).
+ * when there is no sibling, else it is only the sentSync batch to the siblings ([sendToSelf]). A groupDisband to the
+ * own aci (MSGR-33.3-ANDROID) is the one exception: the document itself, unwrapped, to every sibling.
  *
  * Account state (MSGR-18.4-ANDROID, [syncNickname]): a `nicknameSync` document goes ONLY to the own siblings,
  * unwrapped, in `sync`-tagged envelopes — whatever peer [send] is handed, it is never addressed to anyone else.
@@ -193,6 +194,11 @@ class MessageSender(
         content: Content,
         timestamp: Long,
     ): SendResult {
+        // MSGR-33.3-ANDROID: a groupDisband reaches the own siblings as the document itself (never a sentSync), each in
+        // ordinary session encryption, so their receive path confirms and wipes the group as any member's does.
+        if (content is Content.GroupDisband) {
+            return fanOutToSiblings(sync, ContentCodec.encode(content), timestamp, tag = null, "group_disband_self")
+        }
         logger?.info(TAG, "send_self_local")
         if (isSynced(content)) syncToSiblings(sync, sync.ownAci, content, timestamp)
         return SendResult.Sent

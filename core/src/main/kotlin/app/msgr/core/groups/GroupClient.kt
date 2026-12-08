@@ -16,12 +16,13 @@ import java.util.Base64
  * - [patch] PATCH /groups/{id} carrying the revision this device last saw. A 409 carries the relay's current revision:
  *   it is adopted and the SAME change retried exactly once; a second 409 is [GroupFailure.RevisionConflict];
  * - [mintInviteLink] POST /groups/{id}/invite-link; [join] POST /groups/join/{linkId};
- * - [submit] PUT /groups/{id}/messages, whose 409/410 repair belongs to [GroupSender].
+ * - [submit] PUT /groups/{id}/messages, whose 409/410 repair belongs to [GroupSender];
+ * - [disband] DELETE /groups/{id} (MSGR-33.3-ANDROID).
  *
- * MSGR-33.13-ANDROID: a 404 from a route naming a group id ([fetch], [patch], [mintInviteLink], [submit]) means the
- * relay no longer has that group — it was disbanded — so [onGroupGone] is told before the failure is returned; :app and
- * the test harness wire it to the [GroupWiper], which wipes the group when this device holds it. [create] and [join]
- * name no held group, so their 404 is only a failure (an invite link's 404 stays "expired").
+ * MSGR-33.13-ANDROID: a 404 from a route naming a group id ([fetch], [patch], [mintInviteLink], [submit], [disband])
+ * means the relay no longer has that group — it was disbanded — so [onGroupGone] is told before the failure is
+ * returned; :app and the test harness wire it to the [GroupWiper], which wipes the group when this device holds it.
+ * [create] and [join] name no held group, so their 404 is only a failure (an invite link's 404 stays "expired").
  *
  * Blocking, like every :core client; ids and bodies never reach a log line.
  */
@@ -145,6 +146,17 @@ class GroupClient(
         val joined = parse<JoinGroupResponse>(response) ?: return GroupFailure.InvalidResponse
         val role = GroupRole.fromWire(joined.role) ?: return GroupFailure.InvalidResponse
         return GroupOutcome.Joined(joined.id.lowercase(), pending = role == GroupRole.Pending)
+    }
+
+    /**
+     * DELETE /groups/{[groupId]} (MSGR-33.3-ANDROID, the disband contract; admins only): a 2xx (the relay answers 204)
+     * is [GroupOutcome.Done]. A 403 (a member or pending caller) is [GroupFailure.NotAllowed]; a 404 (unknown id) is
+     * [GroupFailure.NotFound] and, as on every route naming a group, reports the group gone first ([onGroupGone]).
+     */
+    fun disband(groupId: String): GroupOutcome {
+        val response = execute(HttpMethod.DELETE, "$GROUPS/$groupId", null) ?: return offline()
+        if (!response.ok) return failure(groupId, response)
+        return GroupOutcome.Done
     }
 
     /**

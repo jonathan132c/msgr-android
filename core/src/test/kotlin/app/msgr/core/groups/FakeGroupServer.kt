@@ -14,7 +14,8 @@ import java.util.UUID
  * only), PATCH /groups/{id} (revision check → 409 with the current revision; permissions, approval and other members'
  * roles admins only; addMembers for additions; anyone may remove themselves), PUT /groups/{id}/messages (403 for a
  * non-member; 409/410 computed over every registered device of every active member but the sending device; accepted
- * envelopes delivered tagged with the group id), POST /groups/{id}/invite-link (admins) and POST /groups/join/{linkId}.
+ * envelopes delivered tagged with the group id), POST /groups/{id}/invite-link (admins), POST /groups/join/{linkId}
+ * and DELETE /groups/{id} (MSGR-33.1-SERVER's disband: 204 for an admin, 403 for anyone else, 404 for an unknown id).
  */
 // detekt ReturnCount / CyclomaticComplexMethod: route handlers refuse early, as the server's do.
 @Suppress("ReturnCount", "CyclomaticComplexMethod")
@@ -83,6 +84,7 @@ class FakeGroupServer(
             request.method == HttpMethod.PUT && parts.size == 3 && parts[2] == "messages" ->
                 submit(caller, device, parts[1], request)
             request.method == HttpMethod.POST && parts.size == 3 && parts[2] == "invite-link" -> mint(caller, parts[1])
+            request.method == HttpMethod.DELETE && parts.size == 2 -> delete(caller, parts[1])
             else -> NOT_FOUND
         }
     }
@@ -226,6 +228,20 @@ class FakeGroupServer(
         val linkId = UUID.randomUUID().toString().replace("-", "")
         group.linkId = linkId
         return ok("""{"linkId":"$linkId"}""")
+    }
+
+    /**
+     * MSGR-33.1-SERVER's DELETE /groups/{id} (MSGR-33.3-ANDROID): an admin deletes the group, roster and invite link at
+     * once (204); a member or pending caller gets 403, an unknown id 404.
+     */
+    private fun delete(
+        caller: String,
+        id: String,
+    ): HttpResponse {
+        val group = groups[id] ?: return NOT_FOUND
+        if (group.members[caller] != GroupRole.Admin) return FORBIDDEN
+        disband(id)
+        return HttpResponse(204, "")
     }
 
     private fun join(

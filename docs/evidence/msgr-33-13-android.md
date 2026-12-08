@@ -39,7 +39,8 @@ Host: macOS, JDK 17, Gradle 8.11.1 wrapper. Every command ran from the worktree 
     separate draft store exists.
   - No system row is written. A second call returns null.
 - **Migration 0022** — `group_distributions` (filled when an SKDM is processed: a member's rotated distribution id is
-  random, so this is the only way a wipe can find that member's sender keys) and `group_disbands_pending`.
+  random, so this is the only way a wipe can find that member's sender keys; backfilled at upgrade from each held
+  group's roster members' existing `sender_keys` rows) and `group_disbands_pending`.
 
 ### Deviation from the plan: a network error does not leave the envelope un-acked
 
@@ -122,3 +123,19 @@ phase. The live relay-driven disband is pending in docs/manual-tests.md, blocked
   (no scrub, fewer executions than messages, every child table of the wiped ids empty), with the other four
   GroupWipeTest cases (incl. the mid-wipe rollback) still green.
 - Command: `./gradlew --console=plain :app:testDebugUnitTest --tests app.msgr.android.db.GroupWipeTest`.
+
+## Review round 3
+
+- [important] On an install upgraded from schema 21, members' sender keys rotated before 0022 had no
+  `group_distributions` row, so a wipe left them in `sender_keys` (AC3). Migration 0022 (still unshipped, edited in
+  place) now backfills `group_distributions` from each held group's roster members' existing `sender_keys` rows
+  (`sender_keys.address` = the member's aci). `DELETE_SENDER_KEYS` keeps a recorded key that another group also files
+  or that is another held group's own distribution id, so the backfill of a member two groups share never deletes the
+  other group's key. Declined: an SKDM processed before the group record is held (`sender_key_unfiled`) stays unfiled;
+  filing it on the sender's word alone would reopen the round-1 hole.
+- Test: `GroupWipeUpgradeTest` — groups held at schema 21 with rotated random-id keys (incl. a second device), then
+  every migration, then a wipe. Pre-fix red: `a member's rotated key expected:<0> but was:<1>`. Post-fix: green, with
+  the shared member's, the other group's member's, a non-member's and the other group's own-id keys kept; the five
+  GroupWipeTest cases, MsgrMigrationsTest (0022 now asserts the backfill), SchemaMigratorTest and GroupDisbandTest
+  stay green.
+- Command: `./gradlew --console=plain :app:testDebugUnitTest --tests app.msgr.android.db.GroupWipeUpgradeTest`.

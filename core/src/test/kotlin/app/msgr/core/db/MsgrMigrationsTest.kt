@@ -87,14 +87,22 @@ class MsgrMigrationsTest {
 
     /**
      * MSGR-33.13-ANDROID: the two tables a disbanded group's wipe reads — every distribution id seen per group, and the
-     * groups whose groupDisband waits for an online GET — as NEW tables, seeding nothing and editing no shipped one.
+     * groups whose groupDisband waits for an online GET — as NEW tables, editing no shipped one; group_distributions is
+     * backfilled from the roster's existing sender keys, so a wipe on an upgraded install finds keys rotated before it.
      */
     @Test
     fun `0022 creates group_distributions and group_disbands_pending without touching an older migration`() {
         val statements = RecordingSql().also { MsgrMigrations.GROUP_DISBAND.apply(it) }.statements
-        val ddl = statements.map { it.replace(Regex("\\s+"), " ") }
+        val ddl = statements.map { it.replace(Regex("\\s+"), " ").trim() }
 
-        assertEquals(2, ddl.size, "0022 ran $statements")
+        assertEquals(3, ddl.size, "0022 ran $statements")
+        assertEquals(
+            "INSERT OR IGNORE INTO group_distributions (group_id, address, device_id, distribution_id) " +
+                "SELECT gm.group_id, sk.address, sk.device_id, sk.distribution_id " +
+                "FROM group_members gm JOIN sender_keys sk ON sk.address = gm.aci",
+            ddl.last(),
+            "0022's backfill",
+        )
         val distributions = ddl.single { it.startsWith("CREATE TABLE group_distributions (") }
         listOf(
             "group_id TEXT NOT NULL",

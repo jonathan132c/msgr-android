@@ -133,8 +133,12 @@ class GroupDao internal constructor(
      * previews, story quotes, set-based with no per-row quote scrub — nested, so inside this transaction), then any pin
      * still filed under the conversation, the sender keys
      * recorded for the group — each exactly its (address, device, distribution id), so an id another group shares keeps
-     * that group's keys — plus every key of its own and initial ids, the roster and the group row (its
+     * that group's keys, and none another group also files (DELETE_SENDER_KEYS) — plus every key of its own and initial
+     * ids, the roster and the group row (its
      * key), the bookkeeping rows, and the conversation itself through [ConversationDao] — no system row is written.
+     * Keys held before migration 0022 are recorded by its backfill. Declined: an SKDM processed while the group record
+     * is not yet held (GroupReceiver's `sender_key_unfiled`) is not filed, since filing it on the sender's word alone
+     * would let a 1:1 sender name another group's distribution id under a group it can get wiped.
      */
     override fun wipeGroup(groupId: String): GroupWipe? {
         var wiped: GroupWipe? = null
@@ -183,13 +187,19 @@ class GroupDao internal constructor(
     private companion object {
         /**
          * ?1 the group id (its recorded (address, device, distribution id) rows), ?2 its own distribution id, ?3 its
-         * initial one — both derived from this device's own record, never from a sender's word.
+         * initial one — both derived from this device's own record, never from a sender's word. A recorded row is kept
+         * when another group also files it (0022's backfill files a shared member's keys under each of its groups) or
+         * when it is another held group's own distribution id: that key may still serve that group.
          */
         const val DELETE_SENDER_KEYS =
             """DELETE FROM sender_keys WHERE distribution_id IN (?2, ?3)
-                OR EXISTS (SELECT 1 FROM group_distributions d WHERE d.group_id = ?1
+                OR (EXISTS (SELECT 1 FROM group_distributions d WHERE d.group_id = ?1
                     AND d.address = sender_keys.address AND d.device_id = sender_keys.device_id
-                    AND d.distribution_id = sender_keys.distribution_id)"""
+                    AND d.distribution_id = sender_keys.distribution_id)
+                AND NOT EXISTS (SELECT 1 FROM group_distributions o WHERE o.group_id <> ?1
+                    AND o.address = sender_keys.address AND o.device_id = sender_keys.device_id
+                    AND o.distribution_id = sender_keys.distribution_id)
+                AND sender_keys.distribution_id NOT IN (SELECT distribution_id FROM groups WHERE id <> ?1))"""
 
         fun initial(groupId: String): String = GroupDistribution.initialId(groupId).toString()
 

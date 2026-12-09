@@ -42,6 +42,7 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.PersonAvatarFrame
 import app.msgr.android.ui.theme.accentButtonColors
 import app.msgr.android.ui.theme.accentFill
 import app.msgr.android.ui.theme.accentFillBrush
@@ -63,6 +64,11 @@ data class ProfileUiState(
     val notice: String? = null,
     val loading: Boolean = false,
     val unavailable: Boolean = false,
+    /**
+     * This account's id, for the screenshot warning dot on its own photo (MSGR-33.6-ANDROID): shown on the primary
+     * device while Block screenshots is off, the flag this phone publishes; null draws none.
+     */
+    val ownAci: String? = null,
 ) {
     /** True when the name fits its encrypted bucket. */
     val nameFits: Boolean get() = ProfileCipher.fits(ProfileField.Name, name)
@@ -189,29 +195,31 @@ private fun Photo(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MsgrDimens.formSpacing),
     ) {
-        Box(
-            modifier =
-            Modifier
-                .size(MsgrDimens.avatarSize)
-                .clip(RoundedCornerShape(MsgrDimens.avatarCorner))
-                .background(MsgrColors.avatarTile)
-                .testTag(ProfileTags.AVATAR),
-            contentAlignment = Alignment.Center,
-        ) {
-            val avatar = state.avatar
-            if (avatar != null) {
-                Image(
-                    bitmap = avatar,
-                    contentDescription = description,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                Text(
-                    text = ChatListFormat.initials(state.name),
-                    style = MsgrTypography.initials,
-                    color = MsgrColors.text,
-                )
+        PersonAvatarFrame(state.ownAci, MsgrDimens.avatarSize, ProfileTags.SCREENSHOT_DOT) {
+            Box(
+                modifier =
+                Modifier
+                    .size(MsgrDimens.avatarSize)
+                    .clip(RoundedCornerShape(MsgrDimens.avatarCorner))
+                    .background(MsgrColors.avatarTile)
+                    .testTag(ProfileTags.AVATAR),
+                contentAlignment = Alignment.Center,
+            ) {
+                val avatar = state.avatar
+                if (avatar != null) {
+                    Image(
+                        bitmap = avatar,
+                        contentDescription = description,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Text(
+                        text = ChatListFormat.initials(state.name),
+                        style = MsgrTypography.initials,
+                        color = MsgrColors.text,
+                    )
+                }
             }
         }
         Column {

@@ -40,10 +40,10 @@ class MsgrMigrationsTest {
     }
 
     @Test
-    fun `0003 settings through 0022 the group disband tables, contiguous`() {
+    fun `0003 settings through 0023 the contact screenshot flag, contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals((1..22).toList(), versions, "shipped versions $versions")
+        assertEquals((1..23).toList(), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
         val fifth = MsgrMigrations.ALL[4]
@@ -81,8 +81,26 @@ class MsgrMigrationsTest {
         assertEquals(MsgrMigrations.STORY_QUOTES_EXPIRY_INDEX, twentieth, "twentieth migration $twentieth")
         val twentyFirst = MsgrMigrations.ALL[20]
         assertEquals(MsgrMigrations.CONVERSATION_BACKGROUNDS, twentyFirst, "twenty-first migration $twentyFirst")
-        assertEquals(MsgrMigrations.GROUP_DISBAND, last, "last migration $last")
-        assertEquals(22, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        assertEquals(MsgrMigrations.GROUP_DISBAND, MsgrMigrations.ALL[21], "twenty-second ${MsgrMigrations.ALL[21]}")
+        assertEquals(MsgrMigrations.CONTACT_SCREENSHOTS, last, "last migration $last")
+        assertEquals(23, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+    }
+
+    /**
+     * MSGR-33.6-ANDROID: the contact's screenshot flag as ONE new nullable column on contacts (NULL = absent or
+     * unreadable, so every existing row keeps showing no dot), touching nothing else and editing no shipped migration.
+     */
+    @Test
+    fun `0023 adds only contacts screenshots_allowed without touching an older migration`() {
+        val statements = RecordingSql().also { MsgrMigrations.CONTACT_SCREENSHOTS.apply(it) }.statements
+
+        assertEquals(
+            listOf("ALTER TABLE contacts ADD COLUMN screenshots_allowed INTEGER"),
+            statements.map { it.replace(Regex("\\s+"), " ").trim() },
+            "0023 ran $statements",
+        )
+        assertEquals(23, MsgrMigrations.CONTACT_SCREENSHOTS.version, "0023's version")
+        assertTrue(statementsBefore(23).none { "screenshots_allowed" in it }, "an older migration was edited")
     }
 
     /**

@@ -75,6 +75,7 @@ class ProfileSync(
             }
         val contact = store.contact(aci)
         val key = contact?.profileKey ?: return ProfileSyncResult.Undecryptable
+        storeScreenshotFlag(aci, key, fetched.flagsCiphertext)
         val name =
             (ProfileCipher.decryptText(key, aci, ProfileField.Name, fetched.nameCiphertext) as? ProfileDecrypt.Text)
                 ?.value
@@ -107,6 +108,22 @@ class ProfileSync(
             }
         store.setContactProfile(aci, name, about, avatar, now)
         return ProfileSyncResult.Updated
+    }
+
+    /**
+     * MSGR-33.6-ANDROID: what the profile's flags field opens to is stored — true, false, or null (absent or
+     * unreadable, which CLEARS an earlier true so a stale dot never outlives it). It runs before the name is opened,
+     * so a wrong or rotated key clears it too, and after a successful GET only: a failed or 404 fetch never reaches
+     * it, so a download failure leaves the stored flag alone while a decrypt failure clears it.
+     */
+    private fun storeScreenshotFlag(
+        aci: String,
+        key: ProfileKey,
+        flagsCiphertext: ByteArray?,
+    ) {
+        val flag = flagsCiphertext?.let { ProfileFlags.open(key, it) }
+        if (flagsCiphertext != null && flag == null) logger?.warn(TAG, "profile_flags_undecryptable")
+        store.setContactScreenshotsAllowed(aci, flag)
     }
 
     // detekt ReturnCount: each failed step (no response, a refused GET, no tag match) is its own early null.

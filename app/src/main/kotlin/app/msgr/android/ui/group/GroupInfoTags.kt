@@ -38,6 +38,12 @@ object GroupInfoTags {
     /** A member row, by its ACI. */
     fun member(aci: String): String = "group_member_$aci"
 
+    /** A member's 40dp avatar tile (MSGR-33.6-ANDROID): the box the screenshot warning dot is measured against. */
+    fun memberAvatar(aci: String): String = "group_member_avatar_$aci"
+
+    /** A member's screenshot warning dot (MSGR-33.6-ANDROID), present only when that member's flag is true. */
+    fun memberScreenshotDot(aci: String): String = "group_member_screenshot_dot_$aci"
+
     /** Every row the 44dp floor is asserted on, in screen order (members are added by ACI). */
     val ROWS: List<String> =
         listOf(
@@ -60,4 +66,7 @@ object CreateGroupTags {
 
     /** A member-picker row, by the candidate's ACI. */
     fun candidate(aci: String): String = "create_group_candidate_$aci"
+
+    /** A candidate tile's screenshot warning dot (MSGR-33.6-ANDROID), by the candidate's ACI. */
+    fun candidateScreenshotDot(aci: String): String = "create_group_screenshot_dot_$aci"
 }

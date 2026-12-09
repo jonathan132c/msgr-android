@@ -39,6 +39,7 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.PersonAvatarFrame
 import app.msgr.android.ui.theme.accentButtonColors
 import app.msgr.android.ui.theme.accentFill
 import app.msgr.android.ui.theme.accentFillBrush
@@ -158,16 +159,20 @@ private fun CandidateRow(
         horizontalArrangement = Arrangement.spacedBy(MsgrDimens.groupRowGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier =
-            Modifier
-                .size(MsgrDimens.memberAvatarSize)
-                .clip(RoundedCornerShape(MsgrDimens.memberAvatarCorner))
-                .background(MsgrColors.memberAvatarTile),
-            contentAlignment = Alignment.Center,
-        ) {
-            val initials = ChatListFormat.initials(candidate.name)
-            Text(initials, style = MsgrTypography.initials, color = MsgrColors.memberAvatarText)
+        // MSGR-33.6-ANDROID: the New-message sheet draws no avatar; New group's picker tiles are its person avatars.
+        val dot = CreateGroupTags.candidateScreenshotDot(candidate.aci)
+        PersonAvatarFrame(candidate.aci, MsgrDimens.memberAvatarSize, dot) {
+            Box(
+                modifier =
+                Modifier
+                    .size(MsgrDimens.memberAvatarSize)
+                    .clip(RoundedCornerShape(MsgrDimens.memberAvatarCorner))
+                    .background(MsgrColors.memberAvatarTile),
+                contentAlignment = Alignment.Center,
+            ) {
+                val initials = ChatListFormat.initials(candidate.name)
+                Text(initials, style = MsgrTypography.initials, color = MsgrColors.memberAvatarText)
+            }
         }
         Text(candidate.name, style = MsgrTypography.bodyStrong, color = MsgrColors.text, modifier = Modifier.weight(1f))
         // Add members' drawn box: a checked box is the accent fade, which Material's Checkbox cannot take.

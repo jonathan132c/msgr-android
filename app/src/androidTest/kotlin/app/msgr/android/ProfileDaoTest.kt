@@ -10,6 +10,7 @@ import app.msgr.core.profile.StoredAvatar
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -47,6 +48,49 @@ class ProfileDaoTest {
 
         assertEquals("profile key after reopen", first, again)
         assertEquals("profile key size", ProfileKey.SIZE, first.bytes().size)
+    }
+
+    /**
+     * MSGR-33.6-ANDROID: contacts.screenshots_allowed (migration 0023) round-trips true, false and NULL through
+     * SQLCipher; a contact never written reads NULL (no dot), and a write of NULL clears an earlier true.
+     */
+    @Test
+    fun aContactsScreenshotFlagRoundTripsTrueFalseAndNull() {
+        assertEquals("a contact nobody wrote", null, onDb { it.profiles.contact(PEER) }?.screenshotsAllowed)
+
+        listOf(true, false, true, null).forEach { flag ->
+            onDb { it.profiles.setContactScreenshotsAllowed(PEER, flag) }
+
+            assertEquals("stored $flag", flag, onDb { it.profiles.contact(PEER) }?.screenshotsAllowed)
+        }
+    }
+
+    /**
+     * MSGR-33.6-ANDROID: [app.msgr.android.db.ProfileDao.screenshotWarnings] holds exactly the accounts whose flag is
+     * true and re-emits on each write — what lets an open screen show or drop a dot without reopening. Each wait is on
+     * the flow's own emission of the set it expects.
+     */
+    @Test
+    fun screenshotWarningsHoldsExactlyTheFlaggedAccountsAndReEmitsOnEveryWrite() = runBlocking {
+        val warnings = db().profiles.screenshotWarnings
+        suspend fun awaitSet(expected: Set<String>) {
+            withTimeout(FLOW_TIMEOUT_MS) { warnings.first { it == expected } }
+        }
+
+        onDb {
+            it.profiles.setContactScreenshotsAllowed(PEER, true)
+            it.profiles.setContactScreenshotsAllowed(OTHER, false)
+        }
+        awaitSet(setOf(PEER))
+
+        onDb { it.profiles.setContactScreenshotsAllowed(OTHER, true) }
+        awaitSet(setOf(PEER, OTHER))
+
+        onDb { it.profiles.setContactScreenshotsAllowed(PEER, null) }
+        awaitSet(setOf(OTHER))
+
+        onDb { it.profiles.setContactScreenshotsAllowed(OTHER, false) }
+        awaitSet(emptySet())
     }
 
     /** MSGR-18.4-ANDROID: before a name or username is known the title is "Unknown" — never the aci or the number. */
@@ -310,5 +354,8 @@ class ProfileDaoTest {
         const val SELF = "2a1f6c0e-8d4b-4c3a-9e7f-5b6a1d2c3e4f"
         const val PAGE = 10
         const val UNKNOWN = ContactTitle.UNKNOWN
+
+        /** A generous bound on the flow emitting a write; a failure names the set it was waiting for. */
+        const val FLOW_TIMEOUT_MS = 5_000L
     }
 }

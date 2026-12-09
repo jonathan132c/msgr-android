@@ -68,6 +68,13 @@ class ProfileRelayRule : ExternalResource() {
     val profiles = ConcurrentHashMap<String, String>()
     val objects = ConcurrentHashMap<String, ByteArray>()
 
+    /**
+     * Each account's stored flagsCiphertext (standard base64), MSGR-33.2-SERVER's rule as :core's FakeProfileServer
+     * models it: a PUT /v1/profile that carries one replaces it, one that omits it KEEPS it, and GET serves it when
+     * set. A test sets, tampers (overwrite) or removes an account's flags straight on this map — the relay-side hook.
+     */
+    val flags = ConcurrentHashMap<String, String>()
+
     @Volatile
     private var minted = 0
 
@@ -108,7 +115,9 @@ class ProfileRelayRule : ExternalResource() {
         val caller = caller(request)
         return when {
             request.method == "PUT" && path == "/v1/profile" && caller != null -> {
-                profiles[caller] = request.body.readUtf8()
+                val body = request.body.readUtf8()
+                profiles[caller] = body
+                JSONObject(body).optString("flagsCiphertext").takeIf { it.isNotEmpty() }?.let { flags[caller] = it }
                 MockResponse().setResponseCode(204)
             }
             request.method == "POST" && path == "/v1/profile/avatar/upload-url" && caller != null -> {
@@ -117,8 +126,10 @@ class ProfileRelayRule : ExternalResource() {
                 val upload = server.url("/blobs/$key").toString()
                 json("""{"avatarKey":"$key","uploadUrl":"$upload","uploadHeaders":{"content-length":"$length"}}""")
             }
-            request.method == "GET" && path.startsWith("/v1/profile/") ->
-                profiles[path.removePrefix("/v1/profile/")]?.let { json(served(it)) } ?: notFound()
+            request.method == "GET" && path.startsWith("/v1/profile/") -> {
+                val aci = path.removePrefix("/v1/profile/")
+                profiles[aci]?.let { json(served(it, flags[aci])) } ?: notFound()
+            }
             request.method == "PUT" && path.startsWith(BLOBS) -> {
                 objects[path.removePrefix(BLOBS)] = request.body.readByteArray()
                 MockResponse().setResponseCode(200)
@@ -129,13 +140,20 @@ class ProfileRelayRule : ExternalResource() {
         }
     }
 
-    /** What GET /profile/{aci} serves: the stored ciphertexts and, when set, the avatar as a URL on this server. */
-    private fun served(stored: String): String {
+    /**
+     * What GET /profile/{aci} serves: the stored ciphertexts, the account's stored [flagsCiphertext] when it has one
+     * (MSGR-33.6-ANDROID), and, when set, the avatar as a URL on this server.
+     */
+    private fun served(
+        stored: String,
+        flagsCiphertext: String?,
+    ): String {
         val body = JSONObject(stored)
         val out = JSONObject()
         out.put("nameCiphertext", body.getString("nameCiphertext"))
         out.put("aboutCiphertext", body.getString("aboutCiphertext"))
         out.put("identityKey", "BQ==")
+        flagsCiphertext?.let { out.put("flagsCiphertext", it) }
         if (!body.isNull("avatarKey")) out.put("avatarUrl", server.url(BLOBS + body.getString("avatarKey")).toString())
         return out.toString()
     }
@@ -167,6 +185,15 @@ class SeenRequest(
     val authorization: String? = request.getHeader("Authorization")
     val contentType: String? = request.getHeader("Content-Type")
     val contentLength: String? = request.getHeader("Content-Length")
+
+    /**
+     * A PUT /v1/profile that carries flagsCiphertext (MSGR-33.6-ANDROID): the screenshot-flag publish the app's runtime
+     * sends once per build on the primary device, which no profile-picture claim is about.
+     */
+    val isFlagPublish: Boolean =
+        method == "PUT" &&
+            path == "/v1/profile" &&
+            runCatching { JSONObject(String(body)).has("flagsCiphertext") }.getOrDefault(false)
 
     override fun toString(): String = "$method $path"
 }
@@ -258,6 +285,15 @@ class ProfileClientA(
     fun publish(avatar: AvatarChange): PublishResult {
         val publisher = ProfilePublisher(DefaultProfileClient(transport, aci), blobs, store, aci)
         return publisher.publish(NAME, "", avatar)
+    }
+
+    /**
+     * A, the primary device, publishes its screenshot flag as ScreenshotFlagSync does (MSGR-33.6-ANDROID): A's last
+     * published profile plus flagsCiphertext, so the relay keeps A's flag for whoever fetches A's profile.
+     */
+    fun publishFlags(allowed: Boolean): PublishResult {
+        val publisher = ProfilePublisher(DefaultProfileClient(transport, aci), blobs, store, aci)
+        return publisher.publishFlags(allowed)
     }
 
     /**

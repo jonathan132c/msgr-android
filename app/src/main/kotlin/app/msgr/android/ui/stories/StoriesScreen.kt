@@ -99,6 +99,8 @@ data class StoryRowUi(
     val label: String,
     val tint: Color,
     val ink: Color,
+    /** The person whose story this is, for the screenshot warning dot (MSGR-33.6-ANDROID); null for a group story. */
+    val personAci: String? = null,
 )
 
 /**
@@ -347,6 +349,8 @@ private fun StoryRow(
             tint = row.tint,
             ink = row.ink,
             fresh = fresh,
+            personAci = row.personAci,
+            dotTag = StoriesTags.screenshotDot(row.key),
         )
         NameAndMeta(name = row.title, meta = row.meta)
     }

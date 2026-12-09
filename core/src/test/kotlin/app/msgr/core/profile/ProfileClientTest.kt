@@ -4,6 +4,8 @@ import app.msgr.core.registration.HttpMethod
 import app.msgr.core.registration.HttpRequest
 import app.msgr.core.registration.HttpResponse
 import app.msgr.core.registration.HttpTransport
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -47,6 +49,46 @@ class ProfileClientTest {
                 HttpRequest(HttpMethod.PUT, "/profile", """{"nameCiphertext":"AQID","aboutCiphertext":"BA=="}""", true),
             )
         assertEquals(expected, transport.requests, "requests ${transport.requests}")
+    }
+
+    /** MSGR-33.6-ANDROID: flagsCiphertext is one more optional key; omitted, never a null literal. */
+    @Test
+    fun `put sends flagsCiphertext as standard base64 only when given and never as null`() {
+        val transport = FakeTransport(204 to "", 204 to "", 204 to "")
+        val client = DefaultProfileClient(transport, SELF)
+
+        client.put(ProfileUpload(byteArrayOf(1, 2, 3), byteArrayOf(4), null, byteArrayOf(5, 6)))
+        client.put(ProfileUpload(byteArrayOf(1, 2, 3), byteArrayOf(4), AVATAR_KEY, byteArrayOf(5, 6)))
+        client.put(ProfileUpload(byteArrayOf(1, 2, 3), byteArrayOf(4), null, null))
+
+        val bodies = transport.requests.map { checkNotNull(it.jsonBody) }
+        assertEquals("""{"nameCiphertext":"AQID","aboutCiphertext":"BA==","flagsCiphertext":"BQY="}""", bodies[0])
+        val withBoth =
+            """{"nameCiphertext":"AQID","aboutCiphertext":"BA==","avatarKey":"$AVATAR_KEY","flagsCiphertext":"BQY="}"""
+        assertEquals(withBoth, bodies[1], "avatar and flags together")
+        assertEquals(setOf("nameCiphertext", "aboutCiphertext"), keysOf(bodies[2]), "flags omitted: ${bodies[2]}")
+        assertTrue("null" !in bodies[2], "a null literal was sent: ${bodies[2]}")
+    }
+
+    @Test
+    fun `get returns the flags ciphertext when served, null when absent and an empty array when malformed`() {
+        fun reply(flagsValue: String? = null): String {
+            val flags = flagsValue?.let { ",\"flagsCiphertext\":\"$it\"" }.orEmpty()
+            return "{\"nameCiphertext\":\"AQID\",\"aboutCiphertext\":\"BA==\",\"identityKey\":\"BQ==\"$flags}"
+        }
+        val client =
+            DefaultProfileClient(
+                FakeTransport(200 to reply("BQY="), 200 to reply(), 200 to reply("!!not base64"), 200 to reply("")),
+                SELF,
+            )
+
+        val fetched = List(4) { (client.get(PEER) as ProfileResult.Success).value }
+
+        assertArrayEquals(byteArrayOf(5, 6), fetched[0]?.flagsCiphertext, "served flags")
+        assertEquals(null, fetched[1]?.flagsCiphertext, "an absent flags field")
+        assertArrayEquals(ByteArray(0), fetched[2]?.flagsCiphertext, "malformed base64 must not be InvalidResponse")
+        assertArrayEquals(ByteArray(0), fetched[3]?.flagsCiphertext, "an empty flags string")
+        assertArrayEquals(byteArrayOf(1, 2, 3), fetched[2]?.nameCiphertext, "a bad flags field hid the name")
     }
 
     @Test
@@ -143,6 +185,8 @@ class ProfileClientTest {
         val offline = DefaultProfileClient(FakeTransport(null), SELF).get(PEER)
         assertEquals(ProfileFailure.NetworkUnavailable, offline, "offline -> $offline")
     }
+
+    private fun keysOf(json: String): Set<String> = (Json.parseToJsonElement(json) as JsonObject).keys
 
     private fun slot(
         key: String,

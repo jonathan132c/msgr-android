@@ -35,6 +35,7 @@ import app.msgr.android.ui.chatlist.rememberConversationDao
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.PersonAvatarFrame
 import app.msgr.core.chatlist.ContactTitles
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
@@ -144,15 +145,23 @@ internal fun MentionPicker(
                 horizontalArrangement = Arrangement.spacedBy(MsgrDimens.groupRowGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier =
-                    Modifier
-                        .size(MsgrDimens.memberAvatarSize)
-                        .clip(RoundedCornerShape(MsgrDimens.memberAvatarCorner))
-                        .background(MsgrColors.memberAvatarTile),
-                    contentAlignment = Alignment.Center,
+                // MSGR-33.6-ANDROID: Android draws no sender avatar on group bubbles, so a group's sender tiles are
+                // these member tiles; each takes the warning dot of a member whose flag is true.
+                PersonAvatarFrame(
+                    member.aci,
+                    MsgrDimens.memberAvatarSize,
+                    ConversationTags.mentionScreenshotDot(member.aci),
                 ) {
-                    Text(member.initials, style = MsgrTypography.initials, color = MsgrColors.memberAvatarText)
+                    Box(
+                        modifier =
+                        Modifier
+                            .size(MsgrDimens.memberAvatarSize)
+                            .clip(RoundedCornerShape(MsgrDimens.memberAvatarCorner))
+                            .background(MsgrColors.memberAvatarTile),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(member.initials, style = MsgrTypography.initials, color = MsgrColors.memberAvatarText)
+                    }
                 }
                 Text(member.name, style = MsgrTypography.bodyStrong, color = MsgrColors.text)
             }

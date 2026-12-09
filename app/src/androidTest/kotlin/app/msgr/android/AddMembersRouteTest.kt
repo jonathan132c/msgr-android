@@ -118,9 +118,13 @@ class AddMembersRouteTest {
     /**
      * Every request the route made, in order — minus live delivery's own socket upgrade, which the runtime opens in
      * the background on its own schedule (it landed mid-search on the hosted emulator) and no Add-members claim is
-     * about.
+     * about — and the runtime's launch PUT /v1/profile that publishes the screenshot flag (MSGR-33.6-ANDROID), which
+     * the primary device sends once per runtime build, equally unrelated to the screen.
      */
-    private fun requests(): List<String> = server.recorded.filterNot { it.path == "/v1/websocket" }.map { "${it.method} ${it.path}" }
+    private fun requests(): List<String> = server.recorded.filterNot { it.path == "/v1/websocket" || it.isFlagPublish() }
+        .map { "${it.method} ${it.path}" }
+
+    private fun RecordedRequest.isFlagPublish() = method == "PUT" && path == "/v1/profile"
 
     private fun patches(): List<RecordedRequest> = server.recorded.filter {
         it.method == "PATCH" && it.path == "/v1/groups/${group.id}"

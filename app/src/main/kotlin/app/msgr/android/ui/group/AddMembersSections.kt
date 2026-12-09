@@ -55,6 +55,7 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.PersonAvatarFrame
 import app.msgr.android.ui.theme.VerifiedBadge
 import app.msgr.android.ui.theme.accentFillOr
 import app.msgr.android.ui.theme.addMembersBarBottom
@@ -323,8 +324,10 @@ internal fun PersonRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // MSGR-30.2-ANDROID: the chat list's badge placement, scaled to this tile; the wrapper does not clip it.
-        Box {
-            val tile = MsgrDimens.addMembersTile
+        // MSGR-33.6-ANDROID: the wrapper is the shared frame, so a flagged person's tile also carries the warning dot
+        // (a sibling of PersonTile, whose own clearAndSetSemantics cannot erase it).
+        val tile = MsgrDimens.addMembersTile
+        PersonAvatarFrame(row.aci, tile, AddMembersTags.screenshotDot(row.aci)) {
             PersonTile(row.initials, tile, MsgrDimens.addMembersTileCorner)
             if (row.verified) {
                 val overhang = MsgrDimens.verifiedBadgeOffsetOn(tile)

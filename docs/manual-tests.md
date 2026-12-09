@@ -1671,3 +1671,32 @@ device; B backgrounded with an unread group notification showing.
    photo message.
 6. Have the relay demote A to member while A's Group info still shows the row, then tap "Disband group" → "Disband" on
    A: "Only admins can disband this group"; nothing changes on any device.
+
+## MSGR-33.6-ANDROID — screenshot warning dot between two phones (pending)
+
+The JVM and emulator suites prove the contract and both halves against fakes that emulate MSGR-33.2-SERVER's "kept when
+omitted" rule: ProfileFlagsTest (the ticket's vector, byte for byte), ScreenshotFlagPublishTest and
+ScreenshotFlagFollowTest (the setting becomes a PUT whose flag opens to true/false; a linked device sends none),
+ProfileFlagsSyncTest, and on the emulator ProfileScreenshotFlagFlowTest (a local relay serves flags, the app's own
+runtime fetches them, the chat list's dot appears and disappears live; Privacy's real switch produces the recorded PUTs).
+They cannot show a real relay accepting the field or two real phones. MSGR-33.2-SERVER was not merged when this was
+written, so a relay without it answers 400 to a PUT that carries `flagsCiphertext`. Not yet run; nothing here is claimed
+by local checks.
+
+Preconditions: a relay running MSGR-33.2-SERVER; phones A and B, both with this build, A the primary device (the first
+registered), the two having exchanged a message (so each holds the other's profile key) and each with a profile name.
+
+1. On A, Settings → Privacy: "Block screenshots" is off (the default). On B, within a minute of opening the chat with A
+   (or after A's profile is next fetched, at most an hour old), A's avatar in B's chat list, conversation header,
+   contact profile and — in a group both are in — Group info's member list shows a small red dot at its top-left
+   corner; TalkBack reads "Allows screenshots" on it. A group's own avatar and B's Note to Self show none.
+2. On A, turn "Block screenshots" on. After B's profile fetch (open the chat with A again, or wait out the hour), the
+   dot is gone from every place in step 1, without B restarting the app.
+3. Turn it off again on A: the dot returns on B after the next fetch.
+4. On A, link a second device (MSGR-7.2) and turn "Block screenshots" on there: A's flag, as B reads it, does not change
+   (only the primary writes it). On the linked device, toggling the setting leaves B's view of A unchanged.
+5. On A, force-stop msgr and relaunch it: A's launch re-sends the flag, so B's view of A still matches A's setting.
+6. Edit A's name from Settings → Profile after step 2 (flag on): B still sees no dot (the name publish did not drop or
+   flip the stored flag).
+7. Look at the dot on B in the dark and the light theme: a flat red circle a quarter of the avatar's width (at least
+   8dp) with a thin ring in the background colour behind it; it does not move the avatar, name or row.

@@ -373,6 +373,17 @@ object MsgrMigrations {
             ).forEach { db.execSQL(it) }
         }
 
+    /**
+     * 0023 (MSGR-33.6-ANDROID): `contacts.screenshots_allowed` — the screenshot flag a contact's profile opened to
+     * ([app.msgr.core.profile.ProfileFlags]): 1 = allows screenshots (the avatar warning dot), 0 = does not, NULL =
+     * the profile carries no flag, or the stored key does not open it. Only a key-holding profile fetch writes it.
+     * A NEW column, so 0008's contacts table stays as shipped; numbered after 0022 (MSGR-33.13), which shipped first.
+     */
+    val CONTACT_SCREENSHOTS =
+        Migration(23) { db ->
+            db.execSQL("ALTER TABLE contacts ADD COLUMN screenshots_allowed INTEGER")
+        }
+
     /** Every migration, in order; what the app's database opens with. */
     val ALL: List<Migration> =
         listOf(
@@ -398,5 +409,6 @@ object MsgrMigrations {
             STORY_QUOTES_EXPIRY_INDEX,
             CONVERSATION_BACKGROUNDS,
             GROUP_DISBAND,
+            CONTACT_SCREENSHOTS,
         )
 }

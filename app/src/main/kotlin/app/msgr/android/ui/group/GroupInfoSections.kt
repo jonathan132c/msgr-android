@@ -54,6 +54,7 @@ import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrSwitchVisual
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.PersonAvatarFrame
 import app.msgr.android.ui.theme.pressFill
 import app.msgr.android.ui.theme.pressRaised
 import app.msgr.core.conversation.ConversationFormat
@@ -352,19 +353,27 @@ internal fun MemberRow(
     }
 }
 
+/** A member's initials tile; the shared frame adds the screenshot warning dot for a flagged member (MSGR-33.6). */
 @Composable
 private fun MemberAvatar(member: MemberRowState) {
-    Box(
-        modifier =
-        Modifier
-            .size(MsgrDimens.memberAvatarSize)
-            .clip(RoundedCornerShape(MsgrDimens.memberAvatarCorner))
-            .background(if (member.self) MsgrColors.avatarTile else MsgrColors.memberAvatarTile),
-        contentAlignment = Alignment.Center,
+    PersonAvatarFrame(
+        member.aci,
+        MsgrDimens.memberAvatarSize,
+        GroupInfoTags.memberScreenshotDot(member.aci),
+        Modifier.testTag(GroupInfoTags.memberAvatar(member.aci)),
     ) {
-        val text = if (member.self) stringResource(R.string.group_member_you) else member.initials
-        val color = if (member.self) MsgrColors.accent else MsgrColors.memberAvatarText
-        Text(text, style = MsgrTypography.initials, color = color)
+        Box(
+            modifier =
+            Modifier
+                .size(MsgrDimens.memberAvatarSize)
+                .clip(RoundedCornerShape(MsgrDimens.memberAvatarCorner))
+                .background(if (member.self) MsgrColors.avatarTile else MsgrColors.memberAvatarTile),
+            contentAlignment = Alignment.Center,
+        ) {
+            val text = if (member.self) stringResource(R.string.group_member_you) else member.initials
+            val color = if (member.self) MsgrColors.accent else MsgrColors.memberAvatarText
+            Text(text, style = MsgrTypography.initials, color = color)
+        }
     }
 }
 

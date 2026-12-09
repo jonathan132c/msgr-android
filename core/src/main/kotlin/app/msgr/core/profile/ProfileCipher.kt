@@ -189,19 +189,37 @@ object ProfileCipher {
         field: ProfileField,
         plaintext: ByteArray,
         nonce: ByteArray,
-    ): ByteArray {
-        require(nonce.size == NONCE_BYTES) { "nonce must be $NONCE_BYTES bytes" }
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(fieldKey(key, field), "AES"), GCMParameterSpec(TAG_BITS, nonce))
-        cipher.updateAAD(aad(field, ownerAci))
-        val sealed = cipher.doFinal(plaintext)
-        return byteArrayOf(VERSION) + nonce + sealed
-    }
+    ): ByteArray = sealWith(fieldKey(key, field), aad(field, ownerAci), plaintext, nonce)
 
     private fun open(
         key: ProfileKey,
         ownerAci: String,
         field: ProfileField,
+        ciphertext: ByteArray,
+    ): ByteArray? = openWith(fieldKey(key, field), aad(field, ownerAci), ciphertext)
+
+    /**
+     * The one AES-256-GCM layout every profile field shares: 0x01 || [nonce] || ciphertext || tag over [aad]. The
+     * screenshot flag ([ProfileFlags], MSGR-33.6-ANDROID) reuses it with its own key and an empty AAD.
+     */
+    internal fun sealWith(
+        fieldKey: ByteArray,
+        aad: ByteArray,
+        plaintext: ByteArray,
+        nonce: ByteArray,
+    ): ByteArray {
+        require(nonce.size == NONCE_BYTES) { "nonce must be $NONCE_BYTES bytes" }
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(fieldKey, "AES"), GCMParameterSpec(TAG_BITS, nonce))
+        cipher.updateAAD(aad)
+        val sealed = cipher.doFinal(plaintext)
+        return byteArrayOf(VERSION) + nonce + sealed
+    }
+
+    /** The inverse of [sealWith]: the plaintext, or null for a short input, another version or a failed tag. */
+    internal fun openWith(
+        fieldKey: ByteArray,
+        aad: ByteArray,
         ciphertext: ByteArray,
     ): ByteArray? {
         if (ciphertext.size < OVERHEAD || ciphertext[0] != VERSION) return null
@@ -209,8 +227,8 @@ object ProfileCipher {
         return try {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             val spec = GCMParameterSpec(TAG_BITS, nonce)
-            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(fieldKey(key, field), "AES"), spec)
-            cipher.updateAAD(aad(field, ownerAci))
+            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(fieldKey, "AES"), spec)
+            cipher.updateAAD(aad)
             cipher.doFinal(ciphertext, 1 + NONCE_BYTES, ciphertext.size - 1 - NONCE_BYTES)
         } catch (_: GeneralSecurityException) {
             // AEADBadTagException (wrong key, owner, field or a tampered byte) is a GeneralSecurityException.
@@ -218,5 +236,6 @@ object ProfileCipher {
         }
     }
 
-    private fun newNonce(): ByteArray = ByteArray(NONCE_BYTES).also(random::nextBytes)
+    /** A fresh random GCM nonce. */
+    internal fun newNonce(): ByteArray = ByteArray(NONCE_BYTES).also(random::nextBytes)
 }

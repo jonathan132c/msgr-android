@@ -184,10 +184,13 @@ class ProfilePictureFlowTest {
         val before = relay.seen.size
         val result = runBlocking(Dispatchers.IO) { app.profiles.publish(SELF_NAME, "", AvatarChange.Set(jpeg)) }
         assertEquals("the app's publish", PublishResult.Published, result)
-        // Other runtime traffic (discoverability, blocks) may interleave; only the profile routes are this publish.
+        // Other runtime traffic (discoverability, blocks, MSGR-33.6's launch screenshot-flag PUT) may interleave; only
+        // the picture's own profile routes are this publish.
         val sent =
             relay.seen.drop(before).filter {
-                it.path == UPLOAD_URL_PATH || it.path == PROFILE_PATH || it.path.startsWith(BLOBS_PATH)
+                it.path == UPLOAD_URL_PATH ||
+                    (it.path == PROFILE_PATH && !it.isFlagPublish) ||
+                    it.path.startsWith(BLOBS_PATH)
             }
         assertEquals("the app's requests", listOf("POST", "PUT", "PUT"), sent.map { it.method })
         val (slot, blob, profile) = sent

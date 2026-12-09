@@ -15,4 +15,7 @@ object StoriesTags {
 
     /** The row of story owner [key] (a person's aci or a group's id). */
     fun row(key: String): String = "stories.row.$key"
+
+    /** A person row's screenshot warning dot (MSGR-33.6-ANDROID), by the row key (the person's aci). */
+    fun screenshotDot(key: String): String = "stories.screenshotDot.$key"
 }

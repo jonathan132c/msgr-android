@@ -142,6 +142,8 @@ internal fun storiesUi(
             label = StoryFormat.label(row, now),
             tint = tint,
             ink = ink,
+            // MSGR-33.6-ANDROID: only a person's row can carry the screenshot dot; a group story's row is a group.
+            personAci = (row.owner as? StoryOwner.Person)?.aci,
         )
     }
     return StoriesUi(selfInitials, sections.fresh.map(::ui), sections.viewed.map(::ui))

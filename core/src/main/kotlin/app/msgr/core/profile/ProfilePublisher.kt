@@ -23,7 +23,7 @@ sealed interface AvatarChange {
 
 /** Outcome of [ProfilePublisher.publish]; carries no profile data. */
 sealed interface PublishResult {
-    /** The server stored the new profile, and so did [ProfileStore.setSelfProfile]. */
+    /** The server stored the new profile, and (for [ProfilePublisher.publish]) so did [ProfileStore.setSelfProfile]. */
     data object Published : PublishResult
 
     /** [field] is over its bucket (or contains U+0000); refused before any request. */
@@ -44,8 +44,9 @@ sealed interface PublishResult {
  * Publishes this account's profile (MSGR-2.8-ANDROID): the name and about are encrypted under the profile key
  * ([ProfileCipher]); a new avatar is encrypted, then POST /profile/avatar/upload-url {contentLength = ciphertext
  * length}, then PUT to the presigned URL through [blobs] (no msgr credential); then PUT /profile with exactly
- * nameCiphertext, aboutCiphertext and the optional avatarKey. The body has no number field at all, which is how "Who
- * can see my number" holds for profiles: the number is never placed in one.
+ * nameCiphertext, aboutCiphertext and the optional avatarKey (plus flagsCiphertext from [publishFlags] alone, the
+ * primary device's screenshot flag, MSGR-33.6-ANDROID). The body has no number field at all, which is how "Who can see
+ * my number" holds for profiles: the number is never placed in one.
  *
  * Blocking; run it off the main thread. Logs event names only, never a name or about text.
  */
@@ -57,13 +58,57 @@ class ProfilePublisher(
     private val avatars: AvatarCache? = null,
     private val logger: Logger? = null,
 ) {
-    /** Encrypts and publishes [name], [about] and the [avatar] change; see [PublishResult]. */
-    // detekt ReturnCount: a guard-clause sequence; each early return is one typed result.
-    @Suppress("ReturnCount")
+    // MSGR-33.6-ANDROID: publish() and publishFlags() both read the stored SelfProfile and then PUT it whole, so they
+    // run one at a time: a launch flags PUT can never resend a stale name over a ProfileRoute save in flight.
+    private val putLock = Any()
+
+    /**
+     * Encrypts and publishes [name], [about] and the [avatar] change; see [PublishResult]. The body never carries
+     * flagsCiphertext, so the relay keeps the stored screenshot flag and a name edit works against a relay that
+     * predates MSGR-33.2-SERVER.
+     */
     fun publish(
         name: String,
         about: String,
         avatar: AvatarChange = AvatarChange.Keep,
+    ): PublishResult = synchronized(putLock) { publishLocked(name, about, avatar) }
+
+    /**
+     * MSGR-33.6-ANDROID: seals [screenshotsAllowed] ([ProfileFlags]) and PUTs it with this account's LAST PUBLISHED
+     * profile — name, about and avatarKey as [ProfileStore.selfProfile] holds them — because PUT /profile requires the
+     * two text fields. It never calls [ProfileStore.setSelfProfile]: nothing about the profile itself changed. With no
+     * published profile yet the name and about go as the empty string ([ContactTitle] treats a blank name as none, so
+     * peers' titles do not change) and no avatarKey, which is what lets the warning dot reach an account that never
+     * set a name. Only the primary device calls it ([ScreenshotFlagSync]).
+     */
+    fun publishFlags(screenshotsAllowed: Boolean): PublishResult = synchronized(putLock) {
+        val key = store.selfProfileKey()
+        val previous = store.selfProfile()
+        val name = previous?.name.orEmpty()
+        val about = previous?.about.orEmpty()
+        val upload =
+            ProfileUpload(
+                nameCiphertext = ProfileCipher.encryptText(key, selfAci, ProfileField.Name, name),
+                aboutCiphertext = ProfileCipher.encryptText(key, selfAci, ProfileField.About, about),
+                avatarKey = previous?.avatarKey,
+                flagsCiphertext = ProfileFlags.seal(key, screenshotsAllowed),
+            )
+        val put = client.put(upload)
+        if (put is ProfileFailure) {
+            logger?.warn(TAG, "profile_flags_publish_failed")
+            PublishResult.Failed(put)
+        } else {
+            logger?.info(TAG, "profile_flags_published")
+            PublishResult.Published
+        }
+    }
+
+    // detekt ReturnCount: a guard-clause sequence; each early return is one typed result.
+    @Suppress("ReturnCount")
+    private fun publishLocked(
+        name: String,
+        about: String,
+        avatar: AvatarChange,
     ): PublishResult {
         if (!ProfileCipher.fits(ProfileField.Name, name)) return PublishResult.TooLong(ProfileField.Name)
         if (!ProfileCipher.fits(ProfileField.About, about)) return PublishResult.TooLong(ProfileField.About)

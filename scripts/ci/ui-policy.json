@@ -53,6 +53,16 @@
     },
     {
       "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/theme/ScreenshotWarning*.kt"
+      ],
+      "tests": [
+        "app.msgr.android.ScreenshotWarning*",
+        "app.msgr.android.*ScreenshotDot*",
+        "app.msgr.android.ProfileScreenshotFlagFlowTest"
+      ]
+    },
+    {
+      "paths": [
         "app/src/main/kotlin/app/msgr/android/ui/conversation/*LinkPreview*.kt",
         "app/src/main/kotlin/app/msgr/android/ui/conversation/*Links*.kt"
       ],

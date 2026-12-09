@@ -139,6 +139,7 @@ fun ProfileRoute(
             notice = notice?.let { stringResource(it) },
             loading = loading,
             unavailable = unavailable,
+            ownAci = runtime?.selfAci,
         ),
         actions = actions,
     )

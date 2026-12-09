@@ -29,6 +29,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.io.InputStream
 import java.io.OutputStream
@@ -97,6 +98,15 @@ class ScreenshotFlagFollowTest {
     private val scope = CoroutineScope(job + Dispatchers.Default)
     private val client = QueueClient()
     private val store = InMemoryProfileStore()
+
+    /**
+     * Loads libsignal's native HKDF before any timed wait: on a fresh test JVM the first call extracts and links the
+     * native library, which alone can outlast [WAIT_MS], so the first test's launch PUT used to miss its window.
+     */
+    @BeforeEach
+    fun loadNativeCrypto() {
+        ProfileFlags.seal(store.selfProfileKey(), true)
+    }
 
     @AfterEach
     fun stop() {

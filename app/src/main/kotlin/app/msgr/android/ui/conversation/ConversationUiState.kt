@@ -199,6 +199,7 @@ data class PickedPhoto(
     val uri: android.net.Uri,
     val preview: ImageBitmap? = null,
     val viewOnce: Boolean = false,
+    val preparing: Boolean = false,
 ) {
     override fun toString(): String = "PickedPhoto(viewOnce=$viewOnce)"
 }
@@ -222,6 +223,8 @@ data class ComposerState(
      * route's PreviewController; Send is never blocked by it.
      */
     val linkPreview: PreviewDraft = PreviewDraft.NoUrl,
+    val sendingPhoto: PickedPhoto? = null,
+    val showsSendingPhoto: Boolean = false,
 ) {
     override fun toString(): String {
         val editingNow = editing != null

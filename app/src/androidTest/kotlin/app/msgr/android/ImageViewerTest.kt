@@ -1,7 +1,10 @@
 package app.msgr.android
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
@@ -206,6 +209,10 @@ class ImageViewerTest {
             relay.holdDownloads()
             compose.onNode(hasTestTag(ConversationTags.IMAGE_VIEWER_RETRY)).performClick()
             compose.awaitNode(hasTestTag(ConversationTags.IMAGE_VIEWER_LOADING))
+            compose.awaitNode(
+                hasAnyAncestor(hasTestTag(ConversationTags.IMAGE_VIEWER_LOADING)) and
+                    SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate),
+            )
             assertSecureAndResumed(scenario, "loading")
             relay.releaseDownloads()
 

@@ -129,7 +129,15 @@ internal fun AttachmentBubble(
                 }
             when (AttachmentBubbleKind.of(attachment)) {
                 AttachmentBubbleKind.Failed -> Note(R.string.conversation_attachment_failed, ink, open)
-                AttachmentBubbleKind.Pending -> Note(R.string.conversation_attachment_loading, ink, open)
+                AttachmentBubbleKind.Pending ->
+                    if (open != null) {
+                        PhotoLoadingTile(
+                            R.string.conversation_image_loading,
+                            Modifier.openOnClick(stringResource(R.string.conversation_open_image), open),
+                        )
+                    } else {
+                        Note(R.string.conversation_attachment_loading, ink)
+                    }
                 AttachmentBubbleKind.AnimatedGif -> GifBubble(message.id, attachment, state.gifs, ink, open)
                 AttachmentBubbleKind.Photo -> Photo(message.id, attachment, state.images, ink, open)
                 AttachmentBubbleKind.File -> FileRow(attachment, ink)
@@ -145,8 +153,7 @@ internal fun AttachmentBubble(
 }
 
 /**
- * A stored photo, decrypted into memory for display; nothing while it loads, and "Image unavailable" when it cannot be
- * decoded (MSGR-5.8-ANDROID: before, it simply showed nothing). [onOpen] opens it in the image viewer.
+ * A stored photo, decrypted into memory for display. [onOpen] opens it in the image viewer.
  */
 @Composable
 private fun Photo(
@@ -160,7 +167,7 @@ private fun Photo(
         value = images.load(messageId, attachment.index)?.let { Thumbnail.Shown(it) } ?: Thumbnail.Unavailable
     }
     when (val shown = thumbnail) {
-        Thumbnail.Loading -> Unit
+        Thumbnail.Loading -> PhotoLoadingTile(R.string.conversation_image_loading)
         Thumbnail.Unavailable -> Note(R.string.conversation_image_unavailable, ink, onOpen)
         is Thumbnail.Shown ->
             Image(
@@ -177,8 +184,8 @@ private fun Photo(
 
 /**
  * A stored GIF (MSGR-5.14-ANDROID), decrypted and decoded into memory, playing in a loop while the bubble is composed;
- * nothing while it loads, and the generic file row ([FileRow]) when its bytes are missing or do not decode — so a
- * malformed GIF never takes the screen down. [onOpen] opens it in the image viewer (its first frame, still).
+ * a progress tile while it loads, and the generic file row ([FileRow]) if it cannot be decoded.
+ * [onOpen] opens its first frame in the image viewer.
  */
 @Composable
 private fun GifBubble(
@@ -195,7 +202,7 @@ private fun GifBubble(
     // MSGR-11.68-ANDROID: "Remove animations" (animator duration scale 0) shows the first frame, still.
     val motionEnabled = rememberMotionEnabled()
     when (AttachmentBubbleKind.shownAs(shown)) {
-        null -> Unit
+        null -> PhotoLoadingTile(R.string.conversation_image_loading)
         AttachmentBubbleKind.AnimatedGif ->
             if (shown is GifLoad.Playing) {
                 val painter = remember(shown, motionEnabled) { GifPainter(shown.image, motionEnabled) }

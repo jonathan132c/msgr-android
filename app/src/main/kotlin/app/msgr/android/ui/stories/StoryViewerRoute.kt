@@ -97,7 +97,16 @@ fun StoryViewerRoute(
         StoryViewerDimens.colors.background,
     )
     if (viewer != null && db != null) {
-        OpenStoryViewer(viewer, db, lifecycle, clock, onClose, onGoToChat, viewport, ViewerIo(http, blobs, sends, ready.ownStory))
+        OpenStoryViewer(
+            viewer,
+            db,
+            lifecycle,
+            clock,
+            onClose,
+            onGoToChat,
+            viewport,
+            ViewerIo(http, blobs, sends, ready.ownStory),
+        )
     } else {
         Box(viewport)
         BackHandler(onBack = onClose)
@@ -381,4 +390,9 @@ private suspend fun loadViewerMedia(
 private class ViewerLoad(val db: MsgrDb?, val viewer: StoryViewer?, val ownStory: Boolean = false)
 
 /** The open viewer's outside world: media transports and (MSGR-23.5-ANDROID) the reply bar's sends. */
-private class ViewerIo(val http: HttpTransport, val blobs: BlobTransport, val sends: StoryReplySends, val ownStory: Boolean)
+private class ViewerIo(
+    val http: HttpTransport,
+    val blobs: BlobTransport,
+    val sends: StoryReplySends,
+    val ownStory: Boolean,
+)

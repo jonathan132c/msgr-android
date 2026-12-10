@@ -24,9 +24,9 @@ class OwnStoryMediaTest {
     private val relay = ShareRelay(peer)
 
     @get:Rule
-    val rules: RuleChain = RuleChain.outerRule(SeededCredentialsRule())
+    val rules: RuleChain = RuleChain.outerRule(FreshMsgrDbRule())
+        .around(SeededCredentialsRule())
         .around(relay.mailbox)
-        .around(FreshMsgrDbRule())
         .around(FreshSettingsRule())
         .around(FreshAttachmentsRule())
 

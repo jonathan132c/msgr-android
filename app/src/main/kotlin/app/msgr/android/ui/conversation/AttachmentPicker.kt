@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,6 +29,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import app.msgr.android.R
 import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
@@ -36,6 +39,26 @@ import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.accentFillBrush
 import app.msgr.android.ui.theme.neutralFillBrush
 import app.msgr.android.ui.theme.pressFill
+
+@Composable
+internal fun ComposerAttachmentPanel(
+    composer: ComposerState,
+    actions: ConversationActions,
+) {
+    val sendingPhoto = composer.sendingPhoto
+    val picked = composer.picked
+    when {
+        picked != null -> PickedSheet(picked, actions, isSending = false, canSend = sendingPhoto == null)
+        sendingPhoto != null && composer.showsSendingPhoto ->
+            PickedSheet(sendingPhoto, actions, isSending = true, canSend = false)
+        sendingPhoto != null ->
+            PhotoProgressLabel(
+                R.string.conversation_sending_photo,
+                Modifier.padding(horizontal = MsgrDimens.composerHorizontalPadding),
+            )
+        composer.attachMenuOpen -> AttachMenu(actions)
+    }
+}
 
 /**
  * "Add attachment"'s menu (MSGR-5.4-ANDROID): "Photos & videos" opens the system photo picker (PickVisualMedia) and
@@ -66,6 +89,8 @@ internal fun AttachMenu(actions: ConversationActions) {
 internal fun PickedSheet(
     picked: PickedPhoto,
     actions: ConversationActions,
+    isSending: Boolean,
+    canSend: Boolean,
 ) {
     // MSGR-27.2-ANDROID: the "View once" row's presses also grow its on switch.
     val viewOncePress = remember { MutableInteractionSource() }
@@ -81,43 +106,92 @@ internal fun PickedSheet(
         verticalArrangement = Arrangement.spacedBy(MsgrDimens.pickerGap),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        picked.preview?.let {
+        PickedPhotoPreview(picked, isSending)
+        if (!isSending) {
+            ViewOnceSwitch(picked, actions, viewOncePress)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(MsgrDimens.composerGap)) {
+            val cancel = if (isSending) R.string.conversation_back_to_chat else R.string.conversation_attach_cancel
+            SheetButton(cancel, neutralFillBrush(), MsgrColors.text, actions::onCancelPicked)
+            if (!isSending) {
+                SheetButton(
+                    R.string.conversation_send,
+                    accentFillBrush(),
+                    MsgrColors.onAccent,
+                    actions::onSendPicked,
+                    enabled = canSend && !picked.preparing,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PickedPhotoPreview(
+    picked: PickedPhoto,
+    isSending: Boolean,
+) {
+    val preview = picked.preview
+    when {
+        preview != null -> Box(contentAlignment = Alignment.Center) {
             Image(
-                bitmap = it,
+                bitmap = preview,
                 contentDescription = stringResource(R.string.conversation_photo),
                 contentScale = ContentScale.Fit,
                 modifier =
                 Modifier.sizeIn(maxWidth = MsgrDimens.pickerPreviewSize, maxHeight = MsgrDimens.pickerPreviewSize),
             )
+            if (isSending) {
+                PhotoProgress(
+                    label = R.string.conversation_sending_photo,
+                    modifier = Modifier.size(MsgrDimens.photoProgressBadge)
+                        .background(Color.Black.copy(alpha = 0.65f), CircleShape),
+                    color = Color.White,
+                )
+            }
         }
-        Row(
-            modifier =
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = MinTouchTarget)
-                .toggleable(
-                    value = picked.viewOnce,
-                    interactionSource = viewOncePress,
-                    indication = LocalIndication.current,
-                    role = Role.Switch,
-                    onValueChange = actions::onToggleViewOnce,
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(R.string.conversation_view_once_toggle),
-                style = MsgrTypography.body,
-                color = MsgrColors.text,
-                modifier = Modifier.weight(1f),
-            )
-            // The shared switch drawing: an on track is the accent fade (MSGR-27.11-ANDROID).
-            MsgrSwitchVisual(checked = picked.viewOnce, interactions = viewOncePress)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(MsgrDimens.composerGap)) {
-            val cancel = R.string.conversation_attach_cancel
-            SheetButton(cancel, neutralFillBrush(), MsgrColors.text, actions::onCancelPicked)
-            SheetButton(R.string.conversation_send, accentFillBrush(), MsgrColors.onAccent, actions::onSendPicked)
-        }
+        picked.preparing -> PhotoLoadingTile(R.string.conversation_preparing_photo)
+        isSending -> PhotoLoadingTile(R.string.conversation_sending_photo)
+        else -> Text(stringResource(R.string.conversation_image_unavailable), style = MsgrTypography.meta)
+    }
+    if (isSending) {
+        Text(
+            stringResource(R.string.conversation_sending_photo),
+            modifier = Modifier.clearAndSetSemantics {},
+            style = MsgrTypography.meta,
+            color = MsgrColors.text,
+        )
+    }
+}
+
+@Composable
+private fun ViewOnceSwitch(
+    picked: PickedPhoto,
+    actions: ConversationActions,
+    viewOncePress: MutableInteractionSource,
+) {
+    Row(
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = MinTouchTarget)
+            .toggleable(
+                value = picked.viewOnce,
+                interactionSource = viewOncePress,
+                indication = LocalIndication.current,
+                role = Role.Switch,
+                onValueChange = actions::onToggleViewOnce,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.conversation_view_once_toggle),
+            style = MsgrTypography.body,
+            color = MsgrColors.text,
+            modifier = Modifier.weight(1f),
+        )
+        // The shared switch drawing: an on track is the accent fade (MSGR-27.11-ANDROID).
+        MsgrSwitchVisual(checked = picked.viewOnce, interactions = viewOncePress)
     }
 }
 
@@ -128,16 +202,21 @@ private fun SheetButton(
     background: Brush,
     ink: Color,
     onClick: () -> Unit,
+    enabled: Boolean = true,
 ) {
     Box(
         modifier =
         Modifier
             .heightIn(min = MinTouchTarget)
             .pressFill(background, RoundedCornerShape(MsgrDimens.composerControlCorner))
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = MsgrDimens.composerFieldPadding),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = stringResource(label), style = MsgrTypography.body, color = ink)
+        Text(
+            text = stringResource(label),
+            style = MsgrTypography.body,
+            color = if (enabled) ink else ink.copy(alpha = 0.6f),
+        )
     }
 }

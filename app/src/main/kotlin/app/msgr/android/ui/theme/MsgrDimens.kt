@@ -194,6 +194,10 @@ object MsgrDimens {
      * the picker sheet's 16dp inset around a 240dp preview.
      */
     val photoMaxSize = 240.dp
+    val photoLoadingTileSize = 120.dp
+    val photoProgressBadge = 32.dp
+    val photoProgressSize = 20.dp
+    val photoProgressStroke = 2.dp
     val fileRowHeight = 56.dp
     val fileRowPadding = 12.dp
     val speedLabelMinWidth = 44.dp

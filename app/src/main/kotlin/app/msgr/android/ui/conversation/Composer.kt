@@ -67,8 +67,7 @@ internal fun Composer(
         composer.replyTo?.let { ReplyChip(it.body.orEmpty(), it.senderAci == state.selfAci, state.title, actions) }
         // MSGR-5.12-ANDROID: the draft's link preview; never while editing (an edit carries no preview).
         if (composer.editing == null) LinkPreviewChip(composer.linkPreview, actions)
-        composer.picked?.let { PickedSheet(it, actions) }
-        if (composer.attachMenuOpen && composer.picked == null) AttachMenu(actions)
+        ComposerAttachmentPanel(composer, actions)
         Row(
             modifier =
             Modifier
@@ -87,7 +86,7 @@ internal fun Composer(
                 icon = ConversationIcons.plus,
                 description = stringResource(R.string.conversation_add_attachment),
                 style = ControlStyle.Surface,
-                enabled = !composer.recording,
+                enabled = !composer.recording && composer.sendingPhoto == null,
                 onClick = actions::onAddAttachment,
             )
             if (composer.recording) {

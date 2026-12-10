@@ -368,6 +368,8 @@ fun ConversationRoute(
         composer.copy(
             attachMenuOpen = attachments.menuOpen,
             picked = attachments.picked,
+            sendingPhoto = attachments.sendingPhoto,
+            showsSendingPhoto = attachments.showsSendingPhoto,
             recording = attachments.recording,
             linkPreview = previewDraft,
         ),

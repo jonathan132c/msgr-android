@@ -37,6 +37,7 @@ import app.msgr.core.content.AttachmentPointer
 import app.msgr.core.messaging.MessageRow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -63,6 +64,11 @@ internal class AttachmentController(
         private set
     var picked by mutableStateOf<PickedPhoto?>(null)
         private set
+    var sendingPhoto by mutableStateOf<PickedPhoto?>(null)
+        private set
+    var showsSendingPhoto by mutableStateOf(false)
+        private set
+    private var previewJob: Job? = null
     var recording by mutableStateOf(false)
         private set
     var voice by mutableStateOf(VoicePlayback())
@@ -193,10 +199,11 @@ internal class AttachmentController(
 
     /** Opens the preview sheet on photo [uri] and decodes its preview in memory, off the main thread. */
     private fun preview(uri: Uri) {
-        picked = PickedPhoto(uri)
-        scope.launch {
+        previewJob?.cancel()
+        picked = PickedPhoto(uri, preparing = true)
+        previewJob = scope.launch {
             val preview = decodePicked(uri)
-            picked = picked?.takeIf { it.uri == uri }?.copy(preview = preview) ?: picked
+            picked = picked?.copy(preview = preview, preparing = false)
         }
     }
 
@@ -210,13 +217,23 @@ internal class AttachmentController(
     }
 
     fun sendPicked() {
-        val photo = picked ?: return
-        picked = null
-        send(listOf(photo.uri), photo.viewOnce)
+        val photo = picked?.takeUnless { it.preparing } ?: return
+        if (sendingPhoto != null) return
+        val started = send(listOf(photo.uri), photo.viewOnce) {
+            showsSendingPhoto = false
+            sendingPhoto = null
+        }
+        if (started) {
+            sendingPhoto = photo
+            showsSendingPhoto = true
+            picked = null
+        }
     }
 
     fun cancelPicked() {
+        previewJob?.cancel()
         picked = null
+        showsSendingPhoto = false
     }
 
     fun voiceStart() {
@@ -325,15 +342,19 @@ internal class AttachmentController(
     private fun send(
         uris: List<Uri>,
         viewOnce: Boolean,
-    ) {
-        val row = conversation() ?: return
-        val ready = runtime() ?: return
+        onDone: () -> Unit = {},
+    ): Boolean {
+        val row = conversation()
+        val ready = runtime()
+        if (row == null || ready == null) return false
         ready.attachments.launchSend({ sendPicked(row, uris, viewOnce) }) { outcome ->
             // MSGR-20.1-ANDROID: the outgoing tone once the picked attachment reached the outbox, never on a refusal.
             // A voice note (voiceRelease) is not onSendPicked's send and stays silent.
             MessageSounds.get(context).sentAttachment(outcome)
             report(outcome)
+            onDone()
         }
+        return true
     }
 
     private fun report(outcome: AttachmentSendOutcome) {
@@ -374,6 +395,9 @@ internal class AttachmentController(
                 context.contentResolver.openInputStream(uri) ?: throw IOException("no stream for the picked photo")
             }?.asImageBitmap()
         } catch (e: IOException) {
+            MsgrLogger.error(TAG, "picked_preview_failed", e)
+            null
+        } catch (e: SecurityException) {
             MsgrLogger.error(TAG, "picked_preview_failed", e)
             null
         }

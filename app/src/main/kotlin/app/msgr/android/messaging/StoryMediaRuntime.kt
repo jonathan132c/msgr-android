@@ -28,6 +28,11 @@ object StoryMediaRuntime {
     /** No disk work, so safe in composition; holds only the application Context. */
     fun store(context: Context): EncryptedStoryStore = EncryptedStoryStore(context)
 
+    internal fun stage(store: EncryptedStoryStore, story: StoredStory): EncryptedStoryStore.Stage {
+        sweepOnce(store)
+        return store.stage(story)
+    }
+
     /** Blocking; called on IO. Abandoned staging is swept once per process, before its first load. */
     @Synchronized
     private fun sweepOnce(store: EncryptedStoryStore) {

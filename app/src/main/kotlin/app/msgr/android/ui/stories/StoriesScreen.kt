@@ -1,6 +1,7 @@
 package app.msgr.android.ui.stories
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,9 +26,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -37,6 +41,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.em
 import app.msgr.android.R
+import app.msgr.android.ui.camera.CameraSources
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
@@ -82,6 +87,8 @@ data class StoriesUi(
     val selfInitials: String,
     val fresh: List<StoryRowUi>,
     val viewed: List<StoryRowUi>,
+    val ownStoryCount: Int = 0,
+    val ownStoryThumbnail: ImageBitmap? = null,
 ) {
     /** No row at all: "No stories yet" under the card. */
     val isEmpty: Boolean get() = fresh.isEmpty() && viewed.isEmpty()
@@ -109,6 +116,7 @@ data class StoryRowUi(
 data class StoriesActions(
     val onNewTextStory: (() -> Unit)? = null,
     val onNewPhotoStory: (() -> Unit)? = null,
+    val onCamera: (() -> Unit)? = null,
     val onMyStory: (() -> Unit)? = null,
     val onOpen: ((key: String) -> Unit)? = null,
 )
@@ -144,7 +152,7 @@ private fun StoriesBody(
     actions: StoriesActions,
 ) {
     Column {
-        MyStoryCard(ui.selfInitials, actions.onMyStory)
+        MyStoryCard(ui, actions.onMyStory)
         if (ui.isEmpty) {
             Text(
                 text = stringResource(R.string.stories_empty),
@@ -188,12 +196,14 @@ private fun StoriesHeader(actions: StoriesActions) {
                 onClick = actions.onNewTextStory,
                 tag = StoriesTags.NEW_TEXT,
             )
-            HeaderButton(
-                icon = StoriesIcons.photoStory,
-                description = stringResource(R.string.stories_new_photo),
-                onClick = actions.onNewPhotoStory,
-                tag = StoriesTags.NEW_PHOTO,
-            )
+            CameraSources(actions.onCamera, actions.onNewPhotoStory) { open ->
+                HeaderButton(
+                    icon = StoriesIcons.photoStory,
+                    description = stringResource(R.string.stories_new_photo),
+                    onClick = open,
+                    tag = StoriesTags.NEW_PHOTO,
+                )
+            }
         }
     }
 }
@@ -230,7 +240,7 @@ private fun HeaderButton(
 
 @Composable
 private fun MyStoryCard(
-    initials: String,
+    ui: StoriesUi,
     onClick: (() -> Unit)?,
 ) {
     Row(
@@ -260,17 +270,30 @@ private fun MyStoryCard(
     ) {
         Box(modifier = Modifier.size(MsgrDimens.storiesAvatarSize)) {
             StoryAvatar(
-                initials = initials,
+                initials = ui.selfInitials,
                 tint = MsgrColors.storiesTintGreen,
                 ink = MsgrColors.accent,
                 fresh = false,
                 mine = true,
             )
-            PlusBadge(Modifier.align(Alignment.BottomEnd))
+            val preview = ui.ownStoryThumbnail
+            if (preview != null) {
+                Image(
+                    bitmap = preview,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().clip(androidx.compose.foundation.shape.CircleShape),
+                )
+            }
+            if (ui.ownStoryCount == 0) PlusBadge(Modifier.align(Alignment.BottomEnd))
         }
         NameAndMeta(
             name = stringResource(R.string.stories_my_story),
-            meta = stringResource(R.string.stories_tap_to_add),
+            meta = if (ui.ownStoryCount == 0) {
+                stringResource(R.string.stories_tap_to_add)
+            } else {
+                pluralStringResource(R.plurals.story_media_posted_count, ui.ownStoryCount, ui.ownStoryCount)
+            },
         )
     }
 }

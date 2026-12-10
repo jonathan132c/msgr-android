@@ -206,12 +206,11 @@ class Peer private constructor(
             val envelope = messages.getJSONObject(index)
             val bytes = Base64.getDecoder().decode(envelope.getString("content"))
             val cipher = SessionCipher(store, device)
-            // Mirrors MessageReceiver: a `call` or `typing` envelope carries whichever libsignal message opened or
-            // continued the session (MSGR-3.19-ANDROID: a typing indicator may be the first envelope to a peer).
+            // Mirrors MessageReceiver: a typed call, typing, or story envelope can start or continue the session.
             val plaintext =
                 when (envelope.getString("type")) {
                     EnvelopeType.PREKEY -> cipher.decrypt(PreKeySignalMessage(bytes))
-                    EnvelopeType.CALL, EnvelopeType.TYPING ->
+                    EnvelopeType.CALL, EnvelopeType.TYPING, EnvelopeType.STORY ->
                         preKeyMessageOrNull(bytes)?.let(cipher::decrypt) ?: cipher.decrypt(SignalMessage(bytes))
                     else -> cipher.decrypt(SignalMessage(bytes))
                 }

@@ -165,3 +165,6 @@ private val LIGHT_INK_PURPLE = Color(0xFF5E2D85)
 private val LIGHT_TINT_BLUE = Color(0xFFDCEBF5)
 private val LIGHT_INK_BLUE = Color(0xFF1F5A80)
 private val LIGHT_RAISED = Color(0xFFE9EEEA)
+
+/** The visible media preview in the audience confirmation. */
+val MsgrDimens.storyMediaPreviewHeight: Dp get() = 176.dp

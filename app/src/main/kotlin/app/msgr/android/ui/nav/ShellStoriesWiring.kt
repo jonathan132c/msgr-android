@@ -13,6 +13,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import app.msgr.android.ui.stories.StoriesActions
 import app.msgr.android.ui.stories.StoriesRoute
+import app.msgr.android.ui.stories.StoryMediaCompose
 import app.msgr.android.ui.stories.StoryViewerRoute
 
 // Shell pieces added by MSGR-23.2-ANDROID: the Stories tab, and the Stories switch's hold on the tab bar.
@@ -21,9 +22,26 @@ import app.msgr.android.ui.stories.StoryViewerRoute
 internal fun NavGraphBuilder.storiesDestinations(navController: NavHostController) {
     composable(MsgrRoutes.STORIES) {
         StoriesRoute(
-            actions = StoriesActions(onOpen = { id ->
-                navController.navigate(MsgrRoutes.STORY_VIEWER.replace("{rowId}", Uri.encode(id)))
-            }),
+            actions = StoriesActions(
+                onNewPhotoStory = { navController.navigate(MsgrRoutes.STORY_MEDIA) },
+                onCamera = { navController.navigate(MsgrRoutes.CAMERA) },
+                onMyStory = { navController.navigate(MsgrRoutes.STORY_MEDIA) },
+                onOpen = { id -> navController.navigate(MsgrRoutes.STORY_VIEWER.replace("{rowId}", Uri.encode(id))) },
+            ),
+        )
+    }
+    composable(MsgrRoutes.STORY_MEDIA) {
+        StoryMediaCompose(
+            captureId = null,
+            onClose = { navController.popBackStack() },
+            onPosted = { navController.popBackStack() },
+        )
+    }
+    composable(MsgrRoutes.STORY_CAPTURE) { entry ->
+        StoryMediaCompose(
+            captureId = entry.arguments?.getString(MsgrRoutes.STORY_CAPTURE_ARG),
+            onClose = { navController.popBackStack() },
+            onPosted = { navController.popBackStack(MsgrRoutes.CAMERA, inclusive = true) },
         )
     }
     composable(MsgrRoutes.STORY_VIEWER) { entry ->

@@ -909,4 +909,16 @@
     <string name="camera_qr_safety_no_match">This safety number doesn\'t match any of your chats</string>
     <string name="camera_qr_safety_unreadable">This isn\'t a safety number msgr can read</string>
     <string name="camera_qr_safety_note">Scanning never marks anyone verified. To verify, open the chat and compare there.</string>
+    <string name="story_media_cancel">Cancel</string>
+    <string name="story_media_send_to">Send to</string>
+    <string name="story_media_photo">Story photo</string>
+    <string name="story_media_video">Story video</string>
+    <string name="story_media_post">Post</string>
+    <string name="story_media_post_failed">Couldn’t post the story. Try again.</string>
+    <string name="story_media_camera">Camera</string>
+    <string name="story_media_photos">Photos</string>
+    <plurals name="story_media_posted_count">
+        <item quantity="one">%d update</item>
+        <item quantity="other">%d updates</item>
+    </plurals>
 </resources>

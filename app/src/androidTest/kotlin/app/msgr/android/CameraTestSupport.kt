@@ -333,6 +333,9 @@ fun ComposeTestRule.openCameraFromChatList() {
     val camera = hasContentDescription("Camera") and hasClickAction()
     awaitNode(camera)
     onNode(camera).performClick()
+    val menuCamera = androidx.compose.ui.test.hasText("Camera") and hasClickAction()
+    awaitNode(menuCamera)
+    onNode(menuCamera).performClick()
     awaitNode(hasTestTag(CameraTags.SCREEN))
 }
 

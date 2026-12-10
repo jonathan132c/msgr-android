@@ -56,6 +56,8 @@ interface GroupStore {
      */
     fun wipeGroup(groupId: String): GroupWipe?
 
+    fun isWiped(groupId: String): Boolean = false
+
     /** MSGR-33.13-ANDROID: [groupId]'s groupDisband could not be confirmed (offline); re-checked on next connect. */
     fun markDisbandPending(groupId: String)
 

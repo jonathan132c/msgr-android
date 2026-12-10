@@ -92,7 +92,11 @@
     <string name="chat_list_mark_read">Mark as read</string>
     <string name="chat_list_move_to_folder">Move to folder</string>
     <string name="chat_list_no_folder">No folder</string>
-    <string name="chat_list_delete">Delete</string>
+    <string name="chat_list_delete">Delete for me</string>
+    <string name="chat_list_delete_title">Delete this conversation?</string>
+    <string name="chat_list_delete_body">This removes the conversation and its messages from this device.</string>
+    <string name="chat_list_disband_direct_body">This deletes the conversation and its messages for both people.</string>
+    <string name="chat_list_removal_failed">Couldn\'t remove the conversation. Try again.</string>
     <string name="chat_list_new_message">New message</string>
     <string name="chat_list_new_message_label">Username or phone number</string>
     <string name="chat_list_new_message_label_debug">Username, phone number or ACI (debug)</string>

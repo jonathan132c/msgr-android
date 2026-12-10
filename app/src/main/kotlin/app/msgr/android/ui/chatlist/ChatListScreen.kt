@@ -155,6 +155,10 @@ interface ChatRowActions {
     )
 
     fun delete(row: ConversationRow)
+
+    fun canDisband(row: ConversationRow): kotlinx.coroutines.flow.Flow<Boolean> = kotlinx.coroutines.flow.flowOf(false)
+
+    fun disband(row: ConversationRow) = Unit
 }
 
 /** What the chat list's controls do; [ChatListRoute] wires them to msgr.db, settings and navigation. */

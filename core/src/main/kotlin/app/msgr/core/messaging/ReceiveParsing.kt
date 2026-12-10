@@ -76,3 +76,10 @@ internal fun Content.sentAt(
     // (MSGR-18.4-ANDROID's nicknameSync) carry no sent time of their own.
     else -> now
 }
+
+/** Content that can create a row in a direct chat, after routing group envelopes separately. */
+internal val Content.isDirectChatMessage: Boolean
+    get() = when (this) {
+        is Content.Text, is Content.Attachment, is Content.TimerUpdate, is Content.Unsupported -> true
+        else -> false
+    }

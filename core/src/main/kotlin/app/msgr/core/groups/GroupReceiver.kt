@@ -120,6 +120,7 @@ class GroupReceiver(
         sourceAci: String,
         document: Content.GroupKey,
     ): ReceiveResult {
+        if (store.isWiped(document.groupId)) return ReceiveResult.Ignored
         val existing = store.group(document.groupId)
         if (existing != null && document.revision < existing.revision) return ReceiveResult.Ignored
         // A key is only ever stored once checked against a fetched snapshot: when the relay cannot be asked (offline,
@@ -143,6 +144,7 @@ class GroupReceiver(
         sourceDeviceId: Int,
         document: Content.SenderKeyDistribution,
     ): ReceiveResult {
+        if (store.isWiped(document.groupId)) return ReceiveResult.Ignored
         val message =
             try {
                 SenderKeyDistributionMessage(document.distributionMessage)
@@ -364,6 +366,7 @@ class GroupReceiver(
         groupId: String,
         source: String,
     ): GroupRecord? {
+        if (store.isWiped(groupId)) return null
         val onRecord = store.group(groupId)
         if (onRecord != null && onRecord.status == GroupStatus.Left) return null
         if (onRecord?.roleOf(source)?.isActive == true) return onRecord

@@ -125,6 +125,7 @@ object LiveDelivery {
             val runtime = Messaging.guarded("live_open_failed") { Messaging.get(app) } ?: return
             // MSGR-33.13-ANDROID: a groupDisband an earlier connect could not confirm is confirmed again now.
             Messaging.guarded("group_disband_retry_failed") { runtime.groups.retryDisbandChecks() }
+            ConversationDisbands.sync(app, runtime)
             drainWith(app, runtime, deadlineMs = null)
             if (!force && !foreground) return
             Messaging.guarded("socket_start_failed") { clientFor(app, runtime).start() }
@@ -168,7 +169,12 @@ object LiveDelivery {
                 processor = bridge(app, runtime),
                 scheduler = scheduler,
                 backoff = ReconnectBackoff(),
-                onConnected = { scope.launch { PreKeySync.sync(app) } },
+                onConnected = {
+                    scope.launch {
+                        ConversationDisbands.sync(app, runtime)
+                        PreKeySync.sync(app)
+                    }
+                },
                 onUnauthorized = { scope.launch { onUnauthorized(app) } },
                 logger = MsgrLogger,
             ).also {

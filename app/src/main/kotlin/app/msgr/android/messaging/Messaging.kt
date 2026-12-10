@@ -266,6 +266,7 @@ object Messaging {
             nicknames = Nicknames(nicknameStore, { sender.syncNickname(it) }, clock, MsgrLogger),
             storiesOn = settings::stories,
             awaitStories = settings::awaitStories,
+            storyPublishing = StoryPublishing(app, db, selfAci, sender, settings::stories, clock),
             storyReplies =
             StoryReplyRuntime(
                 StoryReplies(messages, outbox, sender, storyStore, selfAci, clock, MsgrLogger),
@@ -414,6 +415,7 @@ class MessagingRuntime internal constructor(
     internal val awaitStories: suspend (Boolean) -> Unit = {},
     /** MSGR-23.5-ANDROID: the story viewer's private reply and reaction, each one 1:1 envelope to the author. */
     val storyReplies: StoryReplyRuntime? = null,
+    val storyPublishing: StoryPublishing? = null,
 ) {
     /** The messages table's Flow side, for the conversation screen. */
     val dao: MessageDao get() = db.messages

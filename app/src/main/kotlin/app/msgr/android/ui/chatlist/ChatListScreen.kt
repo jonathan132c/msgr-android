@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import app.msgr.android.R
+import app.msgr.android.ui.camera.CameraSources
 import app.msgr.android.ui.conversation.rememberMotionEnabled
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
@@ -173,6 +174,8 @@ interface ChatListActions {
     fun onOpenRequests()
 
     fun onCamera()
+
+    val onPhotos: (() -> Unit)? get() = null
 
     fun onMoreOptions()
 
@@ -310,7 +313,9 @@ private fun ChatListHeader(actions: ChatListActions) {
             modifier = Modifier.semantics { heading() },
         )
         Row(horizontalArrangement = Arrangement.spacedBy(MsgrDimens.headerButtonGap)) {
-            HeaderButton(ChatListIcons.camera, stringResource(R.string.chat_list_camera), actions::onCamera)
+            CameraSources(onCamera = actions::onCamera, onPhotos = actions.onPhotos) { open ->
+                HeaderButton(ChatListIcons.camera, stringResource(R.string.chat_list_camera), checkNotNull(open))
+            }
             val more = stringResource(R.string.chat_list_more_options)
             HeaderButton(ChatListIcons.moreOptions, more, actions::onMoreOptions)
         }

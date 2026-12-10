@@ -41,6 +41,9 @@ internal fun NavGraphBuilder.cameraDestinations(navController: NavHostController
             captureId = entry.arguments?.getString(MsgrRoutes.CAPTURE_ARG).orEmpty(),
             onBack = { navController.popBackStack() },
             onClose = { navController.popBackStack(MsgrRoutes.CAMERA, inclusive = true) },
+            onPostStory = { id ->
+                navController.navigate(MsgrRoutes.STORY_CAPTURE.replace("{storyCapture}", Uri.encode(id)))
+            },
         )
     }
 }
@@ -61,6 +64,7 @@ internal fun NavGraphBuilder.chatListDestination(
             onFolderMenuChange = onFolderMenuChange,
             // One copy of the camera, however fast the button is tapped.
             onOpenCamera = { navController.navigate(MsgrRoutes.CAMERA) { launchSingleTop = true } },
+            onOpenPhotos = { navController.navigate(MsgrRoutes.STORY_MEDIA) { launchSingleTop = true } },
         )
     }
 }

@@ -18,14 +18,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import app.msgr.android.R
+import app.msgr.android.attachments.storyVideoThumbnail
 import app.msgr.android.db.MsgrDb
+import app.msgr.android.device.DeviceCredentialStore
 import app.msgr.android.log.MsgrLogger
+import app.msgr.android.messaging.Messaging
 import app.msgr.android.messaging.StoryExpiryRunner
+import app.msgr.android.messaging.StoryMediaRuntime
 import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
@@ -50,6 +56,8 @@ import app.msgr.core.stories.StoryOwner
 import app.msgr.core.stories.StoryRow
 import app.msgr.core.stories.StorySections
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
@@ -69,6 +77,7 @@ fun StoriesRoute(
     clock: () -> Long = System::currentTimeMillis,
     openDb: suspend (Context) -> MsgrDb? = ::openStoriesDb,
     actions: StoriesActions = StoriesActions(),
+    io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     val context = LocalContext.current.applicationContext
     var attempt by remember { mutableIntStateOf(0) }
@@ -83,12 +92,13 @@ fun StoriesRoute(
         StoryExpiryRunner.expireNow(context)
         StoryExpiryRunner.start(context)
         val self = db.profiles.selfProfileAsync()?.name.orEmpty()
-        value = Load.Open(db, ChatListFormat.initials(self))
+        val aci = withContext(io) { DeviceCredentialStore.get(context).load()?.aci }
+        value = Load.Open(db, ChatListFormat.initials(self), aci)
     }
     when (val state = load) {
         Load.Opening -> StoriesScreen(ui = null, modifier = modifier)
         Load.Failed -> StoriesFailed(modifier) { attempt += 1 }
-        is Load.Open -> OpenStories(state, clock, modifier, actions)
+        is Load.Open -> OpenStories(state, clock, modifier, actions, io)
     }
 }
 
@@ -98,6 +108,7 @@ private fun OpenStories(
     clock: () -> Long,
     modifier: Modifier,
     actions: StoriesActions,
+    io: CoroutineDispatcher,
 ) {
     val source by remember(open) {
         open.db.stories.observe.combine(open.db.conversations.conversations) { stories, rows -> stories to rows }
@@ -110,8 +121,45 @@ private fun OpenStories(
         }
     }
     val palette = MsgrColors.current
-    val ui = source?.let { (stories, rows) -> storiesUi(stories, rows, now, open.selfInitials, palette) }
-    StoriesScreen(ui = ui, modifier = modifier, actions = actions)
+    val context = LocalContext.current.applicationContext
+    val owned = source?.first.orEmpty().filter { it.authorAci == open.selfAci && it.expiresAt > now }
+    val newest = owned.maxByOrNull { it.timestamp }
+    val thumbnail by produceState<ImageBitmap?>(null, newest) {
+        value = newest?.let { ownStoryPreview(context, it, io) }
+    }
+    val ui = source?.let { (stories, rows) ->
+        storiesUi(stories.filterNot { it.authorAci == open.selfAci }, rows, now, open.selfInitials, palette)
+            .copy(ownStoryCount = owned.size, ownStoryThumbnail = thumbnail)
+    }
+    val openOwn = if (owned.isNotEmpty() && open.selfAci != null) {
+        {
+            actions.onOpen?.invoke(open.selfAci)
+            Unit
+        }
+    } else {
+        actions.onMyStory
+    }
+    StoriesScreen(ui = ui, modifier = modifier, actions = actions.copy(onMyStory = openOwn))
+}
+
+private suspend fun ownStoryPreview(
+    context: Context,
+    story: StoredStory,
+    io: CoroutineDispatcher,
+): ImageBitmap? = withContext(io) {
+    Messaging.guarded("own_story_preview_failed") {
+        val store = StoryMediaRuntime.store(context)
+        if (store.exists(story)) {
+            val bitmap = if (story.attachment?.contentType?.startsWith("video/") == true) {
+                storyVideoThumbnail(store, story)
+            } else {
+                StoryMediaRuntime.photo(store, story)
+            }
+            bitmap?.asImageBitmap()
+        } else {
+            null
+        }
+    }
 }
 
 /**
@@ -148,13 +196,24 @@ internal fun storiesUi(
 }
 
 /** Shared tab/viewer entry snapshot: titles, grouping and traversal order come from the same rule. */
-internal fun storySections(stories: List<StoredStory>, rows: List<ConversationRow>, now: Long): StorySections {
+internal fun storySections(
+    stories: List<StoredStory>,
+    rows: List<ConversationRow>,
+    now: Long,
+    selfTitle: Pair<String, String>? = null,
+): StorySections {
     val people = rows.filter { it.kind == ConversationKind.Direct }.associateBy { it.peerAci }
     val groups = rows.filter { it.kind == ConversationKind.Group }.associateBy { it.id }
     return StoryFormat.sections(
         stories,
         now,
-        personTitle = { aci -> people[aci]?.title?.takeIf { it.isNotBlank() } ?: ContactTitle.UNKNOWN },
+        personTitle = { aci ->
+            if (selfTitle != null && aci == selfTitle.first) {
+                selfTitle.second
+            } else {
+                people[aci]?.title?.takeIf { it.isNotBlank() } ?: ContactTitle.UNKNOWN
+            }
+        },
         groupTitle = { id -> groups[id]?.title?.takeIf { it.isNotBlank() } ?: GroupRecord.UNTITLED },
     )
 }
@@ -224,6 +283,7 @@ private sealed interface Load {
     class Open(
         val db: MsgrDb,
         val selfInitials: String,
+        val selfAci: String?,
     ) : Load
 }
 

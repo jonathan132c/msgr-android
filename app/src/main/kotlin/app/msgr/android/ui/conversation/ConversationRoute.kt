@@ -110,6 +110,7 @@ fun ConversationRoute(
     val peerTyping = rememberPeerTyping(runtime, conversation?.peerAci)
     var composer by remember(conversationId) { mutableStateOf(ComposerState()) }
     val scope = rememberCoroutineScope()
+    CloseRemovedConversation(conversationId, conversation != null, onBack)
     val back = onBack
     val openSafetyNumber = onOpenSafetyNumber
     val openContactProfile = onOpenContactProfile
@@ -406,6 +407,18 @@ private suspend fun safetyGate(
     runtime: MessagingRuntime,
     peerAci: String,
 ): SafetyGate = runtime.pendingKeyChange(peerAci)?.let { SafetyGate(changed = true, key = it.key) } ?: SafetyGate.CLEAR
+
+@Composable
+private fun CloseRemovedConversation(id: String, exists: Boolean, onBack: () -> Unit) {
+    var observed by remember(id) { mutableStateOf(false) }
+    LaunchedEffect(exists) {
+        if (exists) {
+            observed = true
+        } else if (observed) {
+            onBack()
+        }
+    }
+}
 
 private fun uiState(
     conversation: ConversationRow?,

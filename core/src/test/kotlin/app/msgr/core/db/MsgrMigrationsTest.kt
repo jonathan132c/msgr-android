@@ -43,7 +43,7 @@ class MsgrMigrationsTest {
     fun `0003 settings through 0022 the group disband tables, contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals((1..22).toList(), versions, "shipped versions $versions")
+        assertEquals((1..23).toList(), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
         val fifth = MsgrMigrations.ALL[4]
@@ -81,8 +81,8 @@ class MsgrMigrationsTest {
         assertEquals(MsgrMigrations.STORY_QUOTES_EXPIRY_INDEX, twentieth, "twentieth migration $twentieth")
         val twentyFirst = MsgrMigrations.ALL[20]
         assertEquals(MsgrMigrations.CONVERSATION_BACKGROUNDS, twentyFirst, "twenty-first migration $twentyFirst")
-        assertEquals(MsgrMigrations.GROUP_DISBAND, last, "last migration $last")
-        assertEquals(22, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        assertEquals(MsgrMigrations.ATTACHMENT_SEND_EXPIRY, last, "last migration $last")
+        assertEquals(23, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
     }
 
     /**

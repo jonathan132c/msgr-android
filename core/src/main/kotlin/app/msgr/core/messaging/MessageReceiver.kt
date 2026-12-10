@@ -431,6 +431,7 @@ class MessageReceiver(
         guid: String,
     ): ReceiveResult {
         if (document.groupId != null) return onUnsupported(source, document.timestamp, now, guid)
+        if (ExpiryRules.videoExpired(document, now)) return ReceiveResult.Ignored
         val conversation = messages.directConversation(source, now, request = true)
         val kind = attachmentKind(document)
         val row =

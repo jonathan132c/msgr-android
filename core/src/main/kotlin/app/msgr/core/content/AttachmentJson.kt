@@ -39,6 +39,7 @@ internal object AttachmentJson {
         put("viewOnce", pointer.viewOnce)
         pointer.width?.let { put("width", it) }
         pointer.height?.let { put("height", it) }
+        pointer.expireAfterSendSeconds?.let { put("expireAfterSendSeconds", it) }
     }
 
     /** The pointers of [element]; null when it is missing, empty, or any pointer is unreadable. */
@@ -59,6 +60,13 @@ internal object AttachmentJson {
         val contentType = pointer.string("contentType") ?: return null
         val viewOnce = pointer.number("viewOnce")?.booleanOrNull ?: return null
         val optional = readOptional(pointer) ?: return null
+        val expiry = if ("expireAfterSendSeconds" in pointer) {
+            if (viewOnce || !contentType.startsWith("video/", ignoreCase = true)) return null
+            pointer.count("expireAfterSendSeconds", 1)?.toInt()?.takeIf { it <= AttachmentPointer.VIDEO_MAX_SECONDS }
+                ?: return null
+        } else {
+            null
+        }
         return AttachmentPointer(
             id,
             key,
@@ -71,6 +79,7 @@ internal object AttachmentJson {
             viewOnce,
             optional.width,
             optional.height,
+            expiry,
         )
     }
 

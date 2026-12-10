@@ -315,6 +315,7 @@ class GroupReceiver(
     ): ReceiveResult? = when {
         content is Content.Attachment && content.groupId?.lowercase() != groupId ->
             ReceiveResult.Ignored.also { logger?.info(TAG, "group_attachment_ignored") }
+        content is Content.Attachment && ExpiryRules.videoExpired(content, now) -> ReceiveResult.Ignored
         content is Content.Typing -> onEnvelopeTyping(groupId, source, content, now)
         content is Content.Story ->
             stories?.onStory(source, content, now) ?: ReceiveResult.StoryDropped(StoryRefusal.Unwired)

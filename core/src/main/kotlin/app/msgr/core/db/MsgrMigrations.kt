@@ -373,6 +373,12 @@ object MsgrMigrations {
             ).forEach { db.execSQL(it) }
         }
 
+    /** The 24-hour video lifetime, persisted for retries and for playback after a relaunch. */
+    val ATTACHMENT_SEND_EXPIRY =
+        Migration(23) { db ->
+            db.execSQL("ALTER TABLE attachments ADD COLUMN expire_after_send_seconds INTEGER")
+        }
+
     /** Every migration, in order; what the app's database opens with. */
     val ALL: List<Migration> =
         listOf(
@@ -398,5 +404,6 @@ object MsgrMigrations {
             STORY_QUOTES_EXPIRY_INDEX,
             CONVERSATION_BACKGROUNDS,
             GROUP_DISBAND,
+            ATTACHMENT_SEND_EXPIRY,
         )
 }

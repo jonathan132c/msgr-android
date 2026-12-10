@@ -61,22 +61,23 @@ internal fun ComposerAttachmentPanel(
 }
 
 /**
- * "Add attachment"'s menu (MSGR-5.4-ANDROID): "Photos & videos" opens the system photo picker (PickVisualMedia) and
- * "File" the document picker (OpenDocument) — neither needs a storage permission.
+ * "Add attachment"'s menu (MSGR-5.4-ANDROID): "Add photo" opens the system photo picker (PickVisualMedia) and
+ * "File" the document picker (OpenDocument). Send video uses a videos-only picker.
  */
 @Composable
 internal fun AttachMenu(actions: ConversationActions) {
-    Row(
+    Column(
         modifier =
         Modifier
             .fillMaxWidth()
             .padding(horizontal = MsgrDimens.composerHorizontalPadding)
             .testTag(ConversationTags.ATTACH_MENU),
-        horizontalArrangement = Arrangement.spacedBy(MsgrDimens.composerGap),
+        verticalArrangement = Arrangement.spacedBy(MsgrDimens.composerGap),
     ) {
         // MSGR-27.18-ANDROID: secondary buttons are the neutral fade.
         val neutral = neutralFillBrush()
         SheetButton(R.string.conversation_attach_media, neutral, MsgrColors.text, actions::onPickMedia)
+        SheetButton(R.string.conversation_send_video, neutral, MsgrColors.text, actions::onPickVideo)
         SheetButton(R.string.conversation_attach_file, neutral, MsgrColors.text, actions::onPickFile)
     }
 }

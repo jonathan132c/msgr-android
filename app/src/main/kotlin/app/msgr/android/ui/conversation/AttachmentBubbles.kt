@@ -122,27 +122,7 @@ internal fun AttachmentBubble(
         verticalArrangement = Arrangement.spacedBy(MsgrDimens.outgoingBubbleGap),
     ) {
         val ink = if (outgoing) MsgrColors.onAccent else MsgrColors.text
-        message.attachments.forEach { attachment ->
-            val open =
-                { actions.onOpenImage(message, attachment.index) }.takeIf {
-                    ImageViewerState.viewable(message, attachment.index)
-                }
-            when (AttachmentBubbleKind.of(attachment)) {
-                AttachmentBubbleKind.Failed -> Note(R.string.conversation_attachment_failed, ink, open)
-                AttachmentBubbleKind.Pending ->
-                    if (open != null) {
-                        PhotoLoadingTile(
-                            R.string.conversation_image_loading,
-                            Modifier.openOnClick(stringResource(R.string.conversation_open_image), open),
-                        )
-                    } else {
-                        Note(R.string.conversation_attachment_loading, ink)
-                    }
-                AttachmentBubbleKind.AnimatedGif -> GifBubble(message.id, attachment, state.gifs, ink, open)
-                AttachmentBubbleKind.Photo -> Photo(message.id, attachment, state.images, ink, open)
-                AttachmentBubbleKind.File -> FileRow(attachment, ink)
-            }
-        }
+        message.attachments.forEach { AttachmentContent(message, it, state, actions, ink) }
         Text(
             text = if (outgoing) format.outgoingMeta(message) else format.time(message.sentAt),
             style = MsgrTypography.meta,
@@ -155,6 +135,40 @@ internal fun AttachmentBubble(
 /**
  * A stored photo, decrypted into memory for display. [onOpen] opens it in the image viewer.
  */
+@Composable
+private fun AttachmentContent(
+    message: MessageRow,
+    attachment: StoredAttachment,
+    state: ConversationUiState,
+    actions: ConversationActions,
+    ink: Color,
+) {
+    val open =
+        { actions.onOpenImage(message, attachment.index) }.takeIf {
+            ImageViewerState.viewable(message, attachment.index)
+        }
+    val videos = state.videos
+    if (attachment.state == AttachmentState.Ready && attachment.pointer.isVideo && videos != null) {
+        ConversationVideo(message.id, attachment, videos)
+        return
+    }
+    when (AttachmentBubbleKind.of(attachment)) {
+        AttachmentBubbleKind.Failed -> Note(R.string.conversation_attachment_failed, ink, open)
+        AttachmentBubbleKind.Pending ->
+            if (open != null) {
+                PhotoLoadingTile(
+                    R.string.conversation_image_loading,
+                    Modifier.openOnClick(stringResource(R.string.conversation_open_image), open),
+                )
+            } else {
+                Note(R.string.conversation_attachment_loading, ink)
+            }
+        AttachmentBubbleKind.AnimatedGif -> GifBubble(message.id, attachment, state.gifs, ink, open)
+        AttachmentBubbleKind.Photo -> Photo(message.id, attachment, state.images, ink, open)
+        AttachmentBubbleKind.File -> FileRow(attachment, ink)
+    }
+}
+
 @Composable
 private fun Photo(
     messageId: String,

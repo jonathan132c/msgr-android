@@ -197,7 +197,11 @@
     <string name="conversation_attachment_failed">Couldn\'t open attachment</string>
     <string name="conversation_attachment_loading">Downloading attachment</string>
     <string name="conversation_file">File</string>
-    <string name="conversation_attach_media">Photos &amp; videos</string>
+    <string name="conversation_attach_media">Add photo</string>
+    <string name="conversation_send_video">Send video</string>
+    <string name="conversation_play_video">Play video</string>
+    <string name="conversation_video_full_screen">Full screen</string>
+    <string name="conversation_video_unavailable">Video unavailable</string>
     <string name="conversation_attach_file">File</string>
     <string name="conversation_attach_cancel">Cancel</string>
     <string name="conversation_view_once_toggle">View once</string>

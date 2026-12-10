@@ -231,6 +231,8 @@ fun ConversationRoute(
 
             override fun onPickMedia() = attachments.pickMedia()
 
+            override fun onPickVideo() = attachments.pickVideo()
+
             override fun onPickFile() = attachments.pickFile()
 
             override fun onToggleViewOnce(viewOnce: Boolean) = attachments.toggleViewOnce(viewOnce)
@@ -352,6 +354,7 @@ fun ConversationRoute(
             imageOpen = attachments.viewer.open,
             images = attachments.images,
             gifs = attachments.gifs,
+            videos = runtime?.attachments?.store?.takeIf { resumed },
             group = group,
             pinned = banner?.let(PinnedBanner::of),
             requestState = requestState(conversation, messageActions.reported),

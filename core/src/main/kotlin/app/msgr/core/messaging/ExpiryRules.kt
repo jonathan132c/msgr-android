@@ -1,5 +1,7 @@
 package app.msgr.core.messaging
 
+import app.msgr.core.content.Content
+
 /**
  * The disappearing-message countdown rules (MSGR-5.2-ANDROID), in one place so the outbox, the receiver and both
  * message stores cannot disagree:
@@ -30,18 +32,38 @@ object ExpiryRules {
     fun expireAt(
         startAt: Long,
         timerSeconds: Int,
-    ): Long? = if (timerSeconds > 0) startAt + timerSeconds * MILLIS_PER_SECOND else null
+    ): Long? {
+        if (timerSeconds <= 0) return null
+        val duration = timerSeconds * MILLIS_PER_SECOND
+        return startAt.coerceAtMost(Long.MAX_VALUE - duration) + duration
+    }
+
+    fun videoExpired(document: Content.Attachment, now: Long): Boolean {
+        val lifetime = document.attachments.mapNotNull { it.expireAfterSendSeconds }.minOrNull() ?: return false
+        val timer = effectiveTimer(timerOf(document.expireTimerSeconds), lifetime)
+        return expireAt(document.timestamp, timer)?.let { it <= now } == true
+    }
+
+    private fun sendTimer(row: MessageRow): Int? = row.attachments
+        .mapNotNull { it.pointer.expireAfterSendSeconds }
+        .minOrNull()
+
+    private fun effectiveTimer(chatTimer: Int, attachmentTimer: Int?): Int {
+        val cap = attachmentTimer ?: return chatTimer
+        return if (chatTimer > 0) minOf(chatTimer, cap) else cap
+    }
 
     /** [row] as this device sends it under [timerSeconds]: the countdown starts at its sent_at. */
     fun outgoing(
         row: MessageRow,
         timerSeconds: Int?,
     ): MessageRow {
-        val timer = timerOf(timerSeconds)
+        val sendTimer = sendTimer(row)
+        val timer = effectiveTimer(timerOf(timerSeconds), sendTimer)
         return row.copy(
             expireTimerSeconds = timer,
             expireAt = expireAt(row.sentAt, timer),
-            backupExcluded = backupExcluded(timer),
+            backupExcluded = sendTimer != null || backupExcluded(timer),
         )
     }
 
@@ -50,8 +72,13 @@ object ExpiryRules {
         row: MessageRow,
         timerSeconds: Int?,
     ): MessageRow {
-        val timer = timerOf(timerSeconds)
-        return row.copy(expireTimerSeconds = timer, expireAt = null, backupExcluded = backupExcluded(timer))
+        val sendTimer = sendTimer(row)
+        val timer = effectiveTimer(timerOf(timerSeconds), sendTimer)
+        return row.copy(
+            expireTimerSeconds = timer,
+            expireAt = sendTimer?.let { expireAt(minOf(row.sentAt, row.receivedAt ?: row.sentAt), timer) },
+            backupExcluded = sendTimer != null || backupExcluded(timer),
+        )
     }
 
     /**

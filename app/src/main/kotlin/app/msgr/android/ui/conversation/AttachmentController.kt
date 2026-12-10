@@ -81,6 +81,7 @@ internal class AttachmentController(
 
     /** Set by [rememberAttachmentController] to the activity-result launchers. */
     var launchMediaPicker: () -> Unit = {}
+    var launchVideoPicker: () -> Unit = {}
     var launchFilePicker: () -> Unit = {}
     var requestMicrophone: () -> Unit = {}
 
@@ -160,15 +161,17 @@ internal class AttachmentController(
         launchFilePicker()
     }
 
-    /** The photo picker returned [uri] (null: nothing picked): a photo goes to the preview sheet, a video is sent. */
+    fun pickVideo() {
+        menuOpen = false
+        launchVideoPicker()
+    }
+
     fun onPickedMedia(uri: Uri?) {
-        if (uri == null) return
-        val type = context.contentResolver.getType(uri).orEmpty()
-        if (!type.startsWith(IMAGE)) {
-            send(listOf(uri), viewOnce = false)
-            return
-        }
-        preview(uri)
+        if (uri != null) preview(uri)
+    }
+
+    fun onPickedVideo(uri: Uri?) {
+        if (uri != null) send(listOf(uri), viewOnce = false, pickedVideo = true)
     }
 
     /**
@@ -342,12 +345,13 @@ internal class AttachmentController(
     private fun send(
         uris: List<Uri>,
         viewOnce: Boolean,
+        pickedVideo: Boolean = false,
         onDone: () -> Unit = {},
     ): Boolean {
         val row = conversation()
         val ready = runtime()
         if (row == null || ready == null) return false
-        ready.attachments.launchSend({ sendPicked(row, uris, viewOnce) }) { outcome ->
+        ready.attachments.launchSend({ sendPicked(row, uris, viewOnce, pickedVideo) }) { outcome ->
             // MSGR-20.1-ANDROID: the outgoing tone once the picked attachment reached the outbox, never on a refusal.
             // A voice note (voiceRelease) is not onSendPicked's send and stays silent.
             MessageSounds.get(context).sentAttachment(outcome)
@@ -405,7 +409,6 @@ internal class AttachmentController(
 
     private companion object {
         const val TAG = "msgr.conversation"
-        const val IMAGE = "image/"
 
         /** Photos are decoded for the screen at most this many pixels on the long edge (the image viewer's too). */
         const val DISPLAY_EDGE = ImageViewerState.DISPLAY_EDGE
@@ -432,13 +435,18 @@ internal fun rememberAttachmentController(
     val controller = remember(context) { AttachmentController(context, scope, runtime, conversation) }
     val media =
         rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { controller.onPickedMedia(it) }
+    val video =
+        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { controller.onPickedVideo(it) }
     val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { controller.onPickedFile(it) }
     val mic =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
             controller.onMicrophoneAnswer(it)
         }
     controller.launchMediaPicker = {
-        media.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+        media.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+    controller.launchVideoPicker = {
+        video.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
     }
     controller.launchFilePicker = { file.launch(arrayOf(ANY_TYPE)) }
     controller.requestMicrophone = { mic.launch(Manifest.permission.RECORD_AUDIO) }

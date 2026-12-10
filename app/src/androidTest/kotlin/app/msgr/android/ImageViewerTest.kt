@@ -80,6 +80,25 @@ class ImageViewerTest {
     }
 
     @Test
+    fun aConversationVideoPlaysInTheBubbleAndCanEnterFullScreen() {
+        val clip = StoryVideoFixture.mp4()
+        val pointer = storedPhotoPointer("video", clip.size.toLong()).copy(contentType = "video/mp4")
+        seedPhotoConversation(receivedPhoto("video", pointer, AttachmentState.Ready))
+        storePlaintext("video", clip)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openConversation()
+            val play = hasText("Play video") and hasClickAction()
+            compose.awaitNode(play)
+            compose.onNode(play).performClick()
+            compose.awaitNode(hasTestTag("conversation.video.inline"))
+            val fullScreen = hasText("Full screen") and hasClickAction()
+            compose.onNode(fullScreen).performClick()
+            compose.awaitNode(hasTestTag("conversation.video.full_screen"))
+            assertSecureAndResumed(scenario, "video full screen")
+        }
+    }
+
+    @Test
     fun aThumbnailOpensTheViewerWhoseZoomPanAndResetAreMeasuredAndCloseReturnsToTheSameMessage() {
         val photo = testAsset(GPS_TAGGED_ASSET)
         seedMixedHeightConversation()

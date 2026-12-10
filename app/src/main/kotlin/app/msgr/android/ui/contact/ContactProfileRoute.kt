@@ -23,6 +23,7 @@ import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.messaging.RequestActionResult
 import app.msgr.core.profile.ContactTitle
+import app.msgr.core.profile.ScreenshotWarning
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -166,6 +167,7 @@ fun ContactProfileRoute(
             profileName = contact?.name,
             username = contact?.username,
             avatar = avatar,
+            peerAci = dotPerson(row),
             // Derived by ConversationDao from the identities table (MSGR-2.6-ANDROID): false unless the user verified.
             verified = row?.verified == true,
             timerSeconds = row?.expireTimerSeconds ?: 0,
@@ -202,6 +204,9 @@ private fun rememberSafetyNumberChanged(
     }
     return changed
 }
+
+/** The account whose screenshot warning dot the avatar draws (MSGR-33.6-ANDROID): the direct peer, else none. */
+private fun dotPerson(row: ConversationRow?): String? = row?.let { ScreenshotWarning.personAci(it.kind, it.peerAci) }
 
 /** One emission of ConversationDao's row flow: [row] is null when msgr.db has no such conversation. */
 private class LoadedConversation(val row: ConversationRow?)

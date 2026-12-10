@@ -13,6 +13,9 @@ object ContactProfileTags {
 
     const val BACK = "contact-profile-back"
     const val AVATAR = "contact-profile-avatar"
+
+    /** The avatar's screenshot warning dot (MSGR-33.6-ANDROID), present only when the peer's flag is true. */
+    const val SCREENSHOT_DOT = "contact-profile-screenshot-dot"
     const val TITLE = "contact-profile-title"
     const val VERIFIED_CHECK = "contact-profile-verified-check"
     const val MESSAGE = "contact-profile-message"

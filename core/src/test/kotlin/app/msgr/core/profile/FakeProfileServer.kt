@@ -7,6 +7,7 @@ import app.msgr.core.registration.HttpResponse
 import app.msgr.core.registration.HttpTransport
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
@@ -29,6 +30,15 @@ class FakeProfileServer {
     val calls = mutableListOf<Call>()
     val profiles = mutableMapOf<String, String>()
     val objects = mutableMapOf<String, ByteArray>()
+
+    /**
+     * Each account's stored flagsCiphertext (standard base64), MSGR-33.2-SERVER's rule: a PUT that carries one replaces
+     * it and a PUT that omits it KEEPS it, so a name publish never drops the screenshot flag. GET serves it when set.
+     */
+    val flags = mutableMapOf<String, String>()
+
+    /** When set, every GET /profile/{aci} answers this status with an empty body (a relay outage). */
+    var getStatus: Int? = null
 
     /** Every object-store GET, by its URL (signature included). */
     val blobGets = mutableListOf<String>()
@@ -73,12 +83,22 @@ class FakeProfileServer {
         request: HttpRequest,
     ): HttpResponse = when {
         request.method == HttpMethod.PUT && request.path == "/profile" -> {
-            profiles[caller] = checkNotNull(request.jsonBody)
+            val body = checkNotNull(request.jsonBody)
+            profiles[caller] = body
+            ((Json.parseToJsonElement(body) as JsonObject)["flagsCiphertext"] as? JsonPrimitive)
+                ?.takeIf { it.isString }
+                ?.let { flags[caller] = it.content }
             HttpResponse(204, "")
         }
         request.method == HttpMethod.GET && request.path.startsWith("/profile/") -> {
-            val body = profiles[request.path.removePrefix("/profile/")]
-            body?.let { HttpResponse(200, served(it)) } ?: HttpResponse(404, """{"error":{"code":"NOT_FOUND"}}""")
+            val aci = request.path.removePrefix("/profile/")
+            val status = getStatus
+            val body = profiles[aci]
+            when {
+                status != null -> HttpResponse(status, "{}")
+                body != null -> HttpResponse(200, served(body, flags[aci]))
+                else -> HttpResponse(404, """{"error":{"code":"NOT_FOUND"}}""")
+            }
         }
         request.method == HttpMethod.POST && request.path == "/profile/avatar/upload-url" -> {
             val length = Json.parseToJsonElement(checkNotNull(request.jsonBody)) as JsonObject
@@ -96,13 +116,18 @@ class FakeProfileServer {
     /**
      * What GET serves for a stored PUT body: the ciphertexts, an identity key, and the avatar as a presigned URL —
      * signed anew on every GET, like the real server's, so only the object path identifies the picture.
+     * [flagsCiphertext] is the account's stored flags, left out when it has none.
      */
-    private fun served(stored: String): String {
+    private fun served(
+        stored: String,
+        flagsCiphertext: String?,
+    ): String {
         val body = Json.parseToJsonElement(stored) as JsonObject
         return buildJsonObject {
             put("nameCiphertext", body.getValue("nameCiphertext"))
             put("aboutCiphertext", body.getValue("aboutCiphertext"))
             put("identityKey", "BQ==")
+            flagsCiphertext?.let { put("flagsCiphertext", it) }
             body["avatarKey"]?.jsonPrimitive?.content?.let { put("avatarUrl", "$BLOB_BASE$it?X-Signature=${signed++}") }
         }.toString()
     }

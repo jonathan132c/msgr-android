@@ -78,6 +78,8 @@
     <string name="chat_list_pinned">Pinned</string>
     <!-- What TalkBack reads on a verified contact's avatar, where the verified badge shows (MSGR-30.2). -->
     <string name="chat_list_avatar_verified">Verified</string>
+    <!-- The red dot on the avatar of a person whose phone allows screenshots (MSGR-33.6): its one content description. -->
+    <string name="screenshot_warning_dot">Allows screenshots</string>
     <string name="chat_list_mention_badge">@</string>
     <!-- What TalkBack reads for the "@" badge and the unread-count badge, instead of the bare glyph or number. -->
     <string name="chat_list_mention_badge_description">You were mentioned</string>

@@ -47,6 +47,7 @@ import app.msgr.android.R
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.PersonAvatarFrame
 import app.msgr.android.ui.theme.VerifiedBadge
 import app.msgr.android.ui.theme.accentFillBrush
 import app.msgr.android.ui.theme.pressFill
@@ -58,6 +59,7 @@ import app.msgr.core.chatlist.ChatTimeFormatter
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.chatlist.TypingLabel
+import app.msgr.core.profile.ScreenshotWarning
 
 /**
  * One conversation: initials avatar (a note for Note to Self), title with the time — or "Pinned", where the canvas
@@ -125,6 +127,9 @@ internal fun ChatRow(
  * (MSGR-30.2-ANDROID, Main artboard). The wrapper does not clip, so the badge and its ring overhang the tile; the tile
  * clips itself. :core's derived `verified` is already false for groups and Note to Self — the direct-kind check is a
  * second guard. TalkBack reads "Verified" on the avatar only when the badge shows; the badge itself is decorative.
+ * The wrapper is the shared [PersonAvatarFrame] (MSGR-33.6-ANDROID): a direct peer whose flag allows screenshots gets
+ * the warning dot at the tile's top-left; a group and Note to Self pass no person, even though Note to Self's peer is
+ * this account's own aci.
  */
 @Composable
 private fun BadgedAvatar(
@@ -133,7 +138,10 @@ private fun BadgedAvatar(
 ) {
     val verified = row.verified && row.kind == ConversationKind.Direct
     val description = stringResource(R.string.chat_list_avatar_verified)
-    Box(
+    PersonAvatarFrame(
+        personAci = ScreenshotWarning.personAci(row.kind, row.peerAci),
+        avatarSize = MsgrDimens.avatarSize,
+        dotTag = ChatListTags.screenshotDot(row.id),
         modifier =
         Modifier
             .testTag(ChatListTags.avatar(row.id))

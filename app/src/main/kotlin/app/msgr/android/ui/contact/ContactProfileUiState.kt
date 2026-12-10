@@ -12,6 +12,8 @@ data class ContactProfileUiState(
     val profileName: String? = null,
     val username: String? = null,
     val avatar: ImageBitmap? = null,
+    /** The peer whose avatar this is, for the screenshot warning dot (MSGR-33.6-ANDROID); null draws none. */
+    val peerAci: String? = null,
     val verified: Boolean = false,
     val timerSeconds: Int = 0,
     val muted: Boolean = false,

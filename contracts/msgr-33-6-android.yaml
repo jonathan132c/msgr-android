@@ -1,0 +1,56 @@
+# MSGR-33.6-ANDROID — the profile's screenshot flag: what this client sends in PUT /v1/profile and reads from
+# GET /v1/profile/{aci}. Part 2 of the screenshot-privacy contract, identical in MSGR-33.2-SERVER (the relay's
+# `flagsCiphertext`), MSGR-33.6-ANDROID, MSGR-33.7-IOS and MSGR-33.8-DESKTOP. This client is a CONSUMER of the relay's
+# field (MSGR-33.2-SERVER); it publishes no new route. Field names are the wire's JSON keys
+# (core/.../profile/ProfileWire.kt).
+#
+# profile-put-request: PUT /v1/profile gains the optional `flagsCiphertext`, standard padded base64 of the 61-byte
+#   ciphertext of ProfileFlags (core/.../profile/ProfileFlags.kt; docs/content-schema.md "Profile encryption" item 8):
+#   plaintext = the canonical UTF-8 JSON {"screenshotsAllowed":true} or {"screenshotsAllowed":false} zero-padded to
+#   exactly 32 bytes; key = HKDF-SHA256(profile key, empty salt, info "msgr-profile-v1/flags" — a SLASH, not the colon
+#   of the name/about/avatar fields —, 32 bytes); layout 0x01 || 12-byte nonce || AES-256-GCM || 16-byte tag with an
+#   EMPTY AAD (the ticket's vector reproduces only that way). It is sent ONLY by the primary device (deviceId 1), at
+#   launch and on every change of Block screenshots, together with the account's last published nameCiphertext /
+#   aboutCiphertext / avatarKey (the route requires the first two; with no published profile they seal the empty string).
+#   A linked device never writes it, and an ordinary profile publish (name, about, avatar) OMITS the key — omitted, never
+#   null — so the relay keeps the stored value and a name edit works against a relay that predates MSGR-33.2-SERVER.
+# profile-get-response: GET /v1/profile/{aci} may carry `flagsCiphertext` (the same base64). A reader opens it with the
+#   profile key that contact shared and shows the warning dot only for screenshotsAllowed: true. Absent, unreadable (a
+#   failed tag, a plaintext that is not exactly 32 bytes, invalid UTF-8, not a JSON object whose screenshotsAllowed is a
+#   boolean, or malformed base64, which reads as an empty ciphertext) or false shows none; a bad flags field never makes
+#   the reply InvalidResponse, so it cannot hide the name the same reply carries. A fetch that fails (any non-2xx, offline)
+#   or answers 404 leaves a stored flag as it was; a fetch that answers but whose flag does not open clears it.
+#
+# Pinned by core ProfileFlagsTest (the ticket's vector: key 0x11 x32, nonce 0x22 x12 → the field key and both 61-byte
+# strings, tamper/wrong-key/size/JSON negatives), ProfileClientTest (the exact wire key sets, no null literal, a
+# malformed flags field), ScreenshotFlagPublishTest (launch / on / off through the real Settings, primary only, the relay
+# keeping the flag across a name publish), ProfileFlagsSyncTest (store, clear, download vs decrypt failure).
+# The deployed relay's acceptance of the field is MSGR-33.2-SERVER's, unmerged when this was written: every proof here
+# runs against fakes that emulate its "kept when omitted" rule, and the real two-phone round trip is a pending manual step
+# (docs/manual-tests.md).
+key: MSGR-33.6-ANDROID
+
+exposes:
+  - name: profile-put-request
+    type: mock
+    spec:
+      fields: [nameCiphertext, aboutCiphertext, avatarKey, flagsCiphertext]
+      wire:
+        nameCiphertext: {name: nameCiphertext, nullable: false, optional: false}
+        aboutCiphertext: {name: aboutCiphertext, nullable: false, optional: false}
+        avatarKey: {name: avatarKey, nullable: false, optional: true}
+        flagsCiphertext: {name: flagsCiphertext, nullable: false, optional: true}
+  - name: profile-get-response
+    type: mock
+    spec:
+      fields: [nameCiphertext, aboutCiphertext, identityKey, avatarUrl, flagsCiphertext]
+      wire:
+        nameCiphertext: {name: nameCiphertext, nullable: false, optional: false}
+        aboutCiphertext: {name: aboutCiphertext, nullable: false, optional: false}
+        identityKey: {name: identityKey, nullable: false, optional: true}
+        avatarUrl: {name: avatarUrl, nullable: false, optional: true}
+        flagsCiphertext: {name: flagsCiphertext, nullable: false, optional: true}
+
+# msgr-server's MSGR-33.2 publishes no contract record in the instance store yet, and preflight refuses a dependsOn
+# naming an unpublished contract, so nothing is declared as a dependency.
+dependsOn: []

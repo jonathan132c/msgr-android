@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.Dp
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.PersonAvatarFrame
 import app.msgr.android.ui.theme.storiesAvatarSize
 import app.msgr.android.ui.theme.storiesDash
 import app.msgr.android.ui.theme.storiesDashGap
@@ -38,8 +39,13 @@ import app.msgr.android.ui.theme.storiesViewedRing
 /**
  * A 56 dp Stories avatar (MSGR-23.2-ANDROID, the Stories artboard): the decorative ring at radius 20 dp — My story's
  * 2 dp dashed line-strong ([mine]), a New row's 2.5 dp accent ([fresh]), a Viewed row's 2 dp line-strong — and the
- * initials tile inset 5 dp at radius 15 dp. No semantics: the row's label already names the person.
+ * initials tile inset 5 dp at radius 15 dp. No semantics on the ring and tile: the row's label already names the
+ * person. [personAci] (MSGR-33.6-ANDROID) is the person whose avatar this is — null for My story and a group's
+ * story — and the shared frame draws their screenshot warning dot as a SIBLING of the semantics-cleared ring, so it
+ * keeps its node.
  */
+// LongParameterList: the avatar's colours and ring state, plus the frame's person and dot tag (MSGR-33.6-ANDROID).
+@Suppress("LongParameterList")
 @Composable
 internal fun StoryAvatar(
     initials: String,
@@ -47,6 +53,8 @@ internal fun StoryAvatar(
     ink: Color,
     fresh: Boolean,
     mine: Boolean = false,
+    personAci: String? = null,
+    dotTag: String = "",
 ) {
     val color = if (fresh && !mine) MsgrColors.accent else MsgrColors.storiesLineStrong
     val width =
@@ -55,24 +63,26 @@ internal fun StoryAvatar(
             fresh -> MsgrDimens.storiesNewRing
             else -> MsgrDimens.storiesViewedRing
         }
-    Box(
-        modifier =
-        Modifier
-            .size(MsgrDimens.storiesAvatarSize)
-            .ringBehind(color, width, dashed = mine)
-            .clearAndSetSemantics {},
-        contentAlignment = Alignment.Center,
-    ) {
+    PersonAvatarFrame(personAci, MsgrDimens.storiesAvatarSize, dotTag) {
         Box(
             modifier =
             Modifier
-                .padding(MsgrDimens.storiesTileInset)
-                .fillMaxSize()
-                .clip(RoundedCornerShape(MsgrDimens.storiesTileRadius))
-                .background(tint),
+                .size(MsgrDimens.storiesAvatarSize)
+                .ringBehind(color, width, dashed = mine)
+                .clearAndSetSemantics {},
             contentAlignment = Alignment.Center,
         ) {
-            Text(text = initials, style = MsgrTypography.storiesName, color = ink)
+            Box(
+                modifier =
+                Modifier
+                    .padding(MsgrDimens.storiesTileInset)
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(MsgrDimens.storiesTileRadius))
+                    .background(tint),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(text = initials, style = MsgrTypography.storiesName, color = ink)
+            }
         }
     }
 }

@@ -12,9 +12,11 @@ import app.msgr.core.profile.ProfileStore
 import app.msgr.core.profile.ProfileSync
 import app.msgr.core.profile.ProfileSyncResult
 import app.msgr.core.profile.PublishResult
+import app.msgr.core.profile.ScreenshotFlagSync
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
 /**
@@ -33,11 +35,14 @@ class ProfileRuntime internal constructor(
     /** The decrypted-avatar cache (EncryptedFile per account). */
     val avatars: EncryptedAvatarStore,
     private val selfAci: String,
+    /** This device's id from its credential: only the primary (1) publishes the screenshot flag. */
+    selfDeviceId: Int,
     private val scope: CoroutineScope,
     private val clock: () -> Long,
 ) {
     private val sync = ProfileSync(client, store, blobs, avatars, clock, MsgrLogger)
     private val publisher = ProfilePublisher(client, blobs, store, selfAci, avatars, MsgrLogger)
+    private val flagSync = ScreenshotFlagSync(publisher, selfDeviceId, MsgrLogger)
 
     /**
      * A peer shared [key] in a received message (MessageReceiver's onProfileKey, under the protocol lock): stored now,
@@ -139,6 +144,13 @@ class ProfileRuntime internal constructor(
         about: String,
         avatar: AvatarChange,
     ): PublishResult = publisher.publish(name, about, avatar)
+
+    /**
+     * MSGR-33.6-ANDROID: publishes the screenshot flag from [allowed] — Block screenshots' inverse — at launch and on
+     * every change, on the primary device only (returns at once on a linked one). The PUT runs on IO inside
+     * [ScreenshotFlagSync] and takes only the publisher's own lock, never the protocol lock. Suspends until cancelled.
+     */
+    suspend fun followScreenshotFlag(allowed: Flow<Boolean>) = flagSync.follow(allowed)
 
     /** This account's id, whose avatar [avatars] caches under its own name. */
     val ownAci: String get() = selfAci

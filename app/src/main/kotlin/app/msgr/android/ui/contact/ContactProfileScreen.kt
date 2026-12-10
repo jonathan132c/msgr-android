@@ -55,6 +55,7 @@ import app.msgr.android.ui.theme.DISABLED_CONTENT_ALPHA
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.PersonAvatarFrame
 import app.msgr.android.ui.theme.VerifiedBadge
 import app.msgr.android.ui.theme.contactActionCorner
 import app.msgr.android.ui.theme.contactActionGap
@@ -170,32 +171,35 @@ private fun Identity(state: ContactProfileUiState) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(MsgrDimens.contactIdentityGap),
     ) {
-        Box(
-            modifier =
-            Modifier
-                .size(MsgrDimens.contactAvatarSize)
-                .clip(RoundedCornerShape(MsgrDimens.contactAvatarCorner))
-                .background(MsgrColors.avatarTile)
-                .testTag(ContactProfileTags.AVATAR),
-            contentAlignment = Alignment.Center,
-        ) {
-            val photo = state.avatar
-            if (photo != null) {
-                // Decorative: the name under it is the heading TalkBack reads.
-                Image(
-                    bitmap = photo,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                // Decorative like the picture (MSGR-11.90-ANDROID): TalkBack goes from Back straight to the name.
-                Text(
-                    text = ChatListFormat.initials(state.title),
-                    style = MsgrTypography.callInitials,
-                    color = MsgrColors.accent,
-                    modifier = Modifier.clearAndSetSemantics {},
-                )
+        // MSGR-33.6-ANDROID: the warning dot is a sibling of the tile, so the initials' clearAndSetSemantics keeps it.
+        PersonAvatarFrame(state.peerAci, MsgrDimens.contactAvatarSize, ContactProfileTags.SCREENSHOT_DOT) {
+            Box(
+                modifier =
+                Modifier
+                    .size(MsgrDimens.contactAvatarSize)
+                    .clip(RoundedCornerShape(MsgrDimens.contactAvatarCorner))
+                    .background(MsgrColors.avatarTile)
+                    .testTag(ContactProfileTags.AVATAR),
+                contentAlignment = Alignment.Center,
+            ) {
+                val photo = state.avatar
+                if (photo != null) {
+                    // Decorative: the name under it is the heading TalkBack reads.
+                    Image(
+                        bitmap = photo,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    // Decorative like the picture (MSGR-11.90-ANDROID): TalkBack goes from Back straight to the name.
+                    Text(
+                        text = ChatListFormat.initials(state.title),
+                        style = MsgrTypography.callInitials,
+                        color = MsgrColors.accent,
+                        modifier = Modifier.clearAndSetSemantics {},
+                    )
+                }
             }
         }
         Row(

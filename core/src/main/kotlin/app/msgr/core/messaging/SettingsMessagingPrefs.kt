@@ -3,8 +3,11 @@ package app.msgr.core.messaging
 import app.msgr.core.settings.PrivacySettings
 import app.msgr.core.settings.Settings
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 /**
@@ -21,6 +24,13 @@ class SettingsMessagingPrefs private constructor(
 
     /** MSGR-23.2-ANDROID: the Stories switch as last stored — the story gate's live read. */
     fun stories(): Boolean = current.value.stories
+
+    /**
+     * MSGR-33.6-ANDROID: whether this account allows screenshots (`!blockScreenshots`), the value the primary device
+     * seals into its profile's flagsCiphertext. A view of the SAME followed settings flow (MSGR-11.137-ANDROID: no
+     * second subscription), so its first value is the STORED setting and each change follows the Privacy switch.
+     */
+    val screenshotsAllowed: Flow<Boolean> = current.map { !it.blockScreenshots }.distinctUntilChanged()
 
     /**
      * MSGR-11.156-ANDROID: suspends until [stories] reads [expected] — the SAME follower the story gate reads, so a

@@ -11,6 +11,7 @@ import app.msgr.core.profile.StoredAvatar
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
@@ -142,6 +143,34 @@ class ProfileDao internal constructor(
                 while (cursor.moveToNext()) put(cursor.getString(0), cursor.getLong(1))
             }
         }
+
+    /**
+     * The accounts whose stored screenshot flag is true (contacts.screenshots_allowed = 1, migration 0023,
+     * MSGR-33.6-ANDROID): the avatars that carry the warning dot. Re-read after every write, like [avatarVersions], so
+     * a fetch that flips a flag shows or removes the dot on screen without reopening it.
+     */
+    val screenshotWarnings: Flow<Set<String>> =
+        version.map { withContext(MsgrDb.dispatcher) { screenshotWarningsNow() } }.distinctUntilChanged()
+
+    /** [screenshotWarnings]' query; call on [MsgrDb.dispatcher]. */
+    internal fun screenshotWarningsNow(): Set<String> = sql
+        .query("SELECT aci FROM contacts WHERE screenshots_allowed = 1")
+        .use { cursor ->
+            buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) }
+        }
+
+    override fun setContactScreenshotsAllowed(
+        aci: String,
+        allowed: Boolean?,
+    ) {
+        if (contact(aci)?.screenshotsAllowed == allowed) return
+        ensureRow(aci)
+        sql.execSQL(
+            "UPDATE contacts SET screenshots_allowed = ? WHERE aci = ?",
+            arrayOf<Any?>(allowed?.let { if (it) 1 else 0 }, aci),
+        )
+        changed()
+    }
 
     override fun setContactProfileKey(
         aci: String,
@@ -338,7 +367,8 @@ class ProfileDao internal constructor(
          */
         const val CONTACT_QUERY =
             "SELECT c.aci, c.profile_key, c.name, c.about, c.avatar_file, c.username, c.e164, c.key_shared, " +
-                "c.fetched_at, c.avatar_id, c.avatar_at, c.contact_name, NULLIF(n.nickname, '') " +
+                "c.fetched_at, c.avatar_id, c.avatar_at, c.contact_name, NULLIF(n.nickname, ''), " +
+                "c.screenshots_allowed " +
                 "FROM contacts c LEFT JOIN nicknames n ON n.peer_aci = c.aci"
 
         fun Cursor.text(index: Int): String? = if (isNull(index)) null else getString(index)
@@ -364,6 +394,7 @@ class ProfileDao internal constructor(
             avatarAt = if (isNull(Col.AVATAR_AT)) null else getLong(Col.AVATAR_AT),
             contactName = text(Col.CONTACT_NAME),
             nickname = text(Col.NICKNAME),
+            screenshotsAllowed = if (isNull(Col.SCREENSHOTS)) null else getInt(Col.SCREENSHOTS) != 0,
         )
     }
 
@@ -390,5 +421,6 @@ class ProfileDao internal constructor(
         const val AVATAR_AT = 10
         const val CONTACT_NAME = 11
         const val NICKNAME = 12
+        const val SCREENSHOTS = 13
     }
 }

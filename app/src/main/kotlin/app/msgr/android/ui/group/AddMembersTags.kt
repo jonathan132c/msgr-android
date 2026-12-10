@@ -26,6 +26,9 @@ object AddMembersTags {
     /** A person's checkbox row, by ACI (the same tag in either tab: one row identity). */
     fun row(aci: String): String = "add_members_row_$aci"
 
+    /** A row tile's screenshot warning dot (MSGR-33.6-ANDROID), present only for a person whose flag is true. */
+    fun screenshotDot(aci: String): String = "add_members_screenshot_dot_$aci"
+
     /** The verified badge on a row's tile (MSGR-30.2-ANDROID), present only for a verified person. */
     fun verifiedBadge(aci: String): String = "add_members_verified_$aci"
 

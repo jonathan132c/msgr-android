@@ -8,25 +8,34 @@ import kotlinx.serialization.Serializable
 // standard padded base64. There is structurally NO phone-number field anywhere here: "Who can see my number" is
 // honoured by the profile never carrying one.
 
-/** PUT /profile body: the two encrypted text fields and, optionally, the avatar object upload-url issued. */
+/**
+ * PUT /profile body: the two encrypted text fields and, optionally, the avatar object upload-url issued and the
+ * screenshot flag ([ProfileFlags], MSGR-33.2-SERVER's `flagsCiphertext`: sent only by the primary device; an omitted
+ * field is OMITTED from the JSON, never null, and the relay keeps the stored value).
+ */
 @Serializable
 internal data class PutProfileRequest(
     val nameCiphertext: String,
     val aboutCiphertext: String,
     val avatarKey: String? = null,
+    val flagsCiphertext: String? = null,
 ) {
-    override fun toString(): String = "PutProfileRequest(avatar=${avatarKey != null})"
+    override fun toString(): String = "PutProfileRequest(avatar=${avatarKey != null}, flags=${flagsCiphertext != null})"
 }
 
-/** GET /profile/{aci} reply: ciphertext only (plus the public identity key, unused here) and a presigned avatar GET. */
+/**
+ * GET /profile/{aci} reply: ciphertext only (plus the public identity key, unused here) and a presigned avatar GET;
+ * [flagsCiphertext] is absent from a profile that never had one (or from a relay older than MSGR-33.2-SERVER).
+ */
 @Serializable
 internal data class ProfileResponse(
     val nameCiphertext: String,
     val aboutCiphertext: String,
     val identityKey: String? = null,
     val avatarUrl: String? = null,
+    val flagsCiphertext: String? = null,
 ) {
-    override fun toString(): String = "ProfileResponse(avatar=${avatarUrl != null})"
+    override fun toString(): String = "ProfileResponse(avatar=${avatarUrl != null}, flags=${flagsCiphertext != null})"
 }
 
 /** POST /profile/avatar/upload-url body: the encrypted avatar's exact byte count (1..1 048 576). */

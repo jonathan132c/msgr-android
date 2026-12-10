@@ -114,6 +114,11 @@ data class ConversationUiState(
      */
     val peerAvatar: ImageBitmap? = null,
     /**
+     * The person whose avatar the header tile is (MSGR-33.6-ANDROID), for the screenshot warning dot: a direct
+     * conversation's peer, null for a group or Note to Self (ConversationRoute sets it through ScreenshotWarning).
+     */
+    val peerAci: String? = null,
+    /**
      * This conversation's chat background, decoded (MSGR-29.1-ANDROID), drawn behind the message list; null for the
      * default background.
      */

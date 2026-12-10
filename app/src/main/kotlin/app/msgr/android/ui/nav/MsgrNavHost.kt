@@ -18,6 +18,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -56,12 +57,14 @@ import app.msgr.android.ui.chatlist.NewMessageFab
 import app.msgr.android.ui.notify.InAppBannerHost
 import app.msgr.android.ui.onboarding.OnboardingGate
 import app.msgr.android.ui.privacy.AppLockGate
+import app.msgr.android.ui.profile.rememberScreenshotWarnings
 import app.msgr.android.ui.registration.CodeScreen
 import app.msgr.android.ui.registration.PhoneScreen
 import app.msgr.android.ui.registration.RegistrationLockScreen
 import app.msgr.android.ui.registration.SecureWindowWhen
 import app.msgr.android.ui.restore.RestoreRoute
 import app.msgr.android.ui.share.ShareEffects
+import app.msgr.android.ui.theme.LocalScreenshotWarnings
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
@@ -280,10 +283,14 @@ fun MsgrNavHost(
             // INSTEAD of the shell (inside the app lock, after msgr.db's settings opened); everyone else the shell.
             // MSGR-19.1-ANDROID: the in-app message banner, once, above the whole shell and inside the app lock — the
             // gate composes the lock view INSTEAD of this content, so the banner never draws over the lock screen.
+            // MSGR-33.6-ANDROID: the screenshot warning dots, provided ONCE for every person avatar under the shell
+            // (inside the lock, so nothing is read while locked).
             AppLockGate {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    OnboardingGate { MsgrShell(shellNav) }
-                    InAppBannerHost(shellNav)
+                CompositionLocalProvider(LocalScreenshotWarnings provides rememberScreenshotWarnings()) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        OnboardingGate { MsgrShell(shellNav) }
+                        InAppBannerHost(shellNav)
+                    }
                 }
             }
         }

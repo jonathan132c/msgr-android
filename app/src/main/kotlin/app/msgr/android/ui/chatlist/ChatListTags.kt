@@ -35,6 +35,12 @@ object ChatListTags {
     /** A row's avatar with its badge overlay (MSGR-30.2-ANDROID): described "Verified" only when verified. */
     fun avatar(id: String): String = "chatlist.avatar.$id"
 
+    /**
+     * A row's screenshot warning dot (MSGR-33.6-ANDROID), present only on a one-to-one peer's avatar whose stored flag
+     * is true; never on a group or Note to Self.
+     */
+    fun screenshotDot(id: String): String = "chatlist.screenshotDot.$id"
+
     /** A row's unread-count badge, filled with the accent fade (MSGR-27.11-ANDROID). */
     fun unreadBadge(id: String): String = "chatlist.unread.$id"
 

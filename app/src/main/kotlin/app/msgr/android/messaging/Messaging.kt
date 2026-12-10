@@ -167,7 +167,10 @@ object Messaging {
         val selfSync = SelfSync(selfAci, selfDeviceId, linked::deviceIds, linked::generation)
         val sender = MessageSender(protocol, MsgrHttp, MsgrLogger, blockedPeers(messages), selfSync)
         val typing = TypingState(clock).also { it.onChange = { typingChanges.update { v -> v + 1 } } }
-        val profiles = profileRuntime(app, db, selfAci, clock)
+        val profiles = profileRuntime(app, db, selfAci, selfDeviceId, clock)
+        // MSGR-33.6-ANDROID: the primary publishes its screenshot flag at launch and on each change, from the shared
+        // settings follower above (its first value is the STORED setting); a linked device returns at once.
+        settingsScope.launch { profiles.followScreenshotFlag(settings.screenshotsAllowed) }
         // MSGR-23.2-ANDROID: one story gate for the 1:1 and group paths, reading the Stories switch live.
         val stories = storyReceiver(db, messages, settings::stories)
         // MSGR-23.5-ANDROID: story replies are resolved against the same table, hopped like every store.
@@ -326,11 +329,13 @@ object Messaging {
         app: Context,
         db: MsgrDb,
         selfAci: String,
+        selfDeviceId: Int,
         clock: () -> Long,
     ): ProfileRuntime {
         val store = dbHopping(ProfileStore::class.java, db.profiles, MsgrDb.dispatcher)
         val client = DefaultProfileClient(MsgrHttp, selfAci, MsgrLogger)
-        return ProfileRuntime(store, client, MsgrBlobs(), EncryptedAvatarStore(app), selfAci, scope, clock)
+        val avatars = EncryptedAvatarStore(app)
+        return ProfileRuntime(store, client, MsgrBlobs(), avatars, selfAci, selfDeviceId, scope, clock)
     }
 
     /** Runs blocking protocol/outbox [block] on IO under the one protocol lock. */

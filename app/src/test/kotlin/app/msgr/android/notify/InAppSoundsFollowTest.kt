@@ -1,6 +1,7 @@
 package app.msgr.android.notify
 
 import app.msgr.android.messaging.followMessagingSettings
+import app.msgr.core.messaging.SettingsMessagingPrefs
 import app.msgr.core.settings.SettingKeys
 import app.msgr.core.settings.Settings
 import app.msgr.core.settings.SettingsStorage
@@ -99,6 +100,11 @@ class InAppSoundsFollowTest {
         withTimeout(FOLLOW_TIMEOUT_MS) { first { it == value } }
     }
 
+    /** What the screenshot-flag follower would publish now: the current value of the shared snapshot's flow. */
+    private fun SettingsMessagingPrefs.allowsScreenshots() = runBlocking {
+        withTimeout(FOLLOW_TIMEOUT_MS) { screenshotsAllowed.first() }
+    }
+
     @Test
     fun `a switch stored off before the runtime was built is honored by the very first tone`() {
         val settings = Settings(MapStorage(mapOf(SettingKeys.IN_APP_SOUNDS to "false")))
@@ -138,6 +144,8 @@ class InAppSoundsFollowTest {
         // MSGR-11.137-ANDROID (MSGR-20.4 review nit): Messaging.build's wiring opened storage.values twice — once for
         // SettingsMessagingPrefs, once for MessageSounds — and awaited a second first read. Red against that wiring.
         // MSGR-11.159-ANDROID: the same subscription must still supply Stories' initial value and later writes.
+        // MSGR-33.6-ANDROID: and the screenshot-flag follower's view of Block screenshots (`screenshotsAllowed`)
+        // is read from that same snapshot too, so attaching it never opens a second collection.
         val storage =
             MapStorage(
                 mapOf(
@@ -145,6 +153,7 @@ class InAppSoundsFollowTest {
                     SettingKeys.READ_RECEIPTS to "false",
                     SettingKeys.TYPING_INDICATORS to "false",
                     SettingKeys.STORIES to "false",
+                    SettingKeys.BLOCK_SCREENSHOTS to "true",
                 ),
             )
         val settings = Settings(storage)
@@ -152,6 +161,7 @@ class InAppSoundsFollowTest {
         val prefs = runBlocking { withTimeout(FOLLOW_TIMEOUT_MS) { followMessagingSettings(settings, scope) } }
 
         assertEquals(1, storage.collections.get(), "collections of the settings table")
+        assertEquals(false, prefs.allowsScreenshots(), "the screenshot flag right after the followers returned")
         assertEquals(false, prefs.readReceipts(), "read_receipts right after the followers returned")
         assertEquals(false, prefs.typingIndicators(), "typing_indicators right after the followers returned")
         assertEquals(false, prefs.stories(), "Stories right after the followers returned")
@@ -164,12 +174,14 @@ class InAppSoundsFollowTest {
                 settings.setReadReceipts(on)
                 settings.setTypingIndicators(on)
                 settings.setInAppSounds(on)
+                settings.setBlockScreenshots(!on)
                 // Write Stories last: seeing it change proves the shared snapshot contains the earlier writes.
                 settings.setStories(on)
                 withTimeout(FOLLOW_TIMEOUT_MS) { prefs.awaitStories(on) }
             }
             followed.await(on)
             now += WINDOW_PASSED_MS
+            assertEquals(on, prefs.allowsScreenshots(), "the screenshot flag after writing block_screenshots=${!on}")
             assertEquals(on, prefs.readReceipts(), "read_receipts after writing $on")
             assertEquals(on, prefs.typingIndicators(), "typing_indicators after writing $on")
             assertEquals(on, prefs.stories(), "Stories after writing $on")

@@ -28,6 +28,15 @@ object ConversationTags {
     /** The header tile's initials placeholder, shown when there is no picture to show (MSGR-2.14-ANDROID). */
     const val HEADER_AVATAR_INITIALS = "conversation.headerAvatarInitials"
 
+    /** The header's 40dp avatar tile (MSGR-33.6-ANDROID): the box the screenshot warning dot is measured against. */
+    const val HEADER_AVATAR = "conversation.headerAvatar"
+
+    /** The header tile's screenshot warning dot (MSGR-33.6-ANDROID), only for a direct peer whose flag is true. */
+    const val HEADER_SCREENSHOT_DOT = "conversation.headerScreenshotDot"
+
+    /** A group "@" picker tile's screenshot warning dot, by the member's ACI (MSGR-33.6-ANDROID). */
+    fun mentionScreenshotDot(aci: String): String = "conversation.mentionScreenshotDot.$aci"
+
     /** The verified badge after a verified contact's name in the header (MSGR-30.2-ANDROID). */
     const val VERIFIED_BADGE = "conversation.verifiedBadge"
 

@@ -39,6 +39,7 @@ import app.msgr.core.messaging.PinnedBannerModel
 import app.msgr.core.messaging.TypingScope
 import app.msgr.core.previews.PreviewDraft
 import app.msgr.core.previews.PreviewFailure
+import app.msgr.core.profile.ScreenshotWarning
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -365,6 +366,8 @@ fun ConversationRoute(
             // MSGR-8.7-ANDROID: the one call policy, shared with the Calls tab's callback buttons.
             callsEnabled = CallPolicy.canCall(conversation, safetyNumberChanged),
             peerAvatar = peerAvatar,
+            // MSGR-33.6-ANDROID: the header's warning dot follows the direct peer only (never a group or Note to Self).
+            peerAci = conversation?.let { ScreenshotWarning.personAci(it.kind, it.peerAci) },
             chatBackground = background.image,
         ),
         composer =

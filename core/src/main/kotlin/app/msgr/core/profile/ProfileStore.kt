@@ -41,6 +41,11 @@ data class ContactProfile(
      * row), null when none is set; local and synced only to this account's own devices, never archived or logged.
      */
     val nickname: String? = null,
+    /**
+     * The screenshot flag the contact's profile opened to (MSGR-33.6-ANDROID, contacts.screenshots_allowed): true shows
+     * the warning dot, false is stored as such, null is absent or unreadable. Only a key-holding fetch writes it.
+     */
+    val screenshotsAllowed: Boolean? = null,
 ) {
     /** The cached avatar as [ProfileStore.setContactProfile] takes it, or null when none is cached. */
     val storedAvatar: StoredAvatar? get() = avatarFile?.let { StoredAvatar(it, avatarId, avatarAt) }
@@ -110,6 +115,16 @@ interface ProfileStore {
         about: String?,
         avatar: StoredAvatar?,
         fetchedAt: Long,
+    )
+
+    /**
+     * Stores the screenshot flag [aci]'s profile opened to (MSGR-33.6-ANDROID); [allowed] null clears it (the profile
+     * carries none, or the stored key does not open it). A separate call, so [setContactProfile]'s callers stay as
+     * they are.
+     */
+    fun setContactScreenshotsAllowed(
+        aci: String,
+        allowed: Boolean?,
     )
 
     /** True until this device's profile key has been delivered to [aci] in a sent message. */
@@ -196,6 +211,13 @@ class InMemoryProfileStore(
                 fetchedAt = fetchedAt,
             )
         this.fetchedAt[aci] = fetchedAt
+    }
+
+    override fun setContactScreenshotsAllowed(
+        aci: String,
+        allowed: Boolean?,
+    ) {
+        contacts[aci] = row(aci).copy(screenshotsAllowed = allowed)
     }
 
     override fun needsKeyShare(aci: String): Boolean = !row(aci).keyShared

@@ -18,13 +18,18 @@ import app.msgr.android.db.ConversationDao
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.device.MsgrSettingsStore
 import app.msgr.android.log.MsgrLogger
+import app.msgr.android.messaging.MessagingRuntime
 import app.msgr.core.chatlist.ChatFilter
 import app.msgr.core.chatlist.ChatTimeFormatter
+import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
+import app.msgr.core.groups.GroupRole
+import app.msgr.core.groups.GroupStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -63,13 +68,14 @@ fun ChatListRoute(
     // MSGR-3.20-ANDROID: building the messaging runtime seeds the pinned Note to Self row, so the Chats tab asks for it
     // rather than wait for a foreground trigger; no credential or a failure (logged) seeds nothing, and neither does
     // a Note to Self the user deleted (MSGR-11.88-ANDROID). MSGR-22.1-ANDROID: it also holds the shared typing map.
-    val typing = rememberChatListTyping(rememberMessagingRuntime(context), rows)
+    val runtime = rememberMessagingRuntime(context)
+    val typing = rememberChatListTyping(runtime, rows)
+    val removal = rememberConversationRemoval(context, runtime)
 
-    val folderNames = folders.orEmpty()
     // A remembered folder that has since gone shows All, but only once the folders have actually loaded.
     val selected =
         ChatFilter.fromKey(effectiveChipKey(filterKey, settings?.selectedFolderChip())).let {
-            if (it is ChatFilter.Folder && folders != null && it.name !in folderNames) ChatFilter.All else it
+            if (it is ChatFilter.Folder && folders?.contains(it.name) == false) ChatFilter.All else it
         }
     val setQuery: (String) -> Unit = { query = it }
     val select: (ChatFilter) -> Unit = {
@@ -81,11 +87,8 @@ fun ChatListRoute(
     // so the stored chip — which that screen already moved to All (or the new name) — applies, and an undo that brings
     // the folder back does not silently re-select a chip the settings no longer hold.
     val chosenFolderGone =
-        ChatFilter.fromKey(filterKey).let { it is ChatFilter.Folder && folders != null && it.name !in folderNames }
+        ChatFilter.fromKey(filterKey).let { it is ChatFilter.Folder && folders?.contains(it.name) == false }
     LaunchedEffect(chosenFolderGone) { if (chosenFolderGone) filterKey = null }
-    val openRequests = onOpenRequests
-    val editFolders = onEditFolders
-    val openCamera = onOpenCamera
     val menu = rememberFolderMenuController(dao, onEditFolders)
     // The folder counts feed only an open menu's header, so the GROUP BY query runs on msgr.db's single writer only
     // while a menu is open; closing it stops the collection and forgets the counts (null = not read yet), so the next
@@ -97,7 +100,9 @@ fun ChatListRoute(
     }.collectAsState(initial = null)
     val actions =
         object : ChatListActions {
-            override val row: ChatRowActions = DaoRowActions(dao, scope, onOpenConversation)
+            private val openRequests = onOpenRequests
+            private val editFolders = onEditFolders
+            override val row: ChatRowActions = DaoRowActions(dao, scope, onOpenConversation, runtime, removal::ask)
 
             override val folderMenu: FolderMenuActions = menu
 
@@ -108,7 +113,7 @@ fun ChatListRoute(
             override fun onOpenRequests() = openRequests()
 
             // MSGR-31.3-ANDROID: the full-screen camera.
-            override fun onCamera() = openCamera()
+            override fun onCamera() = onOpenCamera()
 
             // The overflow menu is a later ticket; the button exists now so the header matches the canvas.
             override fun onMoreOptions() = Unit
@@ -118,7 +123,7 @@ fun ChatListRoute(
     val ui =
         ChatListUi(
             rows = rows,
-            folders = folderNames,
+            folders = folders.orEmpty(),
             filter = selected,
             query = query,
             folderCounts = counts,
@@ -158,6 +163,8 @@ private class DaoRowActions(
     private val dao: ConversationDao?,
     private val scope: CoroutineScope,
     private val onOpen: (String) -> Unit,
+    private val runtime: MessagingRuntime?,
+    private val askRemoval: (ConversationRow, Boolean) -> Unit,
 ) : ChatRowActions {
     override fun open(row: ConversationRow) = onOpen(row.id)
 
@@ -178,7 +185,19 @@ private class DaoRowActions(
         folder: String?,
     ) = write { moveToFolder(row.id, folder) }
 
-    override fun delete(row: ConversationRow) = write { delete(row.id) }
+    override fun delete(row: ConversationRow) = askRemoval(row, false)
+
+    override fun disband(row: ConversationRow) = askRemoval(row, true)
+
+    override fun canDisband(row: ConversationRow) = when {
+        runtime == null -> flowOf(false)
+        row.kind == ConversationKind.Direct -> flowOf(row.peerAci != null)
+        row.kind == ConversationKind.Group ->
+            runtime.groups.observe(row.id).map {
+                it?.status == GroupStatus.Active && it.roleOf(runtime.selfAci) == GroupRole.Admin
+            }
+        else -> flowOf(false)
+    }
 
     private fun write(block: suspend ConversationDao.() -> Unit) {
         val target = dao ?: return

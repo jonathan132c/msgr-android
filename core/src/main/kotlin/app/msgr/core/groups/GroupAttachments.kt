@@ -61,7 +61,8 @@ class GroupAttachments(
             ).let { ExpiryRules.outgoing(it, timer) }
         messages.insertMessage(row, incoming = false)
         val pointers = attachments.sortedBy { it.index }.map { it.pointer }
-        val outcome = sender.send(groupId, Content.Attachment(now, pointers, timer, groupId = groupId), now)
+        val wireTimer = row.expireTimerSeconds.takeIf { it > 0 }
+        val outcome = sender.send(groupId, Content.Attachment(now, pointers, wireTimer, groupId = groupId), now)
         val sent = outcome == GroupOutcome.Done
         messages.advanceStatus(id, if (sent) MessageStatus.Sent else MessageStatus.Failed)
         if (!sent) logger?.warn(TAG, "group_attachment_send_failed")

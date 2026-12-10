@@ -121,6 +121,7 @@ jobs:
           MSGR_HOST_PIN: ${{ vars.MSGR_HOST_PIN }}
         run: |
           ./gradlew :app:bundleRelease :app:assembleRelease \
+            --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8' \
             -PMSGR_VERSION_CODE="${{ github.run_number }}" -PMSGR_BASE_URL="$MSGR_BASE_URL" \
             -PMSGR_PUBLIC_BASE_URL="$MSGR_BASE_URL" -PMSGR_HOST_PIN="$MSGR_HOST_PIN"
           test -f app/build/outputs/bundle/release/app-release.aab

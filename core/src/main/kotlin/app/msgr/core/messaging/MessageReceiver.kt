@@ -115,6 +115,7 @@ class MessageReceiver(
      * quote is resolved against when stored. :app reads msgr.db's stories table.
      */
     private val ownStory: (authorAci: String, timestamp: Long) -> StoredStory? = { _, _ -> null },
+    private val directDisbandCutoff: (String) -> Long? = { null },
 ) : EnvelopeReceiver {
     /**
      * Decrypts [envelope] and applies its content. Every row it stores records [IncomingEnvelope.guid] as processed
@@ -139,14 +140,15 @@ class MessageReceiver(
             }
         val now = clock()
         val content = ContentCodec.decode(plaintext)
-        checkIdentity(source, address, before, wasVerified, content.sentAt(envelope.timestamp, now), now)
+        val sentAt = content.sentAt(envelope.timestamp, now)
+        checkIdentity(source, address, before, wasVerified, sentAt, now)
+        if (content.isDirectChatMessage && wasDisbanded(source, sentAt)) return ReceiveResult.Ignored
         // MSGR-23.2-ANDROID: the relay's `story` tag never smuggles any other kind past the story gate.
         val smuggled = envelope.type == EnvelopeType.STORY && content !is Content.Story
         if (smuggled) return dropStory(StoryRefusal.Unreadable)
         return dispatch(source, address.deviceId, content, envelope, now)
     }
 
-    /** Hands the decrypted [content] from [source]'s device [deviceId] to the handler for its kind. */
     private fun dispatch(
         source: String,
         deviceId: Int,
@@ -429,6 +431,7 @@ class MessageReceiver(
         guid: String,
     ): ReceiveResult {
         if (document.groupId != null) return onUnsupported(source, document.timestamp, now, guid)
+        if (ExpiryRules.videoExpired(document, now)) return ReceiveResult.Ignored
         val conversation = messages.directConversation(source, now, request = true)
         val kind = attachmentKind(document)
         val row =
@@ -580,6 +583,8 @@ class MessageReceiver(
         return ReceiveResult.TimerUpdated
     }
 
+    private fun wasDisbanded(peer: String, timestamp: Long): Boolean = timestamp <= (directDisbandCutoff(peer) ?: -1)
+
     private fun onSentSync(
         source: String,
         sync: Content.SentSync,
@@ -588,7 +593,9 @@ class MessageReceiver(
     ): ReceiveResult {
         // Only this account's own other devices may tell it what it sent.
         val inner = ContentCodec.decodeJson(sync.content)
-        if (source != selfAci || inner !is Content.Text) return ReceiveResult.Ignored
+        if (source != selfAci || inner !is Content.Text || wasDisbanded(sync.destinationAci, inner.timestamp)) {
+            return ReceiveResult.Ignored
+        }
         val conversation = messages.directConversation(sync.destinationAci, now)
         val row =
             MessageRow(

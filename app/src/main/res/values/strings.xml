@@ -94,7 +94,11 @@
     <string name="chat_list_mark_read">Mark as read</string>
     <string name="chat_list_move_to_folder">Move to folder</string>
     <string name="chat_list_no_folder">No folder</string>
-    <string name="chat_list_delete">Delete</string>
+    <string name="chat_list_delete">Delete for me</string>
+    <string name="chat_list_delete_title">Delete this conversation?</string>
+    <string name="chat_list_delete_body">This removes the conversation and its messages from this device.</string>
+    <string name="chat_list_disband_direct_body">This deletes the conversation and its messages for both people.</string>
+    <string name="chat_list_removal_failed">Couldn\'t remove the conversation. Try again.</string>
     <string name="chat_list_new_message">New message</string>
     <string name="chat_list_new_message_label">Username or phone number</string>
     <string name="chat_list_new_message_label_debug">Username, phone number or ACI (debug)</string>
@@ -187,12 +191,19 @@
     <!-- Attachments (MSGR-5.4-ANDROID). -->
     <string name="conversation_photo_viewed">Photo viewed</string>
     <string name="conversation_photo">Photo</string>
+    <string name="conversation_preparing_photo">Preparing photo</string>
+    <string name="conversation_sending_photo">Sending photo</string>
+    <string name="conversation_back_to_chat">Back to chat</string>
     <!-- MSGR-5.14-ANDROID: an animated GIF's description for accessibility services. -->
     <string name="conversation_gif">GIF</string>
     <string name="conversation_attachment_failed">Couldn\'t open attachment</string>
     <string name="conversation_attachment_loading">Downloading attachment</string>
     <string name="conversation_file">File</string>
-    <string name="conversation_attach_media">Photos &amp; videos</string>
+    <string name="conversation_attach_media">Add photo</string>
+    <string name="conversation_send_video">Send video</string>
+    <string name="conversation_play_video">Play video</string>
+    <string name="conversation_video_full_screen">Full screen</string>
+    <string name="conversation_video_unavailable">Video unavailable</string>
     <string name="conversation_attach_file">File</string>
     <string name="conversation_attach_cancel">Cancel</string>
     <string name="conversation_view_once_toggle">View once</string>

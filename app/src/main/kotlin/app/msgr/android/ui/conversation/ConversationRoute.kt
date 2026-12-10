@@ -111,6 +111,7 @@ fun ConversationRoute(
     val peerTyping = rememberPeerTyping(runtime, conversation?.peerAci)
     var composer by remember(conversationId) { mutableStateOf(ComposerState()) }
     val scope = rememberCoroutineScope()
+    CloseRemovedConversation(conversationId, conversation != null, onBack)
     val back = onBack
     val openSafetyNumber = onOpenSafetyNumber
     val openContactProfile = onOpenContactProfile
@@ -230,6 +231,8 @@ fun ConversationRoute(
             override fun onAddAttachment() = attachments.toggleMenu()
 
             override fun onPickMedia() = attachments.pickMedia()
+
+            override fun onPickVideo() = attachments.pickVideo()
 
             override fun onPickFile() = attachments.pickFile()
 
@@ -352,6 +355,7 @@ fun ConversationRoute(
             imageOpen = attachments.viewer.open,
             images = attachments.images,
             gifs = attachments.gifs,
+            videos = runtime?.attachments?.store?.takeIf { resumed },
             group = group,
             pinned = banner?.let(PinnedBanner::of),
             requestState = requestState(conversation, messageActions.reported),
@@ -370,6 +374,8 @@ fun ConversationRoute(
         composer.copy(
             attachMenuOpen = attachments.menuOpen,
             picked = attachments.picked,
+            sendingPhoto = attachments.sendingPhoto,
+            showsSendingPhoto = attachments.showsSendingPhoto,
             recording = attachments.recording,
             linkPreview = previewDraft,
         ),
@@ -409,6 +415,18 @@ private suspend fun safetyGate(
     runtime: MessagingRuntime,
     peerAci: String,
 ): SafetyGate = runtime.pendingKeyChange(peerAci)?.let { SafetyGate(changed = true, key = it.key) } ?: SafetyGate.CLEAR
+
+@Composable
+private fun CloseRemovedConversation(id: String, exists: Boolean, onBack: () -> Unit) {
+    var observed by remember(id) { mutableStateOf(false) }
+    LaunchedEffect(exists) {
+        if (exists) {
+            observed = true
+        } else if (observed) {
+            onBack()
+        }
+    }
+}
 
 private fun uiState(
     conversation: ConversationRow?,

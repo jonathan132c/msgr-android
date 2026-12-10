@@ -39,6 +39,7 @@ class GroupDao internal constructor(
     private val conversations: ConversationDao,
     /** MSGR-33.13-ANDROID: the messages table's one writer, through which a disbanded group's rows are deleted. */
     private val messages: MessageDao,
+    private val settings: SettingsDao? = null,
 ) : GroupStore {
     private val version = MutableStateFlow(0L)
 
@@ -140,6 +141,13 @@ class GroupDao internal constructor(
      * is not yet held (GroupReceiver's `sender_key_unfiled`) is not filed, since filing it on the sender's word alone
      * would let a 1:1 sender name another group's distribution id under a group it can get wiped.
      */
+    override fun isWiped(groupId: String): Boolean = sql.query(
+        "SELECT 1 FROM settings WHERE key = ?",
+        arrayOf<Any?>(wipedKey(groupId)),
+    ).use { it.moveToFirst() }
+
+    private fun wipedKey(groupId: String) = "wiped_group:${groupId.lowercase()}"
+
     override fun wipeGroup(groupId: String): GroupWipe? {
         var wiped: GroupWipe? = null
         sql.beginTransaction()
@@ -159,6 +167,7 @@ class GroupDao internal constructor(
             }
             sql.execSQL("DELETE FROM group_distributions WHERE group_id = ?", arrayOf<Any?>(groupId))
             sql.execSQL("DELETE FROM group_disbands_pending WHERE group_id = ?", arrayOf<Any?>(groupId))
+            settings?.putNow(wipedKey(groupId), "1")
             sql.setTransactionSuccessful()
         } finally {
             sql.endTransaction()

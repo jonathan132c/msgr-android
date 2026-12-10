@@ -102,11 +102,12 @@ class AttachmentRuntime internal constructor(
         conversation: ConversationRow,
         uris: List<Uri>,
         viewOnce: Boolean,
+        pickedVideo: Boolean = false,
     ): AttachmentSendOutcome {
         val prepared =
             withContext(Dispatchers.IO) {
                 try {
-                    uris.map { prepare(it, viewOnce && uris.size == 1) }
+                    uris.map { prepare(it, viewOnce && uris.size == 1, pickedVideo) }
                 } catch (e: IOException) {
                     MsgrLogger.error(TAG, "attachment_prepare_failed", e)
                     null
@@ -165,6 +166,9 @@ class AttachmentRuntime internal constructor(
         downloads.withPermit {
             Messaging.guarded("attachment_download_failed") {
                 val row = messages.message(messageId) ?: return@guarded
+                val expiredVideo = row.attachments.any { it.pointer.expireAfterSendSeconds != null } &&
+                    row.expireAt?.let { it <= System.currentTimeMillis() } == true
+                if (expiredVideo) return@guarded
                 val failed = downloader.download(row).filterValues { it == AttachmentState.Failed }.keys
                 // MSGR-9.2-ANDROID: a restored attachment the relay no longer holds (past its 45 days) opens
                 // from the paid backup tier's media copy instead — lazily, on this first open — when a
@@ -354,8 +358,14 @@ class AttachmentRuntime internal constructor(
     private fun prepare(
         uri: Uri,
         viewOnce: Boolean,
+        pickedVideo: Boolean,
     ): PreparedAttachment {
         val source = UriAttachmentSource(app, uri)
+        if (pickedVideo) {
+            if (!source.contentType.startsWith("video/", ignoreCase = true)) throw IOException("invalid video type")
+            val options = AttachmentOptions(expireAfterSendSeconds = AttachmentPointer.VIDEO_MAX_SECONDS)
+            return PreparedAttachment(source, options)
+        }
         return when (PrepareRoute.of(source.contentType, source.open().use(ImageSignature::of))) {
             PrepareRoute.AsIs -> PreparedAttachment(source, AttachmentOptions())
             PrepareRoute.Gif -> PreparedAttachment(GifSource.of(source), AttachmentOptions(viewOnce))

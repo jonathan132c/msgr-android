@@ -23,8 +23,8 @@ internal class AttachmentRows(
             val pointer = attachment.pointer
             sql.execSQL(
                 """INSERT INTO attachments (message_id, idx, attachment_id, key, nonce, digest, size, content_type,
-                    file_name, duration_ms, view_once, width, height, state, outbox_file)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    file_name, duration_ms, view_once, width, height, state, outbox_file, expire_after_send_seconds)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 arrayOf<Any?>(
                     messageId,
                     attachment.index,
@@ -41,6 +41,7 @@ internal class AttachmentRows(
                     pointer.height,
                     attachment.state.sql,
                     attachment.outboxFile,
+                    pointer.expireAfterSendSeconds,
                 ),
             )
         }
@@ -108,7 +109,7 @@ internal class AttachmentRows(
     private companion object {
         const val SELECT =
             """SELECT message_id, idx, attachment_id, key, nonce, digest, size, content_type, file_name, duration_ms,
-                view_once, width, height, state, outbox_file FROM attachments"""
+                view_once, width, height, state, outbox_file, expire_after_send_seconds FROM attachments"""
         const val BIND_INDEX = 3
         const val IN_CHUNK = 500
         const val PENDING = "SELECT DISTINCT message_id FROM attachments WHERE state = ?"
@@ -134,6 +135,7 @@ internal class AttachmentRows(
                 viewOnce = getInt(Col.VIEW_ONCE) != 0,
                 width = intOrNull(Col.WIDTH),
                 height = intOrNull(Col.HEIGHT),
+                expireAfterSendSeconds = intOrNull(Col.SEND_EXPIRY),
             ),
             state = AttachmentState.fromSql(stringOrNull(Col.STATE)),
             outboxFile = stringOrNull(Col.OUTBOX_FILE),
@@ -157,5 +159,6 @@ internal class AttachmentRows(
         const val HEIGHT = 12
         const val STATE = 13
         const val OUTBOX_FILE = 14
+        const val SEND_EXPIRY = 15
     }
 }

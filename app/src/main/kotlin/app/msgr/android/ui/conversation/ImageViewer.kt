@@ -77,7 +77,10 @@ internal fun ImageViewer(
     ) {
         when (val load = open.load) {
             ImageLoad.Loading ->
-                StateNote(R.string.conversation_image_loading, ConversationTags.IMAGE_VIEWER_LOADING)
+                PhotoProgressLabel(
+                    R.string.conversation_image_loading,
+                    Modifier.testTag(ConversationTags.IMAGE_VIEWER_LOADING),
+                )
             ImageLoad.DownloadFailed ->
                 StateNote(R.string.conversation_image_download_failed, ConversationTags.IMAGE_VIEWER_FAILED) {
                     actions.onRetryImage()

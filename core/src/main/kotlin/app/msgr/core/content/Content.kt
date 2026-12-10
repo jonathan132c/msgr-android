@@ -385,12 +385,15 @@ data class AttachmentPointer(
     val viewOnce: Boolean = false,
     val width: Int? = null,
     val height: Int? = null,
+    val expireAfterSendSeconds: Int? = null,
 ) {
     /**
      * True for an image/\* attachment (a photo). MIME types are case-insensitive, and [isGif] ignores case, so this
      * does too (MSGR-11.68-ANDROID): every GIF is also an image and gets the photo rules.
      */
     val isImage: Boolean get() = contentType.startsWith(IMAGE_PREFIX, ignoreCase = true)
+
+    val isVideo: Boolean get() = contentType.startsWith("video/", ignoreCase = true)
 
     /**
      * True for a GIF the conversation plays animated (MSGR-5.14-ANDROID): image/gif, no larger than [MAX_GIF_BYTES].
@@ -417,7 +420,8 @@ data class AttachmentPointer(
         durationMs == other.durationMs &&
         viewOnce == other.viewOnce &&
         width == other.width &&
-        height == other.height
+        height == other.height &&
+        expireAfterSendSeconds == other.expireAfterSendSeconds
 
     override fun hashCode(): Int {
         var result = attachmentId.hashCode()
@@ -427,6 +431,7 @@ data class AttachmentPointer(
         result = HASH * result + size.hashCode()
         result = HASH * result + contentType.hashCode()
         result = HASH * result + viewOnce.hashCode()
+        result = HASH * result + expireAfterSendSeconds.hashCode()
         return result
     }
 
@@ -457,6 +462,7 @@ data class AttachmentPointer(
 
         /** The largest GIF played animated (16 MiB, like a voice note): playback holds the whole file in memory. */
         const val MAX_GIF_BYTES = 16L * 1024 * 1024
+        const val VIDEO_MAX_SECONDS = 86_400
         private const val IMAGE_PREFIX = "image/"
         private const val HASH = 31
     }

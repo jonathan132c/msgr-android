@@ -2,6 +2,7 @@ package app.msgr.android.ui.conversation
 
 import android.graphics.drawable.Drawable
 import androidx.compose.ui.graphics.ImageBitmap
+import app.msgr.android.attachments.EncryptedAttachmentStore
 import app.msgr.core.conversation.VoiceSpeed
 import app.msgr.core.groups.MemberRowState
 import app.msgr.core.messaging.MessageRow
@@ -89,6 +90,7 @@ data class ConversationUiState(
     val images: AttachmentImages = AttachmentImages.None,
     /** Decrypts and decodes stored GIFs for animated playback (MSGR-5.14-ANDROID); the route backs it like [images]. */
     val gifs: AttachmentGifs = AttachmentGifs.None,
+    val videos: EncryptedAttachmentStore? = null,
     /** A group conversation's composer mode and "@" candidates (MSGR-6.2-ANDROID); null for a direct one. */
     val group: GroupConversation? = null,
     /** Whether this is a message request or a blocked chat, which replace the composer (MSGR-5.6-ANDROID). */
@@ -204,6 +206,7 @@ data class PickedPhoto(
     val uri: android.net.Uri,
     val preview: ImageBitmap? = null,
     val viewOnce: Boolean = false,
+    val preparing: Boolean = false,
 ) {
     override fun toString(): String = "PickedPhoto(viewOnce=$viewOnce)"
 }
@@ -227,6 +230,8 @@ data class ComposerState(
      * route's PreviewController; Send is never blocked by it.
      */
     val linkPreview: PreviewDraft = PreviewDraft.NoUrl,
+    val sendingPhoto: PickedPhoto? = null,
+    val showsSendingPhoto: Boolean = false,
 ) {
     override fun toString(): String {
         val editingNow = editing != null
@@ -267,6 +272,8 @@ interface ConversationActions {
 
     /** The menu's "Photos & videos": open the system photo picker. */
     fun onPickMedia() = Unit
+
+    fun onPickVideo() = Unit
 
     /** The menu's "File": open the system document picker. */
     fun onPickFile() = Unit

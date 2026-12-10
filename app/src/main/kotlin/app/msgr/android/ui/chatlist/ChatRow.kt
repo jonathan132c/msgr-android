@@ -25,6 +25,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -353,6 +354,7 @@ private fun RowMenu(
         onClose()
     }
     DropdownMenu(expanded = expanded, onDismissRequest = close) {
+        val canDisband by remember(row.id, actions) { actions.canDisband(row) }.collectAsState(initial = false)
         if (choosingFolder) {
             (listOf<String?>(null) + folders).forEach { folder ->
                 MenuItem(folder ?: stringResource(R.string.chat_list_no_folder)) {
@@ -379,6 +381,12 @@ private fun RowMenu(
             MenuItem(stringResource(R.string.chat_list_delete)) {
                 actions.delete(row)
                 close()
+            }
+            if (canDisband) {
+                MenuItem(stringResource(R.string.group_disband_confirm)) {
+                    actions.disband(row)
+                    close()
+                }
             }
         }
     }

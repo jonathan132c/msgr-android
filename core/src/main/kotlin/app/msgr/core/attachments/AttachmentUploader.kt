@@ -18,6 +18,7 @@ data class AttachmentOptions(
     val width: Int? = null,
     val height: Int? = null,
     val durationMs: Long? = null,
+    val expireAfterSendSeconds: Int? = null,
 )
 
 /** Outcome of [AttachmentUploader.upload]: a value, never an exception, carrying no key and no URL. */
@@ -111,6 +112,7 @@ class AttachmentUploader(
                 viewOnce = options.viewOnce,
                 width = options.width,
                 height = options.height,
+                expireAfterSendSeconds = options.expireAfterSendSeconds,
             )
         return AttachmentUploadResult.Uploaded(pointer, name)
     }

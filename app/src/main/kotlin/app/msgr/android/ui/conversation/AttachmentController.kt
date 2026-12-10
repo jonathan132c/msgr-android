@@ -37,6 +37,7 @@ import app.msgr.core.content.AttachmentPointer
 import app.msgr.core.messaging.MessageRow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -63,6 +64,11 @@ internal class AttachmentController(
         private set
     var picked by mutableStateOf<PickedPhoto?>(null)
         private set
+    var sendingPhoto by mutableStateOf<PickedPhoto?>(null)
+        private set
+    var showsSendingPhoto by mutableStateOf(false)
+        private set
+    private var previewJob: Job? = null
     var recording by mutableStateOf(false)
         private set
     var voice by mutableStateOf(VoicePlayback())
@@ -75,6 +81,7 @@ internal class AttachmentController(
 
     /** Set by [rememberAttachmentController] to the activity-result launchers. */
     var launchMediaPicker: () -> Unit = {}
+    var launchVideoPicker: () -> Unit = {}
     var launchFilePicker: () -> Unit = {}
     var requestMicrophone: () -> Unit = {}
 
@@ -154,15 +161,17 @@ internal class AttachmentController(
         launchFilePicker()
     }
 
-    /** The photo picker returned [uri] (null: nothing picked): a photo goes to the preview sheet, a video is sent. */
+    fun pickVideo() {
+        menuOpen = false
+        launchVideoPicker()
+    }
+
     fun onPickedMedia(uri: Uri?) {
-        if (uri == null) return
-        val type = context.contentResolver.getType(uri).orEmpty()
-        if (!type.startsWith(IMAGE)) {
-            send(listOf(uri), viewOnce = false)
-            return
-        }
-        preview(uri)
+        if (uri != null) preview(uri)
+    }
+
+    fun onPickedVideo(uri: Uri?) {
+        if (uri != null) send(listOf(uri), viewOnce = false, pickedVideo = true)
     }
 
     /**
@@ -193,10 +202,11 @@ internal class AttachmentController(
 
     /** Opens the preview sheet on photo [uri] and decodes its preview in memory, off the main thread. */
     private fun preview(uri: Uri) {
-        picked = PickedPhoto(uri)
-        scope.launch {
+        previewJob?.cancel()
+        picked = PickedPhoto(uri, preparing = true)
+        previewJob = scope.launch {
             val preview = decodePicked(uri)
-            picked = picked?.takeIf { it.uri == uri }?.copy(preview = preview) ?: picked
+            picked = picked?.copy(preview = preview, preparing = false)
         }
     }
 
@@ -210,13 +220,23 @@ internal class AttachmentController(
     }
 
     fun sendPicked() {
-        val photo = picked ?: return
-        picked = null
-        send(listOf(photo.uri), photo.viewOnce)
+        val photo = picked?.takeUnless { it.preparing } ?: return
+        if (sendingPhoto != null) return
+        val started = send(listOf(photo.uri), photo.viewOnce) {
+            showsSendingPhoto = false
+            sendingPhoto = null
+        }
+        if (started) {
+            sendingPhoto = photo
+            showsSendingPhoto = true
+            picked = null
+        }
     }
 
     fun cancelPicked() {
+        previewJob?.cancel()
         picked = null
+        showsSendingPhoto = false
     }
 
     fun voiceStart() {
@@ -325,15 +345,20 @@ internal class AttachmentController(
     private fun send(
         uris: List<Uri>,
         viewOnce: Boolean,
-    ) {
-        val row = conversation() ?: return
-        val ready = runtime() ?: return
-        ready.attachments.launchSend({ sendPicked(row, uris, viewOnce) }) { outcome ->
+        pickedVideo: Boolean = false,
+        onDone: () -> Unit = {},
+    ): Boolean {
+        val row = conversation()
+        val ready = runtime()
+        if (row == null || ready == null) return false
+        ready.attachments.launchSend({ sendPicked(row, uris, viewOnce, pickedVideo) }) { outcome ->
             // MSGR-20.1-ANDROID: the outgoing tone once the picked attachment reached the outbox, never on a refusal.
             // A voice note (voiceRelease) is not onSendPicked's send and stays silent.
             MessageSounds.get(context).sentAttachment(outcome)
             report(outcome)
+            onDone()
         }
+        return true
     }
 
     private fun report(outcome: AttachmentSendOutcome) {
@@ -376,12 +401,14 @@ internal class AttachmentController(
         } catch (e: IOException) {
             MsgrLogger.error(TAG, "picked_preview_failed", e)
             null
+        } catch (e: SecurityException) {
+            MsgrLogger.error(TAG, "picked_preview_failed", e)
+            null
         }
     }
 
     private companion object {
         const val TAG = "msgr.conversation"
-        const val IMAGE = "image/"
 
         /** Photos are decoded for the screen at most this many pixels on the long edge (the image viewer's too). */
         const val DISPLAY_EDGE = ImageViewerState.DISPLAY_EDGE
@@ -408,13 +435,18 @@ internal fun rememberAttachmentController(
     val controller = remember(context) { AttachmentController(context, scope, runtime, conversation) }
     val media =
         rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { controller.onPickedMedia(it) }
+    val video =
+        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { controller.onPickedVideo(it) }
     val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { controller.onPickedFile(it) }
     val mic =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
             controller.onMicrophoneAnswer(it)
         }
     controller.launchMediaPicker = {
-        media.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+        media.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+    controller.launchVideoPicker = {
+        video.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
     }
     controller.launchFilePicker = { file.launch(arrayOf(ANY_TYPE)) }
     controller.requestMicrophone = { mic.launch(Manifest.permission.RECORD_AUDIO) }

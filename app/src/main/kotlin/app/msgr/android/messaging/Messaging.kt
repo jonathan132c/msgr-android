@@ -210,6 +210,9 @@ object Messaging {
                 nicknameStore,
                 stories,
                 ownStory = { author, timestamp -> storyStore.find(author, timestamp) },
+                directDisbandCutoff = { peer ->
+                    kotlinx.coroutines.runBlocking(MsgrDb.dispatcher) { db.conversationDeletion.cutoff(peer) }
+                },
             )
         // MSGR-3.7-ANDROID: the one idempotent door for socket and mailbox envelopes. Guids older than 30 days are
         // pruned once per runtime (each process start, or a reopened database); a failure is logged, never thrown.

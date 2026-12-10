@@ -373,14 +373,21 @@ object MsgrMigrations {
             ).forEach { db.execSQL(it) }
         }
 
+    /** The 24-hour video lifetime, persisted for retries and for playback after a relaunch. */
+    val ATTACHMENT_SEND_EXPIRY =
+        Migration(23) { db ->
+            db.execSQL("ALTER TABLE attachments ADD COLUMN expire_after_send_seconds INTEGER")
+        }
+
     /**
-     * 0023 (MSGR-33.6-ANDROID): `contacts.screenshots_allowed` — the screenshot flag a contact's profile opened to
+     * 0024 (MSGR-33.6-ANDROID): `contacts.screenshots_allowed` — the screenshot flag a contact's profile opened to
      * ([app.msgr.core.profile.ProfileFlags]): 1 = allows screenshots (the avatar warning dot), 0 = does not, NULL =
      * the profile carries no flag, or the stored key does not open it. Only a key-holding profile fetch writes it.
-     * A NEW column, so 0008's contacts table stays as shipped; numbered after 0022 (MSGR-33.13), which shipped first.
+     * A NEW column, so 0008's contacts table stays as shipped; numbered after 0023 (attachments'
+     * expire_after_send_seconds), which shipped first.
      */
     val CONTACT_SCREENSHOTS =
-        Migration(23) { db ->
+        Migration(24) { db ->
             db.execSQL("ALTER TABLE contacts ADD COLUMN screenshots_allowed INTEGER")
         }
 
@@ -409,6 +416,7 @@ object MsgrMigrations {
             STORY_QUOTES_EXPIRY_INDEX,
             CONVERSATION_BACKGROUNDS,
             GROUP_DISBAND,
+            ATTACHMENT_SEND_EXPIRY,
             CONTACT_SCREENSHOTS,
         )
 }

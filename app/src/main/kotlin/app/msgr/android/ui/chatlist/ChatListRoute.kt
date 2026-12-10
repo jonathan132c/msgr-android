@@ -42,7 +42,7 @@ import kotlinx.coroutines.withContext
  * (MSGR-11.53-ANDROID). The header's Camera button opens the camera through [onOpenCamera] (MSGR-31.3-ANDROID).
  */
 // detekt LongParameterList: one callback per shell destination the list opens; the defaults keep test call sites short.
-@Suppress("LongParameterList")
+@Suppress("LongParameterList", "LongMethod")
 @Composable
 fun ChatListRoute(
     onOpenConversation: (String) -> Unit,
@@ -51,6 +51,7 @@ fun ChatListRoute(
     clock: () -> Long = System::currentTimeMillis,
     onFolderMenuChange: ((() -> Unit)?) -> Unit = {},
     onOpenCamera: () -> Unit = {},
+    onOpenPhotos: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current.applicationContext
     val dao = rememberConversationDao()
@@ -114,6 +115,8 @@ fun ChatListRoute(
 
             // MSGR-31.3-ANDROID: the full-screen camera.
             override fun onCamera() = onOpenCamera()
+
+            override val onPhotos = onOpenPhotos
 
             // The overflow menu is a later ticket; the button exists now so the header matches the canvas.
             override fun onMoreOptions() = Unit

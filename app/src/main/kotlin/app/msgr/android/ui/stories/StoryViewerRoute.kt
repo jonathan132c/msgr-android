@@ -24,10 +24,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import app.msgr.android.BuildConfig
+import app.msgr.android.R
 import app.msgr.android.attachments.StoryVideoEvents
 import app.msgr.android.attachments.StoryVideoPlayer
 import app.msgr.android.attachments.StoryVideoState
 import app.msgr.android.db.MsgrDb
+import app.msgr.android.device.DeviceCredentialStore
 import app.msgr.android.messaging.Messaging
 import app.msgr.android.messaging.StoryMediaRuntime
 import app.msgr.android.net.MsgrBlobs
@@ -74,9 +76,14 @@ fun StoryViewerRoute(
             val (stories, rows) = withContext(MsgrDb.dispatcher) {
                 db.stories.all() to db.conversations.conversations.first()
             }
+            val self = withContext(Dispatchers.IO) { DeviceCredentialStore.get(context).load()?.aci }
+            val own = self == rowId
+            val session = stories.filter { if (own) it.authorAci == self else it.authorAci != self }
             val now = clock()
             withContext(Dispatchers.Default) {
-                ViewerLoad(db, StoryViewer(storySections(stories, rows, now), stories, rowId, now))
+                val selfTitle = self?.takeIf { own }?.let { it to context.getString(R.string.stories_my_story) }
+                val sections = storySections(session, rows, now, selfTitle)
+                ViewerLoad(db, StoryViewer(sections, session, rowId, now), own)
             }
         } ?: ViewerLoad(null, null)
     }
@@ -90,7 +97,16 @@ fun StoryViewerRoute(
         StoryViewerDimens.colors.background,
     )
     if (viewer != null && db != null) {
-        OpenStoryViewer(viewer, db, lifecycle, clock, onClose, onGoToChat, viewport, ViewerIo(http, blobs, sends))
+        OpenStoryViewer(
+            viewer,
+            db,
+            lifecycle,
+            clock,
+            onClose,
+            onGoToChat,
+            viewport,
+            ViewerIo(http, blobs, sends, ready.ownStory),
+        )
     } else {
         Box(viewport)
         BackHandler(onBack = onClose)
@@ -191,10 +207,10 @@ private fun OpenStoryViewer(
             }
         },
         onMenu = { modal = it },
-        reply = replyBar.actions(scope, context, io.sends) { current.identity },
+        reply = if (io.ownStory) null else replyBar.actions(scope, context, io.sends) { current.identity },
     )
     // MSGR-11.187-ANDROID: the draft is read in the reply field only; read here, each keystroke recomposed the viewer.
-    val reply = StoryReplyUi(rememberStoryAuthorFirstName(current, db)) { replyBar.draft }
+    val reply = if (io.ownStory) null else StoryReplyUi(rememberStoryAuthorFirstName(current, db)) { replyBar.draft }
     StoryViewerScreen(
         StoryViewerUi(current, clock(), progress, paused, reply),
         actions,
@@ -371,7 +387,12 @@ private suspend fun loadViewerMedia(
     }
 }
 
-private class ViewerLoad(val db: MsgrDb?, val viewer: StoryViewer?)
+private class ViewerLoad(val db: MsgrDb?, val viewer: StoryViewer?, val ownStory: Boolean = false)
 
 /** The open viewer's outside world: media transports and (MSGR-23.5-ANDROID) the reply bar's sends. */
-private class ViewerIo(val http: HttpTransport, val blobs: BlobTransport, val sends: StoryReplySends)
+private class ViewerIo(
+    val http: HttpTransport,
+    val blobs: BlobTransport,
+    val sends: StoryReplySends,
+    val ownStory: Boolean,
+)

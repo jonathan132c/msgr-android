@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -62,6 +63,7 @@ fun CameraReviewRoute(
     onBack: () -> Unit,
     onClose: () -> Unit,
     io: CoroutineDispatcher = Dispatchers.IO,
+    onPostStory: ((String) -> Unit)? = null,
 ) {
     SecureWindow()
     CameraStatusBarIcons()
@@ -82,7 +84,7 @@ fun CameraReviewRoute(
         onClose()
     }
     BackHandler(onBack = back)
-    CameraReviewScreen(photo, onBack = back, onClose = close)
+    CameraReviewScreen(photo, onBack = back, onClose = close, onPostStory = onPostStory?.let { { it(captureId) } })
 }
 
 /** The stateless review: the photo fitted over black, Back to camera at the start and Close at the end. */
@@ -91,6 +93,7 @@ fun CameraReviewScreen(
     photo: ReviewPhoto,
     onBack: () -> Unit,
     onClose: () -> Unit,
+    onPostStory: (() -> Unit)? = null,
 ) {
     val style = CameraStyle(rememberMotionEnabled(), LocalIndication.current)
     Box(
@@ -136,6 +139,11 @@ fun CameraReviewScreen(
             ReviewButton(CameraIcons.back, stringResource(R.string.camera_review_back), style, onBack)
             Spacer(Modifier.weight(1f))
             ReviewButton(CameraIcons.close, stringResource(R.string.camera_review_close), style, onClose)
+        }
+        if (onPostStory != null && (photo is ReviewPhoto.Shown || photo == ReviewPhoto.Video)) {
+            TextButton(onClick = onPostStory, modifier = Modifier.align(Alignment.BottomCenter)) {
+                Text(stringResource(R.string.story_media_send_to), color = CameraDimens.ink)
+            }
         }
     }
 }

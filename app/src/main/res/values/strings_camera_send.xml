@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- MSGR-31.19-ANDROID: the camera's review and send screen (design/msgr/CameraSend.dc.html). strings.xml is at its size cap. -->
+    <string name="camera_send_retake">Retake</string>
+    <string name="camera_send_edit">Edit</string>
+    <string name="camera_send_message_hint">Add a message…</string>
+    <string name="camera_send_note">Location data is removed</string>
+    <string name="camera_send_title">Send to</string>
+    <string name="camera_send_search">Search chats and contacts</string>
+    <string name="camera_send_my_story">My story</string>
+    <string name="camera_send_my_story_sub">Visible for 24 hours</string>
+    <string name="camera_send_sub_chat">Chat</string>
+    <string name="camera_send_sub_group">Group</string>
+    <plurals name="camera_send_sub_group_members">
+        <item quantity="one">Group · %1$d member</item>
+        <item quantity="other">Group · %1$d members</item>
+    </plurals>
+    <string name="camera_send_sub_contact">In your contacts</string>
+    <string name="camera_send_sub_note_to_self">Note to Self</string>
+    <string name="camera_send_loading">Loading your chats…</string>
+    <string name="camera_send_choose">Choose who to send to</string>
+    <string name="camera_send_to">Send to %1$d</string>
+    <string name="camera_send_sending">Sending…</string>
+    <string name="camera_send_failed">The capture could not be sent. Try again.</string>
+    <string name="camera_send_too_large">This capture is too large to send.</string>
+    <string name="camera_discard_photo_title">Discard photo?</string>
+    <string name="camera_discard_video_title">Discard video?</string>
+    <string name="camera_discard_confirm">Discard</string>
+    <string name="camera_discard_keep">Keep editing</string>
+    <string name="chat_list_status_sending">Sending</string>
+    <string name="chat_list_status_failed">Not sent</string>
+</resources>

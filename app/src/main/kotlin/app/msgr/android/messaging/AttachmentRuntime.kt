@@ -2,6 +2,8 @@ package app.msgr.android.messaging
 
 import android.content.Context
 import android.net.Uri
+import app.msgr.android.attachments.CaptureMediaStripper
+import app.msgr.android.attachments.CaptureStore
 import app.msgr.android.attachments.EncryptedAttachmentStore
 import app.msgr.android.attachments.FileAttachmentSource
 import app.msgr.android.attachments.GifSource
@@ -15,14 +17,18 @@ import app.msgr.core.attachments.AttachmentOptions
 import app.msgr.core.attachments.AttachmentSource
 import app.msgr.core.attachments.AttachmentUploadResult
 import app.msgr.core.attachments.AttachmentUploader
+import app.msgr.core.camera.CaptureSendPlan
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.content.AttachmentPointer
 import app.msgr.core.groups.AttachmentDelivered
 import app.msgr.core.groups.AttachmentDelivery
 import app.msgr.core.messaging.AttachmentState
+import app.msgr.core.messaging.CaptureSend
+import app.msgr.core.messaging.CaptureUpload
 import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageStore
 import app.msgr.core.messaging.StoredAttachment
+import app.msgr.core.messaging.StoryPost
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -32,6 +38,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** What a send of attachments came to, for the screen: sent (queued), too large, or failed. */
 enum class AttachmentSendOutcome { Queued, TooLarge, Failed }
@@ -44,6 +51,9 @@ internal fun AttachmentDelivered.toSendOutcome(): AttachmentSendOutcome = when (
     AttachmentDelivered.Queued, AttachmentDelivered.Sent -> AttachmentSendOutcome.Queued
     AttachmentDelivered.Failed, AttachmentDelivered.Refused -> AttachmentSendOutcome.Failed
 }
+
+/** How [AttachmentRuntime.sendCapture] came out for the review screen: sent on, too large, or failed (capture kept). */
+enum class CaptureSendOutcome { Enqueued, TooLarge, Failed }
 
 /** One file picked to send, already prepared: its [source] and what its pointer says beyond the bytes. */
 class PreparedAttachment(
@@ -258,6 +268,90 @@ class AttachmentRuntime internal constructor(
         jpeg: ByteArray,
     ) {
         store.open(messageId, index).use { it.write(jpeg) }
+    }
+
+    /**
+     * MSGR-31.19-ANDROID: sends camera capture [captureId] to everything in [plan] with [caption], on the runtime's own
+     * scope (leaving the review cannot cancel an upload). In order, all off the main thread: the capture's metadata is
+     * stripped IN PLACE ([CaptureMediaStripper]) so every path below reads stripped bytes; then [CaptureSend] uploads
+     * ONCE and gives each chat its own end-to-end encrypted message (the Outbox runner is started and the expiry job
+     * woken); then My story is posted through [story] — MSGR-23.8's path, which keeps its own audience. [onDone] gets
+     * [CaptureSendOutcome.Enqueued] on the main thread as soon as every chat row exists (the review closes then, to the
+     * chat list), or a failure, in which case the capture is KEPT for another try. The capture is deleted once the
+     * chats and the story are done with it. Logs are event names only.
+     */
+    // detekt InjectDispatcher: the strip, the upload and the capture's delete are blocking file and codec work on IO.
+    @Suppress("InjectDispatcher")
+    fun sendCapture(
+        captureId: String,
+        plan: CaptureSendPlan,
+        caption: String?,
+        story: StoryPublishing?,
+        onDone: (CaptureSendOutcome) -> Unit,
+    ) {
+        scope.launch {
+            // The first answer wins: the early one (every chat row exists) or the final one from the send's return.
+            val answered = AtomicBoolean(false)
+            val answer: (CaptureSendOutcome) -> Unit = { outcome ->
+                if (answered.compareAndSet(false, true)) scope.launch(Dispatchers.Main) { onDone(outcome) }
+            }
+            val outcome =
+                Messaging.guarded("capture_send_failed") {
+                    withContext(Dispatchers.IO) {
+                        runCapture(captureId, plan, caption, story) {
+                            // The chat rows exist: the outbox sends them and the review closes, while the story posts.
+                            OutboxRunner.start(app)
+                            ExpiryRunner.wake()
+                            answer(CaptureSendOutcome.Enqueued)
+                        }
+                    }
+                } ?: CaptureSendOutcome.Failed
+            answer(outcome)
+            if (outcome == CaptureSendOutcome.Enqueued) {
+                withContext(Dispatchers.IO) { CaptureStore(app).delete(captureId) }
+            }
+        }
+    }
+
+    // detekt LongParameterList: the capture, its recipients, its caption, the story seam and the early answer.
+    @Suppress("LongParameterList")
+    private suspend fun runCapture(
+        captureId: String,
+        plan: CaptureSendPlan,
+        caption: String?,
+        story: StoryPublishing?,
+        enqueued: () -> Unit,
+    ): CaptureSendOutcome {
+        val stripped =
+            try {
+                CaptureMediaStripper(CaptureStore(app)).strip(captureId)
+            } catch (e: IOException) {
+                MsgrLogger.error(TAG, "capture_strip_failed", e)
+                return CaptureSendOutcome.Failed
+            }
+        val send =
+            CaptureSend(
+                uploader = uploader,
+                delivery = delivery,
+                directConversation = { aci, now -> messages.directConversation(aci, now) },
+                keepCopy = { id, index, source ->
+                    source.open().use { input -> store.open(id, index).use { input.copyTo(it) } }
+                },
+                deleteOutboxFile = store::deleteOutboxFile,
+                discardLocal = store::deleteMessage,
+                story = StoryPost { story?.post(StoryMediaInput.Capture(captureId)) ?: false },
+                protocolWork = { Messaging.protocolWork(it) },
+                clock = System::currentTimeMillis,
+                logger = MsgrLogger,
+            )
+        val media = StoryMediaInput.Capture(captureId).source(app)
+        val report = send.send(media, stripped.options, caption, plan, enqueued)
+        return when {
+            report.upload == CaptureUpload.TooLarge -> CaptureSendOutcome.TooLarge
+            report.upload == CaptureUpload.Failed -> CaptureSendOutcome.Failed
+            report.upload == CaptureUpload.NotNeeded && !report.story -> CaptureSendOutcome.Failed
+            else -> CaptureSendOutcome.Enqueued
+        }
     }
 
     /**

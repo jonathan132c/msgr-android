@@ -652,17 +652,8 @@ class ConversationDao internal constructor(
     private suspend fun <T> onDb(block: () -> T): T = withContext(MsgrDb.dispatcher) { block() }
 
     private companion object {
-        // `verified` (MSGR-2.6-ANDROID) is derived: a direct conversation whose peer has identity rows, every one of
-        // them verified — the same rule as SqlCipherProtocolStore.isVerified. Groups and Note to Self never are.
-        const val SELECT_CONVERSATIONS =
-            """SELECT id, kind, peer_aci, title, pinned, folder, muted, request, unread_count, preview_kind,
-                preview_text, preview_meta, last_message_at, draft, expire_timer_seconds, blocked,
-                (kind = 'direct'
-                    AND EXISTS (SELECT 1 FROM identities i WHERE i.address = conversations.peer_aci)
-                    AND NOT EXISTS (
-                        SELECT 1 FROM identities i WHERE i.address = conversations.peer_aci AND i.verified = 0
-                    )) AS verified
-                FROM conversations"""
+        // The conversations SELECT (with its derived `verified` and `last_status`) lives in ConversationRows.
+        const val SELECT_CONVERSATIONS = ConversationRows.SELECT
 
         fun SupportSQLiteDatabase.queryConversations(): List<ConversationRow> = query(
             "$SELECT_CONVERSATIONS ORDER BY pinned DESC, last_message_at DESC",

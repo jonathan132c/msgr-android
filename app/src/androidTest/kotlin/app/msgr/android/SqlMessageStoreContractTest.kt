@@ -78,6 +78,9 @@ class SqlMessageStoreContractTest : MessageStoreContractTest() {
     override fun aStatusNeverMovesBackwards() = super.aStatusNeverMovesBackwards()
 
     @Test
+    override fun aConversationsLastStatusFollowsItsNewestMessage() = super.aConversationsLastStatusFollowsItsNewestMessage()
+
+    @Test
     override fun aReceiptOnlyMovesTheNamedMessagesOfThatSender() = super.aReceiptOnlyMovesTheNamedMessagesOfThatSender()
 
     @Test

@@ -7,6 +7,8 @@ import app.msgr.core.attachments.AttachmentUploadResult
 import app.msgr.core.attachments.AttachmentUploader
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
+import app.msgr.core.content.Content
+import app.msgr.core.content.ContentCodec
 import app.msgr.core.messaging.AttachmentState
 import app.msgr.core.messaging.FakeRelay
 import app.msgr.core.messaging.MessageKind
@@ -23,11 +25,14 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.signal.libsignal.protocol.SignalProtocolAddress
+import org.signal.libsignal.protocol.groups.GroupCipher
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.Base64
 import java.util.Random
 
 /**
@@ -155,6 +160,28 @@ class GroupAttachmentSendTest {
         }
     }
 
+    /** MSGR-31.19-ANDROID: a captioned photo's caption rides in the group document; a voice duration never does. */
+    @Test
+    fun `a caption reaches every member in the group document and a voice duration does not`() {
+        val groupId = createGroup()
+        val conversation = checkNotNull(a.party.messages.conversation(groupId)) { "A has no group conversation" }
+
+        delivery.deliver(conversation, MessageKind.Attachment, listOf(uploaded()), CAPTION, PHOTO_ID)
+        delivery.deliver(conversation, MessageKind.Voice, listOf(uploaded()), "4200", VOICE_ID)
+
+        // C never pumps its mailbox here, so its sender-key state is still the one the key share built: it opens each
+        // batch's ciphertext directly and reads the document a member would.
+        val bodies =
+            server.batches(groupId).map { batch ->
+                val item = batch.messages.first { it.destinationAci == C }
+                val plain =
+                    GroupCipher(c.party.protocol, SignalProtocolAddress(A, 1))
+                        .decrypt(Base64.getDecoder().decode(item.content))
+                (ContentCodec.decode(plain) as Content.Attachment).body
+            }
+        assertEquals(listOf(CAPTION, null), bodies, "the group documents' bodies, photo then voice")
+    }
+
     @Test
     fun `a 1 to 1 chat's attachment still goes through the Outbox`() {
         val conversation = a.party.messages.directConversation(B, now)
@@ -214,6 +241,8 @@ class GroupAttachmentSendTest {
         const val B = "0b000000-0000-4000-8000-00000000000b"
         const val C = "0c000000-0000-4000-8000-00000000000c"
         const val NAME = "Tenants Union"
+        const val CAPTION = "Lunch at Rosa’s 4417"
+        const val VOICE_ID = "6f000000-0000-4000-8000-000000000002"
         const val PHOTO_ID = "6f000000-0000-4000-8000-000000000001"
     }
 }

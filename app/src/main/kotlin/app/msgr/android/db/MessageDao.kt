@@ -663,6 +663,8 @@ class MessageDao internal constructor(
     ) {
         sql.execSQL("UPDATE messages SET status = ? WHERE id = ?", arrayOf<Any?>(status.sql, id))
         changed()
+        // The chat list's sending tick reads the newest message's status (MSGR-31.19-ANDROID): re-read the rows.
+        conversations.notifyChanged()
     }
 
     /**
@@ -678,6 +680,7 @@ class MessageDao internal constructor(
             ids.forEach { sql.execSQL("UPDATE messages SET status = ? WHERE id = ?", arrayOf<Any?>(status.sql, it)) }
         }
         changed()
+        conversations.notifyChanged()
     }
 
     private fun inTransaction(block: () -> Unit) {

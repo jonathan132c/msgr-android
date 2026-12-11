@@ -26,14 +26,20 @@ internal object StoryVideoFixture {
     private const val AUDIO_BLOCKS = 65
     private const val BIT_RATE = 64_000
     private const val TIMEOUT_US = 10_000L
-    private const val DEADLINE_MS = 10_000L
+
+    // Bounds the whole encode; a 1080p clip (MSGR-31.19's scaling proof) on a software encoder needs more than 64x64.
+    private const val DEADLINE_MS = 30_000L
     private const val MILLION = 1_000_000L
     private const val DURATION_MS = 1500
     private const val TONE_HZ = 440.0
     private const val AMPLITUDE = 8000
 
-    fun mp4(): ByteArray {
-        val videoFormat = MediaFormat.createVideoFormat("video/avc", EDGE, EDGE).apply {
+    /** The clip at [width] x [height] (default a 64x64 square). */
+    fun mp4(
+        width: Int = EDGE,
+        height: Int = EDGE,
+    ): ByteArray {
+        val videoFormat = MediaFormat.createVideoFormat("video/avc", width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
             setInteger(MediaFormat.KEY_BIT_RATE, BIT_RATE)
             setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
@@ -41,7 +47,7 @@ internal object StoryVideoFixture {
             setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
         }
         val video = encode(videoFormat, FRAMES, { it * MILLION / FPS }) {
-            ByteArray(EDGE * EDGE * 3 / 2) { position -> if (position < EDGE * EDGE) 80 else 128.toByte() }
+            ByteArray(width * height * 3 / 2) { position -> if (position < width * height) 80 else 128.toByte() }
         }
         val audioFormat = MediaFormat.createAudioFormat("audio/mp4a-latm", AUDIO_RATE, 1).apply {
             setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
@@ -66,12 +72,13 @@ internal object StoryVideoFixture {
         val mdat = atom("mdat") { (videoSamples + audio.samples).forEach { write(it.bytes) } }
         val moov = atom("moov") {
             write(movieHeader())
-            write(track(video.copy(samples = videoSamples), 1, FPS, 1, videoOffset, video = true))
-            write(track(audio, 2, AUDIO_RATE, AUDIO_SAMPLES, audioOffset, video = false))
+            write(track(video.copy(samples = videoSamples), 1, FPS, 1, videoOffset, Frame(width, height)))
+            write(track(audio, 2, AUDIO_RATE, AUDIO_SAMPLES, audioOffset, frame = null))
         }
         return ftyp + mdat + moov
     }
 
+    private data class Frame(val width: Int, val height: Int)
     private data class Sample(val bytes: ByteArray, val sync: Boolean)
     private data class Encoded(val format: MediaFormat, val samples: List<Sample>)
 
@@ -98,12 +105,12 @@ internal object StoryVideoFixture {
                     val index = codec.dequeueInputBuffer(TIMEOUT_US)
                     if (index >= 0) {
                         val bytes = if (queued == count) ByteArray(0) else input(queued)
-                        checkNotNull(codec.getInputBuffer(index)).apply {
-                            clear()
-                            put(bytes)
-                        }
+                        val buffer = checkNotNull(codec.getInputBuffer(index)).apply { clear() }
+                        // A codec's buffer can be laid out for a padded height; the fixture's content is flat colour.
+                        val length = minOf(bytes.size, buffer.remaining())
+                        buffer.put(bytes, 0, length)
                         val flags = if (queued == count) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0
-                        codec.queueInputBuffer(index, 0, bytes.size, timestamp(queued.toLong()), flags)
+                        codec.queueInputBuffer(index, 0, length, timestamp(queued.toLong()), flags)
                         queued++
                     }
                 }
@@ -139,15 +146,16 @@ internal object StoryVideoFixture {
     }
 
     @Suppress("LongParameterList") // Independent MP4 track fields, kept explicit in this fixture-only atom writer.
-    private fun track(data: Encoded, id: Int, timescale: Int, duration: Int, offset: Int, video: Boolean): ByteArray =
+    private fun track(data: Encoded, id: Int, timescale: Int, duration: Int, offset: Int, frame: Frame?): ByteArray =
         atom("trak") {
+            val video = frame != null
             write(
                 atom("tkhd") {
                     ints(7, 0, 0, id, 0, DURATION_MS)
                     write(ByteArray(8))
                     shorts(0, 0, if (video) 0 else 0x100, 0)
                     matrix()
-                    ints(if (video) EDGE shl 16 else 0, if (video) EDGE shl 16 else 0)
+                    ints((frame?.width ?: 0) shl 16, (frame?.height ?: 0) shl 16)
                 },
             )
             write(
@@ -186,18 +194,19 @@ internal object StoryVideoFixture {
                                     )
                                 },
                             )
-                            write(sampleTable(data, duration, offset, video))
+                            write(sampleTable(data, duration, offset, frame))
                         },
                     )
                 },
             )
         }
 
-    private fun sampleTable(data: Encoded, duration: Int, offset: Int, video: Boolean): ByteArray = atom("stbl") {
+    private fun sampleTable(data: Encoded, duration: Int, offset: Int, frame: Frame?): ByteArray = atom("stbl") {
+        val video = frame != null
         write(
             atom("stsd") {
                 ints(0, 1)
-                write(sampleEntry(data.format, video))
+                write(sampleEntry(data.format, frame))
             },
         )
         write(atom("stts") { ints(0, 1, data.samples.size, duration) })
@@ -220,12 +229,12 @@ internal object StoryVideoFixture {
         }
     }
 
-    private fun sampleEntry(format: MediaFormat, video: Boolean): ByteArray = if (video) {
+    private fun sampleEntry(format: MediaFormat, frame: Frame?): ByteArray = if (frame != null) {
         atom("avc1") {
             write(ByteArray(6))
             writeShort(1)
             write(ByteArray(16))
-            shorts(EDGE, EDGE)
+            shorts(frame.width, frame.height)
             ints(0x480000, 0x480000, 0)
             writeShort(1)
             write(ByteArray(32))

@@ -872,8 +872,6 @@
     <string name="camera_bind_failed">The camera could not be started.</string>
     <string name="camera_capture_failed">The photo could not be taken. Try again.</string>
     <string name="camera_review_photo">Your photo</string>
-    <string name="camera_review_back">Back to camera</string>
-    <string name="camera_review_close">Close</string>
     <string name="camera_review_failed">This photo could not be opened.</string>
     <string name="camera_shutter_start_recording">Start recording</string>
     <string name="camera_shutter_stop_recording">Stop recording</string>

@@ -48,6 +48,34 @@ object ImageSanitizer {
             ExifInterface.TAG_DATETIME_ORIGINAL,
         )
 
+    /**
+     * What a capture sent from the camera must lose (MSGR-31.19-ANDROID): the [LOCATION_TAGS] plus the device
+     * (Make, Model, Software, serial numbers, the maker note, the lens) and every timestamp (DateTime, the digitised
+     * time, the offsets and sub-seconds, the unique image id).
+     */
+    val METADATA_TAGS: List<String> =
+        LOCATION_TAGS +
+            listOf(
+                ExifInterface.TAG_MAKE,
+                ExifInterface.TAG_MODEL,
+                ExifInterface.TAG_SOFTWARE,
+                ExifInterface.TAG_DATETIME,
+                ExifInterface.TAG_DATETIME_DIGITIZED,
+                ExifInterface.TAG_OFFSET_TIME,
+                ExifInterface.TAG_OFFSET_TIME_ORIGINAL,
+                ExifInterface.TAG_OFFSET_TIME_DIGITIZED,
+                ExifInterface.TAG_SUBSEC_TIME,
+                ExifInterface.TAG_SUBSEC_TIME_ORIGINAL,
+                ExifInterface.TAG_SUBSEC_TIME_DIGITIZED,
+                ExifInterface.TAG_MAKER_NOTE,
+                ExifInterface.TAG_IMAGE_UNIQUE_ID,
+                ExifInterface.TAG_BODY_SERIAL_NUMBER,
+                ExifInterface.TAG_CAMERA_OWNER_NAME,
+                ExifInterface.TAG_LENS_MAKE,
+                ExifInterface.TAG_LENS_MODEL,
+                ExifInterface.TAG_LENS_SERIAL_NUMBER,
+            )
+
     /** A re-encoded JPEG held in memory, with its pixel size. */
     class Sanitized(
         private val bytes: ByteArray,
@@ -113,6 +141,13 @@ object ImageSanitizer {
         val exif = ExifInterface(ByteArrayInputStream(jpeg))
         val left = LOCATION_TAGS.filter { exif.getAttribute(it) != null }
         if (left.isNotEmpty()) throw IOException("location metadata survived re-encoding")
+    }
+
+    /** Throws when [jpeg] still carries any [METADATA_TAGS] entry (a location, a device or a time). */
+    fun requireNoMetadata(jpeg: ByteArray) {
+        val exif = ExifInterface(ByteArrayInputStream(jpeg))
+        val left = METADATA_TAGS.filter { exif.getAttribute(it) != null }
+        if (left.isNotEmpty()) throw IOException("photo metadata survived re-encoding")
     }
 
     /**

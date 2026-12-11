@@ -28,6 +28,27 @@ object CameraTags {
     const val REVIEW_VIDEO = "camera.review.video"
     const val REVIEW_LOADING = "camera.review.loading"
 
+    // MSGR-31.19-ANDROID: review and send.
+    const val REVIEW_CAPTURE = "camera.review.capture"
+    const val RETAKE = "camera.review.retake"
+    const val EDIT_TOOLBAR = "camera.review.edit"
+    const val MESSAGE_FIELD = "camera.review.message"
+    const val SEND_SHEET = "camera.send.sheet"
+    const val SEND_TITLE = "camera.send.title"
+    const val SEND_NOTE = "camera.send.note"
+    const val SEND_SEARCH = "camera.send.search"
+
+    /** The sheet's scrolling recipient list. */
+    const val SEND_LIST = "camera.send.list"
+    const val SEND_BUTTON = "camera.send.button"
+    const val SEND_PROGRESS = "camera.send.progress"
+    const val SEND_ERROR = "camera.send.error"
+    const val SEND_LOADING = "camera.send.loading"
+    const val DISCARD_DIALOG = "camera.discard"
+
+    /** A recipient row of the Send to sheet, by its [app.msgr.core.camera.SendTarget] key. */
+    fun sendRow(key: String) = "camera.send.row.$key"
+
     // MSGR-31.13-ANDROID: the QR chip and the screens its tap opens over the camera.
     const val QR_CHIP = "camera.qr.chip"
     const val QR_COPY = "camera.qr.copy"

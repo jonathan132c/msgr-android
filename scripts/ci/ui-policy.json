@@ -104,7 +104,13 @@
       "paths": [
         "app/src/main/kotlin/app/msgr/android/ui/camera/**",
         "app/src/main/kotlin/app/msgr/android/ui/theme/CameraDimens.kt",
-        "app/src/main/kotlin/app/msgr/android/attachments/CaptureStore.kt"
+        "app/src/main/kotlin/app/msgr/android/ui/theme/CameraSendDimens.kt",
+        "app/src/main/kotlin/app/msgr/android/attachments/CaptureStore.kt",
+        "app/src/main/kotlin/app/msgr/android/attachments/CaptureMediaStripper.kt",
+        "app/src/main/kotlin/app/msgr/android/attachments/VideoRemuxer.kt",
+        "app/src/main/kotlin/app/msgr/android/attachments/VideoScaler.kt",
+        "app/src/main/kotlin/app/msgr/android/attachments/ScalerSurfaces.kt",
+        "app/src/main/kotlin/app/msgr/android/ui/nav/ShellCameraWiring.kt"
       ],
       "tests": [
         "app.msgr.android.Camera*"

@@ -15,6 +15,7 @@ bubbles); it draws no chat-list time column. This ticket therefore adds no visua
   formatter. The focused UI runner does not select `*Call*` tests for `core/` paths (an informational
   `unmapped-or-shared` coverage gap).
 - Months come from the injected `Locale.UK` (en-GB renders September as "Sept"); the ticket only pins December.
+  MSGR-11.245 replaced that with a fixed three-letter month table ("Sep 9"); see docs/evidence/msgr-11-245-android.md.
 - Existing tests: no androidTest file asserts a literal time string. `ChatListTypingTest` (line ~162) and
   `CallsScreenTest` compute their expectation through `ChatTimeFormatter`, so none needed an edit.
 

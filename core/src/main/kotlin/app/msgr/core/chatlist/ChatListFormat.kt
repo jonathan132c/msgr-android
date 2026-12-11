@@ -10,7 +10,9 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeFormatterBuilder
 import java.time.format.TextStyle
+import java.time.temporal.ChronoField
 import java.util.Locale
 
 /**
@@ -19,6 +21,10 @@ import java.util.Locale
  * — "Dec 6, 2025" — outside the current year). The day bucket is [CalendarDays], the one local-calendar-day rule the
  * conversation's labels share. Takes an injected [clock], [zone] and [locale] so the rule is pinned by a JVM test
  * rather than by whatever day and device the test happens to run on.
+ *
+ * The month text is a fixed three-letter table (SHORT_MONTHS), not locale data (MSGR-11.245): en-GB's CLDR/ICU
+ * renders September as "Sept", and the JVM's CLDR (the tests) and Android's ICU (devices) are separate datasets, so
+ * only a fixed table lets a JVM test prove the text the device shows. The weekday still follows the injected [locale].
  */
 class ChatTimeFormatter(
     clock: () -> Long = System::currentTimeMillis,
@@ -27,8 +33,13 @@ class ChatTimeFormatter(
 ) {
     private val days = CalendarDays(clock, zone, locale)
     private val time = DateTimeFormatter.ofPattern("HH:mm", locale)
-    private val monthDay = DateTimeFormatter.ofPattern("MMM d", locale)
-    private val monthDayYear = DateTimeFormatter.ofPattern("MMM d, yyyy", locale)
+    private val monthDay = monthFormatter(" d")
+    private val monthDayYear = monthFormatter(" d, yyyy")
+
+    private fun monthFormatter(rest: String): DateTimeFormatter = DateTimeFormatterBuilder()
+        .appendText(ChronoField.MONTH_OF_YEAR, SHORT_MONTHS)
+        .appendPattern(rest)
+        .toFormatter(locale)
 
     /** The label for a message sent at [epochMillis]. */
     fun format(epochMillis: Long): String {
@@ -46,6 +57,12 @@ class ChatTimeFormatter(
 
     private companion object {
         const val YESTERDAY = "Yesterday"
+
+        // Keyed by ChronoField.MONTH_OF_YEAR (January = 1).
+        val SHORT_MONTHS: Map<Long, String> =
+            listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+                .withIndex()
+                .associate { (index, name) -> (index + 1).toLong() to name }
     }
 }
 

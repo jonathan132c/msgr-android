@@ -66,6 +66,44 @@ class ChatListFormatTest {
     }
 
     @Test
+    fun `a date in September reads as the three-letter Sep, not en-GB's Sept`() {
+        val label = formatter.format(at("2026-09-09T14:02"))
+
+        assertEquals("Sep 9", label, "a September date this year formatted as $label")
+    }
+
+    @Test
+    fun `a September date in a prior year reads as Sep with its year`() {
+        val label = formatter.format(at("2025-09-30T14:02"))
+
+        assertEquals("Sep 30, 2025", label, "a September date last year formatted as $label")
+    }
+
+    @Test
+    fun `every month of the year reads as its three-letter short form`() {
+        // Each sample is 7+ days before the pinned now, so the month formatter produces every label.
+        val samples =
+            listOf(
+                "2026-01-15T10:00" to "Jan 15",
+                "2026-02-15T10:00" to "Feb 15",
+                "2026-03-15T10:00" to "Mar 15",
+                "2026-04-15T10:00" to "Apr 15",
+                "2026-05-15T10:00" to "May 15",
+                "2026-06-15T10:00" to "Jun 15",
+                "2026-07-15T10:00" to "Jul 15",
+                "2026-08-15T10:00" to "Aug 15",
+                "2026-09-15T10:00" to "Sep 15",
+                "2026-10-15T10:00" to "Oct 15",
+                "2026-11-15T10:00" to "Nov 15",
+                "2026-12-01T10:00" to "Dec 1",
+            )
+
+        val actual = samples.map { (time, _) -> formatter.format(at(time)) }
+
+        assertEquals(samples.map { it.second }, actual, "month labels were $actual")
+    }
+
+    @Test
     fun `a voice message previews its duration as m ss`() {
         val preview = ChatListFormat.preview(row(kind = "voice", meta = """{"durationMs":42000}"""))
 

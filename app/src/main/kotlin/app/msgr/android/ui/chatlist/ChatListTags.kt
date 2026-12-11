@@ -47,6 +47,9 @@ object ChatListTags {
     /** A conversation row's tag: its id, so a test can find the row it seeded. */
     fun row(id: String): String = "chatlist.row.$id"
 
+    /** A row's trailing time-column text (MSGR-34.5-ANDROID), present when the row shows a time or Pinned. */
+    fun time(id: String): String = "chatlist.time.$id"
+
     // Folder options menu (MSGR-3.15-ANDROID). "Delete folder" is both the menu's item and the confirm sheet's button,
     // so the menu's nodes carry tags of their own.
 

@@ -228,6 +228,7 @@ private fun TitleLine(
                 text = trailing,
                 style = MsgrTypography.caption,
                 color = if (row.unreadCount > 0 && !row.pinned) MsgrColors.accent else MsgrColors.muted,
+                modifier = Modifier.testTag(ChatListTags.time(row.id)),
             )
         }
     }

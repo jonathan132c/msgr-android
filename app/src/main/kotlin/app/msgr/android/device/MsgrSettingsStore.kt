@@ -46,6 +46,18 @@ class MsgrSettingsStore @VisibleForTesting internal constructor(
     /** Remembers the camera's grid choice, committed like [setCameraFlash]. Off the main thread only. */
     fun setCameraGrid(on: Boolean) = prefs.edit(commit = true) { putBoolean(KEY_CAMERA_GRID, on) }
 
+    /**
+     * The HD default the last successful GET /config named (MSGR-31.7-ANDROID: media.hdDefault), or null when no fetch
+     * ever succeeded on this device. A per-device cache of a server value; it is the answer when a fetch fails.
+     */
+    fun mediaHdDefault(): Boolean? {
+        if (!prefs.contains(KEY_MEDIA_HD_DEFAULT)) return null
+        return prefs.getBoolean(KEY_MEDIA_HD_DEFAULT, false)
+    }
+
+    /** Stores the fetched HD default, committed like [setCameraFlash]. Off the main thread only. */
+    fun setMediaHdDefault(on: Boolean) = prefs.edit(commit = true) { putBoolean(KEY_MEDIA_HD_DEFAULT, on) }
+
     /** Removes every preference, back to the defaults (tests start and end here). */
     @VisibleForTesting
     fun clearForTest() {
@@ -59,6 +71,7 @@ class MsgrSettingsStore @VisibleForTesting internal constructor(
         private const val KEY_SELECTED_FOLDER_CHIP = "chatlist.selectedFolderChip"
         private const val KEY_CAMERA_FLASH = "camera.flash"
         private const val KEY_CAMERA_GRID = "camera.grid"
+        private const val KEY_MEDIA_HD_DEFAULT = "media.hdDefault"
 
         @Volatile
         private var instance: MsgrSettingsStore? = null

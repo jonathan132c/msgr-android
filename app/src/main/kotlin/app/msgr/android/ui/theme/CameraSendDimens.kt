@@ -55,6 +55,16 @@ internal object CameraSendDimens {
     val toggleOffInk = CameraDimens.ink
     val viewOnceStyle = MsgrTypography.mono.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold)
 
+    // HD toggle (MSGR-31.7-ANDROID; L55 + `onPill`): `height:44px;padding:0 12px;border-radius:22px;`
+    // `font:700 12px 'Hanken Grotesk'`, label "HD", the same on/off colours as View once. The artboard's width is its
+    // content (about 41dp); [hdMinWidth] holds it to the 44dp touch target. The bundled Hanken stops at 600, so the
+    // artboard's 700 is synthesized.
+    val hdHeight = 44.dp
+    val hdPadding = 12.dp
+    val hdRadius = 22.dp
+    val hdMinWidth = 44.dp
+    val hdStyle = MsgrTypography.body.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold)
+
     // Sheet: `height:330px;padding:14px 16px 30px 16px;background:var(--bg);color:var(--text);`
     // `border-radius:26px 26px 0 0`.
     val sheetTop = 14.dp

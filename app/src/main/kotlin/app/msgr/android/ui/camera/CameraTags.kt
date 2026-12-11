@@ -36,6 +36,7 @@ object CameraTags {
 
     /** MSGR-31.20-ANDROID: the options row's View once toggle. */
     const val VIEW_ONCE = "camera.review.viewOnce"
+    const val HD = "camera.review.hd"
     const val SEND_SHEET = "camera.send.sheet"
     const val SEND_TITLE = "camera.send.title"
     const val SEND_NOTE = "camera.send.note"

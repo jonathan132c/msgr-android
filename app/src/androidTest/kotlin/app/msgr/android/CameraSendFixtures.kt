@@ -3,6 +3,9 @@
 
 package app.msgr.android
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.media.MediaMetadataRetriever
 import androidx.exifinterface.media.ExifInterface
 import java.io.File
@@ -35,6 +38,10 @@ internal object CameraSendFixtures {
     val METADATA_BOXES = listOf("udta", "meta", "©xyz", "loci", "XMP_")
 
     private const val HEADER = 8
+    private const val FIXTURE_QUALITY = 90
+    private const val FILL_RED = 200
+    private const val FILL_GREEN = 120
+    private const val FILL_BLUE = 60
     private const val LAT = 51.5
     private const val LON = -0.12
 
@@ -45,6 +52,31 @@ internal object CameraSendFixtures {
     /** assets/gps-tagged.jpg plus the device and timestamp tags a phone writes, written through [scratch]. */
     fun taggedJpeg(scratch: File): ByteArray {
         val file = File(scratch, "tagged.jpg").also { it.writeBytes(testAsset(GPS_TAGGED_ASSET)) }
+        return plantTags(file)
+    }
+
+    /**
+     * A [width] x [height] JPEG built on the device (a flat RGB_565 bitmap, so a 4352x2448 fixture needs about 21 MB
+     * rather than 43 MB) carrying the same GPS, device and timestamp tags as [taggedJpeg]: MSGR-31.7-ANDROID's photo
+     * larger than the standard 4096 px edge, so HD on and off arrive at different sizes.
+     */
+    fun taggedLargeJpeg(
+        scratch: File,
+        width: Int,
+        height: Int,
+    ): ByteArray {
+        val file = File(scratch, "tagged-large.jpg")
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565)
+        try {
+            Canvas(bitmap).drawColor(Color.rgb(FILL_RED, FILL_GREEN, FILL_BLUE))
+            file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, FIXTURE_QUALITY, it)) }
+        } finally {
+            bitmap.recycle()
+        }
+        return plantTags(file)
+    }
+
+    private fun plantTags(file: File): ByteArray {
         val exif = ExifInterface(file.path)
         mapOf(
             ExifInterface.TAG_MAKE to "Acme",

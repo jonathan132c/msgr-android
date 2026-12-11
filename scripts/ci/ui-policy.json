@@ -107,6 +107,8 @@
         "app/src/main/kotlin/app/msgr/android/ui/theme/CameraSendDimens.kt",
         "app/src/main/kotlin/app/msgr/android/attachments/CaptureStore.kt",
         "app/src/main/kotlin/app/msgr/android/attachments/CaptureMediaStripper.kt",
+        "app/src/main/kotlin/app/msgr/android/attachments/ImageSanitizer.kt",
+        "app/src/main/kotlin/app/msgr/android/messaging/MediaConfigSync.kt",
         "app/src/main/kotlin/app/msgr/android/attachments/VideoRemuxer.kt",
         "app/src/main/kotlin/app/msgr/android/attachments/VideoScaler.kt",
         "app/src/main/kotlin/app/msgr/android/attachments/ScalerSurfaces.kt"

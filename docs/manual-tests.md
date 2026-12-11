@@ -1724,6 +1724,31 @@ half) with accepted chats with A.
 5. Compare the toggle side by side with design/msgr/CameraSend.dc.html (44dp circle, white .95 / chip fill, bold mono "1").
 6. Open a recorded clip on the review: no View once toggle is shown.
 
+## MSGR-31.7-ANDROID — HD from the camera on real phones, and the server's default (pending)
+
+The JVM and emulator suites prove the default rule over a stub config, the strip's sizes and metadata on fixtures, the
+toggle's pixels, bounds and semantics, and that launching the app asks for the config (HdDefaultsTest,
+CameraHdDefaultTest, CameraSendHdFlowTest, CameraHdScreenTest, CameraHdDefaultLaunchTest). They cannot show TalkBack's
+speech, a real high-megapixel camera or FHD clip, a live MSGR-31.1-SERVER answer, or how the toggle compares with the
+artboard. Not yet run; nothing here is claimed by local checks. Preconditions: phone A (this build), phone B with an
+accepted chat with A, a staging server whose GET /v1/config answers `{"media":{"hdDefault":true}}` (then false).
+
+1. With `hdDefault` true on the server, force-stop A and launch it, then open the camera and take a photo: on the review
+   the toggle next to View once is white with a dark "HD". With TalkBack on it reads "High quality on, Switch"; double tap:
+   "High quality off", the chip look with a white "HD". Take another photo: HD starts on again.
+2. Switch the server to `hdDefault` false, launch A again: HD starts off. Turn the phone's network off, force-stop and
+   launch A: a photo's HD starts off (the cached false). Repeat with the server on true, then network off: HD starts on.
+3. On a phone whose camera takes photos wider than 4096 px, send one with HD on to B, then one with HD off: B's copies
+   differ in pixel size (HD at the camera's size, off no wider than 4096 px) and neither carries a location or a camera
+   model (open Details on B; or save and read the EXIF on a computer). A photo too large for the phone's memory must
+   fail with "could not be sent" and stay on the review, not arrive smaller.
+4. Record a 1080p clip, send it with HD on: B's copy plays at 1920x1080 with sound and no location or creation date. Send
+   another with HD off: it plays at 1280x720.
+5. Send one HD photo to My story and a chat together: both carry the original size. Turn View once on with HD on: the
+   photo arrives as a view-once row.
+6. Compare the toggle side by side with design/msgr/CameraSend.dc.html (44dp pill, white .95 / chip fill, bold Hanken
+   "HD"; the artboard's pill is about 41dp wide, this one is held to 44dp).
+
 ## MSGR-23.18-ANDROID — My story cell with an active story on a real phone (pending)
 
 Local tests prove the cell's pixels (the circular accent ring and the newest story's preview on the emulator), the split

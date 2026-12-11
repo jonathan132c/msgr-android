@@ -5,6 +5,7 @@ import android.media.MediaDataSource
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import app.msgr.core.attachments.CaptureQuality
 import app.msgr.core.attachments.Mp4Metadata
 import app.msgr.core.attachments.StandardVideoSize
 import app.msgr.core.attachments.VideoSize
@@ -22,6 +23,8 @@ import java.nio.ByteBuffer
  *
  * Task 8, the standard send size: a clip larger than 1280x720 ([StandardVideoSize]) has its video re-encoded at that
  * size by [VideoScaler] (audio still copied as it is); a clip that already fits is only re-muxed, its samples copied.
+ * With HD on ([CaptureQuality.Original], MSGR-31.7-ANDROID) no clip is scaled: every sample is copied at the camera's
+ * own size, so the metadata strip below is the only thing that changes.
  *
  * No plaintext INPUT file exists: the extractor reads the encrypted capture through a decrypting stream
  * ([StoryPlaintextCursor]). The ONE plaintext file is the muxer's output, [CaptureStore.sendTemp], which is sealed back
@@ -41,13 +44,16 @@ internal object VideoRemuxer {
     fun strip(
         store: CaptureStore,
         id: String,
+        quality: CaptureQuality = CaptureQuality.Standard,
     ) {
         val temp = store.sendTemp(id)
         try {
             temp.parentFile?.mkdirs()
             temp.delete()
             val size = store.videoSize(id)
-            StoryPlaintextCursor { store.openVideo(id) }.use { cursor -> remux(CursorDataSource(cursor, size), temp) }
+            StoryPlaintextCursor { store.openVideo(id) }.use { cursor ->
+                remux(CursorDataSource(cursor, size), temp, quality)
+            }
             Mp4Metadata.zeroTimes(temp)
             // MediaMuxer writes its own moov/meta (writer key/values) into every output: blanked to a free box.
             Mp4Metadata.blankMetadata(temp)
@@ -64,12 +70,13 @@ internal object VideoRemuxer {
     private fun remux(
         source: MediaDataSource,
         temp: File,
+        quality: CaptureQuality,
     ) {
         try {
             val tracks = extractorOver(source).useExtractor { readTracks(it) }
             if (tracks.isEmpty()) throw IOException("clip has no audio or video track")
             val video = tracks.firstOrNull { it.video }
-            val size = video?.let { StandardVideoSize.fit(it.width, it.height) }
+            val size = video?.let { quality.videoTarget(it.width, it.height) }
             Output(temp).use { output ->
                 if (video == null || size == null) {
                     copyAll(source, tracks, output)

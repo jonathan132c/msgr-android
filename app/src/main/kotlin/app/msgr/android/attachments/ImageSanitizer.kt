@@ -31,6 +31,9 @@ object ImageSanitizer {
     /** The longest edge of the one retry after an OutOfMemoryError: a quarter of the pixels of [MAX_EDGE]. */
     const val RETRY_MAX_EDGE = MAX_EDGE / 2
 
+    /** The "edge" of an original-size decode: no bound, so [AttachmentBitmaps.sampleSize] answers 1. */
+    const val ORIGINAL_EDGE = Int.MAX_VALUE
+
     /** Every tag that can locate a photo: the GPS IFD, plus the original capture time AC3 names. */
     val LOCATION_TAGS: List<String> =
         listOf(
@@ -107,6 +110,21 @@ object ImageSanitizer {
             } catch (e: OutOfMemoryError) {
                 throw IOException("photo too large to re-encode", e)
             }
+        }
+    }
+
+    /**
+     * HD on (MSGR-31.7-ANDROID): the same re-encode as [sanitize] but at the photo's own size — decoded with no edge
+     * bound (inSampleSize 1), turned upright, JPEG [QUALITY] in memory, then the same location check. A photo that does
+     * not fit in memory at full size is an IOException ("could not be sent", the capture kept): there is NO silent
+     * fallback to [RETRY_MAX_EDGE] here, because quietly sending a smaller photo would contradict the user's HD choice.
+     */
+    fun sanitizeOriginal(open: () -> InputStream): Sanitized {
+        val rotation = open().use { ExifInterface(it).rotationDegrees }
+        return try {
+            encode(ORIGINAL_EDGE, rotation, open)
+        } catch (e: OutOfMemoryError) {
+            throw IOException("photo too large to send at original size", e)
         }
     }
 

@@ -6,6 +6,12 @@ object StoriesTags {
     const val NEW_TEXT = "stories.new_text"
     const val NEW_PHOTO = "stories.new_photo"
     const val MY_STORY = "stories.my_story"
+
+    /** The My story avatar while an own story is active (MSGR-23.18-ANDROID): preview, ring and its own tap target. */
+    const val MY_STORY_IMAGE = "stories.my_story.image"
+
+    /** The plus badge on the My story avatar while no own story is active (MSGR-23.18-ANDROID). */
+    const val MY_STORY_PLUS = "stories.my_story.plus"
     const val SECTION_NEW = "stories.section.new"
     const val SECTION_VIEWED = "stories.section.viewed"
     const val EMPTY = "stories.empty"

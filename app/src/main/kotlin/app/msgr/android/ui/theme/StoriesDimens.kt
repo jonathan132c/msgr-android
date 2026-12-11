@@ -65,6 +65,14 @@ const val STORIES_VIEWED_ALPHA = 0.8f
 val MsgrDimens.storiesDash: Dp get() = DASH
 val MsgrDimens.storiesDashGap: Dp get() = DASH_GAP
 
+/**
+ * The active own-story ring (MSGR-23.18-ANDROID): the same solid 2.5 dp accent as the artboard's New-row ring
+ * ("border:2.5px solid var(--accent)"), drawn as a circle, with the preview inset by the tile's 5 dp, so it sits as a
+ * 46 dp circle inside the 56 dp ring box. The ring stays flat accent (MSGR-27.11).
+ */
+val MsgrDimens.storiesActiveRing: Dp get() = ACTIVE_RING
+val MsgrDimens.storiesActivePreviewInset: Dp get() = TILE_INSET
+
 /** The plus badge: 24 dp, radius 9 dp, a 3 dp surface border, offset 4 dp out, a 12 dp glyph. */
 val MsgrDimens.storiesBadgeSize: Dp get() = BADGE_SIZE
 val MsgrDimens.storiesBadgeRadius: Dp get() = BADGE_RADIUS
@@ -136,6 +144,7 @@ private val TILE_RADIUS = 15.dp
 private val MY_RING = 2.dp
 private val NEW_RING = 2.5.dp
 private val VIEWED_RING = 2.dp
+private val ACTIVE_RING = 2.5.dp
 private val DASH = 6.dp
 private val DASH_GAP = 4.dp
 private val BADGE_SIZE = 24.dp

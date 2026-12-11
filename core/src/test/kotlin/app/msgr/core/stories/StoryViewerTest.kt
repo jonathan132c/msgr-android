@@ -117,6 +117,31 @@ class StoryViewerTest {
         assertNull(viewer.selection, "dismissed selection")
     }
 
+    @Test
+    fun `my own viewed stories play in the order a recipient sees the same stories`() {
+        // MSGR-23.18-ANDROID: posting marks an own story viewed, a recipient's copy arrives unviewed; the rows are
+        // handed over newest first, as the table reads them. Both sessions must play oldest to newest.
+        val own = listOf(story("me", 3), story("me", 1), story("me", 2)).map { it.copy(viewed = true) }
+        val recipientsCopy = own.map { it.copy(viewed = false) }
+        val expected = own.map { it.timestamp }.sorted()
+        assertEquals(expected, playedOrder(recipientsCopy, "me"), "a recipient's order")
+        assertEquals(expected, playedOrder(own, "me"), "my own order")
+    }
+
+    private fun playedOrder(
+        rows: List<StoredStory>,
+        key: String,
+    ): List<Long> {
+        val viewer = viewer(rows, key)
+        val played = mutableListOf<Long>()
+        while (true) {
+            val selection = viewer.selection ?: break
+            played += selection.story.timestamp
+            viewer.next()
+        }
+        return played
+    }
+
     private fun story(author: String, offset: Int): StoredStory = StoredStory(
         authorAci = author,
         timestamp = now - 10_000 + offset,

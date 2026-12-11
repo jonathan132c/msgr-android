@@ -1671,3 +1671,20 @@ device; B backgrounded with an unread group notification showing.
    photo message.
 6. Have the relay demote A to member while A's Group info still shows the row, then tap "Disband group" → "Disband" on
    A: "Only admins can disband this group"; nothing changes on any device.
+
+## MSGR-23.18-ANDROID — My story cell with an active story on a real phone (pending)
+
+Local tests prove the cell's pixels (the circular accent ring and the newest story's preview on the emulator), the split
+tap targets, the composer and viewer destinations and the viewer's order against :core's recipient order; they cannot
+judge TalkBack or compare the active-story ring with the Stories artboard (design/msgr/Stories.dc.html is not in the
+repo, so the ring's 2.5dp solid accent circle and 5dp gap are inferred from the artboard's New-row ring). Not yet run;
+nothing here is claimed by local checks. One phone with this build, Stories on, a chat with an accepted contact.
+1. With no story of your own, open Stories: My story shows its dashed avatar with the plus badge at its bottom-left
+   corner and "Tap to add"; the whole card opens the composer.
+2. Post a photo story. Back on Stories the avatar is the photo inside a solid accent circle, with no plus badge. Post a
+   second, different photo: the avatar shows the newer one.
+3. Tap the avatar: the viewer opens on your own two stories, the older first ("1 of 2", then "2 of 2" after 5 s). Close.
+4. Tap the card's name or empty end: the composer opens, not the viewer.
+5. Turn TalkBack on: the avatar reads "View my story, button" and the card's action reads "Add to my story". Pressing and
+   holding the avatar grows only the avatar's 1dp circle, not the whole card.
+6. Wait out the story's 24 h: the card goes back to the dashed avatar, the plus badge and the composer-only tap.

@@ -44,13 +44,19 @@ private class RowLook(
 )
 
 @Composable
-private fun lookOf(target: SendTarget): RowLook = when (target) {
+private fun lookOf(
+    target: SendTarget,
+    enabled: Boolean,
+): RowLook = when (target) {
     SendTarget.MyStory -> {
         val name = stringResource(R.string.camera_send_my_story)
+        // View once on (enabled false): "Not available for view-once" replaces "Visible for 24 hours" (L94).
+        val subtitle =
+            stringResource(if (enabled) R.string.camera_send_my_story_sub else R.string.camera_send_my_story_view_once)
         RowLook(
             name,
             ChatListFormat.initials(name),
-            stringResource(R.string.camera_send_my_story_sub),
+            subtitle,
             MsgrColors.bannerTileDirect,
             MsgrColors.bannerInkDirect,
         )
@@ -101,7 +107,7 @@ internal fun SendRow(
     onToggle: () -> Unit,
     enabled: Boolean = true,
 ) {
-    val look = lookOf(target)
+    val look = lookOf(target, enabled)
     Row(
         modifier =
         Modifier

@@ -1705,6 +1705,25 @@ one other accepted contact.
 7. Set the system font to the largest size and open the review: the sheet stays 330dp tall, its text grows, and Send
    stays on screen. TalkBack reads each recipient as a checkbox with its name, and Send as "Send to N".
 
+## MSGR-31.20-ANDROID — View once from the camera to real phones (pending)
+
+The JVM and emulator suites prove the send against fakes and the toggle's pixels, bounds and semantics on one emulator
+(CaptureSendViewOnceTest, CameraViewOnceScreenTest, CameraSendViewOnceFlowTest). They cannot show TalkBack's speech, a
+real photo reaching two real phones, or how the toggle compares with the artboard. Not yet run; nothing here is claimed
+by local checks. Preconditions: phone A (this build, Stories on), phones B and C (this build, or iOS for the receiver
+half) with accepted chats with A.
+
+1. On A, take a photo and open the review. Turn TalkBack on: the toggle next to the message field reads "View once off,
+   Switch"; double tap: it reads "View once on", turns white with a dark "1", and the sheet note reads "View once: not
+   available for stories". My story is dimmed and reads "Not available for view-once"; tapping it does nothing.
+2. Pick My story first and then turn View once on: My story is unchecked and Send does not count it; turn View once off
+   again: My story is checked and counted again.
+3. With View once on, type "Lunch" and send to B and C. On each, the photo arrives as a view-once row; open it once (the
+   photo shows), close it: the row reads "Photo viewed" and a second tap does nothing. Check no caption is left on the row.
+4. Check A's chat with B: the row is a view-once row with nothing to open. Nothing of the photo is in A's chat media.
+5. Compare the toggle side by side with design/msgr/CameraSend.dc.html (44dp circle, white .95 / chip fill, bold mono "1").
+6. Open a recorded clip on the review: no View once toggle is shown.
+
 ## MSGR-23.18-ANDROID — My story cell with an active story on a real phone (pending)
 
 Local tests prove the cell's pixels (the circular accent ring and the newest story's preview on the emulator), the split

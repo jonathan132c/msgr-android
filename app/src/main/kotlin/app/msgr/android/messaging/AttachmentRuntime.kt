@@ -29,6 +29,7 @@ import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageStore
 import app.msgr.core.messaging.StoredAttachment
 import app.msgr.core.messaging.StoryPost
+import app.msgr.core.messaging.ViewOnce
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -242,8 +243,7 @@ class AttachmentRuntime internal constructor(
     fun closeViewOnce(messageId: String) {
         scope.launch {
             Messaging.guarded("view_once_close_failed") {
-                store.deleteMessage(messageId)
-                messages.setAttachmentState(messageId, 0, AttachmentState.Viewed)
+                ViewOnce.consume(messages, store::deleteMessage, messageId)
             }
         }
     }

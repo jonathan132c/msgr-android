@@ -67,6 +67,7 @@ import app.msgr.android.ui.theme.CameraSendDimens
 import app.msgr.core.camera.CaptureSendPlan
 import app.msgr.core.camera.SendSheetRules
 import app.msgr.core.camera.SendTarget
+import app.msgr.core.camera.SheetNote
 import app.msgr.core.groups.AddMembersRules
 import app.msgr.core.profile.ContactProfile
 import kotlinx.coroutines.CoroutineDispatcher
@@ -158,13 +159,13 @@ fun CameraReviewRoute(
 
 /**
  * The stateless review (CameraSend.dc.html): the capture fills the screen above a 330dp "Send to" sheet with 24dp
- * bottom corners; Retake and the edit toolbar's slot on its top row; the caption field and the slot for the later
- * options (View once, HD; MSGR-31.20 and 31.21) in a row 12dp above the sheet. [targets] is every row the sheet can
- * offer (null while they load), [state] what is typed and picked, [onSend] gets the plan and caption of a tap on an
- * enabled Send, [onAskDiscard] a swipe down on the capture and [video] draws a clip. While [targets] is null the sheet
- * offers My story only when [storyWhileLoading] (the Stories switch read on), and [loadFailed] replaces the loading
- * line with a failure and a Try again that calls [onRetryLoad]. The camera side is always dark like the camera; the
- * sheet follows the theme.
+ * bottom corners; Retake and the edit toolbar's slot on its top row; the caption field, the View once toggle (a photo
+ * only; MSGR-31.20) and the slot for HD (MSGR-31.21) in a row 12dp above the sheet. [targets] is every row the sheet
+ * can offer (null while they load), [state] what is typed and picked, [onSend] gets the plan and caption of a tap on
+ * an enabled Send, [onAskDiscard] a swipe down on the capture and [video] draws a clip. While [targets] is null the
+ * sheet offers My story only when [storyWhileLoading] (the Stories switch read on), and [loadFailed] replaces the
+ * loading line with a failure and a Try again that calls [onRetryLoad]. The camera side is always dark like the
+ * camera; the sheet follows the theme.
  */
 // detekt LongParameterList: the capture, the sheet's rows, load state and state, four actions and the two slots.
 @Suppress("LongParameterList")
@@ -195,11 +196,17 @@ fun CameraReviewScreen(
     ) {
         CaptureArea(photo, style, onAskDiscard, video)
         CameraSendTopRow(style, retakeEnabled = !state.sending, onRetake = onRetake, tools = tools)
-        OptionsRow(state, options, Modifier.align(Alignment.BottomCenter))
+        // View once is for photos only: the wire has view-once photos, so a clip (or no capture shown) has no toggle.
+        OptionsRow(state, style, photo is ReviewPhoto.Shown, options, Modifier.align(Alignment.BottomCenter))
+        val note =
+            when (SendSheetRules.note(state.viewOnce)) {
+                SheetNote.ViewOnceNoStories -> R.string.camera_send_note_view_once
+                SheetNote.LocationRemoved -> R.string.camera_send_note
+            }
         CameraSendSheet(
             rows = SheetRows(targets, storyWhileLoading, loadFailed, onRetryLoad),
             state = state,
-            note = stringResource(R.string.camera_send_note),
+            note = stringResource(note),
             onSend = { plan -> onSend(plan, state.caption.trim().takeIf { it.isNotEmpty() }) },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
@@ -255,12 +262,14 @@ private fun CaptureArea(
 
 /**
  * `left:12px;right:12px;bottom:342px;gap:8px` (12dp above the 330dp sheet): the "Add a message…" field (44dp,
- * radius 22, rgba(0,0,0,.45), 15sp) for the optional caption, then [options] — the View once and HD toggles the
- * follow-up pieces add.
+ * radius 22, rgba(0,0,0,.45), 15sp) for the optional caption, then the View once toggle (a photo only, MSGR-31.20),
+ * then [options] — the HD toggle the follow-up piece adds.
  */
 @Composable
 private fun OptionsRow(
     state: CameraSendState,
+    style: CameraStyle,
+    viewOnceOffered: Boolean,
     options: @Composable RowScope.() -> Unit,
     modifier: Modifier,
 ) {
@@ -301,6 +310,14 @@ private fun OptionsRow(
                 }
             },
         )
+        if (viewOnceOffered) {
+            CameraViewOnceToggle(
+                on = state.viewOnce,
+                enabled = !state.sending,
+                style = style,
+                onToggle = state::toggleViewOnce,
+            )
+        }
         options()
     }
 }

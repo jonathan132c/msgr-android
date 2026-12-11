@@ -7,6 +7,7 @@ import app.msgr.core.chatlist.StatusMark
 import app.msgr.core.groups.AddCandidate
 import app.msgr.core.messaging.MessageStatus
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -131,6 +132,46 @@ class SendSheetRulesTest {
         assertEquals(listOf("aci-mark"), plan.contacts.map { it.aci }, "contacts")
         assertEquals(3, plan.count, "recipients counted: the stale key is not one")
         assertEquals("Contact(aci=aci-mark)", plan.contacts.single().toString(), "a contact prints its aci only")
+    }
+
+    @Test
+    fun `view once keeps a My story pick but never makes it live, and carries the flag into the plan`() {
+        val all = SendSheetRules.targets(rows, contacts, SELF)
+        val picked = setOf("story", "chat:mara")
+
+        val off = SendSheetRules.plan(picked, all)
+        val on = SendSheetRules.plan(picked, all, viewOnce = true)
+
+        assertTrue(off.story && !off.viewOnce, "view once off: story $off")
+        assertEquals(2, off.count, "view once off counts My story")
+        assertTrue(!on.story && on.viewOnce, "view once on: $on")
+        assertEquals(listOf("mara"), on.chats.map { it.id }, "the chats are unchanged")
+        assertEquals(1, on.count, "view once on does not count the retained My story pick")
+        val storyOnly = SendSheetRules.plan(setOf("story"), all, viewOnce = true)
+        assertEquals(SendButton.Disabled, SendSheetRules.sendButton(storyOnly.count), "a retained pick alone")
+    }
+
+    @Test
+    fun `only My story is withheld while view once is on, and the note says why`() {
+        val all = SendSheetRules.targets(rows, contacts, SELF)
+
+        all.forEach {
+            val expected = it != SendTarget.MyStory
+            assertEquals(expected, SendSheetRules.offered(it, viewOnce = true), "${it.key} offered under view once")
+            assertTrue(SendSheetRules.offered(it, viewOnce = false), "${it.key} offered with view once off")
+        }
+        assertEquals(SheetNote.ViewOnceNoStories, SendSheetRules.note(viewOnce = true), "the note while on")
+        assertEquals(SheetNote.LocationRemoved, SendSheetRules.note(viewOnce = false), "the note while off")
+    }
+
+    @Test
+    fun `a plan that is both view once and My story is refused, not trusted`() {
+        val thrown =
+            assertThrows(IllegalArgumentException::class.java) {
+                CaptureSendPlan(story = true, chats = emptyList(), contacts = emptyList(), viewOnce = true)
+            }
+
+        assertTrue("My story" in thrown.message.orEmpty(), "the message: ${thrown.message}")
     }
 
     @Test

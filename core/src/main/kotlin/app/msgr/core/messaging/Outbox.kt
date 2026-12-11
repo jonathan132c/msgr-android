@@ -289,12 +289,17 @@ class Outbox(
     companion object {
         /**
          * The caption an attachment of [kind] sends (MSGR-31.19-ANDROID): the row's [body] for an ordinary
-         * [MessageKind.Attachment] only. A voice note's body is its duration and a view-once photo has no caption.
+         * [MessageKind.Attachment], and (MSGR-31.20-ANDROID) for a camera view-once photo, which carries the typed
+         * caption like any capture (the picker's view-once rows have a null body, so their bytes do not change). A
+         * voice note's body is its duration and never a caption.
          */
         fun attachmentCaption(
             kind: MessageKind,
             body: String?,
-        ): String? = body?.takeIf { kind == MessageKind.Attachment && it.isNotBlank() }
+        ): String? {
+            val captioned = kind == MessageKind.Attachment || kind == MessageKind.ViewOnce
+            return body?.takeIf { captioned && it.isNotBlank() }
+        }
 
         /** When attempt n (1-based) runs, measured from enqueue (or retry): +1, +2, +4, +8, +16 s. Five attempts. */
         val ATTEMPT_AT_MS: List<Long> = listOf(1_000L, 2_000L, 4_000L, 8_000L, 16_000L)

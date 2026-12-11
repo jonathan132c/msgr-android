@@ -67,6 +67,65 @@ class CameraSendStateTest {
     }
 
     @Test
+    fun `view once refuses a My story tap, keeps an earlier pick unchecked and uncounted, then gives it back`() {
+        val state = CameraSendState()
+        state.toggle("story")
+        state.toggle("chat:mara")
+        assertEquals(SendButton.SendTo(2), state.button(all), "story and Mara before view once")
+
+        state.toggleViewOnce()
+
+        assertTrue(state.viewOnce, "view once")
+        assertTrue(!state.offered(SendTarget.MyStory) && state.offered(SendTarget.Chat(mara)), "who is offered")
+        assertTrue("story" in state.selection, "the pick is kept")
+        assertTrue(!state.isChecked(SendTarget.MyStory) && state.isChecked(SendTarget.Chat(mara)), "what reads checked")
+        assertEquals(SendButton.SendTo(1), state.button(all), "My story is not live")
+        state.toggle("story")
+        assertTrue("story" in state.selection, "a tap on the inert row changed the selection")
+
+        state.toggleViewOnce()
+
+        assertTrue(!state.viewOnce && state.isChecked(SendTarget.MyStory), "My story is back")
+        assertEquals(SendButton.SendTo(2), state.button(all), "story and Mara after view once")
+    }
+
+    @Test
+    fun `view once alone is never a story plan, and a plan carries the flag`() {
+        val storyOnly = CameraSendState()
+        storyOnly.toggle("story")
+        storyOnly.toggleViewOnce()
+        assertEquals(SendButton.Disabled, storyOnly.button(all), "only the retained story pick")
+        assertNull(storyOnly.begin(all), "Send starts nothing for a retained story pick")
+
+        val state = CameraSendState()
+        state.toggle("story")
+        state.toggle("chat:dad")
+        state.toggleViewOnce()
+        val plan = state.begin(all)
+
+        assertEquals(true, plan?.viewOnce, "the plan's view once")
+        assertEquals(false, plan?.story, "the plan's story")
+        assertEquals(listOf("dad"), plan?.chats?.map { it.id }, "the plan's chats")
+        val plain = CameraSendState()
+        plain.toggle("chat:dad")
+        assertEquals(false, plain.begin(all)?.viewOnce, "default off")
+    }
+
+    @Test
+    fun `view once is frozen while a send runs`() {
+        val state = CameraSendState()
+        state.toggle("chat:mara")
+        state.begin(all)
+
+        state.toggleViewOnce()
+
+        assertTrue(!state.viewOnce, "view once flipped while sending")
+        state.failed(CameraSendProblem.Failed)
+        state.toggleViewOnce()
+        assertTrue(state.viewOnce, "view once after the failure gave the sheet back")
+    }
+
+    @Test
     fun `a search hides rows but a hidden pick still counts`() {
         val state = CameraSendState()
         state.toggle("chat:dad")

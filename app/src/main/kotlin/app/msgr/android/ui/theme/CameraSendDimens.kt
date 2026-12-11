@@ -44,6 +44,17 @@ internal object CameraSendDimens {
     val fieldHint = Color.White.copy(alpha = 0.7f)
     val fieldStyle = MsgrTypography.body.copy(fontSize = 15.sp)
 
+    // View once toggle (MSGR-31.20-ANDROID; L54 + `onPill` L82): `width:44px;height:44px;border-radius:22px;`
+    // `font:700 14px 'JetBrains Mono'`, label "1"; on `rgba(255,255,255,.95)` with `#0F1315` ink, off
+    // `rgba(0,0,0,.42)` with white ink (the bundled mono has weight 500 only, so Bold is synthesized).
+    val viewOnceSize = 44.dp
+    val viewOnceRadius = 22.dp
+    val toggleOn = CameraDimens.pillSelected
+    val toggleOnInk = CameraDimens.pillSelectedInk
+    val toggleOff = CameraDimens.chip
+    val toggleOffInk = CameraDimens.ink
+    val viewOnceStyle = MsgrTypography.mono.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold)
+
     // Sheet: `height:330px;padding:14px 16px 30px 16px;background:var(--bg);color:var(--text);`
     // `border-radius:26px 26px 0 0`.
     val sheetTop = 14.dp

@@ -47,23 +47,48 @@ class CameraSendState {
     var problem by mutableStateOf<CameraSendProblem?>(null)
         private set
 
-    /** Taps [key]; ignored while sending, so the plan that went out cannot change under it. */
+    /**
+     * View once (MSGR-31.20-ANDROID): every chat message is a view-once photo, and My story is neither selectable nor
+     * live. Frozen while sending like the rest of the sheet.
+     */
+    var viewOnce by mutableStateOf(false)
+        private set
+
+    /** Flips View once; ignored while sending. A My story pick made before is kept (it is live again when off). */
+    fun toggleViewOnce() {
+        if (!sending) viewOnce = !viewOnce
+    }
+
+    /** Whether [target] can be picked now: My story cannot while View once is on. */
+    fun offered(target: SendTarget): Boolean = SendSheetRules.offered(target, viewOnce)
+
+    /** Whether [target]'s box reads checked: picked AND offered (a retained My story pick is drawn unchecked). */
+    fun isChecked(target: SendTarget): Boolean = target.key in selection && offered(target)
+
+    /**
+     * Taps [key]; ignored while sending, so the plan that went out cannot change under it, and for My story while
+     * View once is on.
+     */
     fun toggle(key: String) {
-        if (!sending) selection = SendSheetRules.toggle(selection, key)
+        val refused = viewOnce && key == SendTarget.MyStory.key
+        if (!sending && !refused) selection = SendSheetRules.toggle(selection, key)
     }
 
     /** The rows still shown for the typed search. */
     fun visible(all: List<SendTarget>): List<SendTarget> = SendSheetRules.visible(all, query)
 
     /** The Send button for what is picked among [all] (a pick naming no row counts for nothing). */
-    fun button(all: List<SendTarget>): SendButton = SendSheetRules.sendButton(SendSheetRules.plan(selection, all).count)
+    fun button(all: List<SendTarget>): SendButton {
+        val plan = SendSheetRules.plan(selection, all, viewOnce)
+        return SendSheetRules.sendButton(plan.count)
+    }
 
     /**
      * The tap on Send: the plan to send, and from now on [sending]; null (nothing happens) when nobody is picked or a
      * send is already under way — a double tap sends once.
      */
     fun begin(all: List<SendTarget>): CaptureSendPlan? {
-        val plan = SendSheetRules.plan(selection, all).takeIf { !sending && it.count > 0 }
+        val plan = SendSheetRules.plan(selection, all, viewOnce).takeIf { !sending && it.count > 0 }
         if (plan != null) {
             sending = true
             problem = null

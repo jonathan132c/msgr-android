@@ -82,6 +82,15 @@ class AttachmentCaptionTest {
     }
 
     @Test
+    fun `a camera view once photo's caption reaches the peer and a picker view once photo still sends none`() {
+        // MSGR-31.20-ANDROID: the camera's review sends the typed caption on its view-once photo; the picker's
+        // view-once rows have a null body, so their documents are byte for byte what they were.
+        assertEquals(CAPTION, sentDocument(MessageKind.ViewOnce, CAPTION).body, "the caption bob decrypted")
+        assertNull(Outbox.attachmentCaption(MessageKind.ViewOnce, null), "a picker view-once photo's body")
+        assertNull(Outbox.attachmentCaption(MessageKind.ViewOnce, "  "), "a blank caption")
+    }
+
+    @Test
     fun `a voice note's duration is never sent as a caption`() {
         assertNull(sentDocument(MessageKind.Voice, "4200").body, "the voice row's body travelled as a caption")
     }

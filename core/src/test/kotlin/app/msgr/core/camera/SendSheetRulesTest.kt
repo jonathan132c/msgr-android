@@ -1,0 +1,150 @@
+package app.msgr.core.camera
+
+import app.msgr.core.chatlist.ChatListFormat
+import app.msgr.core.chatlist.ConversationKind
+import app.msgr.core.chatlist.ConversationRow
+import app.msgr.core.chatlist.StatusMark
+import app.msgr.core.groups.AddCandidate
+import app.msgr.core.messaging.MessageStatus
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+/**
+ * MSGR-31.19-ANDROID: the Send to sheet's pure rules — who is offered and in what order, the local search, the
+ * selection, the Send button's state, the discard question and the sending tick's rule.
+ */
+class SendSheetRulesTest {
+    // detekt LongParameterList: a fixture builder; every parameter but the first two is defaulted.
+    @Suppress("LongParameterList")
+    private fun chat(
+        id: String,
+        title: String,
+        at: Long?,
+        kind: ConversationKind = ConversationKind.Direct,
+        peer: String? = "peer-$id",
+        request: Boolean = false,
+        blocked: Boolean = false,
+    ) = ConversationRow(id, kind, peer, title, lastMessageAt = at, request = request, blocked = blocked)
+
+    private val mara = chat("mara", "Mara Okafor", at = 300)
+    private val union = chat("union", "Tenants Union", at = 200, kind = ConversationKind.Group, peer = null)
+    private val dad = chat("dad", "Dad", at = 100)
+    private val quiet = chat("quiet", "Quiet", at = null)
+    private val rows = listOf(dad, quiet, mara, union)
+
+    private val contacts =
+        listOf(
+            AddCandidate("aci-mark", "Mark Lee", "marklee"),
+            AddCandidate("peer-mara", "Mara Okafor"),
+            AddCandidate("aci-zed", "Zed", "zed.z"),
+        )
+
+    private fun keys(targets: List<SendTarget>) = targets.map { it.key }
+
+    @Test
+    fun `My story comes first, then the chats newest first with an empty chat last, then contacts without a chat`() {
+        val targets = SendSheetRules.targets(rows, contacts, SELF)
+
+        assertEquals(
+            listOf("story", "chat:mara", "chat:union", "chat:dad", "chat:quiet", "contact:aci-mark", "contact:aci-zed"),
+            keys(targets),
+            "the sheet's rows",
+        )
+    }
+
+    @Test
+    fun `a group chat carries its roster size for the Group N members line and no other chat does`() {
+        val sizes = mapOf("union" to 5, "mara" to 9)
+
+        val chats = SendSheetRules.targets(rows, contacts, SELF, sizes).filterIsInstance<SendTarget.Chat>()
+
+        assertEquals(5, chats.single { it.row.id == "union" }.memberCount, "the group's member count")
+        assertEquals(null, chats.single { it.row.id == "mara" }.memberCount, "a direct chat's member count")
+        val unread = SendSheetRules.targets(rows, contacts, SELF).filterIsInstance<SendTarget.Chat>()
+        assertEquals(null, unread.single { it.row.id == "union" }.memberCount, "a group whose roster was not read")
+    }
+
+    @Test
+    fun `a blocked chat, a message request and a contact who already has a chat are never offered twice`() {
+        val all =
+            rows +
+                chat("blocked", "Blocked", at = 900, blocked = true) +
+                chat("request", "Stranger", at = 800, request = true)
+
+        val targets = SendSheetRules.targets(all, contacts, SELF)
+
+        assertTrue("chat:blocked" !in keys(targets), "a blocked chat was offered: ${keys(targets)}")
+        assertTrue("chat:request" !in keys(targets), "a message request was offered: ${keys(targets)}")
+        assertTrue("contact:peer-mara" !in keys(targets), "a contact with a chat was listed again: ${keys(targets)}")
+    }
+
+    @Test
+    fun `a blank search shows every chat and no contact, a typed one filters chats and contacts locally`() {
+        val all = SendSheetRules.targets(rows, contacts, SELF)
+
+        assertEquals(
+            listOf("story", "chat:mara", "chat:union", "chat:dad", "chat:quiet"),
+            keys(SendSheetRules.visible(all, "  ")),
+            "blank query",
+        )
+        assertEquals(
+            listOf("story", "chat:mara", "contact:aci-mark"),
+            keys(SendSheetRules.visible(all, "Ma")),
+            "query Ma",
+        )
+        assertEquals(listOf("story", "contact:aci-zed"), keys(SendSheetRules.visible(all, "zed.z")), "a username match")
+        assertEquals(listOf("story"), keys(SendSheetRules.visible(all, "nobody")), "no match keeps only My story")
+    }
+
+    @Test
+    fun `toggle adds at the end and removes, keeping the order picked`() {
+        val one = SendSheetRules.toggle(emptySet(), "chat:mara")
+        val two = SendSheetRules.toggle(one, "chat:dad")
+        val back = SendSheetRules.toggle(two, "chat:mara")
+
+        assertEquals(listOf("chat:mara", "chat:dad"), two.toList(), "two picked")
+        assertEquals(listOf("chat:dad"), back.toList(), "one unpicked")
+    }
+
+    @Test
+    fun `the Send button is disabled with nothing picked and reads the count otherwise`() {
+        assertEquals(SendButton.Disabled, SendSheetRules.sendButton(0), "nobody")
+        assertEquals(SendButton.SendTo(1), SendSheetRules.sendButton(1), "one")
+        assertEquals(SendButton.SendTo(2), SendSheetRules.sendButton(2), "two")
+    }
+
+    @Test
+    fun `the discard question names a photo or a video`() {
+        assertEquals(DiscardPrompt.Photo, SendSheetRules.discardPrompt(isVideo = false), "a photo")
+        assertEquals(DiscardPrompt.Video, SendSheetRules.discardPrompt(isVideo = true), "a clip")
+    }
+
+    @Test
+    fun `a plan resolves the picked keys, even ones a search is hiding, and drops keys that name no row`() {
+        val all = SendSheetRules.targets(rows, contacts, SELF)
+
+        val plan = SendSheetRules.plan(setOf("contact:aci-mark", "story", "chat:dad", "chat:gone"), all)
+
+        assertTrue(plan.story, "My story was picked")
+        assertEquals(listOf("dad"), plan.chats.map { it.id }, "chats")
+        assertEquals(listOf("aci-mark"), plan.contacts.map { it.aci }, "contacts")
+        assertEquals(3, plan.count, "recipients counted: the stale key is not one")
+        assertEquals("Contact(aci=aci-mark)", plan.contacts.single().toString(), "a contact prints its aci only")
+    }
+
+    @Test
+    fun `the chat list marks only a message that is still sending or has failed`() {
+        fun mark(status: MessageStatus?) = ChatListFormat.statusMark(mara.copy(lastStatus = status))
+
+        assertEquals(StatusMark.Sending, mark(MessageStatus.Sending), "sending")
+        assertEquals(StatusMark.Failed, mark(MessageStatus.Failed), "failed")
+        listOf(MessageStatus.Sent, MessageStatus.Delivered, MessageStatus.Read, null).forEach {
+            assertEquals(null, mark(it), "$it draws no mark")
+        }
+    }
+
+    private companion object {
+        const val SELF = "aci-self"
+    }
+}

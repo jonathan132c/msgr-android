@@ -1,5 +1,6 @@
 package app.msgr.core.chatlist
 
+import app.msgr.core.messaging.MessageStatus
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -72,6 +73,9 @@ data class ChatPreview(
     val isDraft: Boolean = false,
 )
 
+/** What the chat list draws before a row's preview for its newest message's delivery state. */
+enum class StatusMark { Sending, Failed }
+
 /** The chat list's text rules: preview line, display title, avatar initials and the mention badge. */
 object ChatListFormat {
     /** The title shown for the self conversation, whatever its stored title says. */
@@ -124,6 +128,17 @@ object ChatListFormat {
                 else -> "${words[0].first()}${words[1].first()}"
             }
         return letters.uppercase(Locale.ROOT)
+    }
+
+    /**
+     * The mark drawn before a row's preview (MSGR-31.19-ANDROID): [StatusMark.Sending] while the newest message is
+     * still being sent, [StatusMark.Failed] once it could not be (tap it in the chat to retry), otherwise none. The
+     * ONE rule; a sent, delivered or read message, or a conversation with none, draws nothing.
+     */
+    fun statusMark(row: ConversationRow): StatusMark? = when (row.lastStatus) {
+        MessageStatus.Sending -> StatusMark.Sending
+        MessageStatus.Failed -> StatusMark.Failed
+        else -> null
     }
 
     /** True when the last message mentions this user (preview_meta's `mention: true`). */

@@ -111,7 +111,9 @@ iOS writes this document with its keys **sorted** (`groupId` between `expireTime
 sorted too), so this codec writes an `attachment` carrying `groupId` in that sorted-key form, like the story reply
 (below): the `attachment-group` vector is copied byte for byte from msgr-ios's "Group photo attachment" vector. The
 optional caption `body` is read and written (iOS sends one); this build does not yet draw it under the photo. Group
-sends carry no `profileKey`.
+sends carry no `profileKey`. (MSGR-31.19-ANDROID: the camera's review sends the typed caption as this `body`, to a 1:1
+chat and to a group alike, for an ordinary attachment only; a voice note's row body is its duration and is never
+written as a caption, and an attachment with no caption writes no `body` key, so the vectors are unchanged.)
 
 ### Story replies and reactions (MSGR-23.5-ANDROID; iOS MSGR-23.6-IOS owns the send-side bytes)
 

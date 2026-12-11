@@ -234,7 +234,9 @@ class Outbox(
             when (row.kind) {
                 in ATTACHMENT_KINDS -> {
                     val pointers = row.attachments.sortedBy { it.index }.map { it.pointer }
-                    Content.Attachment(row.sentAt, pointers, timer, profileKey)
+                    // MSGR-31.19-ANDROID: a captioned photo or video travels with its caption; a voice row's body
+                    // is its duration in ms, which is not a caption and never goes on the wire.
+                    Content.Attachment(row.sentAt, pointers, timer, profileKey, attachmentCaption(row.kind, row.body))
                 }
                 MessageKind.TimerUpdate -> Content.TimerUpdate(row.sentAt, row.body?.toIntOrNull() ?: 0)
                 else ->
@@ -285,6 +287,15 @@ class Outbox(
 
     /** The attempt schedule. */
     companion object {
+        /**
+         * The caption an attachment of [kind] sends (MSGR-31.19-ANDROID): the row's [body] for an ordinary
+         * [MessageKind.Attachment] only. A voice note's body is its duration and a view-once photo has no caption.
+         */
+        fun attachmentCaption(
+            kind: MessageKind,
+            body: String?,
+        ): String? = body?.takeIf { kind == MessageKind.Attachment && it.isNotBlank() }
+
         /** When attempt n (1-based) runs, measured from enqueue (or retry): +1, +2, +4, +8, +16 s. Five attempts. */
         val ATTEMPT_AT_MS: List<Long> = listOf(1_000L, 2_000L, 4_000L, 8_000L, 16_000L)
 

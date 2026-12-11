@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.ui.camera.CameraReviewScreen
+import app.msgr.android.ui.camera.CameraSendState
 import app.msgr.android.ui.camera.CameraTags
 import app.msgr.android.ui.camera.ReviewPhoto
 import app.msgr.android.ui.theme.MsgrTheme
@@ -28,7 +29,10 @@ class CameraReviewScreenTest {
     @Test
     fun eachPhotoStateShowsItsOwnNodeAndOnlyThat() {
         var photo by mutableStateOf<ReviewPhoto>(ReviewPhoto.Loading)
-        compose.setContent { MsgrTheme { CameraReviewScreen(photo, onBack = {}, onClose = {}) } }
+        val state = CameraSendState()
+        compose.setContent {
+            MsgrTheme { CameraReviewScreen(photo, targets = emptyList(), state = state, onRetake = {}, onSend = { _, _ -> }) }
+        }
 
         compose.onNode(hasTestTag(CameraTags.REVIEW_LOADING) and described("Opening your photo…")).assertExists()
         compose.onNode(hasTestTag(CameraTags.REVIEW_FAILED)).assertDoesNotExist()

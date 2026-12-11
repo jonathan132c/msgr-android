@@ -1672,6 +1672,39 @@ device; B backgrounded with an unread group notification showing.
 6. Have the relay demote A to member while A's Group info still shows the row, then tap "Disband group" → "Disband" on
    A: "Only admins can disband this group"; nothing changes on any device.
 
+## MSGR-31.19-ANDROID — Review and send from a real camera to real phones (pending)
+
+The JVM and emulator suites prove the pipeline against fakes: CaptureSendTest (one upload, one separately encrypted
+message per chat carrying the same pointer and caption, the chat list's order and sending ticks, a failing chat Failed
+and retryable, a group and a 1:1 together, My story through the story seam), CaptureSendLogTest (no caption, recipient or
+image byte in any log line), Mp4MetadataTest, CameraSendMetadataTest (a photo with GPS, device and timestamp tags and a
+clip with a location box and a creation time leave with none, read back with ExifInterface and MediaMetadataRetriever),
+CameraSendScreenTest and CameraDiscardTest. They cannot show a real camera capture with a real GPS fix, the same
+capture reaching real phones, a real story audience, or how a large clip behaves on a real device (it is re-muxed
+through a decrypting stream and not scaled to 1280x720). Not yet run; nothing here is claimed by local checks.
+
+Preconditions: the live relay; phones A (this build, location services on, the camera app's GPS tagging on) and B, C
+(this build) with accepted chats with A, and a group "Tenants Union" holding A, B and C; A has Stories on and at least
+one other accepted contact.
+
+1. On A, open the camera, take a photo, and on the review tap Send to: "Choose who to send to" is disabled. Pick B, C
+   and the group, type "Lunch at Rosa's" in the message field: Send reads "Send to 3". Tap it: the review shows its
+   progress ring, then the chat list opens with the three chats on top, each with a sending tick that clears.
+2. On B, C and a group member, the photo arrives and downloads; save it from B's phone through a file export (or read
+   it with `adb pull` of a debug build's decrypted copy) and check no EXIF at all: no GPS, Make, Model or dates.
+3. Record a 10 s clip with a geotag-capable phone, send it to B only: the same, and `ffprobe` of the received clip shows
+   no `location`, no `creation_time` and no `udta` atom, with the audio and video tracks intact and upright.
+4. Pick My story and B: B gets the photo as a message, and the story appears for A's accepted contacts (and not for a
+   blocked or request contact); a second phone D that A has not accepted sees nothing.
+5. Turn A's network off after tapping Send with B picked: the review stays up with the error line and the capture is
+   kept; turn the network on and tap Send again: it goes once. Then pick B and C, and have the relay refuse only C
+   (block A's route to C): C's chat shows the usual "Not sent" retry state and the chat list shows its mark; B's is fine.
+6. With a capture on screen press Back: "Discard photo?" shows once; Back again keeps editing; Back then Discard returns
+   to the chat list; the app's cache/captures and noBackupFilesDir/captures-rec are empty (`adb shell run-as`). Retake
+   returns to the camera with no question.
+7. Set the system font to the largest size and open the review: the sheet stays 330dp tall, its text grows, and Send
+   stays on screen. TalkBack reads each recipient as a checkbox with its name, and Send as "Send to N".
+
 ## MSGR-23.18-ANDROID — My story cell with an active story on a real phone (pending)
 
 Local tests prove the cell's pixels (the circular accent ring and the newest story's preview on the emulator), the split

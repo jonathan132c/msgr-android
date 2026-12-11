@@ -385,7 +385,7 @@ class MessageDao internal constructor(
     ): MessageStatus? {
         val row = message(id) ?: return null
         val next = row.status?.advance(target) ?: target
-        if (next != row.status) setStatus(id, next)
+        if (next != row.status) setStatus(id, next, row.status)
         return next
     }
 
@@ -411,15 +411,17 @@ class MessageDao internal constructor(
                         ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toMessage()) } }
                 }.mapNotNull { row ->
                     val next = row.status?.advance(target) ?: target
-                    if (next != row.status) row.id to next else null
+                    if (next != row.status) Triple(row.id, next, row.status) else null
                 }
-        moves.groupBy({ it.second }, { it.first }).forEach { (status, ids) -> setStatuses(ids, status) }
+        moves.groupBy { it.second }.forEach { (status, group) ->
+            setStatuses(group.map { it.first }, status, group.any { marksChatList(it.third, status) })
+        }
         return moves.size
     }
 
     override fun retryFailed(id: String): Boolean {
         if (message(id)?.status != MessageStatus.Failed) return false
-        setStatus(id, MessageStatus.Sending)
+        setStatus(id, MessageStatus.Sending, MessageStatus.Failed)
         return true
     }
 
@@ -660,9 +662,11 @@ class MessageDao internal constructor(
     private fun setStatus(
         id: String,
         status: MessageStatus,
+        previous: MessageStatus?,
     ) {
         sql.execSQL("UPDATE messages SET status = ? WHERE id = ?", arrayOf<Any?>(status.sql, id))
         changed()
+        if (marksChatList(previous, status)) conversations.notifyChanged()
     }
 
     /**
@@ -672,12 +676,14 @@ class MessageDao internal constructor(
     private fun setStatuses(
         ids: Collection<String>,
         status: MessageStatus,
+        marksChanged: Boolean,
     ) {
         if (ids.isEmpty()) return
         inTransaction {
             ids.forEach { sql.execSQL("UPDATE messages SET status = ? WHERE id = ?", arrayOf<Any?>(status.sql, it)) }
         }
         changed()
+        if (marksChanged) conversations.notifyChanged()
     }
 
     private fun inTransaction(block: () -> Unit) {

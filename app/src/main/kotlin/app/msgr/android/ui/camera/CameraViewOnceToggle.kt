@@ -24,7 +24,8 @@ import app.msgr.android.ui.theme.pressFill
  * The options row's View once toggle (MSGR-31.20-ANDROID, CameraSend.dc.html L54 + `onPill`): a 44dp circle reading
  * "1", white with dark ink while [on] and the camera's dark chip with white ink while off. It is a switch whose
  * accessible name is the state ("View once on" / "View once off"); the glyph is decorative. [enabled] false (a send is
- * under way) leaves it drawn and inert. With [style]'s motion off the fill is flat, like every camera control.
+ * under way) leaves it drawn and inert, and its press fill does not grow under a tap (MSGR-11.251-ANDROID). With
+ * [style]'s motion off the fill is flat, like every camera control.
  */
 @Composable
 internal fun CameraViewOnceToggle(
@@ -37,7 +38,10 @@ internal fun CameraViewOnceToggle(
     val label = stringResource(if (on) R.string.camera_send_view_once_on else R.string.camera_send_view_once_off)
     val shape = RoundedCornerShape(CameraSendDimens.viewOnceRadius)
     val fill = SolidColor(if (on) CameraSendDimens.toggleOn else CameraSendDimens.toggleOff)
-    val surface = if (style.motion) Modifier.pressFill(fill, shape) else Modifier.background(fill, shape)
+    // pressFill tracks its own pointer and key presses, independent of toggleable, so it is told the toggle is disabled
+    // (MSGR-11.251-ANDROID); otherwise it grows under a tap the switch ignores. A disabled fill still draws at rest.
+    val surface =
+        if (style.motion) Modifier.pressFill(fill, shape, enabled = enabled) else Modifier.background(fill, shape)
     Box(
         modifier =
         modifier

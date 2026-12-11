@@ -184,7 +184,12 @@ private fun RecipientList(
 ) {
     LazyColumn(modifier = modifier.padding(top = CameraSendDimens.listTop).testTag(CameraTags.SEND_LIST)) {
         items(state.visible(all), key = { it.key }) { target ->
-            SendRow(target, checked = target.key in state.selection, onToggle = { state.toggle(target.key) })
+            SendRow(
+                target,
+                checked = state.isChecked(target),
+                onToggle = { state.toggle(target.key) },
+                enabled = state.offered(target),
+            )
         }
         when {
             loading == null -> Unit

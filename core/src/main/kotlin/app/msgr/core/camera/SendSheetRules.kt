@@ -56,12 +56,25 @@ sealed interface SendButton {
 /** Which "Discard ...?" question closing an unsent capture asks. */
 enum class DiscardPrompt { Photo, Video }
 
-/** What a Send fans out to: the story (or not), the chats and the contacts that still need a chat. */
+/** The note on the sheet's title row: the location line, or (View once on) why My story is off. */
+enum class SheetNote { LocationRemoved, ViewOnceNoStories }
+
+/**
+ * What a Send fans out to: the story (or not), the chats and the contacts that still need a chat. [viewOnce]
+ * (MSGR-31.20-ANDROID) makes every chat message a view-once photo; it is the ONE signal [CaptureSend] reads, and it can
+ * never travel with the story (a view-once capture is never posted for 24 hours), so that pairing fails loudly here
+ * instead of being trusted from whoever built the plan.
+ */
 data class CaptureSendPlan(
     val story: Boolean,
     val chats: List<ConversationRow>,
     val contacts: List<SendTarget.Contact>,
+    val viewOnce: Boolean = false,
 ) {
+    init {
+        require(!(viewOnce && story)) { "a view-once send never posts to My story" }
+    }
+
     /** The number of recipients: what "Send to N" counts. */
     val count: Int get() = chats.size + contacts.size + if (story) 1 else 0
 }
@@ -133,16 +146,31 @@ object SendSheetRules {
     /** Which discard question a capture asks. */
     fun discardPrompt(isVideo: Boolean): DiscardPrompt = if (isVideo) DiscardPrompt.Video else DiscardPrompt.Photo
 
-    /** What [selection] means over [all]: keys that name no row (a stale pick) are dropped, order kept. */
+    /**
+     * What [selection] means over [all]: keys that name no row (a stale pick) are dropped, order kept. With [viewOnce]
+     * on, My story is not live even when it is picked (CameraSend.dc.html `live(k)`: the pick is kept but ignored), so
+     * the plan never posts it and "Send to N" does not count it.
+     */
     fun plan(
         selection: Set<String>,
         all: List<SendTarget>,
+        viewOnce: Boolean = false,
     ): CaptureSendPlan {
         val picked = all.filter { it.key in selection }
         return CaptureSendPlan(
-            story = picked.any { it == SendTarget.MyStory },
+            story = picked.any { it == SendTarget.MyStory && offered(it, viewOnce) },
             chats = picked.filterIsInstance<SendTarget.Chat>().map { it.row },
             contacts = picked.filterIsInstance<SendTarget.Contact>(),
+            viewOnce = viewOnce,
         )
     }
+
+    /** Whether [target] can be picked: with [viewOnce] on, My story cannot (a view-once photo is never a story). */
+    fun offered(
+        target: SendTarget,
+        viewOnce: Boolean,
+    ): Boolean = !(viewOnce && target == SendTarget.MyStory)
+
+    /** The note beside the sheet's title: why My story is off while [viewOnce], else that location data is removed. */
+    fun note(viewOnce: Boolean): SheetNote = if (viewOnce) SheetNote.ViewOnceNoStories else SheetNote.LocationRemoved
 }

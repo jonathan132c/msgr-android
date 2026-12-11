@@ -49,8 +49,10 @@ data class CaptureSendReport(
  * MSGR-31.19-ANDROID: the ONE fan-out send of a review-and-send capture. [send] uploads the (already metadata-stripped)
  * [AttachmentSource] ONCE when there is a chat to message, then gives each picked chat its OWN end-to-end encrypted
  * message — the same pointer and caption, a separate ciphertext per chat — through [delivery] (1:1 through the Outbox,
- * a group through the group sender), and only then posts My story through [story]. Every later send option (View once,
- * HD) is meant to route through here.
+ * a group through the group sender), and only then posts My story through [story]. Every later send option (HD) is
+ * meant to route through here. View once (MSGR-31.20-ANDROID, [CaptureSendPlan.viewOnce]) rides the same single upload
+ * with the pointer's `viewOnce` set, every message a [MessageKind.ViewOnce] row, no local copy kept and no story; a
+ * view-once clip is refused before any request (the wire has view-once photos only).
  *
  * Threading: [send] is blocking-heavy work (the upload, the local copies) and must be called off the main thread; the
  * upload runs OUTSIDE the protocol lock, only the enqueueing runs inside [protocolWork] (a 100 MiB PUT must not hold
@@ -83,6 +85,8 @@ class CaptureSend(
      * is past the point the screen can close on: every chat's row exists (before My story is posted, which can take
      * long), or — with no chat — the story is posted. It does not run when nothing went out.
      */
+    // detekt ReturnCount: a refused view-once clip and a failed upload each end the send early, before any message.
+    @Suppress("ReturnCount")
     suspend fun send(
         media: AttachmentSource,
         options: AttachmentOptions,
@@ -94,9 +98,15 @@ class CaptureSend(
         val messaged = plan.chats.size + plan.contacts.size
         var upload = CaptureUpload.NotNeeded
         var delivered = emptyList<AttachmentDelivered>()
+        if (plan.viewOnce && !media.contentType.startsWith("image/", ignoreCase = true)) {
+            // The wire knows view-once PHOTOS only: a view-once clip would arrive as an ordinary, re-openable file.
+            logger?.warn(TAG, "capture_send_view_once_refused")
+            return CaptureSendReport(CaptureUpload.Failed, emptyList(), story = false)
+        }
         if (messaged > 0) {
+            // The plan is the ONE view-once signal: it is what the uploader writes into the pointer.
             val uploaded =
-                when (val result = uploader.upload(media, options)) {
+                when (val result = uploader.upload(media, options.copy(viewOnce = plan.viewOnce))) {
                     is AttachmentUploadResult.Uploaded -> result
                     else -> {
                         logger?.warn(TAG, "capture_send_upload_failed")
@@ -123,16 +133,20 @@ class CaptureSend(
     ): List<AttachmentDelivered> {
         val ids = List(plan.chats.size + plan.contacts.size) { newId() }
         val results = mutableListOf<AttachmentDelivered>()
+        // A view-once photo is never kept on the sender's device (as AttachmentRuntime does for the picker's): the row
+        // starts Viewed and no copy exists to open.
+        val once = plan.viewOnce
+        val kind = if (once) MessageKind.ViewOnce else MessageKind.Attachment
+        val state = if (once) AttachmentState.Viewed else AttachmentState.Ready
         try {
-            ids.forEach { keepCopy(it, 0, media) }
+            if (!once) ids.forEach { keepCopy(it, 0, media) }
             protocolWork {
                 val now = clock()
                 val conversations = plan.chats + plan.contacts.map { directConversation(it.aci, now) }
                 conversations.forEachIndexed { index, conversation ->
                     // No outbox file on the row: ONE ciphertext is shared by every chat and deleted below, once.
-                    val shared = StoredAttachment(0, uploaded.pointer, AttachmentState.Ready, outboxFile = null)
-                    val outcome =
-                        delivery.deliver(conversation, MessageKind.Attachment, listOf(shared), caption, ids[index])
+                    val shared = StoredAttachment(0, uploaded.pointer, state, outboxFile = null)
+                    val outcome = delivery.deliver(conversation, kind, listOf(shared), caption, ids[index])
                     if (outcome == AttachmentDelivered.Refused) logger?.warn(TAG, "capture_send_refused")
                     results += outcome
                 }

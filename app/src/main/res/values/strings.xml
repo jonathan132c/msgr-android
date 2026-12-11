@@ -321,6 +321,8 @@
     <string name="stories_new_text">New text story</string>
     <string name="stories_new_photo">New photo story</string>
     <string name="stories_my_story">My story</string>
+    <string name="stories_view_my_story">View my story</string>
+    <string name="stories_add_to_my_story">Add to my story</string>
     <string name="stories_tap_to_add">Tap to add · seen by people in your chats</string>
     <string name="stories_section_new">New</string>
     <string name="stories_section_viewed">Viewed</string>

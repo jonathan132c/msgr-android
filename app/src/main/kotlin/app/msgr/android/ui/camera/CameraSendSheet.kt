@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import app.msgr.android.R
 import app.msgr.android.ui.theme.CameraSendDimens
+import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.accentFill
 import app.msgr.android.ui.theme.accentFillBrush
@@ -45,19 +47,21 @@ import app.msgr.core.camera.SendTarget
 /**
  * The review screen's "Send to" sheet (CameraSend.dc.html's `section[aria-label="Send to"]`): a fixed 330dp panel with
  * 26dp top corners in the THEME's background — title and note, a local search, My story then the chats as checkbox
- * rows, and the Send button. [targets] is null while msgr.db opens (My story alone is offered, with a loading line).
+ * rows, and the Send button. [rows]' targets are null while msgr.db opens: a loading line, with My story offered only
+ * when the Stories switch read on, or — once [SheetRows.failed] — a failure line and a Try again.
  * The rows, their order, what a search keeps and the button's state are :core's [app.msgr.core.camera.SendSheetRules];
  * this only draws them. The list scrolls inside the fixed height, so a large font never moves Send off the sheet.
  */
 @Composable
 internal fun CameraSendSheet(
-    targets: List<SendTarget>?,
+    rows: SheetRows,
     state: CameraSendState,
     note: String,
     onSend: (CaptureSendPlan) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val all = targets ?: listOf(SendTarget.MyStory)
+    val targets = rows.targets
+    val all = targets ?: if (rows.storyWhileLoading) listOf(SendTarget.MyStory) else emptyList()
     val shape = RoundedCornerShape(topStart = CameraSendDimens.sheetRadius, topEnd = CameraSendDimens.sheetRadius)
     Column(
         modifier =
@@ -93,7 +97,7 @@ internal fun CameraSendSheet(
             )
         }
         SearchField(state)
-        RecipientList(all, loading = targets == null, state, Modifier.weight(1f))
+        RecipientList(all, loading = if (targets == null) rows else null, state, Modifier.weight(1f))
         val problem = state.problem
         if (problem != null) {
             val tooLarge = problem == CameraSendProblem.TooLarge
@@ -159,10 +163,22 @@ private fun SearchField(state: CameraSendState) {
     }
 }
 
+/**
+ * The sheet's rows: [targets] once read (null while they load). While they load, My story is offered only when
+ * [storyWhileLoading]; [failed] means msgr.db or the messaging runtime did not open, and [onRetry] opens them again.
+ */
+internal class SheetRows(
+    val targets: List<SendTarget>?,
+    val storyWhileLoading: Boolean = false,
+    val failed: Boolean = false,
+    val onRetry: () -> Unit = {},
+)
+
+/** The rows; [loading] is non-null while the targets are not read, with the loading line or the failure under them. */
 @Composable
 private fun RecipientList(
     all: List<SendTarget>,
-    loading: Boolean,
+    loading: SheetRows?,
     state: CameraSendState,
     modifier: Modifier,
 ) {
@@ -170,16 +186,46 @@ private fun RecipientList(
         items(state.visible(all), key = { it.key }) { target ->
             SendRow(target, checked = target.key in state.selection, onToggle = { state.toggle(target.key) })
         }
-        if (loading) {
-            item {
-                Text(
-                    text = stringResource(R.string.camera_send_loading),
-                    style = CameraSendDimens.subtitleStyle,
-                    color = MsgrColors.muted,
-                    modifier = Modifier.padding(CameraSendDimens.rowPadding).testTag(CameraTags.SEND_LOADING),
-                )
-            }
+        when {
+            loading == null -> Unit
+            loading.failed -> item { LoadFailed(loading.onRetry) }
+            else ->
+                item {
+                    Text(
+                        text = stringResource(R.string.camera_send_loading),
+                        style = CameraSendDimens.subtitleStyle,
+                        color = MsgrColors.muted,
+                        modifier = Modifier.padding(CameraSendDimens.rowPadding).testTag(CameraTags.SEND_LOADING),
+                    )
+                }
         }
+    }
+}
+
+/** msgr.db or the runtime did not open: "Could not load your chats" (announced) and a 44dp Try again. */
+@Composable
+private fun LoadFailed(onRetry: () -> Unit) {
+    Column(modifier = Modifier.padding(CameraSendDimens.rowPadding)) {
+        Text(
+            text = stringResource(R.string.camera_send_load_failed),
+            style = CameraSendDimens.subtitleStyle,
+            color = MsgrColors.warn,
+            modifier =
+            Modifier
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .testTag(CameraTags.SEND_LOAD_FAILED),
+        )
+        Text(
+            text = stringResource(R.string.camera_send_load_retry),
+            style = CameraSendDimens.subtitleStyle,
+            color = MsgrColors.accent,
+            modifier =
+            Modifier
+                .heightIn(min = MinTouchTarget)
+                .clickable(role = Role.Button, onClick = onRetry)
+                .wrapContentHeight(Alignment.CenterVertically)
+                .testTag(CameraTags.SEND_LOAD_RETRY),
+        )
     }
 }
 

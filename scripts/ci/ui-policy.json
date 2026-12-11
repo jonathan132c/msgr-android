@@ -109,8 +109,7 @@
         "app/src/main/kotlin/app/msgr/android/attachments/CaptureMediaStripper.kt",
         "app/src/main/kotlin/app/msgr/android/attachments/VideoRemuxer.kt",
         "app/src/main/kotlin/app/msgr/android/attachments/VideoScaler.kt",
-        "app/src/main/kotlin/app/msgr/android/attachments/ScalerSurfaces.kt",
-        "app/src/main/kotlin/app/msgr/android/ui/nav/ShellCameraWiring.kt"
+        "app/src/main/kotlin/app/msgr/android/attachments/ScalerSurfaces.kt"
       ],
       "tests": [
         "app.msgr.android.Camera*"

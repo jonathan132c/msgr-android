@@ -76,3 +76,17 @@ These were not executed against the base (the ticket worktree is the only checko
   into `SendSheetRules.targets`; until read, or if the read fails, the line reads "Group".
 - The relay half of AC4 is `CameraSendFlowTest`: the real send, the relay's payload decrypted, the media read back.
 - Real-device checks are pending in docs/manual-tests.md; nothing here is a post-publication observation.
+
+## Review round 1
+
+- `VideoRemuxer.copyAll` copies one track per extractor pass (as the scaled path did), so a clip within 720p is no
+  longer read in timestamp order across interleaved chunks, where every backward hop re-decrypted from byte 0.
+- `scripts/ci/ui-policy.json`: `ShellCameraWiring.kt` is unmapped again (it also wires the Chats tab), so a change to
+  it runs the full UI suite.
+- The send sheet offers My story only once the Stories switch reads on, in the loading state too; a msgr.db or runtime
+  open failure shows "Could not load your chats" with a 44dp Try again (`CameraSendScreenTest`).
+- `MessageDao` re-reads the conversations on a status change only when the old or new status is Sending or Failed,
+  the only statuses the chat list's mark draws.
+- Declined: one local copy per recipient (shared local media would need a store keyed by something other than the
+  message id, a second change), and passing the review's measured size into the strip (the strip runs on the
+  runtime's scope, not the screen's; the size count is one forward pass beside the re-mux's own).

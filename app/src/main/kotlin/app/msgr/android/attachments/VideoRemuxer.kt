@@ -107,17 +107,24 @@ internal object VideoRemuxer {
         }
     }
 
-    /** The clip already fits the standard size: every audio and video sample copied as it is. */
+    /**
+     * The clip already fits the standard size: every audio and video sample copied as it is, ONE track per extractor
+     * pass, as [scaleThenCopyAudio] does. An extractor with several tracks selected returns samples in timestamp order,
+     * which hops back and forth between a muxed MP4's interleaved chunks; every backward read through the decrypting
+     * cursor re-decrypts the capture from byte 0, while a single track's samples only move forward.
+     */
     private fun copyAll(
         source: MediaDataSource,
         tracks: List<Track>,
         output: Output,
     ) {
-        extractorOver(source).useExtractor { extractor ->
-            val mapped = tracks.associate { track -> track.index to output.muxer.addTrack(track.format) }
-            tracks.forEach { extractor.selectTrack(it.index) }
-            output.start(tracks.firstOrNull { it.video }?.rotation ?: 0)
-            copySamples(extractor, output.muxer, mapped)
+        val mapped = tracks.associate { track -> track.index to output.muxer.addTrack(track.format) }
+        output.start(tracks.firstOrNull { it.video }?.rotation ?: 0)
+        mapped.forEach { (index, muxerTrack) ->
+            extractorOver(source).useExtractor { extractor ->
+                extractor.selectTrack(index)
+                copySamples(extractor, output.muxer, mapOf(index to muxerTrack))
+            }
         }
     }
 

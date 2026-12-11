@@ -44,6 +44,8 @@ object CameraTags {
     const val SEND_PROGRESS = "camera.send.progress"
     const val SEND_ERROR = "camera.send.error"
     const val SEND_LOADING = "camera.send.loading"
+    const val SEND_LOAD_FAILED = "camera.send.loadFailed"
+    const val SEND_LOAD_RETRY = "camera.send.loadRetry"
     const val DISCARD_DIALOG = "camera.discard"
 
     /** A recipient row of the Send to sheet, by its [app.msgr.core.camera.SendTarget] key. */

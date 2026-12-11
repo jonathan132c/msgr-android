@@ -3,6 +3,7 @@ package app.msgr.android
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalDensity
@@ -222,6 +223,67 @@ class CameraSendScreenTest {
         val sheet = compose.onNodeWithTag(CameraTags.SEND_SHEET).getBoundsInRoot()
         val send = compose.onNodeWithTag(CameraTags.SEND_BUTTON).getBoundsInRoot()
         assertTrue("Send $send is outside the sheet $sheet", send.top >= sheet.top && send.bottom <= sheet.bottom)
+    }
+
+    /** The sheet before its rows are read: [storyOn] is the Stories switch, [failed] a msgr.db/runtime open failure. */
+    private fun showLoading(
+        storyOn: Boolean,
+        failed: Boolean = false,
+        onRetry: () -> Unit = {},
+    ) {
+        compose.setContent {
+            MsgrTheme {
+                CameraReviewScreen(
+                    photo = ReviewPhoto.Shown(ImageBitmap(PHOTO_EDGE, PHOTO_EDGE)),
+                    targets = null,
+                    state = state,
+                    onRetake = {},
+                    onSend = { plan, caption -> sends += plan to caption },
+                    storyWhileLoading = storyOn,
+                    loadFailed = failed,
+                    onRetryLoad = onRetry,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun whileTheChatsLoadMyStoryIsOfferedOnlyWhenTheStoriesSwitchReadOn() {
+        var on by mutableStateOf(false)
+        compose.setContent {
+            MsgrTheme {
+                CameraReviewScreen(
+                    photo = ReviewPhoto.Shown(ImageBitmap(PHOTO_EDGE, PHOTO_EDGE)),
+                    targets = null,
+                    state = state,
+                    onRetake = {},
+                    onSend = { _, _ -> },
+                    storyWhileLoading = on,
+                )
+            }
+        }
+        compose.onNodeWithTag(CameraTags.SEND_LOADING).assertExists()
+        compose.onNodeWithTag(CameraTags.sendRow("story")).assertDoesNotExist()
+
+        on = true
+        compose.waitForIdle()
+
+        compose.onNodeWithTag(CameraTags.sendRow("story")).assertExists()
+    }
+
+    @Test
+    fun aFailedLoadShowsItsFailureAndTryAgainInsteadOfLoadingForGood() {
+        var retries = 0
+        showLoading(storyOn = false, failed = true, onRetry = { retries++ })
+
+        compose.onNodeWithTag(CameraTags.SEND_LOADING).assertDoesNotExist()
+        compose.onNodeWithTag(CameraTags.SEND_LOAD_FAILED).assertTextContains("Could not load your chats")
+        val retry = compose.onNodeWithTag(CameraTags.SEND_LOAD_RETRY)
+        retry.assertTextContains("Try again")
+        assertTrue("Try again is under 44dp", retry.getBoundsInRoot().let { it.bottom - it.top } >= 44.dp)
+        retry.performClick()
+        assertEquals("retries", 1, retries)
+        compose.onNodeWithTag(CameraTags.SEND_BUTTON).assertIsNotEnabled()
     }
 
     private fun assertNear(

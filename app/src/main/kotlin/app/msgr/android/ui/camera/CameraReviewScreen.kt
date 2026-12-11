@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -52,11 +53,12 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.exifinterface.media.ExifInterface
 import app.msgr.android.R
 import app.msgr.android.attachments.CaptureStore
+import app.msgr.android.db.ConversationDao
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.log.MsgrLogger
 import app.msgr.android.messaging.CaptureSendOutcome
 import app.msgr.android.messaging.Messaging
-import app.msgr.android.ui.chatlist.rememberConversationDao
+import app.msgr.android.ui.chatlist.openConversationDao
 import app.msgr.android.ui.conversation.rememberMotionEnabled
 import app.msgr.android.ui.nav.rememberStoriesOn
 import app.msgr.android.ui.registration.SecureWindow
@@ -104,9 +106,11 @@ fun CameraReviewRoute(
         value = withContext(io) { loadCapture(store, captureId) }
     }
     val state = remember(captureId) { CameraSendState() }
-    val storiesOn = rememberStoriesOn()
-    val rows = rememberSendTargets()
-    val targets = rows?.filter { it != SendTarget.MyStory || storiesOn != false }
+    // My story is offered only once the stored Stories switch reads on: never while it is unread (null) or off.
+    val storyOffered = rememberStoriesOn() == true
+    var attempt by remember(captureId) { mutableIntStateOf(0) }
+    val load = rememberSendTargets(attempt)
+    val targets = load.targets?.filter { it != SendTarget.MyStory || storyOffered }
     var asking by remember(captureId) { mutableStateOf(false) }
     // A capture is deleted as it is discarded, on [io] (CaptureStore is blocking file I/O) and on a process-lived
     // scope, so leaving the screen cannot cancel the unlink.
@@ -120,6 +124,9 @@ fun CameraReviewRoute(
         photo = photo,
         targets = targets,
         state = state,
+        storyWhileLoading = storyOffered,
+        loadFailed = load.failed,
+        onRetryLoad = { attempt++ },
         onRetake = {
             discard()
             onRetake()
@@ -154,10 +161,12 @@ fun CameraReviewRoute(
  * bottom corners; Retake and the edit toolbar's slot on its top row; the caption field and the slot for the later
  * options (View once, HD; MSGR-31.20 and 31.21) in a row 12dp above the sheet. [targets] is every row the sheet can
  * offer (null while they load), [state] what is typed and picked, [onSend] gets the plan and caption of a tap on an
- * enabled Send, [onAskDiscard] a swipe down on the capture and [video] draws a clip. The camera side is always dark
- * like the camera; the sheet follows the theme.
+ * enabled Send, [onAskDiscard] a swipe down on the capture and [video] draws a clip. While [targets] is null the sheet
+ * offers My story only when [storyWhileLoading] (the Stories switch read on), and [loadFailed] replaces the loading
+ * line with a failure and a Try again that calls [onRetryLoad]. The camera side is always dark like the camera; the
+ * sheet follows the theme.
  */
-// detekt LongParameterList: the capture, the sheet's rows and state, three actions and the two slots.
+// detekt LongParameterList: the capture, the sheet's rows, load state and state, four actions and the two slots.
 @Suppress("LongParameterList")
 @Composable
 fun CameraReviewScreen(
@@ -167,6 +176,9 @@ fun CameraReviewScreen(
     onRetake: () -> Unit,
     onSend: (CaptureSendPlan, String?) -> Unit,
     onAskDiscard: () -> Unit = {},
+    storyWhileLoading: Boolean = false,
+    loadFailed: Boolean = false,
+    onRetryLoad: () -> Unit = {},
     tools: @Composable RowScope.() -> Unit = {},
     options: @Composable RowScope.() -> Unit = {},
     video: @Composable (Modifier) -> Unit = {},
@@ -185,7 +197,7 @@ fun CameraReviewScreen(
         CameraSendTopRow(style, retakeEnabled = !state.sending, onRetake = onRetake, tools = tools)
         OptionsRow(state, options, Modifier.align(Alignment.BottomCenter))
         CameraSendSheet(
-            targets = targets,
+            rows = SheetRows(targets, storyWhileLoading, loadFailed, onRetryLoad),
             state = state,
             note = stringResource(R.string.camera_send_note),
             onSend = { plan -> onSend(plan, state.caption.trim().takeIf { it.isNotEmpty() }) },
@@ -320,23 +332,32 @@ private fun ReviewLoading(
 
 /**
  * Every row the Send to sheet can offer, from msgr.db (the conversations, read live), the account's own aci and the
- * contacts MSGR-2.8's discovery recorded — [SendSheetRules.targets] decides which and in what order. Null until all
- * three are read; a contact is a person this account has no chat with (the rules drop the rest).
+ * contacts MSGR-2.8's discovery recorded — [SendSheetRules.targets] decides which and in what order. Targets are null
+ * until all three are read; a contact is a person this account has no chat with (the rules drop the rest). When
+ * msgr.db or the messaging runtime cannot be opened the load is [SendTargetsLoad.failed] (never "loading" for good);
+ * a new [attempt] opens both again.
  */
 @Composable
-private fun rememberSendTargets(): List<SendTarget>? {
+private fun rememberSendTargets(attempt: Int): SendTargetsLoad {
     val context = LocalContext.current.applicationContext
-    val dao = rememberConversationDao()
-    val conversations by remember(dao) { dao?.conversations ?: emptyFlow() }.collectAsState(initial = null)
-    val self by produceState<String?>(null, context) {
-        value = Messaging.guarded("camera_send_runtime_failed") { Messaging.get(context)?.selfAci }
+    val opened by produceState<Opened<ConversationDao>>(Opened.Loading, context, attempt) {
+        value = Opened.Loading
+        value = openConversationDao(context, "camera_send_db_open_failed")?.let { Opened.Ready(it) } ?: Opened.Failed
     }
-    val contacts by produceState<List<ContactProfile>?>(null, context) {
+    val dao = (opened as? Opened.Ready)?.value
+    val conversations by remember(dao) { dao?.conversations ?: emptyFlow() }.collectAsState(initial = null)
+    val self by produceState<Opened<String>>(Opened.Loading, context, attempt) {
+        value = Opened.Loading
+        value =
+            Messaging.guarded("camera_send_runtime_failed") { Messaging.get(context)?.selfAci }
+                ?.let { Opened.Ready(it) } ?: Opened.Failed
+    }
+    val contacts by produceState<List<ContactProfile>?>(null, context, attempt) {
         val runtime = Messaging.guarded("camera_send_contacts_failed") { Messaging.get(context) }
         value = runtime?.db?.profiles?.contactsAsync().orEmpty()
     }
     // A group's active roster size, for its "Group · N members" line; empty (plain "Group") until read or on failure.
-    val groupSizes by produceState<Map<String, Int>>(emptyMap(), context) {
+    val groupSizes by produceState<Map<String, Int>>(emptyMap(), context, attempt) {
         val runtime = Messaging.guarded("camera_send_runtime_failed") { Messaging.get(context) }
         value =
             Messaging.guarded("camera_send_groups_failed") {
@@ -346,11 +367,31 @@ private fun rememberSendTargets(): List<SendTarget>? {
     }
     val unnamed = stringResource(R.string.add_members_unnamed)
     val rows = conversations
-    val aci = self
-    if (rows == null || aci == null) return null
-    val blocked = rows.filter { it.blocked }.mapNotNull { it.peerAci }.toSet()
-    val candidates = AddMembersRules.contactCandidates(contacts.orEmpty(), blocked, aci, unnamed)
-    return SendSheetRules.targets(rows, candidates, aci, groupSizes)
+    val aci = (self as? Opened.Ready)?.value
+    return when {
+        opened == Opened.Failed || self == Opened.Failed -> SendTargetsLoad(targets = null, failed = true)
+        rows == null || aci == null -> SendTargetsLoad(targets = null, failed = false)
+        else -> {
+            val blocked = rows.filter { it.blocked }.mapNotNull { it.peerAci }.toSet()
+            val candidates = AddMembersRules.contactCandidates(contacts.orEmpty(), blocked, aci, unnamed)
+            SendTargetsLoad(SendSheetRules.targets(rows, candidates, aci, groupSizes), failed = false)
+        }
+    }
+}
+
+/** The sheet's rows: [targets] once read (null before); [failed] when msgr.db or the runtime did not open. */
+private data class SendTargetsLoad(
+    val targets: List<SendTarget>?,
+    val failed: Boolean,
+)
+
+/** One open the sheet waits on: still [Loading], [Ready] with its value, or [Failed]. */
+private sealed interface Opened<out T> {
+    data object Loading : Opened<Nothing>
+
+    data class Ready<T>(val value: T) : Opened<T>
+
+    data object Failed : Opened<Nothing>
 }
 
 /** The production sender: the messaging runtime's own scope runs the strip, the fan-out and the story post. */

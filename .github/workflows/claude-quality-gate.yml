@@ -157,7 +157,7 @@ jobs:
       # `suite: "ui"` one); gate_contract.py above fails the run if it drifts from the plan.
       # >>> gantry gate-plan phases
       - name: check
-        run: ./gradlew build check -x test -x testDebugUnitTest -x testReleaseUnitTest -x unitCoverageReport -x coverageCheck --console=plain
+        run: ./gradlew build check -x test -x testDebugUnitTest -x testReleaseUnitTest -x unitCoverageReport -x coverageCheck --console=plain --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8'
       - name: r8-store-proxies
         run: python3 scripts/gate/r8-store-proxies.py
       - name: detekt-fixture

@@ -15,6 +15,7 @@ import app.msgr.android.messaging.Messaging
 import app.msgr.core.attachments.AttachmentCipher
 import app.msgr.core.attachments.AttachmentDecryptResult
 import app.msgr.core.camera.CaptureSendPlan
+import app.msgr.core.camera.PhotoEdits
 import app.msgr.core.content.AttachmentPointer
 import app.msgr.core.content.Content
 import app.msgr.core.log.Logger
@@ -214,7 +215,7 @@ class CameraSendHdFlowTest {
         assertTrue("no capture before the send", captureFiles().isNotEmpty())
         val answered = CompletableDeferred<CaptureSendOutcome>()
         val plan = CaptureSendPlan(false, listOf(chat), emptyList(), hd = hd)
-        runtime.attachments.sendCapture(id, plan, CAPTION, null, sink) { answered.complete(it) }
+        runtime.attachments.sendCapture(id, plan, CAPTION, PhotoEdits.None, null, sink) { answered.complete(it.outcome) }
         Raw(withTimeout(SEND_TIMEOUT_MS) { answered.await() }, chat.id, chat.title)
     }
 

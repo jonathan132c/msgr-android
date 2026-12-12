@@ -26,9 +26,9 @@ import app.msgr.android.ui.theme.CameraSendDimens
 /**
  * The review's top row (CameraSend.dc.html: `left:12px;right:12px;top:54px;gap:8px`): Retake at the start (a 44dp
  * chip with a chevron) and, at the end, the edit toolbar's slot — a row described "Edit" that [tools] fills
- * (MSGR-31.9-ANDROID puts Crop, Draw, Text and Blur there; until it lands the slot is empty). Retake is a silent
- * discard back to the camera; while a send runs it does nothing, so the capture being uploaded is never deleted under
- * it.
+ * (MSGR-31.22-ANDROID puts Crop and rotate and Draw there for a photo, none for a clip; later tools add theirs).
+ * Retake is a silent discard back to the camera; while a send runs it does nothing, so the capture being uploaded is
+ * never deleted under it.
  */
 @Composable
 internal fun CameraSendTopRow(

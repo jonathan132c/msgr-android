@@ -31,6 +31,14 @@ internal object CameraSendIcons {
     val arrow: ImageVector =
         stroke("send-arrow", CameraSendDimens.sendArrow, CameraSendDimens.ARROW_STROKE_OF_24, "M5 12h14M13 6l6 6-6 6")
 
+    /** Rotate (MSGR-31.22-ANDROID, not drawn on the artboard): a clockwise arc with an arrowhead, stroke 2, 22px. */
+    val rotate: ImageVector =
+        stroke("edit-rotate", CameraSendDimens.retakeGlyph, 2f, "M20 12a8 8 0 1 1-2.3-5.7", "M20 4v5h-5")
+
+    /** Undo stroke (MSGR-31.22-ANDROID, not drawn on the artboard): a turn-back arrow, stroke 2, 22px. */
+    val undo: ImageVector =
+        stroke("edit-undo", CameraSendDimens.retakeGlyph, 2f, "M9 14L4 9l5-5", "M4 9h10a6 6 0 0 1 0 12h-3")
+
     private const val UNITS = 24f
 
     private fun stroke(

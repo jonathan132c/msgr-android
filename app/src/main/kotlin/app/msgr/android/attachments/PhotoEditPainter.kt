@@ -1,0 +1,103 @@
+package app.msgr.android.attachments
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.withClip
+import androidx.core.graphics.withMatrix
+import app.msgr.android.ui.theme.CameraSendDimens
+import app.msgr.core.camera.EditEntry
+import app.msgr.core.camera.FlattenPlan
+import app.msgr.core.camera.PhotoEdits
+
+/**
+ * The ONE place an edit list becomes pixels (MSGR-31.22-ANDROID): the review's on-screen preview and the send's
+ * flatten both draw through [paint], so what the user sees is what is sent. The geometry is :core's [FlattenPlan];
+ * this only walks it with a Canvas. A later edit tool's entry is drawn here too, never beside it.
+ */
+internal object PhotoEditPainter {
+    /**
+     * Draws [upright] (the capture turned upright) under [edits] into [canvas], scaled to an [outW] x [outH] area at
+     * the canvas origin: the crop's region, turned by the quarter turns, then every stroke in the order it was drawn.
+     * [outW] x [outH] should be [FlattenPlan.outputW] x [FlattenPlan.outputH] of [upright], up to scale.
+     */
+    fun paint(
+        canvas: Canvas,
+        upright: Bitmap,
+        edits: PhotoEdits,
+        outW: Int,
+        outH: Int,
+    ) {
+        val plan = FlattenPlan.of(upright.width, upright.height, edits)
+        val scaleX = outW.toFloat() / plan.outputW
+        val scaleY = outH.toFloat() / plan.outputH
+        val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        // Upright pixel -> rotated pixel -> shifted by the crop's corner -> scaled to the output area.
+        val toOutput = turn(plan).apply {
+            postTranslate(-plan.crop.left.toFloat(), -plan.crop.top.toFloat())
+            postScale(scaleX, scaleY)
+        }
+        val shortEdge = minOf(upright.width, upright.height).toFloat()
+        canvas.withClip(0f, 0f, outW.toFloat(), outH.toFloat()) {
+            withMatrix(toOutput) { drawBitmap(upright, 0f, 0f, bitmapPaint) }
+            scale(scaleX, scaleY)
+            edits.entries.forEach { entry -> if (entry is EditEntry.Stroke) drawStroke(this, plan, entry, shortEdge) }
+        }
+    }
+
+    /** The matrix taking an upright pixel to its place in the rotated image (before the crop's offset). */
+    private fun turn(plan: FlattenPlan): Matrix = Matrix().apply {
+        when (plan.quarterTurns) {
+            ONE_TURN -> {
+                postRotate(DEGREES_QUARTER)
+                postTranslate(plan.srcH.toFloat(), 0f)
+            }
+            TWO_TURNS -> {
+                postRotate(DEGREES_HALF)
+                postTranslate(plan.srcW.toFloat(), plan.srcH.toFloat())
+            }
+            THREE_TURNS -> {
+                postRotate(DEGREES_THREE_QUARTERS)
+                postTranslate(0f, plan.srcW.toFloat())
+            }
+        }
+    }
+
+    private fun drawStroke(
+        canvas: Canvas,
+        plan: FlattenPlan,
+        stroke: EditEntry.Stroke,
+        shortEdge: Float,
+    ) {
+        val width = stroke.width.fraction * shortEdge
+        val colour = CameraSendDimens.pen(stroke.colour).toArgb()
+        val points = stroke.points.map { plan.toOutput(it) }
+        val paint =
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                this.color = colour
+                strokeWidth = width
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+            }
+        if (points.size == 1) {
+            // A tap draws a dot: a one-point path has no length to stroke.
+            paint.style = Paint.Style.FILL
+            canvas.drawCircle(points[0].x, points[0].y, width / 2f, paint)
+            return
+        }
+        paint.style = Paint.Style.STROKE
+        val path = Path().apply { moveTo(points[0].x, points[0].y) }
+        for (i in 1 until points.size) path.lineTo(points[i].x, points[i].y)
+        canvas.drawPath(path, paint)
+    }
+
+    private const val ONE_TURN = 1
+    private const val TWO_TURNS = 2
+    private const val THREE_TURNS = 3
+    private const val DEGREES_QUARTER = 90f
+    private const val DEGREES_HALF = 180f
+    private const val DEGREES_THREE_QUARTERS = 270f
+}

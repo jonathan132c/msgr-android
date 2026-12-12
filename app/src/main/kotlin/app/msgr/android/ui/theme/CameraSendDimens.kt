@@ -3,8 +3,11 @@ package app.msgr.android.ui.theme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.msgr.core.camera.PenColour
+import app.msgr.core.camera.PenWidth
 
 /**
  * CameraSend.dc.html's inline values (MSGR-31.19-ANDROID, "Camera: review and send"), the ONE place the review and
@@ -64,6 +67,66 @@ internal object CameraSendDimens {
     val hdRadius = 22.dp
     val hdMinWidth = 44.dp
     val hdStyle = MsgrTypography.body.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold)
+
+    // Edit tools (MSGR-31.22-ANDROID; L47-L48 + `onPill` L82-L83, L88): the toolbar's chips are
+    // `width:44px;height:44px;border-radius:15px` (toolSize / toolRadius above), the glyphs "⌗" Crop and rotate and
+    // "✎" Draw in `font:700 15px 'Bricolage Grotesque'` (synthesized bold); on / off use the toggle fills above.
+    val toolStyle = MsgrTypography.title.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold)
+
+    // Not drawn on the artboard, derived from the ticket (the panels, the frame and the pen): every target is at least
+    // 44dp on the camera chip; the pen's colours are the artboard's ALWAYS-DARK values for the palette names (white,
+    // --ink-blue #9BD3F5, --ink-purple #D8B4F5, --warn-1 #DE2D35, --tint-green #2B3A1C).
+    val editPanelSize = 44.dp
+    val editPanelRadius = 15.dp
+    val editPanelGap = 6.dp
+    val editPanelSide = 12.dp
+    val editPanelRowGap = 8.dp
+
+    /** Where the panels sit above the capture area's bottom edge: clear of the 44dp options row and its 12dp inset. */
+    val editPanelBottom = optionsAboveSheet + fieldHeight + 8.dp
+    val editRatioStyle = MsgrTypography.body.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    val swatchSize = 26.dp
+    val swatchGap = 10.dp
+    val swatchRing = 2.dp
+    val swatchOutlineWidth = 1.dp
+
+    /** A swatch's rim while unselected: the dark tint-green would otherwise vanish on a dark photo. */
+    val swatchOutline = Color.White.copy(alpha = 0.45f)
+    val penWhite = Color(0xFFFFFFFF)
+    val penInkBlue = Color(0xFF9BD3F5)
+    val penInkPurple = Color(0xFFD8B4F5)
+    val penWarn1 = CameraDimens.warn1
+    val penTintGreen = Color(0xFF2B3A1C)
+
+    /** The width chips draw their line this thick (the stroke itself is a fraction of the photo's short edge). */
+    val penLineThin = 2.dp
+    val penLineMedium = 4.dp
+    val penLineThick = 7.dp
+    val penLineLength = 22.dp
+
+    /** The crop frame: a 2dp white line, 28dp handles (a 44dp touch slop), the outside dimmed to 55 % black. */
+    val cropLine = 2.dp
+    val cropLineColour = Color.White
+    val cropHandle = 18.dp
+    val cropHandleSlop = 44.dp
+    const val CROP_MIN_FRACTION = 0.1f
+    val cropScrim = Color.Black.copy(alpha = 0.55f)
+
+    /** Stroke colour of [colour]; the one place a [PenColour] becomes a value. */
+    fun pen(colour: PenColour): Color = when (colour) {
+        PenColour.White -> penWhite
+        PenColour.InkBlue -> penInkBlue
+        PenColour.InkPurple -> penInkPurple
+        PenColour.Warn1 -> penWarn1
+        PenColour.TintGreen -> penTintGreen
+    }
+
+    /** The width chip's line for [width]. */
+    fun penLine(width: PenWidth): Dp = when (width) {
+        PenWidth.Thin -> penLineThin
+        PenWidth.Medium -> penLineMedium
+        PenWidth.Thick -> penLineThick
+    }
 
     // Sheet: `height:330px;padding:14px 16px 30px 16px;background:var(--bg);color:var(--text);`
     // `border-radius:26px 26px 0 0`.

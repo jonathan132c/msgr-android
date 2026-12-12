@@ -12,6 +12,7 @@ import app.msgr.android.db.MsgrDb
 import app.msgr.android.messaging.CaptureSendOutcome
 import app.msgr.android.messaging.Messaging
 import app.msgr.core.camera.CaptureSendPlan
+import app.msgr.core.camera.PhotoEdits
 import app.msgr.core.content.Content
 import app.msgr.core.messaging.AttachmentState
 import app.msgr.core.messaging.MessageKind
@@ -95,7 +96,7 @@ class CameraSendViewOnceFlowTest {
             val plan = CaptureSendPlan(false, listOf(maraChat, samChat), emptyList(), viewOnce = true)
 
             val answered = CompletableDeferred<CaptureSendOutcome>()
-            runtime.attachments.sendCapture(id, plan, CAPTION, null) { answered.complete(it) }
+            runtime.attachments.sendCapture(id, plan, CAPTION, PhotoEdits.None, null) { answered.complete(it.outcome) }
             val outcome = withTimeout(SEND_TIMEOUT_MS) { answered.await() }
             assertEquals("the send's answer", CaptureSendOutcome.Enqueued, outcome)
         }

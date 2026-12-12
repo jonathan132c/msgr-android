@@ -1,0 +1,167 @@
+package app.msgr.core.camera
+
+/** A point in the unit square of the frame it is normalized in: (0,0) is its top-left, (1,1) its bottom-right. */
+data class NormPoint(
+    val x: Float,
+    val y: Float,
+)
+
+/** A rectangle in a unit square, [left] < [right] and [top] < [bottom], inside [0,1]. */
+data class NormRect(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+) {
+    init {
+        require(left < right && top < bottom) { "empty crop rectangle" }
+        require(left >= 0f && top >= 0f && right <= 1f && bottom <= 1f) { "crop rectangle outside the image" }
+    }
+
+    /** This rectangle after the image it sits on is turned one quarter clockwise: (x,y) becomes (1-y, x). */
+    fun rotated(): NormRect = NormRect(1f - bottom, left, 1f - top, right)
+
+    companion object {
+        val FULL = NormRect(0f, 0f, 1f, 1f)
+
+        /** [left]..[right] x [top]..[bottom] clamped into [0,1]; null when nothing is left of it. */
+        fun clamped(
+            left: Float,
+            top: Float,
+            right: Float,
+            bottom: Float,
+        ): NormRect? {
+            val l = left.coerceIn(0f, 1f)
+            val t = top.coerceIn(0f, 1f)
+            val r = right.coerceIn(0f, 1f)
+            val b = bottom.coerceIn(0f, 1f)
+            return if (l < r && t < b) NormRect(l, t, r, b) else null
+        }
+    }
+}
+
+/** The crop choices (MSGR-31.22-ANDROID): the user's own rectangle, the image's own shape, or a fixed shape. */
+// detekt MagicNumber: the ticket's preset shapes (1:1, 4:3, 16:9) ARE the data of these constants.
+@Suppress("MagicNumber")
+enum class CropRatio(
+    /** The preset's long side : short side; 0 for the two shapes that are not a fixed ratio. */
+    val long: Int,
+    val short: Int,
+) {
+    Free(0, 0),
+    Original(0, 0),
+    Square(1, 1),
+    FourThree(4, 3),
+    SixteenNine(16, 9),
+    ;
+
+    /** True for the presets whose shape is fixed ([Square], [FourThree], [SixteenNine]). */
+    val isFixed: Boolean get() = long > 0
+}
+
+/** The pen's three widths, each a fraction of the source photo's SHORT edge, so a stroke looks the same at any size. */
+// detekt MagicNumber: the three fractions ARE the data of these constants.
+@Suppress("MagicNumber")
+enum class PenWidth(
+    val fraction: Float,
+) {
+    Thin(0.004f),
+    Medium(0.008f),
+    Thick(0.016f),
+}
+
+/** The pen's palette by identity (the camera is always dark; the colour values live in :app's CameraSendDimens). */
+enum class PenColour { White, InkBlue, InkPurple, Warn1, TintGreen }
+
+/**
+ * One step of the edit list. The list is OPEN: a later tool (MSGR-31.23's text) adds its own entry here and is
+ * flattened by the same path; none may bypass it.
+ */
+sealed interface EditEntry {
+    /**
+     * The crop. [rect] is the user's rectangle for [CropRatio.Free], normalized in the ROTATED frame (the image as
+     * currently turned); every other ratio is derived from the image's size at flatten time and has no rect.
+     */
+    data class Crop(
+        val ratio: CropRatio,
+        val rect: NormRect?,
+    ) : EditEntry
+
+    /** One quarter turn clockwise. */
+    data object Rotate : EditEntry
+
+    /**
+     * A freehand stroke. [points] are normalized in the UPRIGHT SOURCE frame (the photo as captured, turned upright by
+     * its EXIF, before any crop or rotation), so a later crop or rotate never moves ink off the content it was on.
+     */
+    class Stroke(
+        val points: List<NormPoint>,
+        val width: PenWidth,
+        val colour: PenColour,
+    ) : EditEntry {
+        init {
+            require(points.isNotEmpty()) { "a stroke needs a point" }
+        }
+
+        override fun toString(): String = "Stroke(${points.size} points, $width, $colour)"
+    }
+}
+
+/**
+ * The non-destructive edit list over a capture (MSGR-31.22-ANDROID): nothing here touches the stored capture. It is
+ * flattened into the image ONCE, when Send is tapped, before the metadata strip and the encryption. Immutable; every
+ * change answers a new list. Pure JVM so the whole contract tests without a device.
+ */
+class PhotoEdits(
+    entries: List<EditEntry> = emptyList(),
+) {
+    val entries: List<EditEntry> = entries.toList()
+
+    val isEmpty: Boolean get() = entries.isEmpty()
+
+    /** Quarter turns clockwise, 0..3. */
+    val quarterTurns: Int get() = entries.count { it is EditEntry.Rotate } % TURNS
+
+    /** The crop in force, or null when the photo is uncropped. */
+    val crop: EditEntry.Crop? get() = entries.filterIsInstance<EditEntry.Crop>().lastOrNull()
+
+    /** The strokes in the order they were drawn. */
+    val strokes: List<EditEntry.Stroke> get() = entries.filterIsInstance<EditEntry.Stroke>()
+
+    /** The crop set to [ratio]; [rect] is read for [CropRatio.Free] only (null = the whole image). One at a time. */
+    fun withCrop(
+        ratio: CropRatio,
+        rect: NormRect? = null,
+    ): PhotoEdits = PhotoEdits(
+        entries.filterNot { it is EditEntry.Crop } +
+            EditEntry.Crop(ratio, if (ratio == CropRatio.Free) rect else null),
+    )
+
+    /** This list without its crop (the crop screen shows the whole image under its frame). */
+    fun withoutCrop(): PhotoEdits = PhotoEdits(entries.filterNot { it is EditEntry.Crop })
+
+    /** One more quarter turn clockwise; a free crop rectangle turns with the image. */
+    fun rotated(): PhotoEdits {
+        val turned =
+            entries.map { entry ->
+                if (entry is EditEntry.Crop && entry.rect != null) entry.copy(rect = entry.rect.rotated()) else entry
+            }
+        return PhotoEdits(turned + EditEntry.Rotate)
+    }
+
+    fun withStroke(stroke: EditEntry.Stroke): PhotoEdits = PhotoEdits(entries + stroke)
+
+    /** Removes the LAST stroke only; the crop and rotations stay, and with no stroke it changes nothing. */
+    fun undoStroke(): PhotoEdits {
+        val last = entries.indexOfLast { it is EditEntry.Stroke }
+        return if (last < 0) this else PhotoEdits(entries.filterIndexed { index, _ -> index != last })
+    }
+
+    override fun toString(): String = "PhotoEdits(${entries.size} entries)"
+
+    companion object {
+        val None = PhotoEdits()
+
+        private const val TURNS = 4
+    }
+}

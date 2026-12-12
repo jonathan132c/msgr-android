@@ -82,5 +82,17 @@ No base-checkout run was made: the new tests reference types that do not exist o
 | `./gradlew --continue :core:test --tests=...PhotoEditsTest --tests=...EditGeometryTest :app:testDebugUnitTest (CaptureSendPipelineTest, CameraEditStateTest, CameraEditPaletteTest, CaptureSampleSizeTest) :app:testReleaseUnitTest (the first three) :app:compileDebugAndroidTestKotlin :core:detekt :core:ktlintCheck :app:detekt :app:ktlintCheck :app:lintDebug uiScheduleCheck` (phase lint) | BUILD SUCCESSFUL in 2m 50s; `uiScheduleCheck` ran its 35 stdlib tests (incl. the ui-policy mapping) green |
 | `./gradlew mediumPhoneApi35DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=<the nine classes above>` (phase instrumented) | "Tests 35/35 completed. (0 skipped) (0 failed)": CameraEditToolbarTest 6, CameraEditDiscardTest 4, CameraSendEditFlowTest 2, CameraEditFlattenTest 8, CameraDiscardTest 6, CameraSendFlowTest 2, CameraSendHdFlowTest 5, CameraSendViewOnceFlowTest 1, CameraReviewScreenTest 1 |
 
+### Review round 2: the original photo under the edit panels
+
+`CameraEditOverlay` now paints the opaque backdrop across the whole overlay BEFORE `padding(bottom = reserved)`. Before,
+`EditPreview` drew it after the padding, so the panels' strip showed the unedited original. CameraEditBackdropTest samples
+the middle of Draw's 8dp row gap over a tall solid-green photo.
+
+| Command | Result |
+| --- | --- |
+| `./gradlew mediumPhoneApi35DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.CameraEditBackdropTest` with the pre-fix order (`.padding(bottom = reserved).drawBehind { ... }`), then restored | red: "the strip under the panels: #1DC83C is within 14 of #1EC83C" |
+| the same command on the fix | 1/1 green |
+| `./gradlew :app:compileDebugAndroidTestKotlin :app:compileDebugUnitTestKotlin :app:ktlintCheck :app:detekt` | green |
+
 AC7 (the lane gate over the whole tree, coverage floors, r8-store-proxies, detekt-fixture, the focused instrumented
 selection through `scripts/ci/ui-tests.py`) is established only by the lane's executed Gate receipt, not by these rows.

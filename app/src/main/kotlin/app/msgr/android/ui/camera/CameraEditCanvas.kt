@@ -70,7 +70,14 @@ internal fun BoxScope.CameraEditOverlay(
             EditTool.Crop -> oneRow
             EditTool.Draw -> oneRow + CameraSendDimens.editPanelSize + CameraSendDimens.editPanelRowGap
         }
-    EditPreview(bitmap, state, enabled, Modifier.fillMaxSize().padding(bottom = reserved))
+    // The opaque backdrop spans the whole overlay BEFORE the padding, so the strip the panels reserve never shows the
+    // unedited original drawn underneath.
+    EditPreview(
+        bitmap,
+        state,
+        enabled,
+        Modifier.fillMaxSize().drawBehind { drawRect(CameraDimens.background) }.padding(bottom = reserved),
+    )
     CameraEditPanel(
         state = state,
         enabled = enabled,
@@ -89,9 +96,9 @@ private class Placement(
 )
 
 /**
- * The preview: the photo under the edit list, fitted into the area, opaque black behind it. In Crop mode it is the
- * WHOLE rotated image with the crop frame over it; in Draw mode (and idle) it is the cropped result and a drag draws a
- * stroke through [FlattenPlan.toSource].
+ * The preview: the photo under the edit list, fitted into the area (the caller paints the opaque black behind it and
+ * the panels' strip). In Crop mode it is the WHOLE rotated image with the crop frame over it; in Draw mode (and idle)
+ * it is the cropped result and a drag draws a stroke through [FlattenPlan.toSource].
  */
 @Composable
 private fun EditPreview(
@@ -107,7 +114,6 @@ private fun EditPreview(
     BoxWithConstraints(
         modifier =
         modifier
-            .drawBehind { drawRect(CameraDimens.background) }
             .semantics { contentDescription = description }
             .testTag(CameraTags.EDIT_CANVAS),
     ) {

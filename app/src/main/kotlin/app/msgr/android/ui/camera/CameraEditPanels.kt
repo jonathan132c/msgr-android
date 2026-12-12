@@ -168,7 +168,7 @@ private fun DrawPanel(
     }
 }
 
-/** A pen colour: a 44dp target around a 28dp disc, ringed in white while it is the one in use. */
+/** A pen colour: a 44dp target around a 26dp disc, ringed in white while in use, dimmed and inert unless [enabled]. */
 @Composable
 private fun Swatch(
     colour: PenColour,
@@ -182,6 +182,7 @@ private fun Swatch(
         modifier =
         Modifier
             .size(CameraSendDimens.editPanelSize)
+            .alpha(if (enabled) 1f else CameraSendDimens.DISABLED_ALPHA)
             .selectable(
                 selected = selected,
                 enabled = enabled,
@@ -247,7 +248,10 @@ private fun ActionChip(
     }
 }
 
-/** One of a radio group's chips: at least 44dp each way, white while [selected], the camera chip otherwise. */
+/**
+ * One of a radio group's chips: at least 44dp each way, white while [selected], the camera chip otherwise; dimmed and
+ * inert unless [enabled], as [ActionChip] is.
+ */
 // detekt LongParameterList: the chip's state, look, name, tag, pick and content.
 @Suppress("LongParameterList")
 @Composable
@@ -265,6 +269,7 @@ private fun ChoiceChip(
         Modifier
             .height(CameraSendDimens.editPanelSize)
             .widthIn(min = CameraSendDimens.editPanelSize)
+            .alpha(if (enabled) 1f else CameraSendDimens.DISABLED_ALPHA)
             .editChipSurface(on = selected, enabled = enabled, style = style, shape = chipShape)
             .selectable(
                 selected = selected,

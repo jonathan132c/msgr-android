@@ -165,16 +165,23 @@ private fun Modifier.strokeGestures(
         val y = ((offset.y - p.top) / p.fit).coerceIn(0f, p.plan.outputH.toFloat())
         return p.plan.toSource(PxPoint(x, y))
     }
+    val minStep = CameraSendDimens.strokeMinStep.toPx()
+    var last = Offset.Zero
     detectDragGestures(
         onDragStart = { offset ->
             live.clear()
+            last = offset
             live.add(at(offset))
         },
         onDrag = { change, _ ->
             // Consumed, so the capture area's swipe-down-to-discard never sees a downward stroke.
-            // Consumed, so the capture area's swipe-down-to-discard never sees a downward stroke.
             change.consume()
-            live.add(at(change.position))
+            // Thinned: a move shorter than [minStep] from the last kept point adds nothing, so a long drag stays cheap
+            // to repaint every frame.
+            if ((change.position - last).getDistance() >= minStep) {
+                last = change.position
+                live.add(at(change.position))
+            }
         },
         onDragEnd = {
             state.addStroke(live.toList())

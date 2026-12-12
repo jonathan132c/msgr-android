@@ -28,8 +28,22 @@ internal fun decodeCapture(
             ?.let { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
             ?: return null
     val degrees = ExifInterface(ByteArrayInputStream(bytes)).rotationDegrees
+    return if (degrees == 0) decoded else turned(decoded, degrees)
+}
+
+/**
+ * [decoded] turned by [degrees], the unturned bitmap freed at once rather than at the next GC: the HD flatten
+ * allocates its output beside the upright copy, and ImageSanitizer sizes an original-size decode for two full bitmaps
+ * at a time, never three.
+ */
+private fun turned(
+    decoded: Bitmap,
+    degrees: Int,
+): Bitmap {
     val turn = Matrix().apply { postRotate(degrees.toFloat()) }
-    return if (degrees == 0) decoded else Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, turn, true)
+    val upright = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, turn, true)
+    if (upright !== decoded) decoded.recycle()
+    return upright
 }
 
 /** The power-of-two sample that brings a [width] x [height] image to at most [maxEdge] on its long side. */

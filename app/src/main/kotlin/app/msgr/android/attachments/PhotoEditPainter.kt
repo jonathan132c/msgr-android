@@ -41,12 +41,22 @@ internal object PhotoEditPainter {
             postScale(scaleX, scaleY)
         }
         val shortEdge = minOf(upright.width, upright.height).toFloat()
+        // One Paint and one Path for every stroke of this call (reset per stroke), not one of each per stroke.
+        val pen = StrokePen(Paint(Paint.ANTI_ALIAS_FLAG), Path())
         canvas.withClip(0f, 0f, outW.toFloat(), outH.toFloat()) {
             withMatrix(toOutput) { drawBitmap(upright, 0f, 0f, bitmapPaint) }
             scale(scaleX, scaleY)
-            edits.entries.forEach { entry -> if (entry is EditEntry.Stroke) drawStroke(this, plan, entry, shortEdge) }
+            edits.entries.forEach { entry ->
+                if (entry is EditEntry.Stroke) drawStroke(this, plan, entry, shortEdge, pen)
+            }
         }
     }
+
+    /** The reusable drawing objects of one [paint] call. */
+    private class StrokePen(
+        val paint: Paint,
+        val path: Path,
+    )
 
     /** The matrix taking an upright pixel to its place in the rotated image (before the crop's offset). */
     private fun turn(plan: FlattenPlan): Matrix = Matrix().apply {
@@ -71,26 +81,32 @@ internal object PhotoEditPainter {
         plan: FlattenPlan,
         stroke: EditEntry.Stroke,
         shortEdge: Float,
+        pen: StrokePen,
     ) {
         val width = stroke.width.fraction * shortEdge
-        val colour = CameraSendDimens.pen(stroke.colour).toArgb()
-        val points = stroke.points.map { plan.toOutput(it) }
         val paint =
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                this.color = colour
+            pen.paint.apply {
+                color = CameraSendDimens.pen(stroke.colour).toArgb()
                 strokeWidth = width
                 strokeCap = Paint.Cap.ROUND
                 strokeJoin = Paint.Join.ROUND
             }
-        if (points.size == 1) {
+        val first = plan.toOutput(stroke.points[0])
+        if (stroke.points.size == 1) {
             // A tap draws a dot: a one-point path has no length to stroke.
             paint.style = Paint.Style.FILL
-            canvas.drawCircle(points[0].x, points[0].y, width / 2f, paint)
+            canvas.drawCircle(first.x, first.y, width / 2f, paint)
             return
         }
         paint.style = Paint.Style.STROKE
-        val path = Path().apply { moveTo(points[0].x, points[0].y) }
-        for (i in 1 until points.size) path.lineTo(points[i].x, points[i].y)
+        val path = pen.path.apply {
+            reset()
+            moveTo(first.x, first.y)
+        }
+        for (i in 1 until stroke.points.size) {
+            val p = plan.toOutput(stroke.points[i])
+            path.lineTo(p.x, p.y)
+        }
         canvas.drawPath(path, paint)
     }
 

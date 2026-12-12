@@ -104,7 +104,10 @@ internal object CameraSendDimens {
     val penLineThick = 7.dp
     val penLineLength = 22.dp
 
-    /** The crop frame: a 2dp white line, 28dp handles (a 44dp touch slop), the outside dimmed to 55 % black. */
+    /** A drawing finger must move this far from the stroke's last kept point to add another (thins long strokes). */
+    val strokeMinStep = 2.dp
+
+    /** The crop frame: a 2dp white line, 18dp handles (a 44dp touch slop), the outside dimmed to 55 % black. */
     val cropLine = 2.dp
     val cropLineColour = Color.White
     val cropHandle = 18.dp

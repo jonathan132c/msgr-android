@@ -11,6 +11,9 @@
     <string name="camera_send_note_view_once">View once: not available for stories</string>
     <string name="camera_send_my_story_view_once">Not available for view-once</string>
     <string name="camera_send_view_once_glyph" translatable="false">1</string>
+    <string name="camera_send_hd_on">High quality on</string>
+    <string name="camera_send_hd_off">High quality off</string>
+    <string name="camera_send_hd_glyph" translatable="false">HD</string>
     <string name="camera_send_title">Send to</string>
     <string name="camera_send_search">Search chats and contacts</string>
     <string name="camera_send_my_story">My story</string>

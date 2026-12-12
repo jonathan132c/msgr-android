@@ -11,6 +11,7 @@ import app.msgr.android.messaging.BlocksSync
 import app.msgr.android.messaging.ExpiryRunner
 import app.msgr.android.messaging.LinkedDevices
 import app.msgr.android.messaging.LiveDelivery
+import app.msgr.android.messaging.MediaConfigSync
 import app.msgr.android.messaging.OutboxRunner
 import app.msgr.android.messaging.StoryExpiryRunner
 import app.msgr.android.notify.MessageNotifier
@@ -41,6 +42,8 @@ class MsgrApp : Application() {
         ProcessLifecycleOwner.get().lifecycle.addObserver(OutboxRunner.foregroundObserver(this))
         ProcessLifecycleOwner.get().lifecycle.addObserver(LiveDelivery.foregroundObserver(this))
         ProcessLifecycleOwner.get().lifecycle.addObserver(BlocksSync.foregroundObserver(this))
+        // MSGR-31.7-ANDROID: GET /config on every foreground (launch), the review's HD default cached in settings.
+        ProcessLifecycleOwner.get().lifecycle.addObserver(MediaConfigSync.foregroundObserver(this))
         // MSGR-7.2-ANDROID: the linked-device list (Privacy's "N of 5", the sentSync targets) on every foreground.
         ProcessLifecycleOwner.get().lifecycle.addObserver(LinkedDevices.foregroundObserver(this))
         ProcessLifecycleOwner.get().lifecycle.addObserver(ExpiryRunner.foregroundObserver(this))

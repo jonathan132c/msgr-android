@@ -30,9 +30,12 @@ fun interface CaptureSender {
  * What the review and send screen holds between taps (MSGR-31.19-ANDROID): the search text, the caption, the picked
  * rows (by [SendTarget.key], so a pick survives a search that hides its row) and whether a send is under way. Plain
  * values with no Android types, so every rule is JVM-tested; the route owns one per capture and the stateless screen
- * only renders it. The rows themselves are rules in :core ([SendSheetRules]).
+ * only renders it. The rows themselves are rules in :core ([SendSheetRules]). [hdDefault] (MSGR-31.7-ANDROID) is what
+ * HD starts as for this capture; a later [seedHd] can replace it until the user taps the toggle.
  */
-class CameraSendState {
+class CameraSendState(
+    hdDefault: Boolean = false,
+) {
     var query by mutableStateOf("")
     var caption by mutableStateOf("")
 
@@ -57,6 +60,31 @@ class CameraSendState {
     /** Flips View once; ignored while sending. A My story pick made before is kept (it is live again when off). */
     fun toggleViewOnce() {
         if (!sending) viewOnce = !viewOnce
+    }
+
+    /**
+     * HD (MSGR-31.7-ANDROID): this send goes at the original resolution. It starts as the server-chosen default and a
+     * tap overrides it for THIS capture only — the next capture's state starts from the default again. It combines with
+     * View once and with My story, and is frozen while sending like the rest of the sheet.
+     */
+    var hd by mutableStateOf(hdDefault)
+        private set
+
+    private var hdTouched = false
+
+    /** Flips HD; ignored while sending. From the first tap on, [seedHd] no longer replaces the user's choice. */
+    fun toggleHd() {
+        if (sending) return
+        hdTouched = true
+        hd = !hd
+    }
+
+    /**
+     * Applies the default read after the screen opened (the stored value is read off the main thread): only while
+     * the user has not tapped the toggle and no send runs, so a late read never overrides a choice or a send's plan.
+     */
+    fun seedHd(default: Boolean) {
+        if (!hdTouched && !sending) hd = default
     }
 
     /** Whether [target] can be picked now: My story cannot while View once is on. */
@@ -88,7 +116,7 @@ class CameraSendState {
      * send is already under way — a double tap sends once.
      */
     fun begin(all: List<SendTarget>): CaptureSendPlan? {
-        val plan = SendSheetRules.plan(selection, all, viewOnce).takeIf { !sending && it.count > 0 }
+        val plan = SendSheetRules.plan(selection, all, viewOnce, hd).takeIf { !sending && it.count > 0 }
         if (plan != null) {
             sending = true
             problem = null

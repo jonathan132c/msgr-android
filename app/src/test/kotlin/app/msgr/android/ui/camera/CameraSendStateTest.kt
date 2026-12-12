@@ -126,6 +126,59 @@ class CameraSendStateTest {
     }
 
     @Test
+    fun `hd starts from the default, a tap flips it for this send, and the plan carries it with view once`() {
+        val on = CameraSendState(hdDefault = true)
+        assertTrue(on.hd, "hd with a default of true")
+        assertTrue(!CameraSendState().hd, "hd with no default")
+
+        on.toggle("story")
+        on.toggleHd()
+        assertTrue(!on.hd, "hd after a tap off")
+        assertEquals(false, on.begin(all)?.hd, "the plan's hd after a tap off")
+        on.failed(CameraSendProblem.Failed)
+        on.toggleHd()
+        assertEquals(true, on.begin(all)?.hd, "the plan's hd after tapping back on")
+        on.failed(CameraSendProblem.Failed)
+        on.toggle("story")
+        on.toggleViewOnce()
+        on.toggle("chat:mara")
+        val plan = on.begin(all)
+        assertEquals(true to true, plan?.hd to plan?.viewOnce, "hd with view once")
+    }
+
+    @Test
+    fun `hd is frozen while a send runs`() {
+        val state = CameraSendState(hdDefault = true)
+        state.toggle("chat:mara")
+        state.begin(all)
+
+        state.toggleHd()
+
+        assertTrue(state.hd, "hd flipped while sending")
+        state.failed(CameraSendProblem.Failed)
+        state.toggleHd()
+        assertTrue(!state.hd, "hd after the failure gave the sheet back")
+    }
+
+    @Test
+    fun `a default seeded late applies only until the first tap and never during a send`() {
+        val untouched = CameraSendState()
+        untouched.seedHd(true)
+        assertTrue(untouched.hd, "an untouched state takes the seeded default")
+
+        val tapped = CameraSendState()
+        tapped.toggleHd()
+        tapped.seedHd(false)
+        assertTrue(tapped.hd, "a default read after the user tapped must not override the tap")
+
+        val sending = CameraSendState()
+        sending.toggle("chat:mara")
+        sending.begin(all)
+        sending.seedHd(true)
+        assertTrue(!sending.hd, "a seeded default changed the plan of a send under way")
+    }
+
+    @Test
     fun `a search hides rows but a hidden pick still counts`() {
         val state = CameraSendState()
         state.toggle("chat:dad")

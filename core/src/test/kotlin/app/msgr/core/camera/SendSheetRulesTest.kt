@@ -175,6 +175,20 @@ class SendSheetRulesTest {
     }
 
     @Test
+    fun `hd is carried into the plan, defaults to off and combines with My story and with view once`() {
+        val all = SendSheetRules.targets(rows, contacts, SELF)
+        val picked = setOf("story", "chat:mara")
+
+        assertEquals(false, SendSheetRules.plan(picked, all).hd, "the default plan's hd")
+        assertEquals(true, SendSheetRules.plan(picked, all, hd = true).hd, "hd = true carried")
+        assertEquals(true, SendSheetRules.plan(picked, all, hd = true).story, "hd with My story keeps the story")
+        val once = SendSheetRules.plan(picked, all, viewOnce = true, hd = true)
+        assertEquals(true to true, once.viewOnce to once.hd, "view once with hd")
+        val bare = CaptureSendPlan(story = true, chats = emptyList(), contacts = emptyList())
+        assertEquals(false, bare.hd, "the constructor's default hd")
+    }
+
+    @Test
     fun `the chat list marks only a message that is still sending or has failed`() {
         fun mark(status: MessageStatus?) = ChatListFormat.statusMark(mara.copy(lastStatus = status))
 

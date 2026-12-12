@@ -31,6 +31,17 @@ object ImageSanitizer {
     /** The longest edge of the one retry after an OutOfMemoryError: a quarter of the pixels of [MAX_EDGE]. */
     const val RETRY_MAX_EDGE = MAX_EDGE / 2
 
+    /** The "edge" of an original-size decode: no bound, so [AttachmentBitmaps.sampleSize] answers 1. */
+    const val ORIGINAL_EDGE = Int.MAX_VALUE
+
+    /**
+     * The most pixels an original-size decode may declare: 32 MiP, 128 MiB of ARGB_8888 per bitmap, so a rotated
+     * photo's two-bitmap peak stays at 256 MiB. Bitmap pixels live in the native heap since API 26, where the
+     * low-memory killer can end the process before any OutOfMemoryError is thrown, so the bound is checked before
+     * decoding.
+     */
+    const val ORIGINAL_MAX_PIXELS: Long = 8_192L * 4_096L
+
     /** Every tag that can locate a photo: the GPS IFD, plus the original capture time AC3 names. */
     val LOCATION_TAGS: List<String> =
         listOf(
@@ -108,6 +119,32 @@ object ImageSanitizer {
                 throw IOException("photo too large to re-encode", e)
             }
         }
+    }
+
+    /**
+     * HD on (MSGR-31.7-ANDROID): the same re-encode as [sanitize] but at the photo's own size — decoded with no edge
+     * bound (inSampleSize 1), turned upright, JPEG [QUALITY] in memory, then the same location check. A photo that does
+     * not fit in memory at full size is an IOException ("could not be sent", the capture kept): there is NO silent
+     * fallback to [RETRY_MAX_EDGE] here, because quietly sending a smaller photo would contradict the user's HD choice.
+     * A photo declaring more than [ORIGINAL_MAX_PIXELS] fails the same way before any pixel is decoded.
+     */
+    fun sanitizeOriginal(open: () -> InputStream): Sanitized {
+        requireFitsOriginal(open)
+        val rotation = open().use { ExifInterface(it).rotationDegrees }
+        return try {
+            encode(ORIGINAL_EDGE, rotation, open)
+        } catch (e: OutOfMemoryError) {
+            throw IOException("photo too large to send at original size", e)
+        }
+    }
+
+    /** Whether an original-size decode of [pixels] declared pixels stays within [ORIGINAL_MAX_PIXELS]. Pure. */
+    internal fun fitsOriginal(pixels: Long): Boolean = pixels <= ORIGINAL_MAX_PIXELS
+
+    /** Throws when the image [open] reads declares no size or more than [ORIGINAL_MAX_PIXELS]; a bounds-only read. */
+    private fun requireFitsOriginal(open: () -> InputStream) {
+        val declared = AttachmentBitmaps.declaredPixels(open) ?: throw IOException("decode failed")
+        if (!fitsOriginal(declared)) throw IOException("photo too large to send at original size")
     }
 
     /**

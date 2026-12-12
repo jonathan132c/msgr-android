@@ -88,7 +88,7 @@ import java.io.ByteArrayInputStream
  * failed send stays here with an error line and the capture kept. The encrypted file is deleted as it is discarded
  * or once its send is done.
  */
-// detekt LongParameterList: the capture, its three exits and the two test seams (dispatcher, sender).
+// detekt LongParameterList: the capture, its three exits and the three test seams (dispatcher, sender, HD default).
 @Suppress("LongParameterList")
 @Composable
 fun CameraReviewRoute(
@@ -98,6 +98,7 @@ fun CameraReviewRoute(
     onSent: () -> Unit,
     io: CoroutineDispatcher = Dispatchers.IO,
     sender: CaptureSender = productionCaptureSender(LocalContext.current.applicationContext),
+    hdDefault: suspend () -> Boolean = productionHdDefault(LocalContext.current.applicationContext),
 ) {
     SecureWindow()
     CameraStatusBarIcons()
@@ -107,6 +108,8 @@ fun CameraReviewRoute(
         value = withContext(io) { loadCapture(store, captureId) }
     }
     val state = remember(captureId) { CameraSendState() }
+    // MSGR-31.7-ANDROID: HD starts as the stored server default for EACH capture; a tap changes only this send.
+    SeedHdDefault(state, hdDefault)
     // My story is offered only once the stored Stories switch reads on: never while it is unread (null) or off.
     val storyOffered = rememberStoriesOn() == true
     var attempt by remember(captureId) { mutableIntStateOf(0) }
@@ -160,12 +163,12 @@ fun CameraReviewRoute(
 /**
  * The stateless review (CameraSend.dc.html): the capture fills the screen above a 330dp "Send to" sheet with 24dp
  * bottom corners; Retake and the edit toolbar's slot on its top row; the caption field, the View once toggle (a photo
- * only; MSGR-31.20) and the slot for HD (MSGR-31.21) in a row 12dp above the sheet. [targets] is every row the sheet
- * can offer (null while they load), [state] what is typed and picked, [onSend] gets the plan and caption of a tap on
- * an enabled Send, [onAskDiscard] a swipe down on the capture and [video] draws a clip. While [targets] is null the
- * sheet offers My story only when [storyWhileLoading] (the Stories switch read on), and [loadFailed] replaces the
- * loading line with a failure and a Try again that calls [onRetryLoad]. The camera side is always dark like the
- * camera; the sheet follows the theme.
+ * only; MSGR-31.20) and the HD toggle (a photo or a clip; MSGR-31.7) in a row 12dp above the sheet. [targets] is
+ * every row the sheet can offer (null while they load), [state] what is typed and picked, [onSend] gets the plan
+ * and caption of a tap on an enabled Send, [onAskDiscard] a swipe down on the capture and [video] draws a clip.
+ * While [targets] is null the sheet offers My story only when [storyWhileLoading] (the Stories switch read on), and
+ * [loadFailed] replaces the loading line with a failure and a Try again that calls [onRetryLoad]. The camera side
+ * is always dark like the camera; the sheet follows the theme.
  */
 // detekt LongParameterList: the capture, the sheet's rows, load state and state, four actions and the two slots.
 @Suppress("LongParameterList")
@@ -197,7 +200,9 @@ fun CameraReviewScreen(
         CaptureArea(photo, style, onAskDiscard, video)
         CameraSendTopRow(style, retakeEnabled = !state.sending, onRetake = onRetake, tools = tools)
         // View once is for photos only: the wire has view-once photos, so a clip (or no capture shown) has no toggle.
-        OptionsRow(state, style, photo is ReviewPhoto.Shown, options, Modifier.align(Alignment.BottomCenter))
+        val shown = photo is ReviewPhoto.Shown
+        val offered = Offered(viewOnce = shown, hd = shown || photo == ReviewPhoto.Video)
+        OptionsRow(state, style, offered, options, Modifier.align(Alignment.BottomCenter))
         val note =
             when (SendSheetRules.note(state.viewOnce)) {
                 SheetNote.ViewOnceNoStories -> R.string.camera_send_note_view_once
@@ -263,13 +268,13 @@ private fun CaptureArea(
 /**
  * `left:12px;right:12px;bottom:342px;gap:8px` (12dp above the 330dp sheet): the "Add a message…" field (44dp,
  * radius 22, rgba(0,0,0,.45), 15sp) for the optional caption, then the View once toggle (a photo only, MSGR-31.20),
- * then [options] — the HD toggle the follow-up piece adds.
+ * then the HD toggle (a photo or a clip, MSGR-31.7), then [options].
  */
 @Composable
 private fun OptionsRow(
     state: CameraSendState,
     style: CameraStyle,
-    viewOnceOffered: Boolean,
+    offered: Offered,
     options: @Composable RowScope.() -> Unit,
     modifier: Modifier,
 ) {
@@ -310,7 +315,7 @@ private fun OptionsRow(
                 }
             },
         )
-        if (viewOnceOffered) {
+        if (offered.viewOnce) {
             CameraViewOnceToggle(
                 on = state.viewOnce,
                 enabled = !state.sending,
@@ -318,9 +323,18 @@ private fun OptionsRow(
                 onToggle = state::toggleViewOnce,
             )
         }
+        if (offered.hd) {
+            CameraHdToggle(on = state.hd, enabled = !state.sending, style = style, onToggle = state::toggleHd)
+        }
         options()
     }
 }
+
+/** Which option toggles the capture offers: View once for a photo only, HD for a photo or a clip. */
+private class Offered(
+    val viewOnce: Boolean,
+    val hd: Boolean,
+)
 
 /**
  * While the capture decrypts (MSGR-11.221): an announced white progress indicator instead of a blank black screen.
@@ -418,7 +432,7 @@ internal fun productionCaptureSender(context: Context): CaptureSender = CaptureS
         if (runtime == null) {
             withContext(Dispatchers.Main) { done(CaptureSendOutcome.Failed) }
         } else {
-            runtime.attachments.sendCapture(id, plan, caption, runtime.storyPublishing, done)
+            runtime.attachments.sendCapture(id, plan, caption, runtime.storyPublishing, onDone = done)
         }
     }
 }

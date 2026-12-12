@@ -63,13 +63,15 @@ enum class SheetNote { LocationRemoved, ViewOnceNoStories }
  * What a Send fans out to: the story (or not), the chats and the contacts that still need a chat. [viewOnce]
  * (MSGR-31.20-ANDROID) makes every chat message a view-once photo; it is the ONE signal [CaptureSend] reads, and it can
  * never travel with the story (a view-once capture is never posted for 24 hours), so that pairing fails loudly here
- * instead of being trusted from whoever built the plan.
+ * instead of being trusted from whoever built the plan. [hd] (MSGR-31.7-ANDROID) is the original resolution for this
+ * send — the ONE signal the metadata strip reads; it combines freely with [viewOnce] and with My story.
  */
 data class CaptureSendPlan(
     val story: Boolean,
     val chats: List<ConversationRow>,
     val contacts: List<SendTarget.Contact>,
     val viewOnce: Boolean = false,
+    val hd: Boolean = false,
 ) {
     init {
         require(!(viewOnce && story)) { "a view-once send never posts to My story" }
@@ -149,12 +151,13 @@ object SendSheetRules {
     /**
      * What [selection] means over [all]: keys that name no row (a stale pick) are dropped, order kept. With [viewOnce]
      * on, My story is not live even when it is picked (CameraSend.dc.html `live(k)`: the pick is kept but ignored), so
-     * the plan never posts it and "Send to N" does not count it.
+     * the plan never posts it and "Send to N" does not count it. [hd] is carried into the plan as it is.
      */
     fun plan(
         selection: Set<String>,
         all: List<SendTarget>,
         viewOnce: Boolean = false,
+        hd: Boolean = false,
     ): CaptureSendPlan {
         val picked = all.filter { it.key in selection }
         return CaptureSendPlan(
@@ -162,6 +165,7 @@ object SendSheetRules {
             chats = picked.filterIsInstance<SendTarget.Chat>().map { it.row },
             contacts = picked.filterIsInstance<SendTarget.Contact>(),
             viewOnce = viewOnce,
+            hd = hd,
         )
     }
 

@@ -10,8 +10,9 @@ data class VideoSize(
 )
 
 /**
- * The size every camera clip is sent at until HD sending lands (MSGR-31.19-ANDROID): at most 1280x720 — the long edge
- * at most [LONG_EDGE], the short edge at most [SHORT_EDGE], whichever way the frame is coded. Pure, so the rule is
+ * The size a camera clip is sent at with HD off (MSGR-31.19-ANDROID; MSGR-31.7's [CaptureQuality.Original] skips it):
+ * at most 1280x720 — the long edge at most [LONG_EDGE], the short edge at most [SHORT_EDGE], whichever way the frame
+ * is coded. Pure, so the rule is
  * JVM-tested and the :app transcoder only carries it out.
  */
 object StandardVideoSize {

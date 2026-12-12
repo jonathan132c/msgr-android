@@ -17,11 +17,13 @@ import app.msgr.core.attachments.AttachmentOptions
 import app.msgr.core.attachments.AttachmentSource
 import app.msgr.core.attachments.AttachmentUploadResult
 import app.msgr.core.attachments.AttachmentUploader
+import app.msgr.core.attachments.CaptureQuality
 import app.msgr.core.camera.CaptureSendPlan
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.content.AttachmentPointer
 import app.msgr.core.groups.AttachmentDelivered
 import app.msgr.core.groups.AttachmentDelivery
+import app.msgr.core.log.Logger
 import app.msgr.core.messaging.AttachmentState
 import app.msgr.core.messaging.CaptureSend
 import app.msgr.core.messaging.CaptureUpload
@@ -281,12 +283,14 @@ class AttachmentRuntime internal constructor(
      * chats and the story are done with it. Logs are event names only.
      */
     // detekt InjectDispatcher: the strip, the upload and the capture's delete are blocking file and codec work on IO.
-    @Suppress("InjectDispatcher")
+    // detekt LongParameterList: the capture, its plan and caption, the story seam, the logger seam and the answer.
+    @Suppress("InjectDispatcher", "LongParameterList")
     fun sendCapture(
         captureId: String,
         plan: CaptureSendPlan,
         caption: String?,
         story: StoryPublishing?,
+        logger: Logger = MsgrLogger,
         onDone: (CaptureSendOutcome) -> Unit,
     ) {
         scope.launch {
@@ -298,7 +302,7 @@ class AttachmentRuntime internal constructor(
             val outcome =
                 Messaging.guarded("capture_send_failed") {
                     withContext(Dispatchers.IO) {
-                        runCapture(captureId, plan, caption, story) {
+                        runCapture(captureId, plan, caption, story, logger) {
                             // The chat rows exist: the outbox sends them and the review closes, while the story posts.
                             OutboxRunner.start(app)
                             ExpiryRunner.wake()
@@ -313,20 +317,22 @@ class AttachmentRuntime internal constructor(
         }
     }
 
-    // detekt LongParameterList: the capture, its recipients, its caption, the story seam and the early answer.
+    // detekt LongParameterList: the capture, its recipients, its caption, the story and logger seams, the early answer.
     @Suppress("LongParameterList")
     private suspend fun runCapture(
         captureId: String,
         plan: CaptureSendPlan,
         caption: String?,
         story: StoryPublishing?,
+        logger: Logger,
         enqueued: () -> Unit,
     ): CaptureSendOutcome {
         val stripped =
             try {
-                CaptureMediaStripper(CaptureStore(app)).strip(captureId)
+                // MSGR-31.7-ANDROID: the plan's hd is the one signal that picks the original size over the standard.
+                CaptureMediaStripper(CaptureStore(app)).strip(captureId, CaptureQuality.of(plan.hd))
             } catch (e: IOException) {
-                MsgrLogger.error(TAG, "capture_strip_failed", e)
+                logger.error(TAG, "capture_strip_failed", e)
                 return CaptureSendOutcome.Failed
             }
         val send =
@@ -342,7 +348,7 @@ class AttachmentRuntime internal constructor(
                 story = StoryPost { story?.post(StoryMediaInput.Capture(captureId)) ?: false },
                 protocolWork = { Messaging.protocolWork(it) },
                 clock = System::currentTimeMillis,
-                logger = MsgrLogger,
+                logger = logger,
             )
         val media = StoryMediaInput.Capture(captureId).source(app)
         val report = send.send(media, stripped.options, caption, plan, enqueued)

@@ -79,8 +79,8 @@ metadata, three named upload/digest/decrypt steps, an empty capture directory af
 
 - The full gate (`.claude/gate-plan.json`: check, r8-store-proxies, detekt-fixture, the whole core/app/release unit
   suites, coverage, and the repo wrapper `scripts/ci/ui-tests.py --mode focused`) is the lane's phase, not run here.
-  The `instrumented` phase will record `unmapped-or-shared` gaps (AttachmentRuntime.kt, MsgrApp.kt and MsgrSettingsStore.kt
-  are shared files with no ui-policy mapping), as MSGR-31.20's run did.
+  The `instrumented` phase will record `unmapped-or-shared` gaps (AttachmentRuntime.kt, ImageSanitizer.kt, MsgrApp.kt and
+  MsgrSettingsStore.kt are shared files with no ui-policy mapping), as MSGR-31.20's run did.
 - `CameraHdDefaultLaunchTest` depends on ProcessLifecycleOwner's ON_START firing for its launch; the 700 ms stop delay
   between tests could in principle make it miss a start. It waits on the relay's own record, bounded, never a sleep.
 - Pending in docs/manual-tests.md: TalkBack speech, a real phone sending an over-4096 px photo and a FHD clip with HD on,

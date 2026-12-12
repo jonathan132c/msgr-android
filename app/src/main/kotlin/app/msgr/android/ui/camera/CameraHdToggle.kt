@@ -43,7 +43,10 @@ internal fun CameraHdToggle(
     val label = stringResource(if (on) R.string.camera_send_hd_on else R.string.camera_send_hd_off)
     val shape = RoundedCornerShape(CameraSendDimens.hdRadius)
     val fill = SolidColor(if (on) CameraSendDimens.toggleOn else CameraSendDimens.toggleOff)
-    val surface = if (style.motion) Modifier.pressFill(fill, shape) else Modifier.background(fill, shape)
+    // enabled reaches pressFill too (as CameraViewOnceToggle, MSGR-11.251): its own pointer tracking would otherwise
+    // grow the pill under a tap that toggleable ignores during a send.
+    val surface =
+        if (style.motion) Modifier.pressFill(fill, shape, enabled = enabled) else Modifier.background(fill, shape)
     Box(
         modifier =
         modifier

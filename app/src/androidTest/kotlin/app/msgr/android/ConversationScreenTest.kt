@@ -2,16 +2,20 @@ package app.msgr.android
 
 import android.app.Activity
 import android.view.WindowManager
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
@@ -28,6 +32,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.db.MessageDao
@@ -51,11 +56,15 @@ import app.msgr.core.messaging.StoredAttachment
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import java.time.ZoneOffset
+
+/** The width of the narrow-phone layout (the Nexus One's 320dp) the composer is checked at. */
+private const val NARROW_DP = 320
 
 /**
  * The conversation screen (MSGR-3.6-ANDROID AC4) rendered from a seeded state matching the Conversation artboard:
@@ -72,6 +81,7 @@ class ConversationScreenTest {
     private val retries = mutableListOf<String>()
     private val sent = mutableListOf<String>()
     private val calls = mutableListOf<Boolean>()
+    private var cameraTaps = 0
 
     private fun seeded(messages: List<MessageRow> = ConversationFixture.messages("mara", self)) = ConversationUiState(
         title = "Mara Okafor",
@@ -116,9 +126,104 @@ class ConversationScreenTest {
                     override fun onStartCall(video: Boolean) {
                         calls += video
                     }
+
+                    override fun onOpenCamera() {
+                        cameraTaps++
+                    }
                 }
             MsgrTheme { ConversationScreen(state, composer, actions, ConversationFormat(ZoneOffset.UTC)) }
         }
+    }
+
+    /** MSGR-31.21-ANDROID: the composer's Camera is a 44dp control that opens the shared camera, only with no draft. */
+    @Test
+    fun theComposerCameraIsFortyFourDpOpensTheCameraAndGivesWayToSendWhileADraftIsTyped() {
+        show()
+        val camera = compose.onNodeWithTag(ConversationTags.CAMERA)
+
+        camera.assertIsDisplayed().assertIsEnabled().assertWidthIsAtLeast(44.dp).assertHeightIsAtLeast(44.dp)
+        compose.onNodeWithContentDescription("Camera").assertIsDisplayed()
+        camera.performClick()
+        assertEquals("camera taps", 1, cameraTaps)
+
+        compose.onNodeWithTag(ConversationTags.COMPOSER_FIELD).performTextInput("See you there")
+        compose.onAllNodes(hasTestTag(ConversationTags.CAMERA)).assertCountEquals(0)
+        compose.onNodeWithContentDescription("Send").assertIsDisplayed()
+
+        compose.onNodeWithContentDescription("Send").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag(ConversationTags.CAMERA).assertIsDisplayed()
+    }
+
+    @Test
+    fun theComposerCameraIsDisabledWhileRecordingAndHiddenWhileAMessageIsBeingEdited() {
+        val actions =
+            object : ConversationActions {
+                override fun onBack() = Unit
+
+                override fun onComposerChange(text: String) = Unit
+
+                override fun onSend() = Unit
+
+                override fun onReply(message: MessageRow) = Unit
+
+                override fun onCancelReply() = Unit
+
+                override fun onRetry(message: MessageRow) = Unit
+
+                override fun onOpenCamera() {
+                    cameraTaps++
+                }
+            }
+        var composer by mutableStateOf(ComposerState(recording = true))
+        compose.setContent {
+            MsgrTheme { ConversationScreen(seeded(), composer, actions, ConversationFormat(ZoneOffset.UTC)) }
+        }
+
+        compose.onNodeWithTag(ConversationTags.CAMERA).assertIsNotEnabled().performClick()
+        assertEquals("a disabled camera never opens", 0, cameraTaps)
+
+        composer = ComposerState(editing = ConversationFixture.messages("mara", self).first())
+        compose.waitForIdle()
+        compose.onAllNodes(hasTestTag(ConversationTags.CAMERA)).assertCountEquals(0)
+    }
+
+    /** A 320dp-wide composer keeps a positive field width beside attach, camera and the mic (no control overlaps). */
+    @Test
+    fun aNarrowComposerKeepsTheFieldBesideAttachCameraAndTheMic() {
+        compose.setContent {
+            MsgrTheme {
+                Box(Modifier.width(NARROW_DP.dp)) {
+                    ConversationScreen(
+                        seeded(),
+                        ComposerState(),
+                        object : ConversationActions {
+                            override fun onBack() = Unit
+
+                            override fun onComposerChange(text: String) = Unit
+
+                            override fun onSend() = Unit
+
+                            override fun onReply(message: MessageRow) = Unit
+
+                            override fun onCancelReply() = Unit
+
+                            override fun onRetry(message: MessageRow) = Unit
+                        },
+                        ConversationFormat(ZoneOffset.UTC),
+                    )
+                }
+            }
+        }
+
+        val attach = compose.onNodeWithContentDescription("Add attachment").getBoundsInRoot()
+        val field = compose.onNodeWithTag(ConversationTags.COMPOSER_FIELD).getBoundsInRoot()
+        val camera = compose.onNodeWithTag(ConversationTags.CAMERA).getBoundsInRoot()
+        val mic = compose.onNodeWithContentDescription("Record voice message").getBoundsInRoot()
+        assertTrue("the field has width: ${field.width}", field.width > 0.dp)
+        assertTrue("attach ends before the field", attach.right <= field.left)
+        assertTrue("the field ends before the camera", field.right <= camera.left)
+        assertTrue("the camera ends before the mic", camera.right <= mic.left)
     }
 
     @Test

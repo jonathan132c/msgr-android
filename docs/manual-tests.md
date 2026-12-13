@@ -1794,3 +1794,31 @@ nothing here is claimed by local checks. One phone with this build, Stories on, 
 5. Turn TalkBack on: the avatar reads "View my story, button" and the card's action reads "Add to my story". Pressing and
    holding the avatar grows only the avatar's 1dp circle, not the whole card.
 6. Wait out the story's 24 h: the card goes back to the dashed avatar, the plus badge and the composer-only tap.
+
+## MSGR-31.21-ANDROID — Camera from a conversation on a real phone (pending)
+
+Local tests prove the route argument, the conversation review's layout (no sheet, the capture ending where the Send bar
+starts), one message to that conversation only over a local relay and the chat list's unchanged review; they cannot
+judge a real camera, TalkBack, or compare the conversation mode with the design. design/msgr/CameraSend.dc.html draws
+only the chat list's review and the Conversation artboard draws no Camera button, so both the composer's Camera control
+(the attach button's 44dp/15dp neutral fade with the chat list's glyph, beside the field while there is no draft) and
+the Send-only panel (the sheet's 14/16/30 padding, 26dp top corners and 50dp Send around nothing else) are derived and
+need design confirmation. Not yet run; nothing here is claimed by local checks. Two phones A and B with this build and
+an accepted chat between them, a third contact C.
+1. On A open the chat with B: the composer shows Attach, the Message field, Camera and the mic. Type a letter: Camera
+   goes and Send takes its place; clear it and Camera is back. Compare with the Conversation artboard's spacing.
+2. Tap Camera: the real camera opens full screen with no tab bar. Take a photo: the review has the capture, Retake, the
+   edit tools, the caption field, View once and HD, and a bar with one "Send" button; there is no "Send to" list.
+3. Add a caption, tap Send: A is back in the chat with the message sending, then sent. B receives ONE photo with the
+   caption; C and every other chat receive nothing.
+4. Repeat with View once on (B's copy opens once) and with HD on a large photo (it keeps its size); with a clip (HD only).
+5. Turn on airplane mode, tap Send: the review stays with "The capture could not be sent. Try again." and Send live
+   again; with the network back, Send works and the photo arrives once.
+6. Retake returns to the camera; system Back then Discard returns to the chat with nothing sent and nothing left in
+   the cache.
+7. From the chat list's Camera the review still shows the full "Send to" sheet and Send returns to the chat list; from
+   Stories' camera the review is unchanged and returns to Stories.
+8. Turn TalkBack on: the composer's Camera reads "Camera, button"; the review's Send reads "Send, button", then
+   "Sending…"; the failure line is announced.
+9. Compare the conversation review's bar (94dp, 26dp top corners, Send 50dp) with the chat list's 330dp sheet side by
+   side and with a 320dp-wide phone (the field still has room beside Attach, Camera and the mic).

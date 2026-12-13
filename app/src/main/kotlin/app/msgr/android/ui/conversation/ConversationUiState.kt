@@ -265,6 +265,9 @@ interface ConversationActions {
     /** "Add attachment": open (or close) the menu of Photos & videos / File. */
     fun onAddAttachment() = Unit
 
+    /** The composer's "Camera" (MSGR-31.21-ANDROID): the shared camera, whose review sends to this conversation. */
+    fun onOpenCamera() = Unit
+
     /** The menu's "Photos & videos": open the system photo picker. */
     fun onPickMedia() = Unit
 

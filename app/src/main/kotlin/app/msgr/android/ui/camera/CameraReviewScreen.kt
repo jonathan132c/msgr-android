@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -48,6 +49,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import app.msgr.android.R
 import app.msgr.android.attachments.CaptureStore
 import app.msgr.android.db.ConversationDao
@@ -61,6 +64,7 @@ import app.msgr.android.ui.nav.rememberStoriesOn
 import app.msgr.android.ui.registration.SecureWindow
 import app.msgr.android.ui.theme.CameraDimens
 import app.msgr.android.ui.theme.CameraSendDimens
+import app.msgr.core.camera.CameraDestination
 import app.msgr.core.camera.CaptureSendPlan
 import app.msgr.core.camera.SendSheetRules
 import app.msgr.core.camera.SendTarget
@@ -85,8 +89,13 @@ import kotlinx.coroutines.withContext
  * or once its send is done. A shown photo (never a clip) gets the edit tools (MSGR-31.22-ANDROID): the edit list is
  * non-destructive, lives only as long as this capture's screen, and is flattened by the send, once, before the
  * metadata strip; a swipe down never asks to discard while a tool is on.
+ *
+ * [destination] (MSGR-31.21-ANDROID) is where the camera was opened from. The chat list's and Stories' camera show the
+ * "Send to" sheet; a conversation's camera has no sheet: Send goes to that conversation only ([CameraDirectSendBar]),
+ * through the same sender, strip and edit code, and [onSent] / [onDiscarded] return to it.
  */
-// detekt LongParameterList: the capture, its three exits and the three test seams (dispatcher, sender, HD default).
+// detekt LongParameterList: the capture, its three exits, its destination and the three test seams (dispatcher,
+// sender, HD default).
 @Suppress("LongParameterList")
 @Composable
 fun CameraReviewRoute(
@@ -94,6 +103,7 @@ fun CameraReviewRoute(
     onRetake: () -> Unit,
     onDiscarded: () -> Unit,
     onSent: () -> Unit,
+    destination: CameraDestination = CameraDestination.ChatList,
     io: CoroutineDispatcher = Dispatchers.IO,
     sender: CaptureSender = productionCaptureSender(LocalContext.current.applicationContext),
     hdDefault: suspend () -> Boolean = productionHdDefault(LocalContext.current.applicationContext),
@@ -113,10 +123,15 @@ fun CameraReviewRoute(
     val style = CameraStyle(rememberMotionEnabled(), LocalIndication.current)
     // MSGR-31.7-ANDROID: HD starts as the stored server default for EACH capture; a tap changes only this send.
     SeedHdDefault(state, hdDefault)
-    // My story is offered only once the stored Stories switch reads on: never while it is unread (null) or off.
-    val storyOffered = rememberStoriesOn() == true
     var attempt by remember(captureId) { mutableIntStateOf(0) }
-    val load = rememberSendTargets(attempt)
+    // MSGR-31.21-ANDROID: a conversation's camera reads only that chat; the sheet's targets and the Stories switch are
+    // read for the sheet alone (the chat list's and Stories' camera).
+    val conversation = destination as? CameraDestination.Conversation
+    val direct = conversation?.let { rememberDirectChat(it.id, attempt) { attempt++ } }
+    // My story is offered only once the stored Stories switch reads on: never while it is unread (null) or off.
+    val storyOffered = conversation == null && rememberStoriesOn() == true
+    val load =
+        if (conversation == null) rememberSendTargets(attempt) else SendTargetsLoad(targets = null, failed = false)
     val targets = load.targets?.filter { it != SendTarget.MyStory || storyOffered }
     var asking by remember(captureId) { mutableStateOf(false) }
     // A capture is deleted as it is discarded, on [io] (CaptureStore is blocking file I/O) and on a process-lived
@@ -134,6 +149,7 @@ fun CameraReviewRoute(
         storyWhileLoading = storyOffered,
         loadFailed = load.failed,
         onRetryLoad = { attempt++ },
+        direct = direct,
         onRetake = {
             discard()
             onRetake()
@@ -173,6 +189,12 @@ fun CameraReviewRoute(
  * While [targets] is null the sheet offers My story only when [storyWhileLoading] (the Stories switch read on), and
  * [loadFailed] replaces the loading line with a failure and a Try again that calls [onRetryLoad]. The camera side
  * is always dark like the camera; the sheet follows the theme.
+ *
+ * With [direct] (MSGR-31.21-ANDROID, a capture taken from inside one conversation) there is no sheet: the capture area
+ * ends at the top of [CameraDirectSendBar], which holds just Send, and the options row stays 12dp above that bar; the
+ * top row, the edit tools, the caption, View once, HD and the discard question are the same. A tap on Send hands
+ * [onSend] the plan for that conversation only ([CameraSendState.beginTo]). [targets] and the sheet's load state are
+ * unused then.
  */
 // detekt LongParameterList: the capture, the sheet's rows, load state and state, four actions and the two slots.
 @Suppress("LongParameterList")
@@ -191,8 +213,10 @@ fun CameraReviewScreen(
     options: @Composable RowScope.() -> Unit = {},
     editor: (@Composable BoxScope.(ImageBitmap) -> Unit)? = null,
     video: @Composable (Modifier) -> Unit = {},
+    direct: DirectSend? = null,
 ) {
-    val style = CameraStyle(rememberMotionEnabled(), LocalIndication.current)
+    val caption = { state.caption.trim().takeIf { it.isNotEmpty() } }
+    val parts = CameraReviewParts(onRetake, onAskDiscard, tools, options, editor, video)
     Box(
         modifier =
         Modifier
@@ -202,44 +226,89 @@ fun CameraReviewScreen(
             .imePadding()
             .testTag(CameraTags.REVIEW),
     ) {
-        CaptureArea(photo, style, onAskDiscard, editor, video)
-        CameraSendTopRow(style, retakeEnabled = !state.sending, onRetake = onRetake, tools = tools)
-        // View once is for photos only: the wire has view-once photos, so a clip (or no capture shown) has no toggle.
-        val shown = photo is ReviewPhoto.Shown
-        val offered = Offered(viewOnce = shown, hd = shown || photo == ReviewPhoto.Video)
-        OptionsRow(state, style, offered, options, Modifier.align(Alignment.BottomCenter))
-        val note =
-            when (SendSheetRules.note(state.viewOnce)) {
-                SheetNote.ViewOnceNoStories -> R.string.camera_send_note_view_once
-                SheetNote.LocationRemoved -> R.string.camera_send_note
+        if (direct == null) {
+            ReviewBody(photo, state, parts, Modifier.fillMaxSize(), CameraSendDimens.sheetHeight)
+            val note =
+                when (SendSheetRules.note(state.viewOnce)) {
+                    SheetNote.ViewOnceNoStories -> R.string.camera_send_note_view_once
+                    SheetNote.LocationRemoved -> R.string.camera_send_note
+                }
+            CameraSendSheet(
+                rows = SheetRows(targets, storyWhileLoading, loadFailed, onRetryLoad),
+                state = state,
+                note = stringResource(note),
+                onSend = { plan -> onSend(plan, caption()) },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                ReviewBody(photo, state, parts, Modifier.weight(1f), bottomInset = 0.dp)
+                CameraDirectSendBar(
+                    state = state,
+                    direct = direct,
+                    onSend = { row -> state.beginTo(row)?.let { plan -> onSend(plan, caption()) } },
+                )
             }
-        CameraSendSheet(
-            rows = SheetRows(targets, storyWhileLoading, loadFailed, onRetryLoad),
-            state = state,
-            note = stringResource(note),
-            onSend = { plan -> onSend(plan, state.caption.trim().takeIf { it.isNotEmpty() }) },
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
+        }
     }
 }
 
-/** The capture above the sheet: `inset:0 0 330px 0`, bottom corners 24dp, a swipe down asks to discard. */
+/** The review's slots and exits, bundled so the sheet and conversation layouts hand the same ones to [ReviewBody]. */
+private class CameraReviewParts(
+    val onRetake: () -> Unit,
+    val onAskDiscard: () -> Unit,
+    val tools: @Composable RowScope.() -> Unit,
+    val options: @Composable RowScope.() -> Unit,
+    val editor: (@Composable BoxScope.(ImageBitmap) -> Unit)?,
+    val video: @Composable (Modifier) -> Unit,
+)
+
+/**
+ * Everything above the send panel: the capture (ending [bottomInset] above the bottom of [modifier]'s box), the top
+ * row and the options row 12dp above that bottom. With the sheet, [bottomInset] is its 330dp; in conversation mode the
+ * box itself already ends at the bar's top.
+ */
+@Composable
+private fun ReviewBody(
+    photo: ReviewPhoto,
+    state: CameraSendState,
+    p: CameraReviewParts,
+    modifier: Modifier,
+    bottomInset: Dp,
+) {
+    val style = CameraStyle(rememberMotionEnabled(), LocalIndication.current)
+    Box(modifier = modifier) {
+        CaptureArea(photo, style, p, Modifier.padding(bottom = bottomInset))
+        CameraSendTopRow(style, retakeEnabled = !state.sending, onRetake = p.onRetake, tools = p.tools)
+        // View once is for photos only: the wire has view-once photos, so a clip (or no capture shown) has no toggle.
+        val shown = photo is ReviewPhoto.Shown
+        val offered = Offered(viewOnce = shown, hd = shown || photo == ReviewPhoto.Video)
+        val above = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset)
+        OptionsRow(state, style, offered, p.options, above)
+    }
+}
+
+/**
+ * The capture above the sheet: `inset:0 0 330px 0`, bottom corners 24dp, a swipe down asks to discard. [modifier] pads
+ * its bottom by the 330dp sheet's height, or by nothing in conversation mode (its box already ends at the Send bar).
+ */
 @Composable
 private fun CaptureArea(
     photo: ReviewPhoto,
     style: CameraStyle,
-    onAskDiscard: () -> Unit,
-    editor: (@Composable BoxScope.(ImageBitmap) -> Unit)?,
-    video: @Composable (Modifier) -> Unit,
+    p: CameraReviewParts,
+    modifier: Modifier,
 ) {
+    val editor = p.editor
+    val video = p.video
     val threshold = with(LocalDensity.current) { CameraSendDimens.dismissDrag.toPx() }
-    val ask by rememberUpdatedState(onAskDiscard)
+    val ask by rememberUpdatedState(p.onAskDiscard)
     val bottomRadius = CameraSendDimens.captureBottomRadius
     Box(
         modifier =
         Modifier
             .fillMaxSize()
-            .padding(bottom = CameraSendDimens.sheetHeight)
+            .then(modifier)
             .clip(RoundedCornerShape(bottomStart = bottomRadius, bottomEnd = bottomRadius))
             .pointerInput(threshold) {
                 var travelled = 0f
@@ -277,7 +346,9 @@ private fun CaptureArea(
 /**
  * `left:12px;right:12px;bottom:342px;gap:8px` (12dp above the 330dp sheet): the "Add a message…" field (44dp,
  * radius 22, rgba(0,0,0,.45), 15sp) for the optional caption, then the View once toggle (a photo only, MSGR-31.20),
- * then the HD toggle (a photo or a clip, MSGR-31.7), then [options].
+ * then the HD toggle (a photo or a clip, MSGR-31.7), then [options]. [modifier] carries the sheet's height as bottom
+ * padding (nothing in conversation mode, where the row's box already ends at the Send bar), so the row is always 12dp
+ * above what is below.
  */
 @Composable
 private fun OptionsRow(
@@ -293,7 +364,7 @@ private fun OptionsRow(
         modifier
             .fillMaxWidth()
             .padding(horizontal = CameraSendDimens.optionsSide)
-            .padding(bottom = CameraSendDimens.sheetHeight + CameraSendDimens.optionsAboveSheet),
+            .padding(bottom = CameraSendDimens.optionsAboveSheet),
         horizontalArrangement = Arrangement.spacedBy(CameraSendDimens.optionsGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -426,7 +497,7 @@ private data class SendTargetsLoad(
 )
 
 /** One open the sheet waits on: still [Loading], [Ready] with its value, or [Failed]. */
-private sealed interface Opened<out T> {
+internal sealed interface Opened<out T> {
     data object Loading : Opened<Nothing>
 
     data class Ready<T>(val value: T) : Opened<T>

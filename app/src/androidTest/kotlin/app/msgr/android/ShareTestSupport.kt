@@ -62,6 +62,18 @@ class ShareRelay(
     /** "METHOD path" and the raw body of every request routed here. */
     val bodies = CopyOnWriteArrayList<Pair<String, ByteArray>>()
 
+    /** MSGR-31.21-ANDROID: while true POST /v1/attachments/upload-url answers 500 (the send's failure boundary). */
+    @Volatile
+    var failUploadUrl = false
+
+    /**
+     * MSGR-31.21-ANDROID: while true a PUT /v1/messages/{peer} answers 500 and is not kept in [submitted] (still in
+     * [bodies]), so the outbox keeps the row Sending and tries again on its schedule. Refusing instead of holding the
+     * request leaves no send blocked mid-flight.
+     */
+    @Volatile
+    var failMessagePut = false
+
     private val opened = CopyOnWriteArrayList<Content>()
     private var openedBodies = 0
 
@@ -87,10 +99,14 @@ class ShareRelay(
         bodies += "$method $path" to request.body.clone().readByteArray()
         return when {
             method == "GET" && path.startsWith("/v1/keys/${peer.aci}/") -> json(peer.keysJson())
+            method == "PUT" && path == "/v1/messages/${peer.aci}" && failMessagePut ->
+                MockResponse().setResponseCode(500)
             method == "PUT" && path == "/v1/messages/${peer.aci}" -> {
                 submitted += request.body.clone().readUtf8()
                 json("{}")
             }
+            method == "POST" && path == "/v1/attachments/upload-url" && failUploadUrl ->
+                MockResponse().setResponseCode(500)
             method == "POST" && path == "/v1/attachments/upload-url" -> {
                 val id = UUID.randomUUID().toString()
                 val length = JSONObject(request.body.clone().readUtf8()).getLong("contentLength")

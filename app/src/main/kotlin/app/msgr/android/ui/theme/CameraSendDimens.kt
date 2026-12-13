@@ -180,6 +180,11 @@ internal object CameraSendDimens {
     val sendStyle = MsgrTypography.bodyStrong.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
     const val ARROW_STROKE_OF_24 = 2.2f
 
+    // Conversation mode (MSGR-31.21-ANDROID; NOT drawn on the artboard): the sheet's own section geometry with the
+    // title, search and list taken away — its 14/16/30 padding and 26dp top corners around the 50dp Send. The panel
+    // is as tall as that (94dp), so the capture area and the options row (12dp above it) sit lower by the difference.
+    val directBarHeight = sheetTop + sendHeight + sheetBottom
+
     /** The sheet's error line above Send, and the progress ring on Send while it works (not on the artboard). */
     val progress = 20.dp
     val progressStroke = 2.dp

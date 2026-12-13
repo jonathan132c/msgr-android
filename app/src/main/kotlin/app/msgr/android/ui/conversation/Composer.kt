@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import app.msgr.android.R
+import app.msgr.android.ui.chatlist.ChatListIcons
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
@@ -49,7 +50,9 @@ import app.msgr.android.ui.theme.pressFill
 
 /**
  * The composer row from the Conversation artboard: "Add attachment" (MSGR-5.4-ANDROID: opens the Photos & videos /
- * File menu), the "Message" field, and a trailing 44dp control — the "Record voice message" mic while the field is
+ * File menu), the "Message" field, a "Camera" control while the draft is blank (MSGR-31.21-ANDROID; not on the
+ * artboard — the attach button's 44dp/15dp neutral fade with the chat list's camera glyph), and a trailing 44dp
+ * control — the "Record voice message" mic while the field is
  * empty (hold to record, release to send, drag off to discard), "Send" once it has text. A reply chip sits above the
  * row while a message is being quoted, the attachment menu while it is open, and a picked photo's preview sheet.
  * While this account's own message is being edited (MSGR-5.6-ANDROID) an "Editing message" chip sits above the row
@@ -93,6 +96,18 @@ internal fun Composer(
                 RecordingLabel(Modifier.weight(1f))
             } else {
                 MessageField(composer.text, actions::onComposerChange, Modifier.weight(1f))
+            }
+            // MSGR-31.21-ANDROID: the shared camera, beside the field while there is no draft (and no edit open), so
+            // a typed draft keeps the field's width and its Send. Not on the artboard: the attach button's own values.
+            if (composer.text.isBlank() && composer.editing == null) {
+                ComposerButton(
+                    icon = ChatListIcons.camera,
+                    description = stringResource(R.string.conversation_open_camera),
+                    style = ControlStyle.Surface,
+                    enabled = !composer.recording && composer.sendingPhoto == null,
+                    onClick = actions::onOpenCamera,
+                    modifier = Modifier.testTag(ConversationTags.CAMERA),
+                )
             }
             if (composer.text.isBlank()) {
                 HoldToRecord(composer.recording, actions)
@@ -142,6 +157,8 @@ private enum class ControlStyle {
 }
 
 /** A 44dp square control with 15dp corners; disabled ones keep their name for accessibility. */
+// detekt LongParameterList: the control's icon, name, style, enabled state, click, and the tag a caller puts on it.
+@Suppress("LongParameterList")
 @Composable
 private fun ComposerButton(
     icon: ImageVector,
@@ -149,10 +166,11 @@ private fun ComposerButton(
     style: ControlStyle,
     enabled: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Box(
         modifier =
-        Modifier
+        modifier
             .size(MsgrDimens.composerControlSize)
             // MSGR-27.2-ANDROID: the control's fill grows 1dp while held, unclipped. MSGR-27.18-ANDROID: a disabled
             // neutral control (attach while recording) stays flat surface.

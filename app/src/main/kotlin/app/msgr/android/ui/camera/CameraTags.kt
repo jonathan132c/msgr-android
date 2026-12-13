@@ -71,6 +71,9 @@ object CameraTags {
     const val SEND_LOAD_RETRY = "camera.send.loadRetry"
     const val DISCARD_DIALOG = "camera.discard"
 
+    /** MSGR-31.21-ANDROID: a conversation camera's review has this panel (just Send) in place of the sheet. */
+    const val DIRECT_SEND_BAR = "camera.send.direct"
+
     /** A recipient row of the Send to sheet, by its [app.msgr.core.camera.SendTarget] key. */
     fun sendRow(key: String) = "camera.send.row.$key"
 

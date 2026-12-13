@@ -149,11 +149,15 @@ object MsgrRoutes {
     /** The call screen (MSGR-8.2-ANDROID): the conversation header's call buttons and call notifications open it. */
     const val CALL = "call"
 
-    /** The camera (MSGR-31.3-ANDROID), from the chat list's Camera button; under "chats/" so Chats stays selected. */
-    const val CAMERA = "chats/camera"
+    /**
+     * THE camera route (MSGR-31.3-ANDROID); under "chats/" so Chats stays selected. MSGR-31.21-ANDROID: the chat list,
+     * a conversation and Stories all open it, saying which in its `destination` query argument (a
+     * `CameraDestination` token; the builders are [cameraRoute] / [cameraReviewRoute]).
+     */
+    const val CAMERA = "chats/camera?destination={destination}"
 
-    /** The camera's review placeholder (MSGR-31.3-ANDROID) for one capture in the encrypted capture cache. */
-    const val CAMERA_REVIEW = "chats/camera/review/{captureId}"
+    /** The camera's review (MSGR-31.19-ANDROID) for one capture in the encrypted capture cache, same destination. */
+    const val CAMERA_REVIEW = "chats/camera/review/{captureId}?destination={destination}"
     const val CAPTURE_ARG = "captureId"
 
     /** The message-request list the chat list's request banner opens (MSGR-5.6-ANDROID). */

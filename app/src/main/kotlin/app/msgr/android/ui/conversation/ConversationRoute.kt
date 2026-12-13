@@ -85,6 +85,7 @@ fun ConversationRoute(
     onOpenGroupInfo: () -> Unit = {},
     onOpenGroupTimer: () -> Unit = {},
     onStartCall: (peerAci: String, video: Boolean) -> Unit = { _, _ -> },
+    onOpenCamera: () -> Unit = {},
     format: ConversationFormat = remember { ConversationFormat() },
     clock: () -> Long = System::currentTimeMillis,
 ) {
@@ -116,6 +117,7 @@ fun ConversationRoute(
     val openContactProfile = onOpenContactProfile
     val openTimer = onOpenTimer
     val startCall = onStartCall
+    val openCamera = onOpenCamera
     // Bumped after an accept, so the gate re-reads at once rather than on the next message.
     var identityVersion by remember(conversationId) { mutableIntStateOf(0) }
     val peerAci = conversation?.peerAci
@@ -228,6 +230,9 @@ fun ConversationRoute(
 
             // MSGR-5.4-ANDROID: attachments, voice notes and view-once, all in the AttachmentController.
             override fun onAddAttachment() = attachments.toggleMenu()
+
+            // MSGR-31.21-ANDROID: the shared camera; its review sends to this conversation only.
+            override fun onOpenCamera() = openCamera()
 
             override fun onPickMedia() = attachments.pickMedia()
 

@@ -1,0 +1,73 @@
+# MSGR-31.11-ANDROID — Open the camera from the Stories tab New photo story button
+
+Design of record: design/msgr/CameraSend.dc.html (L79-L94: `people`, `live(k)`, the My story row's 45 % and "Not
+available for view-once"). The sheet's look is unchanged, so no visual value was added; every value stays in
+`CameraSendDimens`.
+
+## Decisions
+
+1. **The dropdown is gone from the Stories header.** `StoriesActions.onNewPhotoStory` navigates
+   `cameraRoute(CameraDestination.Stories)` with `launchSingleTop`; `StoriesActions.onCamera` and the `CameraSources`
+   wrapper were removed (the chat list keeps its Camera/Photos menu). The My story card still opens the composer's
+   picker directly (the ticket names the New photo story button only).
+2. **Preselection is a :core rule, not UI state.** `SendSheetRules.preselected(destination)` is the ONE rule (`{ "story" }`
+   for Stories, empty otherwise); `CameraSendState(preselected = ...)` seeds its ordinary selection. View once, the Stories
+   switch off and the story send path therefore needed no new code: `offered` / `plan` already make a view-once My story
+   unchecked, inert and uncounted, `plan` drops a pick that names no row, and `CaptureSendPlan` refuses view-once with a
+   story.
+3. **The picker hand-off replaces the camera.** `CameraDestination.picksIntoStoryComposer` (Stories only) makes
+   `ShellCameraWiring` pass `CameraRoute(onPickPhoto = ...)`, which navigates to the existing `STORY_MEDIA` route with
+   `popUpTo(CAMERA) { inclusive = true }`. The composer's Close/cancel and Post both land on the Stories tab with no
+   camera left bound. The alternative (keep the camera beneath, cancel returns to it) would need `STORY_MEDIA`'s `onPosted`
+   to pop the camera too; the ticket only requires that the composer's picker opens, so the simpler back behaviour was
+   chosen. A reviewer who prefers the other can change the one `popUpTo`.
+4. **No new route.** One camera route, three tokens; `CameraNavigationTest` and `CameraStoriesNavigationTest` pin it.
+5. **File size.** `CameraRoute.kt` (544 lines) and `CameraReviewScreen.kt` (524) grew by a few lines only; the rules
+   live in :core and the wiring files.
+
+## Commands (run in the worktree through the lifecycle wrapper)
+
+```
+python3 .claude/hooks/test_lifecycle.py run --workspace <worktree> --cwd <worktree> --mode read --phase core-unit \
+  --timeout 1800 --resource device -- ./gradlew --console=plain :core:test \
+  --tests=app.msgr.core.camera.SendSheetRulesTest --tests=app.msgr.core.camera.CameraDestinationTest \
+  --tests=app.msgr.core.messaging.CaptureSendStoriesEntryTest
+python3 .claude/hooks/test_lifecycle.py run ... --phase app-unit ... -- ./gradlew --console=plain \
+  :app:testDebugUnitTest --tests=app.msgr.android.ui.camera.CameraSendStateTest
+python3 .claude/hooks/test_lifecycle.py run ... --phase instrumented --resource device -- ./gradlew \
+  mediumPhoneApi35DebugAndroidTest --console=plain \
+  -Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.<Class>
+```
+
+## Results
+
+- JVM, post-change: `SendSheetRulesTest`, `CameraDestinationTest`, `CaptureSendStoriesEntryTest` (core) and
+  `CameraSendStateTest` (app) are green (BUILD SUCCESSFUL; XML under `core/build/test-results/test/` and
+  `app/build/test-results/testDebugUnitTest/`). After that run only formatting changed (one ktlint line break in
+  `SendSheetRules.preselected`, KDoc line wraps, a detekt `@Suppress("LongParameterList")` on `CameraRoute`).
+- Lint: `:core:detekt :core:ktlintCheck :app:detekt :app:ktlintCheck` green. Test compile: `:app:compileDebugAndroidTestKotlin
+  :app:compileDebugUnitTestKotlin :core:compileTestKotlin` green.
+- Instrumented classes added: `CameraStoriesEntryTest` (AC1), `CameraStoriesViewOnceTest` (AC2),
+  `CameraStoriesPickerTest` (AC3), `CameraStoriesNavigationTest` (AC4). They use only tags, strings and seams that exist
+  on the base, so their pre-fix reds are: AC1/AC4 — the New photo story tap opens the Camera/Photos menu, the camera
+  never appears; AC2 — the precondition "My story On / Send to 1" fails (nothing preselected); AC3 — the Stories camera
+  records the camera's own ImageOnly request and never reaches `STORY_MEDIA`.
+- Pre-fix red runs and post-fix instrumented runs: see the status line below.
+
+## Mutant reds (JVM) — designed, NOT yet executed
+
+The mutants below are what the new JVM tests are written to catch; they were not run in this step (the build queue was
+saturated), so no red is claimed. Run each against the new tests before relying on them:
+
+1. `SendSheetRules.preselected` returning `emptySet()` turns the SendSheetRulesTest Stories cases, the CameraSendStateTest
+   Stories cases and CaptureSendStoriesEntryTest's first case red.
+2. `CameraDestination.picksIntoStoryComposer` returning false turns CameraDestinationTest red.
+3. `CameraSendState` ignoring `preselected` turns the CameraSendStateTest Stories cases red.
+
+## Status
+
+The instrumented runs need the Gradle managed device `mediumPhoneApi35`, which the build queue serialises (one android
+unit); during this implementation step the unit was held by another run, so the instrumented classes and the pre-fix
+reds were NOT executed here and are not claimed. The lane gate's `instrumented` phase (focused mode, selected through
+the new `scripts/ci/ui-policy.json` entry) runs them. Real-device checks (a second phone seeing the story, TalkBack, the
+artboard comparison) are pending in docs/manual-tests.md.

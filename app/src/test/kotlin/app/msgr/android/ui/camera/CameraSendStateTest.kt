@@ -1,5 +1,6 @@
 package app.msgr.android.ui.camera
 
+import app.msgr.core.camera.CameraDestination
 import app.msgr.core.camera.SendButton
 import app.msgr.core.camera.SendSheetRules
 import app.msgr.core.camera.SendTarget
@@ -216,6 +217,76 @@ class CameraSendStateTest {
         sending.begin(all)
         sending.seedHd(true)
         assertTrue(!sending.hd, "a seeded default changed the plan of a send under way")
+    }
+
+    private fun storiesState() = CameraSendState(preselected = SendSheetRules.preselected(CameraDestination.Stories))
+
+    @Test
+    fun `a Stories review starts with My story checked, reads Send to 1 and sends one story`() {
+        val state = storiesState()
+
+        assertTrue(state.isChecked(SendTarget.MyStory), "My story is checked")
+        assertEquals(SendButton.SendTo(1), state.button(all), "the button")
+        val plan = state.begin(all)
+        assertTrue(plan?.story == true, "the plan's story: $plan")
+        assertEquals(emptyList<String>(), plan?.chats?.map { it.id }, "the plan's chats")
+        assertEquals(1, plan?.count, "the plan's count")
+    }
+
+    @Test
+    fun `view once on a Stories review unchecks My story, disables Send and refuses a begin`() {
+        val state = storiesState()
+
+        state.toggleViewOnce()
+
+        assertTrue(!state.isChecked(SendTarget.MyStory), "My story reads unchecked")
+        assertTrue(!state.offered(SendTarget.MyStory), "My story is not offered")
+        assertEquals(SendButton.Disabled, state.button(all), "Send is disabled")
+        assertNull(state.begin(all), "nothing begins")
+        assertTrue(!state.sending, "sending stays false")
+    }
+
+    @Test
+    fun `view once with Mara picked on a Stories review sends her a view once photo and no story`() {
+        val state = storiesState()
+        state.toggleViewOnce()
+
+        state.toggle("chat:mara")
+
+        assertEquals(SendButton.SendTo(1), state.button(all), "Send to 1")
+        val plan = state.begin(all)
+        assertEquals(false, plan?.story, "the plan's story")
+        assertEquals(true, plan?.viewOnce, "the plan's view once")
+        assertEquals(listOf("mara"), plan?.chats?.map { it.id }, "the plan's chats")
+    }
+
+    @Test
+    fun `view once off again gives My story back beside Mara`() {
+        val state = storiesState()
+        state.toggle("chat:mara")
+        state.toggleViewOnce()
+        state.toggleViewOnce()
+
+        assertTrue(state.isChecked(SendTarget.MyStory), "My story is back")
+        assertEquals(SendButton.SendTo(2), state.button(all), "story and Mara")
+    }
+
+    @Test
+    fun `a tap unchecks the preselected My story`() {
+        val state = storiesState()
+
+        state.toggle("story")
+
+        assertTrue(!state.isChecked(SendTarget.MyStory), "unchecked by the tap")
+        assertEquals(SendButton.Disabled, state.button(all), "nothing left picked")
+    }
+
+    @Test
+    fun `the default state starts with nothing picked`() {
+        val state = CameraSendState()
+
+        assertEquals(emptySet<String>(), state.selection, "the selection")
+        assertEquals(SendButton.Disabled, state.button(all), "the button")
     }
 
     @Test

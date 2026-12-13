@@ -34,7 +34,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.em
 import app.msgr.android.R
-import app.msgr.android.ui.camera.CameraSources
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
@@ -91,14 +90,15 @@ data class StoryRowUi(
 /**
  * The tab's actions. Each is null until the ticket that owns it registers its route — the compose buttons and the
  * card by MSGR-23.8-ANDROID, the rows by the viewer (MSGR-23.11-ANDROID) — and a null action draws its control disabled
- * (buttons, card) or not clickable (rows). [onMyStory] is the card's composer action. [onOpenMyStory]
+ * (buttons, card) or not clickable (rows). [onNewPhotoStory] (MSGR-31.11-ANDROID) is ONE tap to the camera — no
+ * Camera/Photos menu — whose photo picker button hands off to the composer's picker. [onMyStory] is the card's composer
+ * action. [onOpenMyStory]
  * (MSGR-23.18-ANDROID) opens the viewer on this account's own active stories; it is the avatar's own target and is set
  * only while one is active, so a null leaves the avatar part of the card.
  */
 data class StoriesActions(
     val onNewTextStory: (() -> Unit)? = null,
     val onNewPhotoStory: (() -> Unit)? = null,
-    val onCamera: (() -> Unit)? = null,
     val onMyStory: (() -> Unit)? = null,
     val onOpen: ((key: String) -> Unit)? = null,
     val onOpenMyStory: (() -> Unit)? = null,
@@ -179,14 +179,12 @@ private fun StoriesHeader(actions: StoriesActions) {
                 onClick = actions.onNewTextStory,
                 tag = StoriesTags.NEW_TEXT,
             )
-            CameraSources(actions.onCamera, actions.onNewPhotoStory) { open ->
-                HeaderButton(
-                    icon = StoriesIcons.photoStory,
-                    description = stringResource(R.string.stories_new_photo),
-                    onClick = open,
-                    tag = StoriesTags.NEW_PHOTO,
-                )
-            }
+            HeaderButton(
+                icon = StoriesIcons.photoStory,
+                description = stringResource(R.string.stories_new_photo),
+                onClick = actions.onNewPhotoStory,
+                tag = StoriesTags.NEW_PHOTO,
+            )
         }
     }
 }

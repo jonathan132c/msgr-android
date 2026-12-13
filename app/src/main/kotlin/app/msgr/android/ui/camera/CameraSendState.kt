@@ -35,19 +35,22 @@ fun interface CaptureSender {
  * rows (by [SendTarget.key], so a pick survives a search that hides its row) and whether a send is under way. Plain
  * values with no Android types, so every rule is JVM-tested; the route owns one per capture and the stateless screen
  * only renders it. The rows themselves are rules in :core ([SendSheetRules]). [hdDefault] (MSGR-31.7-ANDROID) is what
- * HD starts as for this capture; a later [seedHd] can replace it until the user taps the toggle.
+ * HD starts as for this capture; a later [seedHd] can replace it until the user taps the toggle. [preselected]
+ * (MSGR-31.11-ANDROID, [SendSheetRules.preselected]) is what the review starts with picked: My story for the Stories
+ * entry. It is an ordinary selection, so a tap unchecks it and View once keeps it but ignores it.
  */
 // detekt TooManyFunctions: one door per tap (the sheet's `begin`, a conversation's `beginTo`) and one per held toggle;
 // the rules are one object's state, and splitting it would scatter what a double tap must see together.
 @Suppress("TooManyFunctions")
 class CameraSendState(
     hdDefault: Boolean = false,
+    preselected: Set<String> = emptySet(),
 ) {
     var query by mutableStateOf("")
     var caption by mutableStateOf("")
 
     /** The picked rows' keys, in the order picked. */
-    var selection by mutableStateOf<Set<String>>(emptySet())
+    var selection by mutableStateOf(preselected)
         private set
 
     /** True from the tap on Send until the send came back: the sheet is read-only and Send cannot fire again. */

@@ -186,6 +186,17 @@ object SendSheetRules {
         hd = hd,
     )
 
+    /**
+     * What a review starts with picked (MSGR-31.11-ANDROID): My story for the Stories entry, nothing otherwise. The ONE
+     * rule; [plan] still drops a pick that names no row (Stories switched off offers no My story) and a view-once send
+     * never counts it ([offered]).
+     */
+    fun preselected(destination: CameraDestination): Set<String> = if (destination is CameraDestination.Stories) {
+        setOf(SendTarget.MyStory.key)
+    } else {
+        emptySet()
+    }
+
     /** Whether [target] can be picked: with [viewOnce] on, My story cannot (a view-once photo is never a story). */
     fun offered(
         target: SendTarget,

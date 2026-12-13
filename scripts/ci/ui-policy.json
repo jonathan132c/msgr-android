@@ -132,6 +132,18 @@
     },
     {
       "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/nav/ShellStoriesWiring.kt",
+        "app/src/main/kotlin/app/msgr/android/ui/stories/StoriesScreen.kt"
+      ],
+      "tests": [
+        "app.msgr.android.Camera*",
+        "app.msgr.android.Stories*",
+        "app.msgr.android.MyStory*",
+        "app.msgr.android.PressRowSweepTest"
+      ]
+    },
+    {
+      "paths": [
         "app/src/main/kotlin/app/msgr/android/ui/chatlist/**"
       ],
       "tests": [

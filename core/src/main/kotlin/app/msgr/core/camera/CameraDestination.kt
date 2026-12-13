@@ -16,6 +16,12 @@ sealed interface CameraDestination {
     /** Whether the review sends straight to one conversation (no "Send to" sheet). */
     val sendsDirect: Boolean get() = this is Conversation
 
+    /**
+     * Whether the camera's photo picker button hands off to the story composer's own picker instead of opening the
+     * camera's picker into its review (MSGR-31.11-ANDROID). The ONE rule: only the Stories entry does.
+     */
+    val picksIntoStoryComposer: Boolean get() = this is Stories
+
     /** The chat list's camera: the review offers the full "Send to" sheet. */
     data object ChatList : CameraDestination {
         override val token: String = "chats"
@@ -30,7 +36,11 @@ sealed interface CameraDestination {
         override fun toString(): String = "Conversation"
     }
 
-    /** The Stories tab's camera: the review is today's full sheet (Stories' own behaviour is a later piece). */
+    /**
+     * The Stories tab's camera (MSGR-31.11-ANDROID): the review is the full sheet with My story preselected
+     * ([SendSheetRules.preselected]), and the camera's photo picker button hands off to the story composer's picker
+     * ([picksIntoStoryComposer]).
+     */
     data object Stories : CameraDestination {
         override val token: String = "stories"
     }

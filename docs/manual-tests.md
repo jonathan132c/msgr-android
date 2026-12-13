@@ -1840,9 +1840,32 @@ an accepted chat between them, a third contact C.
    again; with the network back, Send works and the photo arrives once.
 6. Retake returns to the camera; system Back then Discard returns to the chat with nothing sent and nothing left in
    the cache.
-7. From the chat list's Camera the review still shows the full "Send to" sheet and Send returns to the chat list; from
-   Stories' camera the review is unchanged and returns to Stories.
+7. From the chat list's Camera the review still shows the full "Send to" sheet and Send returns to the chat list; the
+   Stories tab's camera is MSGR-31.11-ANDROID's (below).
 8. Turn TalkBack on: the composer's Camera reads "Camera, button"; the review's Send reads "Send, button", then
    "Sending…"; the failure line is announced.
 9. Compare the conversation review's bar (94dp, 26dp top corners, Send 50dp) with the chat list's 330dp sheet side by
    side and with a 320dp-wide phone (the field still has room beside Attach, Camera and the mic).
+
+## MSGR-31.11-ANDROID — Camera from the Stories tab on real phones (pending)
+
+Local tests prove the route, the preselection, the view-once rule, the picker hand-off and one story posted over a local
+relay with a fake camera; they cannot judge a real camera, a second phone, TalkBack, or the real system photo picker.
+The sheet's look is unchanged (design/msgr/CameraSend.dc.html), so the artboard comparison is only the My story row
+checked on first show. Not yet run; nothing here is claimed by local checks. Two phones A and B with this build and an
+accepted chat between them.
+1. On A open Stories and tap New photo story: the real camera opens at once (no Camera/Photos menu). Take a photo: the
+   review's "Send to" sheet shows My story checked and the button reads "Send to 1".
+2. Tap Send: A returns to the Stories tab; within a minute B's Stories tab shows A's story, which opens as the photo.
+   B receives no chat message.
+3. Take another photo, turn View once on: My story unchecks and greys (45 %), "Not available for view-once", Send reads
+   "Choose who to send to". Pick B: Send reads "Send to 1"; B gets a view-once photo and no story. Turn View once off
+   again before sending a third: My story is back on and Send reads "Send to 2".
+4. Turn Stories off in Privacy, turn it on again, open the camera from Stories: My story is checked again.
+5. In the camera opened from Stories tap the photo picker button: the story composer's own picker opens (photos and
+   videos), not the camera's. Pick a photo and post it: A lands on Stories with the story posted and no camera beneath.
+   Cancel the picker: A lands on Stories.
+6. From the chat list's Camera the picker button still opens the photo picker into the camera's review, and the review
+   still has nothing preselected.
+7. With TalkBack on: New photo story reads as one button that opens the camera; My story's row reads checked; the
+   disabled My story row reads "Not available for view-once".

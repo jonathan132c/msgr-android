@@ -341,6 +341,20 @@ fun ComposeTestRule.openCameraFromChatList() {
 }
 
 /**
+ * MSGR-31.11-ANDROID: opens the Stories tab (once its tab item has appeared), taps its "New photo story" button and
+ * waits for the camera's controls. One tap: there is no Camera/Photos menu to choose from.
+ */
+fun ComposeTestRule.openCameraFromStories() {
+    awaitNode(tabNode("Stories"))
+    onNode(tabNode("Stories")).performClick()
+    awaitNode(heading("Stories"))
+    val newPhoto = described("New photo story") and hasClickAction()
+    awaitNode(newPhoto)
+    onNode(newPhoto).performClick()
+    awaitNode(hasTestTag(CameraTags.SCREEN))
+}
+
+/**
  * MSGR-31.21-ANDROID: opens conversation [id] from the chat list, taps the composer's Camera and waits for the
  * camera's controls (the same camera screen the chat list's button opens).
  */

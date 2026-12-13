@@ -75,7 +75,8 @@ internal object CameraSendDimens {
 
     // Not drawn on the artboard, derived from the ticket (the panels, the frame and the pen): every target is at least
     // 44dp on the camera chip; the pen's colours are the artboard's ALWAYS-DARK values for the palette names (white,
-    // --ink-blue #9BD3F5, --ink-purple #D8B4F5, --warn-1 #DE2D35, --tint-green #2B3A1C).
+    // --ink-blue #9BD3F5, --ink-purple #D8B4F5, --warn-1 #DE2D35, --tint-green #2B3A1C). MSGR-11.259: ink-blue and
+    // ink-purple are read from the Stories tokens' dark values (the camera is always dark), so they cannot drift.
     val editPanelSize = 44.dp
     val editPanelRadius = 15.dp
     val editPanelGap = 6.dp
@@ -93,9 +94,14 @@ internal object CameraSendDimens {
     /** A swatch's rim while unselected: the dark tint-green would otherwise vanish on a dark photo. */
     val swatchOutline = Color.White.copy(alpha = 0.45f)
     val penWhite = Color(0xFFFFFFFF)
-    val penInkBlue = Color(0xFF9BD3F5)
-    val penInkPurple = Color(0xFFD8B4F5)
+    val penInkBlue = DarkPalette.storiesInkBlue
+    val penInkPurple = DarkPalette.storiesInkPurple
     val penWarn1 = CameraDimens.warn1
+
+    // MSGR-11.259 declined: NOT the design system's tint-green. That token has been accentSoft since MSGR-27.11, and
+    // DarkPalette.accentSoft is #262E32 since MSGR-27.14, a neutral blue-grey. The swatch is announced "Green"
+    // (camera_edit_colour_green), so resolving it to that grey would be near invisible on a dark photo and mislabelled.
+    // The conflict is raised against the design (the artboard's pen green and the token disagree), not fixed here.
     val penTintGreen = Color(0xFF2B3A1C)
 
     /** The width chips draw their line this thick (the stroke itself is a fraction of the photo's short edge). */
@@ -113,6 +119,9 @@ internal object CameraSendDimens {
     val cropHandle = 18.dp
     val cropHandleSlop = 44.dp
     const val CROP_MIN_FRACTION = 0.1f
+
+    /** One accessibility "move edge" action shifts a Free crop edge by this fraction of the image (MSGR-11.259). */
+    const val CROP_NUDGE_FRACTION = 0.05f
     val cropScrim = Color.Black.copy(alpha = 0.55f)
 
     /** Stroke colour of [colour]; the one place a [PenColour] becomes a value. */

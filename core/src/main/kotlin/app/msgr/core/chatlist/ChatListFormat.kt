@@ -1,5 +1,6 @@
 package app.msgr.core.chatlist
 
+import app.msgr.core.messaging.MessageStatus
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -8,43 +9,61 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
-import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeFormatterBuilder
 import java.time.format.TextStyle
-import java.time.temporal.ChronoUnit
+import java.time.temporal.ChronoField
 import java.util.Locale
 
 /**
- * The chat list's timestamp column (MSGR-3.5-ANDROID): "HH:mm" for today, "Yesterday", the short weekday name
- * within the last seven days, else "dd/MM". Takes an injected [clock], [zone] and [locale] so the rule is pinned by
- * a JVM test rather than by whatever day and device the test happens to run on.
+ * The chat list's timestamp column (MSGR-3.5-ANDROID, cutoffs per MSGR-34.5-ANDROID): "HH:mm" for today,
+ * "Yesterday", the short weekday name two to six calendar days ago, else the short month date ("Dec 3", with the year
+ * — "Dec 6, 2025" — outside the current year). The day bucket is [CalendarDays], the one local-calendar-day rule the
+ * conversation's labels share. Takes an injected [clock], [zone] and [locale] so the rule is pinned by a JVM test
+ * rather than by whatever day and device the test happens to run on.
+ *
+ * The month text is a fixed three-letter table (SHORT_MONTHS), not locale data (MSGR-11.245): en-GB's CLDR/ICU
+ * renders September as "Sept", and the JVM's CLDR (the tests) and Android's ICU (devices) are separate datasets, so
+ * only a fixed table lets a JVM test prove the text the device shows. The weekday still follows the injected [locale].
  */
 class ChatTimeFormatter(
-    private val clock: () -> Long = System::currentTimeMillis,
-    private val zone: ZoneId = ZoneId.systemDefault(),
+    clock: () -> Long = System::currentTimeMillis,
+    zone: ZoneId = ZoneId.systemDefault(),
     private val locale: Locale = Locale.UK,
 ) {
+    private val days = CalendarDays(clock, zone, locale)
     private val time = DateTimeFormatter.ofPattern("HH:mm", locale)
-    private val dayMonth = DateTimeFormatter.ofPattern("dd/MM", locale)
+    private val monthDay = monthFormatter(" d")
+    private val monthDayYear = monthFormatter(" d, yyyy")
+
+    private fun monthFormatter(rest: String): DateTimeFormatter = DateTimeFormatterBuilder()
+        .appendText(ChronoField.MONTH_OF_YEAR, SHORT_MONTHS)
+        .appendPattern(rest)
+        .toFormatter(locale)
 
     /** The label for a message sent at [epochMillis]. */
     fun format(epochMillis: Long): String {
-        val then = Instant.ofEpochMilli(epochMillis).atZone(zone)
-        val today = Instant.ofEpochMilli(clock()).atZone(zone).toLocalDate()
-        val daysAgo = ChronoUnit.DAYS.between(then.toLocalDate(), today)
-        return when {
-            daysAgo == 0L -> time.format(then)
-            daysAgo == 1L -> YESTERDAY
-            daysAgo in 2 until WEEK_DAYS -> then.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
-            // Older than a week, or in the future (a skewed sender clock): the unambiguous date.
-            else -> dayMonth.format(then)
+        val then = days.local(epochMillis)
+        val day = days.classify(epochMillis)
+        return when (day.distance) {
+            DayDistance.SameDay -> time.format(then)
+            DayDistance.PreviousDay -> YESTERDAY
+            DayDistance.TwoToSixDaysAgo -> then.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
+            // A week or more ago, or in the future (a skewed sender clock): the unambiguous date.
+            DayDistance.SevenOrMoreDaysAgo, DayDistance.Later ->
+                (if (day.inCurrentYear) monthDay else monthDayYear).format(then)
         }
     }
 
     private companion object {
         const val YESTERDAY = "Yesterday"
-        const val WEEK_DAYS = 7L
+
+        // Keyed by ChronoField.MONTH_OF_YEAR (January = 1).
+        val SHORT_MONTHS: Map<Long, String> =
+            listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+                .withIndex()
+                .associate { (index, name) -> (index + 1).toLong() to name }
     }
 }
 
@@ -53,6 +72,9 @@ data class ChatPreview(
     val text: String,
     val isDraft: Boolean = false,
 )
+
+/** What the chat list draws before a row's preview for its newest message's delivery state. */
+enum class StatusMark { Sending, Failed }
 
 /** The chat list's text rules: preview line, display title, avatar initials and the mention badge. */
 object ChatListFormat {
@@ -106,6 +128,17 @@ object ChatListFormat {
                 else -> "${words[0].first()}${words[1].first()}"
             }
         return letters.uppercase(Locale.ROOT)
+    }
+
+    /**
+     * The mark drawn before a row's preview (MSGR-31.19-ANDROID): [StatusMark.Sending] while the newest message is
+     * still being sent, [StatusMark.Failed] once it could not be (tap it in the chat to retry), otherwise none. The
+     * ONE rule; a sent, delivered or read message, or a conversation with none, draws nothing.
+     */
+    fun statusMark(row: ConversationRow): StatusMark? = when (row.lastStatus) {
+        MessageStatus.Sending -> StatusMark.Sending
+        MessageStatus.Failed -> StatusMark.Failed
+        else -> null
     }
 
     /** True when the last message mentions this user (preview_meta's `mention: true`). */

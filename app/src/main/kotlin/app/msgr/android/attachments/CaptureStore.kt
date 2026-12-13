@@ -110,12 +110,46 @@ class CaptureStore(
     /** Capture [id]'s video, decrypted as a stream (the review's playback reads it; MSGR-31.7 sends it). */
     fun openVideo(id: String): InputStream = encrypted(file(id, VIDEO_SUFFIX)).openFileInput()
 
+    /**
+     * Where the send's re-mux writes video [id]'s stripped copy (MSGR-31.19-ANDROID):
+     * noBackupFilesDir/[VIDEO_TEMP_DIR]/<id>.send.mp4. MediaMuxer needs a seekable file, so this is the THIRD
+     * short-lived plaintext exception (CLAUDE.md's Key Invariants): app-private, never backed up, sealed back into the
+     * capture's EncryptedFile by [sealVideo] and deleted at once whatever happens, and swept at process start like
+     * [videoTemp]. Its input is never a plaintext file: the remux reads the capture through a decrypting stream. A
+     * path only; [prepareVideoTemp] makes the directory.
+     */
+    fun sendTemp(id: String): File {
+        require(ID.matches(id)) { "bad capture id" }
+        return File(tempDir, "$id$SEND_SUFFIX")
+    }
+
+    /** Replaces photo [id] with [bytes] (the re-encoded, metadata-free JPEG); the old bytes are gone with the file. */
+    fun replacePhoto(
+        id: String,
+        bytes: ByteArray,
+    ) {
+        open(id).use { it.write(bytes) }
+    }
+
+    /** The plaintext size of video [id], counted by one streaming read (EncryptedFile stores no length). */
+    fun videoSize(id: String): Long = openVideo(id).use { input ->
+        val buffer = ByteArray(BUFFER_BYTES)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+        }
+        total
+    }
+
     /** Deletes capture [id] (discard, close, or a failed capture); an id that names no capture is nothing to delete. */
     fun delete(id: String) {
         if (!ID.matches(id)) return
         File(dir, id).delete()
         File(dir, "$id$VIDEO_SUFFIX").delete()
         File(tempDir, "$id.mp4").delete()
+        File(tempDir, "$id$SEND_SUFFIX").delete()
     }
 
     /** Capture [id]'s file: the photo's, or with [suffix] [VIDEO_SUFFIX] the video's. */
@@ -153,6 +187,9 @@ class CaptureStore(
 
         /** The recorder's short-lived plaintext output, under noBackupFilesDir (see [CaptureStore.videoTemp]). */
         const val VIDEO_TEMP_DIR = "captures-rec"
+
+        /** The send's re-mux output beside the recorder's, "<id>.send.mp4" (MSGR-31.19-ANDROID). */
+        const val SEND_SUFFIX = ".send.mp4"
         private const val BUFFER_BYTES = 64 * 1024
         private val ID = Regex("[0-9a-f-]{36}")
 

@@ -1,5 +1,7 @@
 package app.msgr.core.chatlist
 
+import app.msgr.core.messaging.MessageStatus
+
 /** What a conversation is with; stored as the conversations.kind TEXT the migration's CHECK allows. */
 enum class ConversationKind(
     val sql: String,
@@ -73,6 +75,12 @@ data class ConversationRow(
      * request banner, sending to the peer is refused, and its envelopes are acknowledged and dropped undecrypted.
      */
     val blocked: Boolean = false,
+    /**
+     * The status of the conversation's newest message (MSGR-31.19-ANDROID), derived by the store from `messages` and
+     * never written: [ChatListFormat.statusMark] draws a "sending" tick or "not sent" from it. Null with no message
+     * or a row that has no status.
+     */
+    val lastStatus: MessageStatus? = null,
 ) {
     /** Id only: a row carries a title, preview and draft, none of which may reach a log line by accident. */
     override fun toString(): String = "ConversationRow(id=$id)"

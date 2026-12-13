@@ -20,6 +20,23 @@ object AttachmentBitmaps {
     }
 
     /**
+     * The pixel count the image [open] reads declares (a bounds-only read, no pixels allocated); null when it declares
+     * no positive size.
+     */
+    fun declaredPixels(open: () -> InputStream): Long? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        open().use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        return pixels(bounds.outWidth, bounds.outHeight)
+    }
+
+    /** [width] x [height] without Int overflow. Pure, so it unit-tests on the JVM. */
+    internal fun pixels(
+        width: Int,
+        height: Int,
+    ): Long = width.toLong() * height.toLong()
+
+    /**
      * The power-of-two inSampleSize that brings a [width] x [height] image's longest edge to at most [maxEdge] — the
      * decode's memory bound, whatever dimensions the (untrusted) image declares. Pure, so it unit-tests on the JVM.
      */

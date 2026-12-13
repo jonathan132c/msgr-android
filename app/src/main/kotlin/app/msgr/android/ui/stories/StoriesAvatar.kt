@@ -24,6 +24,7 @@ import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
 import app.msgr.android.ui.theme.PersonAvatarFrame
+import app.msgr.android.ui.theme.storiesActiveRing
 import app.msgr.android.ui.theme.storiesAvatarSize
 import app.msgr.android.ui.theme.storiesDash
 import app.msgr.android.ui.theme.storiesDashGap
@@ -85,6 +86,15 @@ internal fun StoryAvatar(
             }
         }
     }
+}
+
+/**
+ * The solid circular [color] ring of an active own story (MSGR-23.18-ANDROID): a [storiesActiveRing] stroke drawn
+ * inside the bounds at radius size/2 - stroke/2, behind the content.
+ */
+internal fun Modifier.activeStoryRing(color: Color): Modifier = drawBehind {
+    val stroke = MsgrDimens.storiesActiveRing.toPx()
+    drawCircle(color = color, radius = (size.minDimension - stroke) / 2, style = Stroke(width = stroke))
 }
 
 /** The ring as a rounded-rect stroke drawn inside the avatar's bounds (CSS border at inset 0). */

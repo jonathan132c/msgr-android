@@ -62,7 +62,16 @@ class GroupAttachments(
         messages.insertMessage(row, incoming = false)
         val pointers = attachments.sortedBy { it.index }.map { it.pointer }
         val wireTimer = row.expireTimerSeconds.takeIf { it > 0 }
-        val outcome = sender.send(groupId, Content.Attachment(now, pointers, wireTimer, groupId = groupId), now)
+        // MSGR-31.19-ANDROID: the caption of an ordinary attachment rides in the document; a voice duration never does.
+        val content =
+            Content.Attachment(
+                now,
+                pointers,
+                wireTimer,
+                body = Outbox.attachmentCaption(kind, body),
+                groupId = groupId,
+            )
+        val outcome = sender.send(groupId, content, now)
         val sent = outcome == GroupOutcome.Done
         messages.advanceStatus(id, if (sent) MessageStatus.Sent else MessageStatus.Failed)
         if (!sent) logger?.warn(TAG, "group_attachment_send_failed")

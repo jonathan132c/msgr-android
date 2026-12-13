@@ -49,11 +49,21 @@ class InMemoryMessageStore(
     }
 
     @Synchronized
-    override fun conversation(id: String): ConversationRow? = conversations[id]
+    override fun conversation(id: String): ConversationRow? = conversations[id]?.withLastStatus()
+
+    /**
+     * [this] with [ConversationRow.lastStatus] read from its newest message (sent_at, then the later insert first:
+     * MessageDao's `ORDER BY sent_at DESC, rowid DESC`), so a status change shows without a conversation write.
+     */
+    private fun ConversationRow.withLastStatus(): ConversationRow {
+        val newest = rows.values.filter { it.conversationId == id }.sortedBy { it.sentAt }.lastOrNull()
+        return copy(lastStatus = newest?.status)
+    }
 
     @Synchronized
     override fun findDirectConversation(peerAci: String): ConversationRow? = conversations.values
         .firstOrNull { it.kind == ConversationKind.Direct && it.peerAci == peerAci }
+        ?.withLastStatus()
 
     @Synchronized
     override fun directConversation(
@@ -455,7 +465,7 @@ class InMemoryMessageStore(
         .sortedDescending()
 
     @Synchronized
-    override fun allConversations(): List<ConversationRow> = conversations.values.toList()
+    override fun allConversations(): List<ConversationRow> = conversations.values.map { it.withLastStatus() }
 
     @Synchronized
     override fun conversationsPage(after: Long, limit: Int): List<ConversationScanRow> {

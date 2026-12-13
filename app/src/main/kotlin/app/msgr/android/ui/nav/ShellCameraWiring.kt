@@ -9,9 +9,10 @@ import app.msgr.android.ui.camera.CameraRoute
 import app.msgr.android.ui.chatlist.ChatListRoute
 
 /**
- * The camera and its review placeholder (MSGR-31.3-ANDROID), registered inside [MsgrShell]'s NavHost; both full screen.
- * Close (or a swipe down) pops the camera back to the chat list; a capture opens its review; the review's Back returns
- * to the camera and its Close leaves the camera too. The review screen deletes the capture either way.
+ * The camera and its review (MSGR-31.3-ANDROID, the review replaced by MSGR-31.19-ANDROID's review and send),
+ * registered inside [MsgrShell]'s NavHost; both full screen. Close (or a swipe down) pops the camera back to the chat
+ * list; a capture opens its review; the review's Retake returns to the camera, and a Discard or a send leaves the
+ * camera for the chat list (the review pops the camera inclusive). The review screen deletes the capture either way.
  *
  * MSGR-31.13-ANDROID: a scanned username link opens the contact's profile with its conversation beneath it, so the
  * profile's Message (which pops back to the conversation, MSGR-18.1) lands in the chat; a group joined from a scanned
@@ -39,11 +40,11 @@ internal fun NavGraphBuilder.cameraDestinations(navController: NavHostController
     composable(MsgrRoutes.CAMERA_REVIEW) { entry ->
         CameraReviewRoute(
             captureId = entry.arguments?.getString(MsgrRoutes.CAPTURE_ARG).orEmpty(),
-            onBack = { navController.popBackStack() },
-            onClose = { navController.popBackStack(MsgrRoutes.CAMERA, inclusive = true) },
-            onPostStory = { id ->
-                navController.navigate(MsgrRoutes.STORY_CAPTURE.replace("{storyCapture}", Uri.encode(id)))
-            },
+            // Retake: back to the camera, the capture discarded without asking.
+            onRetake = { navController.popBackStack() },
+            // Discard (after its question) and a send that is on its way both leave the camera for the chat list.
+            onDiscarded = { navController.popBackStack(MsgrRoutes.CAMERA, inclusive = true) },
+            onSent = { navController.popBackStack(MsgrRoutes.CAMERA, inclusive = true) },
         )
     }
 }

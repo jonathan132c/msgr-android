@@ -36,7 +36,9 @@ class CameraSystemBarsTest {
         setDarkIcons(true)
         var open by mutableStateOf(true)
         compose.setContent {
-            MsgrTheme(dark = false) { if (open) CameraReviewRoute(captureId, onBack = {}, onClose = {}) }
+            MsgrTheme(dark = false) {
+                if (open) CameraReviewRoute(captureId, onRetake = {}, onDiscarded = {}, onSent = {})
+            }
         }
         assertDarkIcons(false, "light theme, camera review shown")
         compose.runOnIdle { open = false }
@@ -49,7 +51,9 @@ class CameraSystemBarsTest {
         var open by mutableStateOf(true)
         compose.setContent {
             SystemBarsFollowTheme(compose.activity, dark)
-            MsgrTheme(dark = dark) { if (open) CameraReviewRoute(captureId, onBack = {}, onClose = {}) }
+            MsgrTheme(dark = dark) {
+                if (open) CameraReviewRoute(captureId, onRetake = {}, onDiscarded = {}, onSent = {})
+            }
         }
         assertDarkIcons(false, "dark theme, camera review shown")
         compose.runOnIdle { dark = false }

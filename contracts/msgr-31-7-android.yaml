@@ -1,0 +1,24 @@
+# MSGR-31.7-ANDROID — the one request the camera review's HD default rests on: GET /v1/config, read for
+# `media.hdDefault`. This client is the CONSUMER only; the route is MSGR-31.1-SERVER's.
+#
+# Consumer truth (core/.../config/ConfigClient.kt `fetch`; the rule in config/HdDefaults.kt; the settings cache in
+# app/.../messaging/MediaConfigSync.kt + device/MsgrSettingsStore.kt `media.hdDefault`):
+#   GET /v1/config, authenticated (the device's Basic credential), no body — sent on every app foreground (launch) while
+#   the device has a credential.
+#   200 {"media": {"hdDefault": <boolean>}} — stored in local settings, and the default of every review screen.
+#   Unknown keys anywhere in the reply are ignored (the server may add settings); a missing `media`, a missing
+#   `hdDefault` or a non-boolean one (a quoted "true" included) is a reply outside this contract and counts as a failure.
+#   401, any other status, no answer: a failure — the cached value is kept, else HD starts off. A failure never writes.
+#   The reply carries nothing secret; it is never logged (a failure logs the event name `config_fetch_failed` only).
+#
+# Pinned by core/src/test/kotlin/app/msgr/core/config/ConfigClientTest.kt (request shape, true/false, unknown keys,
+# each invalid body, 401/500/IOException, event-only logs), HdDefaultsTest.kt and app/src/test/.../CameraHdDefaultTest.kt
+# (fetched, cached, off); the launch trigger by the instrumented CameraHdDefaultLaunchTest. A live MSGR-31.1-SERVER
+# answer is a pending manual step (docs/manual-tests.md), not claimed here.
+key: MSGR-31.7-ANDROID
+
+exposes: []
+
+# msgr-server's GET /v1/config (MSGR-31.1-SERVER) publishes no contract record in the instance store, and preflight
+# refuses a dependsOn naming an unpublished contract, so nothing is declared as a dependency.
+dependsOn: []

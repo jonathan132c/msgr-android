@@ -323,6 +323,8 @@
     <string name="stories_new_text">New text story</string>
     <string name="stories_new_photo">New photo story</string>
     <string name="stories_my_story">My story</string>
+    <string name="stories_view_my_story">View my story</string>
+    <string name="stories_add_to_my_story">Add to my story</string>
     <string name="stories_tap_to_add">Tap to add · seen by people in your chats</string>
     <string name="stories_section_new">New</string>
     <string name="stories_section_viewed">Viewed</string>
@@ -874,8 +876,6 @@
     <string name="camera_bind_failed">The camera could not be started.</string>
     <string name="camera_capture_failed">The photo could not be taken. Try again.</string>
     <string name="camera_review_photo">Your photo</string>
-    <string name="camera_review_back">Back to camera</string>
-    <string name="camera_review_close">Close</string>
     <string name="camera_review_failed">This photo could not be opened.</string>
     <string name="camera_shutter_start_recording">Start recording</string>
     <string name="camera_shutter_stop_recording">Stop recording</string>

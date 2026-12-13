@@ -131,15 +131,27 @@ private fun OpenStories(
         storiesUi(stories.filterNot { it.authorAci == open.selfAci }, rows, now, open.selfInitials, palette)
             .copy(ownStoryCount = owned.size, ownStoryThumbnail = thumbnail)
     }
-    val openOwn = if (owned.isNotEmpty() && open.selfAci != null) {
-        {
-            actions.onOpen?.invoke(open.selfAci)
-            Unit
+    StoriesScreen(ui = ui, modifier = modifier, actions = myStoryActions(owned.isNotEmpty(), open.selfAci, actions))
+}
+
+/**
+ * The My story card's taps (MSGR-23.18-ANDROID). The card keeps [StoriesActions.onMyStory], the composer, in every
+ * state. While an own story is active ([hasActiveStory]) and this account is known ([selfAci]), the avatar alone gets
+ * [StoriesActions.onOpenMyStory], which opens the viewer on this account's own row; otherwise it is null.
+ */
+internal fun myStoryActions(
+    hasActiveStory: Boolean,
+    selfAci: String?,
+    actions: StoriesActions,
+): StoriesActions {
+    val onOpen = actions.onOpen
+    val openOwn: (() -> Unit)? =
+        if (hasActiveStory && selfAci != null && onOpen != null) {
+            { onOpen(selfAci) }
+        } else {
+            null
         }
-    } else {
-        actions.onMyStory
-    }
-    StoriesScreen(ui = ui, modifier = modifier, actions = actions.copy(onMyStory = openOwn))
+    return actions.copy(onOpenMyStory = openOwn)
 }
 
 private suspend fun ownStoryPreview(

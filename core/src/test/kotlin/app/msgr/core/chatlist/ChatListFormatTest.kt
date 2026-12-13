@@ -13,42 +13,94 @@ class ChatListFormatTest {
 
     private fun at(text: String): Long = LocalDateTime.parse(text).atZone(zone).toInstant().toEpochMilli()
 
-    // Pinned "now": Wednesday 2026-10-07 15:00 in a fixed zone and locale, so no device setting can move a label.
-    private val formatter = ChatTimeFormatter(clock = { at("2026-10-07T15:00") }, zone = zone, locale = Locale.UK)
+    // Pinned "now": Thursday 2026-12-10 15:00 in a fixed zone and locale, so no device setting can move a label.
+    private val formatter = ChatTimeFormatter(clock = { at("2026-12-10T15:00") }, zone = zone, locale = Locale.UK)
 
     @Test
     fun `a time earlier today reads as HH mm`() {
-        val label = formatter.format(at("2026-10-07T14:06"))
+        val label = formatter.format(at("2026-12-10T14:02"))
 
-        assertEquals("14:06", label, "today 14:06 formatted as $label")
+        assertEquals("14:02", label, "today 14:02 formatted as $label")
     }
 
     @Test
-    fun `23 00 yesterday reads as Yesterday`() {
-        val label = formatter.format(at("2026-10-06T23:00"))
+    fun `23 30 yesterday reads as Yesterday`() {
+        val label = formatter.format(at("2026-12-09T23:30"))
 
-        assertEquals("Yesterday", label, "yesterday 23:00 formatted as $label")
+        assertEquals("Yesterday", label, "yesterday 23:30 formatted as $label")
     }
 
     @Test
     fun `three days ago reads as the short weekday name`() {
-        val label = formatter.format(at("2026-10-04T09:30"))
+        val label = formatter.format(at("2026-12-07T14:02"))
 
-        assertEquals("Sun", label, "three days ago formatted as $label")
+        assertEquals("Mon", label, "three days ago formatted as $label")
     }
 
     @Test
-    fun `ten days ago reads as dd MM`() {
-        val label = formatter.format(at("2026-09-27T09:30"))
+    fun `exactly seven days ago is a short month date, not today's weekday name`() {
+        val label = formatter.format(at("2026-12-03T14:02"))
 
-        assertEquals("27/09", label, "ten days ago formatted as $label")
+        assertEquals("Dec 3", label, "seven days ago formatted as $label")
     }
 
     @Test
-    fun `exactly seven days ago is a date, not today's weekday name`() {
-        val label = formatter.format(at("2026-09-30T16:00"))
+    fun `ten days ago this year reads as a short month date, never dd MM`() {
+        val label = formatter.format(at("2026-11-30T09:30"))
 
-        assertEquals("30/09", label, "seven days ago formatted as $label")
+        assertEquals("Nov 30", label, "ten days ago formatted as $label")
+    }
+
+    @Test
+    fun `a prior year adds the year to the short month date`() {
+        val label = formatter.format(at("2025-12-06T14:02"))
+
+        assertEquals("Dec 6, 2025", label, "a date last year formatted as $label")
+    }
+
+    @Test
+    fun `a future-dated time from a skewed sender clock reads as its date`() {
+        val label = formatter.format(at("2026-12-12T09:00"))
+
+        assertEquals("Dec 12", label, "a future time formatted as $label")
+    }
+
+    @Test
+    fun `a date in September reads as the three-letter Sep, not en-GB's Sept`() {
+        val label = formatter.format(at("2026-09-09T14:02"))
+
+        assertEquals("Sep 9", label, "a September date this year formatted as $label")
+    }
+
+    @Test
+    fun `a September date in a prior year reads as Sep with its year`() {
+        val label = formatter.format(at("2025-09-30T14:02"))
+
+        assertEquals("Sep 30, 2025", label, "a September date last year formatted as $label")
+    }
+
+    @Test
+    fun `every month of the year reads as its three-letter short form`() {
+        // Each sample is 7+ days before the pinned now, so the month formatter produces every label.
+        val samples =
+            listOf(
+                "2026-01-15T10:00" to "Jan 15",
+                "2026-02-15T10:00" to "Feb 15",
+                "2026-03-15T10:00" to "Mar 15",
+                "2026-04-15T10:00" to "Apr 15",
+                "2026-05-15T10:00" to "May 15",
+                "2026-06-15T10:00" to "Jun 15",
+                "2026-07-15T10:00" to "Jul 15",
+                "2026-08-15T10:00" to "Aug 15",
+                "2026-09-15T10:00" to "Sep 15",
+                "2026-10-15T10:00" to "Oct 15",
+                "2026-11-15T10:00" to "Nov 15",
+                "2026-12-01T10:00" to "Dec 1",
+            )
+
+        val actual = samples.map { (time, _) -> formatter.format(at(time)) }
+
+        assertEquals(samples.map { it.second }, actual, "month labels were $actual")
     }
 
     @Test

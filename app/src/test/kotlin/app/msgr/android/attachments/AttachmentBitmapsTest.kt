@@ -2,6 +2,7 @@ package app.msgr.android.attachments
 
 import app.msgr.android.profile.AvatarImage
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -29,5 +30,20 @@ class AttachmentBitmapsTest {
             assertTrue(edge <= AvatarImage.MAX_EDGE, "decoded edge of ${w}x$h at sample $sample: $edge")
             assertTrue(edge > AvatarImage.MAX_EDGE / 2, "over-sampled ${w}x$h at sample $sample: $edge")
         }
+    }
+
+    @Test
+    fun `an HD original over the pixel budget is refused, one at the budget is admitted`() {
+        val atBudget = AttachmentBitmaps.pixels(8_192, 4_096)
+        val overBudget = AttachmentBitmaps.pixels(8_192, 4_097)
+        val fifty = AttachmentBitmaps.pixels(8_160, 6_120)
+        val huge = AttachmentBitmaps.pixels(Int.MAX_VALUE, Int.MAX_VALUE)
+
+        assertTrue(ImageSanitizer.fitsOriginal(atBudget), "refused $atBudget px at the budget")
+        assertTrue(ImageSanitizer.fitsOriginal(AttachmentBitmaps.pixels(4_032, 3_024)), "refused a 12 MP capture")
+        listOf(overBudget, fifty, huge).forEach { px ->
+            assertFalse(ImageSanitizer.fitsOriginal(px), "admitted $px px over ${ImageSanitizer.ORIGINAL_MAX_PIXELS}")
+        }
+        assertTrue(huge > 0, "the pixel count overflowed: $huge")
     }
 }

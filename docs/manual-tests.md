@@ -1700,3 +1700,126 @@ registered), the two having exchanged a message (so each holds the other's profi
    flip the stored flag).
 7. Look at the dot on B in the dark and the light theme: a flat red circle a quarter of the avatar's width (at least
    8dp) with a thin ring in the background colour behind it; it does not move the avatar, name or row.
+
+## MSGR-31.19-ANDROID — Review and send from a real camera to real phones (pending)
+
+The JVM and emulator suites prove the pipeline against fakes: CaptureSendTest (one upload, one separately encrypted
+message per chat carrying the same pointer and caption, the chat list's order and sending ticks, a failing chat Failed
+and retryable, a group and a 1:1 together, My story through the story seam), CaptureSendLogTest (no caption, recipient or
+image byte in any log line), Mp4MetadataTest, CameraSendMetadataTest (a photo with GPS, device and timestamp tags and a
+clip with a location box and a creation time leave with none, read back with ExifInterface and MediaMetadataRetriever),
+CameraSendScreenTest and CameraDiscardTest. They cannot show a real camera capture with a real GPS fix, the same
+capture reaching real phones, a real story audience, or how a large clip behaves on a real device (it is re-muxed
+through a decrypting stream and not scaled to 1280x720). Not yet run; nothing here is claimed by local checks.
+
+Preconditions: the live relay; phones A (this build, location services on, the camera app's GPS tagging on) and B, C
+(this build) with accepted chats with A, and a group "Tenants Union" holding A, B and C; A has Stories on and at least
+one other accepted contact.
+
+1. On A, open the camera, take a photo, and on the review tap Send to: "Choose who to send to" is disabled. Pick B, C
+   and the group, type "Lunch at Rosa's" in the message field: Send reads "Send to 3". Tap it: the review shows its
+   progress ring, then the chat list opens with the three chats on top, each with a sending tick that clears.
+2. On B, C and a group member, the photo arrives and downloads; save it from B's phone through a file export (or read
+   it with `adb pull` of a debug build's decrypted copy) and check no EXIF at all: no GPS, Make, Model or dates.
+3. Record a 10 s clip with a geotag-capable phone, send it to B only: the same, and `ffprobe` of the received clip shows
+   no `location`, no `creation_time` and no `udta` atom, with the audio and video tracks intact and upright.
+4. Pick My story and B: B gets the photo as a message, and the story appears for A's accepted contacts (and not for a
+   blocked or request contact); a second phone D that A has not accepted sees nothing.
+5. Turn A's network off after tapping Send with B picked: the review stays up with the error line and the capture is
+   kept; turn the network on and tap Send again: it goes once. Then pick B and C, and have the relay refuse only C
+   (block A's route to C): C's chat shows the usual "Not sent" retry state and the chat list shows its mark; B's is fine.
+6. With a capture on screen press Back: "Discard photo?" shows once; Back again keeps editing; Back then Discard returns
+   to the chat list; the app's cache/captures and noBackupFilesDir/captures-rec are empty (`adb shell run-as`). Retake
+   returns to the camera with no question.
+7. Set the system font to the largest size and open the review: the sheet stays 330dp tall, its text grows, and Send
+   stays on screen. TalkBack reads each recipient as a checkbox with its name, and Send as "Send to N".
+
+## MSGR-31.20-ANDROID — View once from the camera to real phones (pending)
+
+The JVM and emulator suites prove the send against fakes and the toggle's pixels, bounds and semantics on one emulator
+(CaptureSendViewOnceTest, CameraViewOnceScreenTest, CameraSendViewOnceFlowTest). They cannot show TalkBack's speech, a
+real photo reaching two real phones, or how the toggle compares with the artboard. Not yet run; nothing here is claimed
+by local checks. Preconditions: phone A (this build, Stories on), phones B and C (this build, or iOS for the receiver
+half) with accepted chats with A.
+
+1. On A, take a photo and open the review. Turn TalkBack on: the toggle next to the message field reads "View once off,
+   Switch"; double tap: it reads "View once on", turns white with a dark "1", and the sheet note reads "View once: not
+   available for stories". My story is dimmed and reads "Not available for view-once"; tapping it does nothing.
+2. Pick My story first and then turn View once on: My story is unchecked and Send does not count it; turn View once off
+   again: My story is checked and counted again.
+3. With View once on, type "Lunch" and send to B and C. On each, the photo arrives as a view-once row; open it once (the
+   photo shows), close it: the row reads "Photo viewed" and a second tap does nothing. Check no caption is left on the row.
+4. Check A's chat with B: the row is a view-once row with nothing to open. Nothing of the photo is in A's chat media.
+5. Compare the toggle side by side with design/msgr/CameraSend.dc.html (44dp circle, white .95 / chip fill, bold mono "1").
+6. Open a recorded clip on the review: no View once toggle is shown.
+
+## MSGR-31.7-ANDROID — HD from the camera on real phones, and the server's default (pending)
+
+The JVM and emulator suites prove the default rule over a stub config, the strip's sizes and metadata on fixtures, the
+toggle's pixels, bounds and semantics, and that launching the app asks for the config (HdDefaultsTest,
+CameraHdDefaultTest, CameraSendHdFlowTest, CameraHdScreenTest, CameraHdDefaultLaunchTest). They cannot show TalkBack's
+speech, a real high-megapixel camera or FHD clip, a live MSGR-31.1-SERVER answer, or how the toggle compares with the
+artboard. Not yet run; nothing here is claimed by local checks. Preconditions: phone A (this build), phone B with an
+accepted chat with A, a staging server whose GET /v1/config answers `{"media":{"hdDefault":true}}` (then false).
+
+1. With `hdDefault` true on the server, force-stop A and launch it, then open the camera and take a photo: on the review
+   the toggle next to View once is white with a dark "HD". With TalkBack on it reads "High quality on, Switch"; double tap:
+   "High quality off", the chip look with a white "HD". Take another photo: HD starts on again.
+2. Switch the server to `hdDefault` false, launch A again: HD starts off. Turn the phone's network off, force-stop and
+   launch A: a photo's HD starts off (the cached false). Repeat with the server on true, then network off: HD starts on.
+3. On a phone whose camera takes photos wider than 4096 px, send one with HD on to B, then one with HD off: B's copies
+   differ in pixel size (HD at the camera's size, off no wider than 4096 px) and neither carries a location or a camera
+   model (open Details on B; or save and read the EXIF on a computer). A photo too large for the phone's memory must
+   fail with "could not be sent" and stay on the review, not arrive smaller.
+4. Record a 1080p clip, send it with HD on: B's copy plays at 1920x1080 with sound and no location or creation date. Send
+   another with HD off: it plays at 1280x720.
+5. Send one HD photo to My story and a chat together: both carry the original size. Turn View once on with HD on: the
+   photo arrives as a view-once row.
+6. Compare the toggle side by side with design/msgr/CameraSend.dc.html (44dp pill, white .95 / chip fill, bold Hanken
+   "HD"; the artboard's pill is about 41dp wide, this one is held to 44dp).
+
+## MSGR-31.22-ANDROID — Crop and rotate and Draw on the camera's review, on real phones (pending)
+
+The JVM and emulator suites prove the edit list and its geometry, the send pipeline's order and byte identity, the
+toolbar's semantics and measured sizes, and the flattened pixels the relay delivers (PhotoEditsTest, EditGeometryTest,
+CaptureSendPipelineTest, CameraEditToolbarTest, CameraEditDiscardTest, CameraSendEditFlowTest, CameraEditFlattenTest). They
+cannot show TalkBack's speech, a real camera's photo, the feel of drawing with a finger, or how the screen compares with the
+artboard; the crop frame, the ratio chips, Rotate, the pen panel and Undo stroke are ticket-derived (the artboard draws only
+the two toolbar chips). Not yet run; nothing here is claimed by local checks. Preconditions: phone A (this build) and phone B
+with an accepted chat with A.
+
+1. On A, take a photo and open the review. With TalkBack on, the toolbar reads "Crop and rotate, Switch, off" and "Draw,
+   Switch, off"; double tap Draw: "on", and "Undo stroke" appears, dimmed and read as unavailable. Draw a line with a finger
+   in each of the three pen widths and a few colours, including the dark green on a dark photo (the palette's tint-green is
+   very dark: confirm the outline keeps its swatch and its strokes readable, or raise it as a design question). Undo stroke
+   takes back the last line only.
+2. Turn Crop and rotate on: the whole photo shows under a frame. Pick each ratio; drag a corner in Free; tap Rotate four
+   times. Check the frame is square for Square and that the handles are easy to grab. Then turn a tool off and on: the
+   edits stay; swipe down on the photo with a tool on: nothing asks to discard.
+3. With edits made, tap Retake: the camera shows and the next photo has no edits. Take another, make edits, system Back,
+   Discard: the chat list. Open Android's file view of the app's cache (or `adb shell run-as`): no capture is left.
+4. Send an edited photo to B (a crop, a turn and a stroke): B's copy is the cropped, turned, drawn-on image, with no camera
+   model or location (Details, or the EXIF on a computer). Send it to My story together with a chat: the story shows the
+   same edited image. Turn HD on and send a large edited photo: it arrives at the camera's size, edited.
+5. Force a failed send after a flatten (airplane mode during Send, then a retry with the network back): the review still
+   shows the edited picture once, the edits are not drawn twice, and the retry sends.
+6. Open a recorded clip on the review: neither tool is shown.
+7. Compare the two toolbar chips side by side with design/msgr/CameraSend.dc.html (44dp, radius 15, "⌗" and "✎" in bold
+   Bricolage 15sp, white .95 with a dark glyph while on).
+
+## MSGR-23.18-ANDROID — My story cell with an active story on a real phone (pending)
+
+Local tests prove the cell's pixels (the circular accent ring and the newest story's preview on the emulator), the split
+tap targets, the composer and viewer destinations and the viewer's order against :core's recipient order; they cannot
+judge TalkBack or compare the active-story ring with the Stories artboard (design/msgr/Stories.dc.html is not in the
+repo, so the ring's 2.5dp solid accent circle and 5dp gap are inferred from the artboard's New-row ring). Not yet run;
+nothing here is claimed by local checks. One phone with this build, Stories on, a chat with an accepted contact.
+1. With no story of your own, open Stories: My story shows its dashed avatar with the plus badge at its bottom-left
+   corner and "Tap to add"; the whole card opens the composer.
+2. Post a photo story. Back on Stories the avatar is the photo inside a solid accent circle, with no plus badge. Post a
+   second, different photo: the avatar shows the newer one.
+3. Tap the avatar: the viewer opens on your own two stories, the older first ("1 of 2", then "2 of 2" after 5 s). Close.
+4. Tap the card's name or empty end: the composer opens, not the viewer.
+5. Turn TalkBack on: the avatar reads "View my story, button" and the card's action reads "Add to my story". Pressing and
+   holding the avatar grows only the avatar's 1dp circle, not the whole card.
+6. Wait out the story's 24 h: the card goes back to the dashed avatar, the plus badge and the composer-only tap.

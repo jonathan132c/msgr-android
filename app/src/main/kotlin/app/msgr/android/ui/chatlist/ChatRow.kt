@@ -236,6 +236,7 @@ private fun TitleLine(
                 text = trailing,
                 style = MsgrTypography.caption,
                 color = if (row.unreadCount > 0 && !row.pinned) MsgrColors.accent else MsgrColors.muted,
+                modifier = Modifier.testTag(ChatListTags.time(row.id)),
             )
         }
     }
@@ -254,6 +255,8 @@ private fun PreviewLine(
         horizontalArrangement = Arrangement.spacedBy(MsgrDimens.chatRowColumnGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // MSGR-31.19-ANDROID: the newest message still sending (or not sent) is marked before its preview.
+        ChatListFormat.statusMark(row)?.takeIf { typing == null }?.let { StatusMarkIcon(it, row.id) }
         // MSGR-22.1-ANDROID: typing replaces the preview (draft included) until the entry clears, then it returns.
         val swap = Modifier.swapIn(key = typing != null, motionEnabled = motion)
         if (typing != null) {

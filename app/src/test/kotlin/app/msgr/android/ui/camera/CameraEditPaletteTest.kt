@@ -2,9 +2,14 @@ package app.msgr.android.ui.camera
 
 import androidx.compose.ui.graphics.Color
 import app.msgr.android.ui.theme.CameraSendDimens
+import app.msgr.android.ui.theme.DarkPalette
+import app.msgr.android.ui.theme.storiesInkBlue
+import app.msgr.android.ui.theme.storiesInkPurple
+import app.msgr.android.ui.theme.storiesTintGreen
 import app.msgr.core.camera.PenColour
 import app.msgr.core.camera.PenWidth
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -23,6 +28,25 @@ class CameraEditPaletteTest {
 
         assertEquals(PenColour.entries.toSet(), expected.keys, "the palette is these five names")
         expected.forEach { (name, value) -> assertEquals(value, CameraSendDimens.pen(name), "$name") }
+    }
+
+    @Test
+    fun `the ink pens follow the Stories ink tokens`() {
+        val blue = CameraSendDimens.pen(PenColour.InkBlue)
+        val purple = CameraSendDimens.pen(PenColour.InkPurple)
+
+        assertEquals(DarkPalette.storiesInkBlue, blue, "the blue pen is the Stories ink blue")
+        assertEquals(DarkPalette.storiesInkPurple, purple, "the purple pen is the Stories ink purple")
+    }
+
+    @Test
+    fun `the green pen stays the artboard's tint green, not the neutral accent-soft token`() {
+        // MSGR-11.259 declined this half: the design system's tint-green is accentSoft (#262E32 in dark), a grey that
+        // would be announced "Green" and nearly vanish on a dark photo.
+        val green = CameraSendDimens.pen(PenColour.TintGreen)
+
+        assertEquals(Color(0xFF2B3A1C), green, "the pen's green")
+        assertNotEquals(DarkPalette.storiesTintGreen, green, "not the Stories token")
     }
 
     @Test

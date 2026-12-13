@@ -24,18 +24,15 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.withTranslation
-import app.msgr.android.R
 import app.msgr.android.attachments.EditTextFace
 import app.msgr.android.attachments.PhotoEditPainter
 import app.msgr.android.ui.theme.CameraDimens
@@ -105,6 +102,12 @@ private class Placement(
  * The preview: the photo under the edit list, fitted into the area (the caller paints the opaque black behind it and
  * the panels' strip). In Crop mode it is the WHOLE rotated image with the crop frame over it; in Draw mode (and idle)
  * it is the cropped result and a drag draws a stroke through [FlattenPlan.toSource].
+ *
+ * Two layers (MSGR-11.259-ANDROID): the committed one (the photo, the committed strokes and the crop scrim) reads only
+ * values captured at composition, and the live one (the stroke in progress) is the only draw block that reads the
+ * growing point list and the pen. Each added point therefore re-records only the live layer, so a frame's cost follows
+ * the stroke in progress, not every point ever drawn. The photo's one accessible node is the review's own image, which
+ * names itself edited or not; this area carries only its test tag.
  */
 @Composable
 private fun EditPreview(
@@ -116,15 +119,9 @@ private fun EditPreview(
     val cropping = state.tool == EditTool.Crop
     val drawing = state.tool == EditTool.Draw
     val live = remember(state.tool) { mutableStateListOf<NormPoint>() }
-    val description = stringResource(R.string.camera_edit_canvas)
     val appContext = LocalContext.current.applicationContext
     val face = remember(appContext) { EditTextFace.display(appContext) }
-    BoxWithConstraints(
-        modifier =
-        modifier
-            .semantics { contentDescription = description }
-            .testTag(CameraTags.EDIT_CANVAS),
-    ) {
+    BoxWithConstraints(modifier = modifier.testTag(CameraTags.EDIT_CANVAS)) {
         val areaW = constraints.maxWidth.toFloat()
         val areaH = constraints.maxHeight.toFloat()
         val fullPlan = FlattenPlan.of(bitmap.width, bitmap.height, state.edits)
@@ -139,35 +136,37 @@ private fun EditPreview(
                 shown,
             )
         val currentPlacement by rememberUpdatedState(placement)
-        val base = Modifier.fillMaxSize()
-        val drawLayer =
-            if (drawing && enabled) base.strokeGestures(state, live) { currentPlacement } else base
-        Canvas(drawLayer) {
-            val edits = liveEdits(shownEdits, live, state)
+        Canvas(Modifier.fillMaxSize().graphicsLayer()) {
+            CameraEditProbe.reportPaint(PreviewPaint(shownEdits.strokes.size, 0))
             drawIntoCanvas { canvas ->
                 canvas.nativeCanvas.withTranslation(placement.left, placement.top) {
                     scale(fit, fit)
-                    PhotoEditPainter.paint(this, bitmap, edits, shown.outputW, shown.outputH, face)
+                    PhotoEditPainter.paint(this, bitmap, shownEdits, shown.outputW, shown.outputH, face)
                 }
             }
             if (cropping) dimOutside(placement, fullPlan)
+        }
+        if (drawing) {
+            val gestures = Modifier.fillMaxSize()
+            val layer =
+                if (enabled) gestures.strokeGestures(state, live) { currentPlacement } else gestures
+            Canvas(layer.graphicsLayer()) {
+                if (live.isEmpty()) return@Canvas
+                CameraEditProbe.reportPaint(PreviewPaint(0, live.size))
+                val stroke = EditEntry.Stroke(live.toList(), state.penWidth, state.penColour)
+                drawIntoCanvas { canvas ->
+                    canvas.nativeCanvas.withTranslation(placement.left, placement.top) {
+                        scale(fit, fit)
+                        PhotoEditPainter.paintStroke(this, shown, stroke, shown.outputW, shown.outputH)
+                    }
+                }
+            }
         }
         val shortEdge = minOf(bitmap.width, bitmap.height).toFloat()
         val textPlacement = TextPlacement(placement.left, placement.top, fit, shown, shortEdge)
         TextLayer(state, enabled, face, textPlacement, Modifier.fillMaxSize())
         if (cropping) CropFrame(state, enabled, placement, fullPlan) { currentPlacement }
     }
-}
-
-/** [edits] with the stroke being drawn (its points so far, in the pen in use) on the end. */
-private fun liveEdits(
-    edits: PhotoEdits,
-    live: List<NormPoint>,
-    state: CameraEditState,
-): PhotoEdits = if (live.isEmpty()) {
-    edits
-} else {
-    edits.withStroke(EditEntry.Stroke(live.toList(), state.penWidth, state.penColour))
 }
 
 /** Draw mode's drag: each move adds a point (as a source-normalized one); lifting commits the stroke. */
@@ -193,8 +192,8 @@ private fun Modifier.strokeGestures(
         onDrag = { change, _ ->
             // Consumed, so the capture area's swipe-down-to-discard never sees a downward stroke.
             change.consume()
-            // Thinned: a move shorter than [minStep] from the last kept point adds nothing, so a long drag stays cheap
-            // to repaint every frame.
+            // Thinned: a move shorter than [minStep] from the last kept point adds nothing, so the live stroke the
+            // preview repaints per point stays short (only that layer is redrawn, never the committed strokes).
             if ((change.position - last).getDistance() >= minStep) {
                 last = change.position
                 live.add(at(change.position))
@@ -263,6 +262,14 @@ private fun CropFrame(
     val free = state.ratio == CropRatio.Free
     val handle = CameraSendDimens.cropHandle
     val handleColour = CameraSendDimens.cropLineColour
+    // MSGR-11.259-ANDROID: a drag is not reachable by TalkBack or Switch Access, so a Free frame the user can change
+    // carries custom actions that move each edge (the same condition as the corner drag below); the drag is unchanged.
+    val access =
+        if (free && enabled) {
+            Modifier.freeCropSemantics(state) { FlattenPlan.of(full.srcW, full.srcH, state.edits).cropRect }
+        } else {
+            Modifier
+        }
     val frameModifier =
         Modifier
             .offset { IntOffset(bounds.left.roundToInt(), bounds.top.roundToInt()) }
@@ -280,7 +287,8 @@ private fun CropFrame(
                         Offset(size.width - side, size.height - side),
                     ).forEach { drawRect(handleColour, it, Size(side, side)) }
                 }
-            }.testTag(CameraTags.EDIT_CROP_FRAME)
+            }.then(access)
+            .testTag(CameraTags.EDIT_CROP_FRAME)
     Box(frameModifier)
     if (free && enabled) {
         // The handles' drag lives on a layer over the whole preview so a corner can be grabbed from just outside it.

@@ -1802,6 +1802,28 @@ yet run; nothing here is claimed by local checks. Phone A (this build) and phone
 6. Compare the Add text chip with design/msgr/CameraSend.dc.html (44dp, radius 15, "Aa" in bold Bricolage 15sp, white .95
    with a dark glyph while on), and judge the text's look and size and the entry field, which the artboard does not draw.
 
+## MSGR-11.259-ANDROID — the review's one photo node and Free crop's edge actions with TalkBack (pending)
+
+CameraEditAccessibilityTest proves the semantics (one photo node named "Your photo" or "Photo with edits"; the Free
+frame's "Crop frame" description, spoken edges and eight custom actions, each moving the stored rectangle and the measured
+frame by 5 %), and CameraEditPreviewCostTest the paint work of a held drag. They cannot show what TalkBack or Switch
+Access actually speaks and offers on a phone, nor how a long drag feels. Not yet run; nothing here is claimed by local
+checks. Precondition: phone A (this build) with TalkBack on.
+
+1. Take a photo and open the review. TalkBack focus lands on one photo element, read "Your photo". Turn Crop and rotate
+   or Draw on with no edit: still one photo element, still "Your photo" (no second "Photo with edits"). Draw a line: the
+   one element now reads "Photo with edits"; Undo stroke and turn Draw off: back to "Your photo".
+2. Turn Crop and rotate on, choose Free. Focus the frame: "Crop frame", then its state ("Left 0%, top 0%, right 100%,
+   bottom 100%"). Open the actions menu (the local context menu, or Switch Access's action list): eight "Move <edge>
+   <direction>" entries. Run "Move left edge right": the frame's left edge moves in by about a twentieth of the photo and
+   the state reads "Left 5%". Repeat on every edge, in and out; an edge at the photo's border or 10 % from the opposite
+   edge does nothing (the entry reports no change).
+3. Choose Square: the frame offers no actions. Back to Free: they return. Send while a tool is on: the actions are gone
+   while the send runs.
+4. With a finger, draw a long scribble (hundreds of points) over a photo that already has many strokes on a slow phone:
+   the live line follows the finger without the earlier strokes flickering or lagging.
+5. Not covered and not claimed: a hardware-keyboard or D-pad path for the crop corners.
+
 ## MSGR-23.18-ANDROID — My story cell with an active story on a real phone (pending)
 
 Local tests prove the cell's pixels (the circular accent ring and the newest story's preview on the emulator), the split

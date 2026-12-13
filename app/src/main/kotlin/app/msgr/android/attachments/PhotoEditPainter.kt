@@ -122,6 +122,29 @@ internal object PhotoEditPainter {
         metrics: Paint.FontMetrics,
     ): Float = centreY - (metrics.ascent + metrics.descent) / 2f
 
+    /**
+     * Draws only [stroke], exactly as [paint] draws it among the entries of the edits [plan] was made from (the same
+     * clip, scale and pen), without the photo or any other entry (MSGR-11.259). The preview's live stroke goes through
+     * here, on its own layer over the committed one, so a drag repaints one stroke, not every stroke ever drawn.
+     * [plan] is [FlattenPlan.of] the upright capture and the edits shown, and [outW] x [outH] the output area, as in
+     * [paint].
+     */
+    fun paintStroke(
+        canvas: Canvas,
+        plan: FlattenPlan,
+        stroke: EditEntry.Stroke,
+        outW: Int,
+        outH: Int,
+    ) {
+        val scaleX = outW.toFloat() / plan.outputW
+        val scaleY = outH.toFloat() / plan.outputH
+        val pen = StrokePen(Paint(Paint.ANTI_ALIAS_FLAG), Path())
+        canvas.withClip(0f, 0f, outW.toFloat(), outH.toFloat()) {
+            scale(scaleX, scaleY)
+            drawStroke(this, plan, stroke, minOf(plan.srcW, plan.srcH).toFloat(), pen)
+        }
+    }
+
     /** The reusable drawing objects of one [paint] call. */
     private class StrokePen(
         val paint: Paint,

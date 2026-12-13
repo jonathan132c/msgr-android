@@ -95,8 +95,9 @@ import kotlinx.coroutines.withContext
  * through the same sender, strip and edit code, and [onSent] / [onDiscarded] return to it.
  */
 // detekt LongParameterList: the capture, its three exits, its destination and the three test seams (dispatcher,
-// sender, HD default).
-@Suppress("LongParameterList")
+// sender, HD default). LongMethod: it wires one capture's loads, state, sender and slots in one composition
+// (MSGR-11.259's photoEdited took it to the 60-line limit).
+@Suppress("LongParameterList", "LongMethod")
 @Composable
 fun CameraReviewRoute(
     captureId: String,
@@ -165,6 +166,7 @@ fun CameraReviewRoute(
         tools = { if (photo is ReviewPhoto.Shown) CameraEditToolbar(editState, !state.sending, style) },
         editor = { image -> CameraEditOverlay(image, editState, !state.sending, style) },
         video = { modifier -> CameraReviewVideo(captureId, store, modifier, io) },
+        photoEdited = !editState.edits.isEmpty,
     )
     if (asking) {
         CameraDiscardDialog(
@@ -185,7 +187,8 @@ fun CameraReviewRoute(
  * only; MSGR-31.20) and the HD toggle (a photo or a clip; MSGR-31.7) in a row 12dp above the sheet. [targets] is
  * every row the sheet can offer (null while they load), [state] what is typed and picked, [onSend] gets the plan
  * and caption of a tap on an enabled Send, [onAskDiscard] a swipe down on the capture, [editor] (MSGR-31.22-ANDROID)
- * the edit overlay over a shown photo and [video] draws a clip.
+ * the edit overlay over a shown photo, [photoEdited] (the photo's description names the edits once one exists) and
+ * [video] draws a clip.
  * While [targets] is null the sheet offers My story only when [storyWhileLoading] (the Stories switch read on), and
  * [loadFailed] replaces the loading line with a failure and a Try again that calls [onRetryLoad]. The camera side
  * is always dark like the camera; the sheet follows the theme.
@@ -214,9 +217,10 @@ fun CameraReviewScreen(
     editor: (@Composable BoxScope.(ImageBitmap) -> Unit)? = null,
     video: @Composable (Modifier) -> Unit = {},
     direct: DirectSend? = null,
+    photoEdited: Boolean = false,
 ) {
     val caption = { state.caption.trim().takeIf { it.isNotEmpty() } }
-    val parts = CameraReviewParts(onRetake, onAskDiscard, tools, options, editor, video)
+    val parts = CameraReviewParts(onRetake, onAskDiscard, tools, options, editor, video, photoEdited)
     Box(
         modifier =
         Modifier
@@ -254,6 +258,7 @@ fun CameraReviewScreen(
 }
 
 /** The review's slots and exits, bundled so the sheet and conversation layouts hand the same ones to [ReviewBody]. */
+@Suppress("LongParameterList") // the screen's own slots and exits, one field each, plus whether the photo is edited
 private class CameraReviewParts(
     val onRetake: () -> Unit,
     val onAskDiscard: () -> Unit,
@@ -261,6 +266,7 @@ private class CameraReviewParts(
     val options: @Composable RowScope.() -> Unit,
     val editor: (@Composable BoxScope.(ImageBitmap) -> Unit)?,
     val video: @Composable (Modifier) -> Unit,
+    val photoEdited: Boolean,
 )
 
 /**
@@ -321,9 +327,12 @@ private fun CaptureArea(
     ) {
         when (photo) {
             is ReviewPhoto.Shown -> {
+                // MSGR-11.259-ANDROID: the photo's ONE accessible node, named for what it shows (the edit overlay over
+                // it has none): "Photo with edits" once an edit exists, "Your photo" otherwise.
                 Image(
                     bitmap = photo.image,
-                    contentDescription = stringResource(R.string.camera_review_photo),
+                    contentDescription =
+                    stringResource(if (p.photoEdited) R.string.camera_edit_canvas else R.string.camera_review_photo),
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize().testTag(CameraTags.REVIEW_IMAGE),
                 )

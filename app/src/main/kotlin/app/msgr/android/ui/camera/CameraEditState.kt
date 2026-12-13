@@ -140,7 +140,20 @@ internal fun CameraSendState.settle(
 internal object CameraEditProbe {
     var onEdits: ((PhotoEdits) -> Unit)? = null
 
+    /** MSGR-11.259: told once per draw of a preview layer, so a test counts the paint work a drag causes. */
+    var onPreviewPaint: ((PreviewPaint) -> Unit)? = null
+
     fun report(edits: PhotoEdits) {
         if (BuildConfig.DEBUG) onEdits?.invoke(edits)
     }
+
+    fun reportPaint(paint: PreviewPaint) {
+        if (BuildConfig.DEBUG) onPreviewPaint?.invoke(paint)
+    }
 }
+
+/** What one draw of a preview layer painted: [committedStrokes] of the edit list, [livePoints] of the live stroke. */
+internal data class PreviewPaint(
+    val committedStrokes: Int,
+    val livePoints: Int,
+)

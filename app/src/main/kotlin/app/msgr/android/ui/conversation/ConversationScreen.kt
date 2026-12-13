@@ -1,6 +1,5 @@
 package app.msgr.android.ui.conversation
 
-import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,15 +18,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,14 +39,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import app.msgr.android.R
 import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
@@ -373,6 +367,8 @@ private fun MessageList(
     val placement = rowPlacement(motionEnabled, arrivals.entrances.growing)
     PinnedScroll(state, listState, typingShown)
     val scope = rememberCoroutineScope()
+    // MSGR-34.1-ANDROID: the day-and-time labels, in the bubble times' zone and locale, on the state's clock.
+    val labels = remember(format, state.clock) { format.dayTimeLabels(state.clock) }
     // The oldest loaded message is the last item of the reversed list. Matching its KEY (not just "last index is the
     // final one") keeps a not-yet-measured layout — empty, or only the typing row — from reading as "oldest reached"
     // the moment a page arrives, which would load a second page before the user has scrolled at all.
@@ -411,7 +407,7 @@ private fun MessageList(
                     ) { TypingRow(state.title, motionEnabled) }
                 }
             }
-            messageRows(state, format, actions, MessageRowMotion(arrivals.entrances, placement, probe))
+            messageRows(state, format, labels, actions, MessageRowMotion(arrivals.entrances, placement, probe))
         }
         // Over the list's bottom edge, centred, just above whatever sits under the list (the composer).
         if (unread > 0) {
@@ -423,40 +419,6 @@ private fun MessageList(
                 },
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = MsgrDimens.newMessagesPillBottom),
             )
-        }
-    }
-}
-
-/** What [messageRows] needs to move its rows (MSGR-21.1-ANDROID): the running entrances and the item placement. */
-private class MessageRowMotion(
-    val entrances: MessageEntrances,
-    val placement: FiniteAnimationSpec<IntOffset>?,
-    val probe: MessageMotionProbe?,
-)
-
-/**
- * The messages of [MessageList], newest first (the reversed list's bottom). Each row is placed by `animateItem()`
- * ([MessageRowMotion.placement]) with no fade in or out: an entering row's opacity is its entrance's, and a removed
- * row leaves at once.
- */
-private fun LazyListScope.messageRows(
-    state: ConversationUiState,
-    format: ConversationFormat,
-    actions: ConversationActions,
-    motion: MessageRowMotion,
-) {
-    items(state.messages.asReversed(), key = { it.id }) { message ->
-        // Looked up, not remembered in the item: a recycled or re-entering row finds no finished entrance.
-        val entrance = motion.entrances.of(message.id)
-        Box(
-            modifier =
-            Modifier
-                .animateItem(fadeInSpec = null, placementSpec = motion.placement, fadeOutSpec = null)
-                .messageEntrance(message.id, entrance, motion.probe, LocalLayoutDirection.current),
-        ) {
-            CompositionLocalProvider(LocalMessageEntrance provides entrance) {
-                MessageItem(message, state, format, actions)
-            }
         }
     }
 }

@@ -13,9 +13,15 @@ import app.msgr.core.camera.NormRect
 import app.msgr.core.camera.PenColour
 import app.msgr.core.camera.PenWidth
 import app.msgr.core.camera.PhotoEdits
+import app.msgr.core.camera.TextSizing
 
-/** The toolbar's tools (MSGR-31.22-ANDROID): at most one is on, as the artboard's single `tool` state. */
-enum class EditTool { None, Crop, Draw }
+private const val HALF = 0.5f
+
+/**
+ * The toolbar's tools (MSGR-31.22-ANDROID; Text is MSGR-31.23-ANDROID): at most one is on, as the artboard's single
+ * `tool` state.
+ */
+enum class EditTool { None, Crop, Draw, Text }
 
 /**
  * What the review's edit tools hold between taps (MSGR-31.22-ANDROID): the non-destructive [edits] list over the
@@ -23,6 +29,8 @@ enum class EditTool { None, Crop, Draw }
  * when Send is tapped. The route keeps one per capture id, so a Retake, a Discard or a new capture starts empty.
  * Frozen while [frozen] says a send is under way, like the rest of the sheet.
  */
+// detekt TooManyFunctions: one mutator per user action of the three tools (crop, draw, text), all through change().
+@Suppress("TooManyFunctions")
 class CameraEditState(
     private val frozen: () -> Boolean = { false },
 ) {
@@ -44,9 +52,84 @@ class CameraEditState(
     /** Whether Undo stroke has a stroke to take back. */
     val canUndo: Boolean get() = edits.strokes.isNotEmpty()
 
+    /** The text item a drag or pinch acts on (the last one typed or tapped), or null. */
+    var selectedText by mutableStateOf<Long?>(null)
+        private set
+
+    /** Whether the text entry field is open (the Text tool is on and a keyboard is up for the selected item). */
+    var fieldOpen by mutableStateOf(false)
+        private set
+
+    /** The selected text item's text, or "" when none is selected (the entry field's value). */
+    val selectedValue: String get() = edits.texts.firstOrNull { it.id == selectedText }?.text.orEmpty()
+
     /** Turns [target] on, or off when it already is; a tool replaces the one that was on. Ignored while frozen. */
     fun toggle(target: EditTool) {
-        if (!frozen()) tool = if (tool == target) EditTool.None else target
+        if (frozen()) return
+        if (target == EditTool.Text && tool != EditTool.Text) {
+            startText()
+        } else {
+            tool = if (tool == target) EditTool.None else target
+            fieldOpen = false
+            selectedText = null
+        }
+    }
+
+    /** The Text tool on with its entry field open for a NEW item. Ignored while frozen. */
+    fun startText() {
+        if (frozen()) return
+        tool = EditTool.Text
+        selectedText = null
+        fieldOpen = true
+    }
+
+    /**
+     * The entry field's text became [value]. With no item selected the first non-blank text adds one at the photo's
+     * centre; afterwards the selected item is retyped, and blank text removes it. The list is always current, so Send
+     * never misses a half-typed item.
+     */
+    fun typeText(value: String) {
+        if (frozen()) return
+        val id = selectedText
+        if (id == null) {
+            if (value.isBlank()) return
+            val next = (edits.texts.maxOfOrNull { it.id } ?: 0L) + 1L
+            val text = value.take(TextSizing.MAX_TEXT_CHARS)
+            change(edits.withText(EditEntry.Text(next, text, NormPoint(HALF, HALF), 1f)))
+            selectedText = next
+        } else {
+            change(edits.editedText(id, value))
+            if (value.isBlank()) selectedText = null
+        }
+    }
+
+    /** Selects text [id] and opens the field on it (a tap on the item). Ignored while frozen or for an unknown id. */
+    fun selectText(id: Long) {
+        if (frozen() || edits.texts.none { it.id == id }) return
+        tool = EditTool.Text
+        selectedText = id
+        fieldOpen = true
+    }
+
+    /** Text [id] dragged so its centre is at [to] (source-normalized, clamped into the photo). */
+    fun moveText(
+        id: Long,
+        to: NormPoint,
+    ) {
+        if (!frozen()) change(edits.movedText(id, to))
+    }
+
+    /** Text [id] pinched by the factor [by] (clamped to the limits). */
+    fun scaleText(
+        id: Long,
+        by: Float,
+    ) {
+        if (!frozen()) change(edits.scaledText(id, by))
+    }
+
+    /** Closes the entry field (Done or Back); the tool stays on and the item stays selected for drag and pinch. */
+    fun closeText() {
+        fieldOpen = false
     }
 
     /**
@@ -102,6 +185,8 @@ class CameraEditState(
      */
     fun commitConsumed() {
         tool = EditTool.None
+        selectedText = null
+        fieldOpen = false
         change(PhotoEdits.None)
     }
 

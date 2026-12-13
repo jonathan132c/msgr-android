@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.withTranslation
 import app.msgr.android.R
+import app.msgr.android.attachments.EditTextFace
 import app.msgr.android.attachments.PhotoEditPainter
 import app.msgr.android.ui.theme.CameraDimens
 import app.msgr.android.ui.theme.CameraSendDimens
@@ -67,7 +69,7 @@ internal fun BoxScope.CameraEditOverlay(
     val reserved =
         when (state.tool) {
             EditTool.None -> 0.dp
-            EditTool.Crop -> oneRow
+            EditTool.Crop, EditTool.Text -> oneRow
             EditTool.Draw -> oneRow + CameraSendDimens.editPanelSize + CameraSendDimens.editPanelRowGap
         }
     // The opaque backdrop spans the whole overlay BEFORE the padding, so the strip the panels reserve never shows the
@@ -85,6 +87,10 @@ internal fun BoxScope.CameraEditOverlay(
         freeSeed = { FlattenPlan.of(bitmap.width, bitmap.height, state.edits).cropRect },
         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = CameraSendDimens.editPanelBottom),
     )
+    if (state.tool == EditTool.Text && state.fieldOpen) {
+        val above = Modifier.align(Alignment.BottomCenter).padding(bottom = CameraSendDimens.editPanelBottom)
+        TextEntryField(state, enabled, above)
+    }
 }
 
 /** Where the shown image sits in the preview area, in pixels: the scale [fit] and the top-left corner. */
@@ -111,6 +117,8 @@ private fun EditPreview(
     val drawing = state.tool == EditTool.Draw
     val live = remember(state.tool) { mutableStateListOf<NormPoint>() }
     val description = stringResource(R.string.camera_edit_canvas)
+    val appContext = LocalContext.current.applicationContext
+    val face = remember(appContext) { EditTextFace.display(appContext) }
     BoxWithConstraints(
         modifier =
         modifier
@@ -139,11 +147,14 @@ private fun EditPreview(
             drawIntoCanvas { canvas ->
                 canvas.nativeCanvas.withTranslation(placement.left, placement.top) {
                     scale(fit, fit)
-                    PhotoEditPainter.paint(this, bitmap, edits, shown.outputW, shown.outputH)
+                    PhotoEditPainter.paint(this, bitmap, edits, shown.outputW, shown.outputH, face)
                 }
             }
             if (cropping) dimOutside(placement, fullPlan)
         }
+        val shortEdge = minOf(bitmap.width, bitmap.height).toFloat()
+        val textPlacement = TextPlacement(placement.left, placement.top, fit, shown, shortEdge)
+        TextLayer(state, enabled, face, textPlacement, Modifier.fillMaxSize())
         if (cropping) CropFrame(state, enabled, placement, fullPlan) { currentPlacement }
     }
 }

@@ -22,8 +22,11 @@ class CaptureSendResult(
  * asserted by the production class itself. A photo: [read] the stored bytes, [flatten] the edit list into them EXACTLY
  * ONCE, [stripPhoto] (sanitize the flattened bytes, check no metadata survived, then the single replace of the stored
  * capture), then [send] — which encrypts and uploads. Flatten therefore runs before the metadata strip, and the strip
- * before any encryption; a failure before the replace leaves the stored capture byte-identical. A video: edits are
- * refused loudly (the edit tools are photo-only) and nothing is written; otherwise [stripVideo] then [send].
+ * before any encryption; a failure before the replace leaves the stored capture byte-identical. A video
+ * (MSGR-31.23-ANDROID): the only edit it takes is text. Any other edit (a crop, a turn, a stroke) is refused loudly and
+ * nothing is written; text-only edits are [burnVideo]'d into the frames (a Media3 Transformer export that replaces the
+ * stored clip), then [stripVideo] (the metadata strip, which runs AFTER the burn so the burn's own container is cleaned
+ * too), then [send]. A clip with no edits goes straight to [stripVideo].
  */
 // detekt LongParameterList: one seam per step of the send.
 @Suppress("LongParameterList")
@@ -32,6 +35,7 @@ internal class CaptureSendPipeline(
     private val read: (String) -> ByteArray,
     private val flatten: (ByteArray, PhotoEdits) -> ByteArray,
     private val stripPhoto: (String, ByteArray) -> StrippedCapture,
+    private val burnVideo: (String, PhotoEdits) -> Unit,
     private val stripVideo: (String) -> StrippedCapture,
     private val send: suspend (StrippedCapture) -> CaptureSendOutcome,
     private val logger: Logger,
@@ -57,8 +61,13 @@ internal class CaptureSendPipeline(
         edits: PhotoEdits,
     ): StrippedCapture {
         if (isVideo(captureId)) {
-            // Loudly: a clip with edits would otherwise be sent without them, as if the user's work were applied.
-            if (!edits.isEmpty) throw IOException("edits cannot be applied to a video")
+            // Loudly: a clip with a crop, turn or stroke would otherwise go out without it, as if it were applied.
+            if (!edits.isEmpty && !edits.isTextOnly) throw IOException("only text can be burned into a video")
+            if (!edits.isEmpty) {
+                burnVideo(captureId, edits)
+                // The stored clip now carries the text: a retry must send None and burn nothing a second time.
+                committed.set(true)
+            }
             return stripVideo(captureId)
         }
         val flat = flatten(read(captureId), edits)

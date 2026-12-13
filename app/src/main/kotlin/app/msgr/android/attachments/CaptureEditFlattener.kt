@@ -2,6 +2,7 @@ package app.msgr.android.attachments
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Typeface
 import androidx.core.graphics.createBitmap
 import app.msgr.android.log.MsgrLogger
 import app.msgr.core.attachments.CaptureQuality
@@ -22,7 +23,8 @@ internal object CaptureEditFlattener {
     private const val INTERMEDIATE_QUALITY = 100
 
     /**
-     * [original] with [edits] applied, decoded upright and bounded by [quality]'s edge; [original] itself, untouched
+     * [original] with [edits] applied (text drawn in [face]), decoded upright and bounded by [quality]'s edge;
+     * [original] itself, untouched
      * and undecoded, when [edits] is empty. Throws [IOException] when the photo is not an image or does not fit in
      * memory at the edit's size. Blocking: off the main thread.
      */
@@ -30,10 +32,11 @@ internal object CaptureEditFlattener {
         original: ByteArray,
         edits: PhotoEdits,
         quality: CaptureQuality,
+        face: Typeface,
     ): ByteArray {
         if (edits.isEmpty) return original
         return try {
-            render(original, edits, CaptureMediaStripper.photoEdge(quality))
+            render(original, edits, CaptureMediaStripper.photoEdge(quality), face)
         } catch (e: OutOfMemoryError) {
             MsgrLogger.error(LOG_TAG, "capture_flatten_failed", e)
             throw IOException("photo too large to edit", e)
@@ -44,6 +47,7 @@ internal object CaptureEditFlattener {
         original: ByteArray,
         edits: PhotoEdits,
         maxEdge: Int,
+        face: Typeface,
     ): ByteArray {
         requireFits(original, maxEdge)
         val upright = decodeCapture(original, maxEdge) ?: throw IOException("decode failed")
@@ -51,7 +55,7 @@ internal object CaptureEditFlattener {
             val plan = FlattenPlan.of(upright.width, upright.height, edits)
             val flat = createBitmap(plan.outputW, plan.outputH)
             try {
-                PhotoEditPainter.paint(Canvas(flat), upright, edits, plan.outputW, plan.outputH)
+                PhotoEditPainter.paint(Canvas(flat), upright, edits, plan.outputW, plan.outputH, face)
                 return jpeg(flat)
             } finally {
                 flat.recycle()

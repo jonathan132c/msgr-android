@@ -5,6 +5,7 @@ import android.net.Uri
 import app.msgr.android.attachments.CaptureEditFlattener
 import app.msgr.android.attachments.CaptureMediaStripper
 import app.msgr.android.attachments.CaptureStore
+import app.msgr.android.attachments.EditTextFace
 import app.msgr.android.attachments.EncryptedAttachmentStore
 import app.msgr.android.attachments.FileAttachmentSource
 import app.msgr.android.attachments.GifSource
@@ -13,6 +14,7 @@ import app.msgr.android.attachments.ImageSignature
 import app.msgr.android.attachments.PrepareRoute
 import app.msgr.android.attachments.StrippedCapture
 import app.msgr.android.attachments.UriAttachmentSource
+import app.msgr.android.attachments.VideoTextBurner
 import app.msgr.android.log.MsgrLogger
 import app.msgr.core.attachments.AttachmentDownloader
 import app.msgr.core.attachments.AttachmentOptions
@@ -340,12 +342,14 @@ class AttachmentRuntime internal constructor(
         val stripper = CaptureMediaStripper(captures)
         // MSGR-31.7-ANDROID: the plan's hd is the one signal that picks the original size over the standard.
         val quality = CaptureQuality.of(plan.hd)
+        val face = { EditTextFace.display(app) }
         val pipeline =
             CaptureSendPipeline(
                 isVideo = captures::isVideo,
                 read = captures::read,
-                flatten = { bytes, list -> CaptureEditFlattener.flatten(bytes, list, quality) },
+                flatten = { bytes, list -> CaptureEditFlattener.flatten(bytes, list, quality, face()) },
                 stripPhoto = { id, bytes -> stripper.stripPhoto(id, bytes, quality) },
+                burnVideo = { id, list -> VideoTextBurner.burn(app, captures, id, list, face()) },
                 stripVideo = { id -> stripper.strip(id, quality) },
                 send = { stripped -> uploadCapture(captureId, plan, caption, story, logger, stripped, enqueued) },
                 logger = logger,

@@ -19,6 +19,11 @@
     <string name="camera_edit_draw">Draw</string>
     <string name="camera_edit_crop_glyph" translatable="false">⌗</string>
     <string name="camera_edit_draw_glyph" translatable="false">✎</string>
+    <string name="camera_edit_text">Add text</string>
+    <string name="camera_edit_text_glyph" translatable="false">Aa</string>
+    <string name="camera_edit_text_field">Your text</string>
+    <string name="camera_edit_text_item">%1$s, text on the photo</string>
+    <string name="camera_edit_text_item_video">%1$s, text on the video</string>
     <string name="camera_edit_undo">Undo stroke</string>
     <string name="camera_edit_rotate">Rotate</string>
     <string name="camera_edit_ratio_free">Free</string>

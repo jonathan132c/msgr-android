@@ -24,32 +24,60 @@ import app.msgr.android.ui.theme.pressFill
 
 /**
  * The review's edit toolbar (MSGR-31.22-ANDROID, CameraSend.dc.html L47-L48 + `onPill`): Crop and rotate and Draw as
- * two 44dp chips in [CameraSendTopRow]'s `tools` slot. Each is a switch whose accessible name is fixed ("Crop and
- * rotate", "Draw") and whose state is its toggle state; the glyph is decorative. Turning one on turns the other off.
- * Photos only: the route offers none for a clip. [enabled] false (a send is under way) leaves them drawn and inert.
+ * 44dp chips in [CameraSendTopRow]'s `tools` slot, then (MSGR-31.23-ANDROID) Add text, glyph "Aa". Each is a switch
+ * whose accessible name is fixed ("Crop and rotate", "Draw", "Add text") and whose state is its toggle state; the
+ * glyph is decorative. Turning one on turns the others off. A photo gets all three; a clip ([video]) gets Add text
+ * ONLY, since text is the one edit that can be burned into frames. [enabled] false (a send is under way) leaves them
+ * drawn and inert.
  */
 @Composable
 internal fun RowScope.CameraEditToolbar(
     state: CameraEditState,
     enabled: Boolean,
     style: CameraStyle,
+    video: Boolean,
 ) {
+    if (!video) {
+        EditToolChip(
+            on = state.tool == EditTool.Crop,
+            enabled = enabled,
+            style = style,
+            label = stringResource(R.string.camera_edit_crop),
+            glyph = stringResource(R.string.camera_edit_crop_glyph),
+            tag = CameraTags.EDIT_CROP,
+        ) { state.toggle(EditTool.Crop) }
+        EditToolChip(
+            on = state.tool == EditTool.Draw,
+            enabled = enabled,
+            style = style,
+            label = stringResource(R.string.camera_edit_draw),
+            glyph = stringResource(R.string.camera_edit_draw_glyph),
+            tag = CameraTags.EDIT_DRAW,
+        ) { state.toggle(EditTool.Draw) }
+    }
     EditToolChip(
-        on = state.tool == EditTool.Crop,
+        on = state.tool == EditTool.Text,
         enabled = enabled,
         style = style,
-        label = stringResource(R.string.camera_edit_crop),
-        glyph = stringResource(R.string.camera_edit_crop_glyph),
-        tag = CameraTags.EDIT_CROP,
-    ) { state.toggle(EditTool.Crop) }
-    EditToolChip(
-        on = state.tool == EditTool.Draw,
-        enabled = enabled,
-        style = style,
-        label = stringResource(R.string.camera_edit_draw),
-        glyph = stringResource(R.string.camera_edit_draw_glyph),
-        tag = CameraTags.EDIT_DRAW,
-    ) { state.toggle(EditTool.Draw) }
+        label = stringResource(R.string.camera_edit_text),
+        glyph = stringResource(R.string.camera_edit_text_glyph),
+        tag = CameraTags.EDIT_TEXT,
+    ) { state.toggle(EditTool.Text) }
+}
+
+/**
+ * The review's tools slot (MSGR-31.23-ANDROID): the toolbar for a shown photo (all three tools) or a clip (Add text
+ * only); a capture still loading or unreadable has none.
+ */
+@Composable
+internal fun RowScope.CameraReviewTools(
+    photo: ReviewPhoto,
+    state: CameraEditState,
+    enabled: Boolean,
+    style: CameraStyle,
+) {
+    val clip = photo == ReviewPhoto.Video
+    if (photo is ReviewPhoto.Shown || clip) CameraEditToolbar(state, enabled, style, video = clip)
 }
 
 // detekt LongParameterList: the chip's state, its look, its name and glyph, its tag and the toggle.

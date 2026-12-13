@@ -5,6 +5,8 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.withClip
 import androidx.core.graphics.withMatrix
@@ -12,6 +14,7 @@ import app.msgr.android.ui.theme.CameraSendDimens
 import app.msgr.core.camera.EditEntry
 import app.msgr.core.camera.FlattenPlan
 import app.msgr.core.camera.PhotoEdits
+import app.msgr.core.camera.TextSizing
 
 /**
  * The ONE place an edit list becomes pixels (MSGR-31.22-ANDROID): the review's on-screen preview and the send's
@@ -21,15 +24,19 @@ import app.msgr.core.camera.PhotoEdits
 internal object PhotoEditPainter {
     /**
      * Draws [upright] (the capture turned upright) under [edits] into [canvas], scaled to an [outW] x [outH] area at
-     * the canvas origin: the crop's region, turned by the quarter turns, then every stroke in the order it was drawn.
-     * [outW] x [outH] should be [FlattenPlan.outputW] x [FlattenPlan.outputH] of [upright], up to scale.
+     * the canvas origin: the crop's region, turned by the quarter turns, then every stroke in the order it was drawn,
+     * then every text item ([paintTexts], in [face]). [outW] x [outH] should be [FlattenPlan.outputW] x
+     * [FlattenPlan.outputH] of [upright], up to scale.
      */
+    // detekt LongParameterList: the canvas, the photo and its edit list, the output size and the text's face.
+    @Suppress("LongParameterList")
     fun paint(
         canvas: Canvas,
         upright: Bitmap,
         edits: PhotoEdits,
         outW: Int,
         outH: Int,
+        face: Typeface,
     ) {
         val plan = FlattenPlan.of(upright.width, upright.height, edits)
         val scaleX = outW.toFloat() / plan.outputW
@@ -49,8 +56,71 @@ internal object PhotoEditPainter {
             edits.entries.forEach { entry ->
                 if (entry is EditEntry.Stroke) drawStroke(this, plan, entry, shortEdge, pen)
             }
+            paintTexts(this, plan, edits, shortEdge, face)
         }
     }
+
+    /**
+     * Draws every text item of [edits] into [canvas], whose pixels are [plan]'s OUTPUT pixels (the plain output, or
+     * scaled to it by the caller). Each is centred on [FlattenPlan.toOutput] of its source-frame position, upright in
+     * the output whatever the quarter turns, as tall as [TextSizing.BASE_FRACTION] x [shortEdge] x its scale, in
+     * [CameraSendDimens.textInk]. [shortEdge] is the UPRIGHT source's short edge. The ONE text path: the photo's
+     * preview and flatten and the video's burn-in overlay all come here.
+     */
+    fun paintTexts(
+        canvas: Canvas,
+        plan: FlattenPlan,
+        edits: PhotoEdits,
+        shortEdge: Float,
+        face: Typeface,
+    ) {
+        val texts = edits.texts
+        if (texts.isEmpty()) return
+        // One Paint for every item of this call.
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = CameraSendDimens.textInk.toArgb()
+            textAlign = Paint.Align.CENTER
+            typeface = face
+        }
+        texts.forEach { entry ->
+            val at = plan.toOutput(entry.position)
+            paint.textSize = glyphHeight(entry, shortEdge)
+            val metrics = paint.fontMetrics
+            canvas.drawText(entry.text, at.x, baseline(at.y, metrics), paint)
+        }
+    }
+
+    /**
+     * The box [entry] covers in [plan]'s output pixels: what a tap must hit to select it and what the tests read to
+     * find its pixels. Measured with the same face and size [paintTexts] draws with.
+     */
+    fun textBounds(
+        entry: EditEntry.Text,
+        plan: FlattenPlan,
+        shortEdge: Float,
+        face: Typeface,
+    ): RectF {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = glyphHeight(entry, shortEdge)
+            typeface = face
+        }
+        val at = plan.toOutput(entry.position)
+        val metrics = paint.fontMetrics
+        val base = baseline(at.y, metrics)
+        val half = paint.measureText(entry.text) / 2f
+        return RectF(at.x - half, base + metrics.ascent, at.x + half, base + metrics.descent)
+    }
+
+    private fun glyphHeight(
+        entry: EditEntry.Text,
+        shortEdge: Float,
+    ): Float = TextSizing.BASE_FRACTION * shortEdge * entry.scale
+
+    /** The baseline that puts the glyph box's vertical middle on [centreY]. */
+    private fun baseline(
+        centreY: Float,
+        metrics: Paint.FontMetrics,
+    ): Float = centreY - (metrics.ascent + metrics.descent) / 2f
 
     /** The reusable drawing objects of one [paint] call. */
     private class StrokePen(

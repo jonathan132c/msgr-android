@@ -180,4 +180,132 @@ class CameraEditStateTest {
         assertEquals(1, seen.last().strokes.size, "the last report is the whole list")
         assertTrue(second.edits.isEmpty, "a new capture's state")
     }
+
+    @Test
+    fun `startText then typing adds one item at the centre and drag and pinch change that item`() {
+        val state = CameraEditState()
+
+        state.startText()
+        assertEquals(EditTool.Text, state.tool, "tool")
+        assertTrue(state.fieldOpen, "the field is open")
+        state.typeText("H")
+        state.typeText("Hi")
+        val id = checkNotNull(state.selectedText) { "the typed item is selected" }
+        state.moveText(id, NormPoint(0.3f, 0.7f))
+        state.scaleText(id, 2f)
+
+        val only = state.edits.texts.single()
+        assertEquals("Hi", only.text, "one item, retyped not duplicated: ${state.edits}")
+        assertEquals(NormPoint(0.3f, 0.7f), only.position, "position")
+        assertEquals(2f, only.scale, "scale")
+        assertEquals("Hi", state.selectedValue, "the field's value")
+        state.closeText()
+        assertFalse(state.fieldOpen, "Done closes the field")
+        assertEquals(EditTool.Text, state.tool, "the tool stays on")
+        assertEquals(id, state.selectedText, "the item stays selected for drag and pinch")
+    }
+
+    @Test
+    fun `blank text removes the item and the next character adds a new one at the centre`() {
+        val state = CameraEditState()
+        state.startText()
+        state.typeText("A")
+
+        state.typeText("")
+
+        assertTrue(state.edits.isEmpty, "the item is gone: ${state.edits}")
+        assertEquals(null, state.selectedText, "nothing selected")
+        state.typeText("B")
+        assertEquals(NormPoint(0.5f, 0.5f), state.edits.texts.single().position, "a fresh item at the centre")
+    }
+
+    @Test
+    fun `a tap on an item selects it and a second item gets its own id`() {
+        val state = CameraEditState()
+        state.startText()
+        state.typeText("One")
+        val first = checkNotNull(state.selectedText)
+        state.startText()
+        state.typeText("Two")
+        val second = checkNotNull(state.selectedText)
+
+        state.selectText(first)
+
+        assertEquals(2, state.edits.texts.size, "two items")
+        assertTrue(first != second, "distinct ids $first $second")
+        assertEquals(first, state.selectedText, "selected")
+        assertEquals("One", state.selectedValue, "the field shows the tapped item")
+        assertTrue(state.fieldOpen, "a tap reopens the field")
+        state.selectText(99L)
+        assertEquals(first, state.selectedText, "an unknown id changes nothing")
+    }
+
+    @Test
+    fun `text mutators report to the probe and the Text tool excludes Crop and Draw`() {
+        val state = CameraEditState()
+        state.toggle(EditTool.Crop)
+        state.toggle(EditTool.Text)
+        assertEquals(EditTool.Text, state.tool, "Text replaces Crop")
+        assertTrue(state.fieldOpen, "turning Text on opens the field")
+        state.toggle(EditTool.Draw)
+        assertEquals(EditTool.Draw, state.tool, "Draw replaces Text")
+        assertFalse(state.fieldOpen, "the field closed with the tool")
+        state.toggle(EditTool.Text)
+        state.toggle(EditTool.Text)
+        assertEquals(EditTool.None, state.tool, "a second tap turns Text off")
+    }
+
+    @Test
+    fun `every text change reaches the probe`() {
+        assumeTrue(BuildConfig.DEBUG, "the edit probe reports in debug builds only")
+        val seen = mutableListOf<PhotoEdits>()
+        CameraEditProbe.onEdits = { seen += it }
+        val state = CameraEditState()
+
+        state.startText()
+        state.typeText("Hi")
+        val id = checkNotNull(state.selectedText)
+        state.moveText(id, NormPoint(0.2f, 0.2f))
+        state.scaleText(id, 1.5f)
+
+        assertEquals(3, seen.size, "type, move and scale each report once: $seen")
+        assertEquals(1.5f, seen.last().texts.single().scale, "the last report is the whole list")
+    }
+
+    @Test
+    fun `no text mutator does anything while a send is under way`() {
+        var sending = false
+        val state = CameraEditState { sending }
+        state.startText()
+        state.typeText("Hi")
+        val id = checkNotNull(state.selectedText)
+        sending = true
+
+        state.typeText("Hello")
+        state.moveText(id, NormPoint(0.1f, 0.1f))
+        state.scaleText(id, 3f)
+        state.startText()
+        state.selectText(id)
+        state.toggle(EditTool.Text)
+
+        val only = state.edits.texts.single()
+        assertEquals("Hi", only.text, "text while sending")
+        assertEquals(NormPoint(0.5f, 0.5f), only.position, "position while sending")
+        assertEquals(1f, only.scale, "scale while sending")
+        assertEquals(EditTool.Text, state.tool, "tool while sending")
+    }
+
+    @Test
+    fun `committed edits clear the text selection and the list`() {
+        val state = CameraEditState()
+        state.startText()
+        state.typeText("Hi")
+
+        state.commitConsumed()
+
+        assertTrue(state.edits.isEmpty, "list: ${state.edits}")
+        assertEquals(null, state.selectedText, "selection")
+        assertFalse(state.fieldOpen, "field")
+        assertEquals(EditTool.None, state.tool, "tool")
+    }
 }

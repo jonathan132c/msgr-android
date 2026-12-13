@@ -74,8 +74,8 @@ enum class PenWidth(
 enum class PenColour { White, InkBlue, InkPurple, Warn1, TintGreen }
 
 /**
- * One step of the edit list. The list is OPEN: a later tool (MSGR-31.23's text) adds its own entry here and is
- * flattened by the same path; none may bypass it.
+ * One step of the edit list. The list is OPEN: a later tool adds its own entry here and is flattened by the same path
+ * (text, MSGR-31.23-ANDROID, was the first to); none may bypass it.
  */
 sealed interface EditEntry {
     /**
@@ -105,6 +105,29 @@ sealed interface EditEntry {
 
         override fun toString(): String = "Stroke(${points.size} points, $width, $colour)"
     }
+
+    /**
+     * A text item (MSGR-31.23-ANDROID). [position] is the CENTRE of the text, normalized in the UPRIGHT SOURCE frame
+     * like a [Stroke]'s points, so a crop or rotate never moves it off the content it sits on. [scale] multiplies the
+     * base glyph height ([TextSizing.BASE_FRACTION] of the source's short edge). [id] names it across edits. The text
+     * is typed by the user, so [toString] prints its length only, never the text.
+     */
+    data class Text(
+        val id: Long,
+        val text: String,
+        val position: NormPoint,
+        val scale: Float,
+        val font: TextFont = TextFont.Display,
+    ) : EditEntry {
+        init {
+            require(text.isNotBlank()) { "a text item needs text" }
+            require(text.length <= TextSizing.MAX_TEXT_CHARS) { "text longer than ${TextSizing.MAX_TEXT_CHARS}" }
+            require(scale in TextSizing.MIN_SCALE..TextSizing.MAX_SCALE) { "text scale $scale out of range" }
+            require(position.x in 0f..1f && position.y in 0f..1f) { "text position outside the photo" }
+        }
+
+        override fun toString(): String = "Text(#$id, ${text.length} chars, $position, x$scale, $font)"
+    }
 }
 
 /**
@@ -112,6 +135,8 @@ sealed interface EditEntry {
  * flattened into the image ONCE, when Send is tapped, before the metadata strip and the encryption. Immutable; every
  * change answers a new list. Pure JVM so the whole contract tests without a device.
  */
+// detekt TooManyFunctions: one immutable change per edit the review can make (crop, turn, stroke, text), each tiny.
+@Suppress("TooManyFunctions")
 class PhotoEdits(
     entries: List<EditEntry> = emptyList(),
 ) {
@@ -127,6 +152,12 @@ class PhotoEdits(
 
     /** The strokes in the order they were drawn. */
     val strokes: List<EditEntry.Stroke> get() = entries.filterIsInstance<EditEntry.Stroke>()
+
+    /** The text items in the order they were added. */
+    val texts: List<EditEntry.Text> get() = entries.filterIsInstance<EditEntry.Text>()
+
+    /** True when the list holds text and nothing else: the only edit a video can take (it is burned into frames). */
+    val isTextOnly: Boolean get() = entries.isNotEmpty() && entries.all { it is EditEntry.Text }
 
     /** The crop set to [ratio]; [rect] is read for [CropRatio.Free] only (null = the whole image). One at a time. */
     fun withCrop(
@@ -155,6 +186,47 @@ class PhotoEdits(
     fun undoStroke(): PhotoEdits {
         val last = entries.indexOfLast { it is EditEntry.Stroke }
         return if (last < 0) this else PhotoEdits(entries.filterIndexed { index, _ -> index != last })
+    }
+
+    /** One more text item. */
+    fun withText(entry: EditEntry.Text): PhotoEdits = PhotoEdits(entries + entry)
+
+    /** Text [id] moved so its centre is at [to], clamped into the unit square; an unknown id changes nothing. */
+    fun movedText(
+        id: Long,
+        to: NormPoint,
+    ): PhotoEdits = replacingText(id) { it.copy(position = NormPoint(to.x.coerceIn(0f, 1f), to.y.coerceIn(0f, 1f))) }
+
+    /** Text [id] resized by the factor [by] (a pinch's zoom), clamped to MIN..MAX; an unknown id changes nothing. */
+    fun scaledText(
+        id: Long,
+        by: Float,
+    ): PhotoEdits = replacingText(id) {
+        it.copy(scale = (it.scale * by).coerceIn(TextSizing.MIN_SCALE, TextSizing.MAX_SCALE))
+    }
+
+    /**
+     * Text [id] retyped as [text] (cut to [TextSizing.MAX_TEXT_CHARS]); blank text removes the item. An unknown id
+     * changes nothing.
+     */
+    fun editedText(
+        id: Long,
+        text: String,
+    ): PhotoEdits = if (text.isBlank()) {
+        withoutText(id)
+    } else {
+        replacingText(id) { it.copy(text = text.take(TextSizing.MAX_TEXT_CHARS)) }
+    }
+
+    /** This list without text [id]. */
+    fun withoutText(id: Long): PhotoEdits = PhotoEdits(entries.filterNot { it is EditEntry.Text && it.id == id })
+
+    private fun replacingText(
+        id: Long,
+        change: (EditEntry.Text) -> EditEntry.Text,
+    ): PhotoEdits {
+        if (entries.none { it is EditEntry.Text && it.id == id }) return this
+        return PhotoEdits(entries.map { if (it is EditEntry.Text && it.id == id) change(it) else it })
     }
 
     override fun toString(): String = "PhotoEdits(${entries.size} entries)"

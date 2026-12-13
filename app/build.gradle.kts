@@ -368,6 +368,10 @@ dependencies {
     // No session service or exported component; media3-ui adds resources, no permission. Manifest checked by lane.
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)
+    // MSGR-31.23: the text burn-in for a clip. Transformer + effect add no permission and no exported component; the
+    // input is read only through the decrypting StoryVideoDataSource, the output is only the existing send.mp4 slot.
+    implementation(libs.androidx.media3.transformer)
+    implementation(libs.androidx.media3.effect)
     implementation(libs.androidx.navigation.compose)
     // MsgrHttp: the app's one HTTP client (registration now, every authenticated route later).
     implementation(libs.okhttp)

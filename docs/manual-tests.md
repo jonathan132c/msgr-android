@@ -1749,6 +1749,35 @@ accepted chat with A, a staging server whose GET /v1/config answers `{"media":{"
 6. Compare the toggle side by side with design/msgr/CameraSend.dc.html (44dp pill, white .95 / chip fill, bold Hanken
    "HD"; the artboard's pill is about 41dp wide, this one is held to 44dp).
 
+## MSGR-31.22-ANDROID — Crop and rotate and Draw on the camera's review, on real phones (pending)
+
+The JVM and emulator suites prove the edit list and its geometry, the send pipeline's order and byte identity, the
+toolbar's semantics and measured sizes, and the flattened pixels the relay delivers (PhotoEditsTest, EditGeometryTest,
+CaptureSendPipelineTest, CameraEditToolbarTest, CameraEditDiscardTest, CameraSendEditFlowTest, CameraEditFlattenTest). They
+cannot show TalkBack's speech, a real camera's photo, the feel of drawing with a finger, or how the screen compares with the
+artboard; the crop frame, the ratio chips, Rotate, the pen panel and Undo stroke are ticket-derived (the artboard draws only
+the two toolbar chips). Not yet run; nothing here is claimed by local checks. Preconditions: phone A (this build) and phone B
+with an accepted chat with A.
+
+1. On A, take a photo and open the review. With TalkBack on, the toolbar reads "Crop and rotate, Switch, off" and "Draw,
+   Switch, off"; double tap Draw: "on", and "Undo stroke" appears, dimmed and read as unavailable. Draw a line with a finger
+   in each of the three pen widths and a few colours, including the dark green on a dark photo (the palette's tint-green is
+   very dark: confirm the outline keeps its swatch and its strokes readable, or raise it as a design question). Undo stroke
+   takes back the last line only.
+2. Turn Crop and rotate on: the whole photo shows under a frame. Pick each ratio; drag a corner in Free; tap Rotate four
+   times. Check the frame is square for Square and that the handles are easy to grab. Then turn a tool off and on: the
+   edits stay; swipe down on the photo with a tool on: nothing asks to discard.
+3. With edits made, tap Retake: the camera shows and the next photo has no edits. Take another, make edits, system Back,
+   Discard: the chat list. Open Android's file view of the app's cache (or `adb shell run-as`): no capture is left.
+4. Send an edited photo to B (a crop, a turn and a stroke): B's copy is the cropped, turned, drawn-on image, with no camera
+   model or location (Details, or the EXIF on a computer). Send it to My story together with a chat: the story shows the
+   same edited image. Turn HD on and send a large edited photo: it arrives at the camera's size, edited.
+5. Force a failed send after a flatten (airplane mode during Send, then a retry with the network back): the review still
+   shows the edited picture once, the edits are not drawn twice, and the retry sends.
+6. Open a recorded clip on the review: neither tool is shown.
+7. Compare the two toolbar chips side by side with design/msgr/CameraSend.dc.html (44dp, radius 15, "⌗" and "✎" in bold
+   Bricolage 15sp, white .95 with a dark glyph while on).
+
 ## MSGR-23.18-ANDROID — My story cell with an active story on a real phone (pending)
 
 Local tests prove the cell's pixels (the circular accent ring and the newest story's preview on the emulator), the split

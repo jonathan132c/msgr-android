@@ -2,6 +2,7 @@ package app.msgr.android.messaging
 
 import android.content.Context
 import android.net.Uri
+import app.msgr.android.attachments.CaptureEditFlattener
 import app.msgr.android.attachments.CaptureMediaStripper
 import app.msgr.android.attachments.CaptureStore
 import app.msgr.android.attachments.EncryptedAttachmentStore
@@ -10,6 +11,7 @@ import app.msgr.android.attachments.GifSource
 import app.msgr.android.attachments.ImageSanitizer
 import app.msgr.android.attachments.ImageSignature
 import app.msgr.android.attachments.PrepareRoute
+import app.msgr.android.attachments.StrippedCapture
 import app.msgr.android.attachments.UriAttachmentSource
 import app.msgr.android.log.MsgrLogger
 import app.msgr.core.attachments.AttachmentDownloader
@@ -19,6 +21,7 @@ import app.msgr.core.attachments.AttachmentUploadResult
 import app.msgr.core.attachments.AttachmentUploader
 import app.msgr.core.attachments.CaptureQuality
 import app.msgr.core.camera.CaptureSendPlan
+import app.msgr.core.camera.PhotoEdits
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.content.AttachmentPointer
 import app.msgr.core.groups.AttachmentDelivered
@@ -274,67 +277,95 @@ class AttachmentRuntime internal constructor(
 
     /**
      * MSGR-31.19-ANDROID: sends camera capture [captureId] to everything in [plan] with [caption], on the runtime's own
-     * scope (leaving the review cannot cancel an upload). In order, all off the main thread: the capture's metadata is
-     * stripped IN PLACE ([CaptureMediaStripper]) so every path below reads stripped bytes; then [CaptureSend] uploads
-     * ONCE and gives each chat its own end-to-end encrypted message (the Outbox runner is started and the expiry job
-     * woken); then My story is posted through [story] — MSGR-23.8's path, which keeps its own audience. [onDone] gets
-     * [CaptureSendOutcome.Enqueued] on the main thread as soon as every chat row exists (the review closes then, to the
-     * chat list), or a failure, in which case the capture is KEPT for another try. The capture is deleted once the
-     * chats and the story are done with it. Logs are event names only.
+     * scope (leaving the review cannot cancel an upload). In order, all off the main thread ([CaptureSendPipeline]):
+     * [edits] (MSGR-31.22-ANDROID, REQUIRED so no caller silently drops them) are flattened into the photo once, then
+     * its metadata is stripped IN PLACE ([CaptureMediaStripper]) so every path below reads the flattened, stripped
+     * bytes; then [CaptureSend] encrypts and uploads ONCE and gives each chat its own end-to-end encrypted message;
+     * then My story is posted through [story] — MSGR-23.8's path, with its own audience. [onDone] gets Enqueued on
+     * the main thread as soon as every chat row exists (the review closes then), or a failure, in which case the
+     * capture is KEPT for another try and [CaptureSendResult.editsCommitted] says whether the edits are already in
+     * it. The capture is deleted once the chats and the story are done with it. Logs are event names only.
      */
     // detekt InjectDispatcher: the strip, the upload and the capture's delete are blocking file and codec work on IO.
-    // detekt LongParameterList: the capture, its plan and caption, the story seam, the logger seam and the answer.
+    // detekt LongParameterList: the capture, its plan, caption and edits, the story and logger seams and the answer.
     @Suppress("InjectDispatcher", "LongParameterList")
     fun sendCapture(
         captureId: String,
         plan: CaptureSendPlan,
         caption: String?,
+        edits: PhotoEdits,
         story: StoryPublishing?,
         logger: Logger = MsgrLogger,
-        onDone: (CaptureSendOutcome) -> Unit,
+        onDone: (CaptureSendResult) -> Unit,
     ) {
         scope.launch {
             // The first answer wins: the early one (every chat row exists) or the final one from the send's return.
             val answered = AtomicBoolean(false)
-            val answer: (CaptureSendOutcome) -> Unit = { outcome ->
-                if (answered.compareAndSet(false, true)) scope.launch(Dispatchers.Main) { onDone(outcome) }
+            val committed = AtomicBoolean(false)
+            val answer: (CaptureSendResult) -> Unit = { result ->
+                if (answered.compareAndSet(false, true)) scope.launch(Dispatchers.Main) { onDone(result) }
             }
-            val outcome =
+            val result =
                 Messaging.guarded("capture_send_failed") {
                     withContext(Dispatchers.IO) {
-                        runCapture(captureId, plan, caption, story, logger) {
+                        runCapture(captureId, plan, caption, edits, story, logger, committed) {
                             // The chat rows exist: the outbox sends them and the review closes, while the story posts.
                             OutboxRunner.start(app)
                             ExpiryRunner.wake()
-                            answer(CaptureSendOutcome.Enqueued)
+                            answer(CaptureSendResult(CaptureSendOutcome.Enqueued, committed.get()))
                         }
                     }
-                } ?: CaptureSendOutcome.Failed
-            answer(outcome)
-            if (outcome == CaptureSendOutcome.Enqueued) {
+                } ?: CaptureSendResult(CaptureSendOutcome.Failed, committed.get())
+            answer(result)
+            if (result.outcome == CaptureSendOutcome.Enqueued) {
                 withContext(Dispatchers.IO) { CaptureStore(app).delete(captureId) }
             }
         }
     }
 
-    // detekt LongParameterList: the capture, its recipients, its caption, the story and logger seams, the early answer.
+    // detekt LongParameterList: the capture, its recipients, caption and edits, the story and logger seams, the flag
+    // the pipeline sets once the edits are in the stored capture, and the early answer.
     @Suppress("LongParameterList")
     private suspend fun runCapture(
         captureId: String,
         plan: CaptureSendPlan,
         caption: String?,
+        edits: PhotoEdits,
         story: StoryPublishing?,
         logger: Logger,
+        committed: AtomicBoolean,
+        enqueued: () -> Unit,
+    ): CaptureSendResult {
+        val captures = CaptureStore(app)
+        val stripper = CaptureMediaStripper(captures)
+        // MSGR-31.7-ANDROID: the plan's hd is the one signal that picks the original size over the standard.
+        val quality = CaptureQuality.of(plan.hd)
+        val pipeline =
+            CaptureSendPipeline(
+                isVideo = captures::isVideo,
+                read = captures::read,
+                flatten = { bytes, list -> CaptureEditFlattener.flatten(bytes, list, quality) },
+                stripPhoto = { id, bytes -> stripper.stripPhoto(id, bytes, quality) },
+                stripVideo = { id -> stripper.strip(id, quality) },
+                send = { stripped -> uploadCapture(captureId, plan, caption, story, logger, stripped, enqueued) },
+                logger = logger,
+                committed = committed,
+            )
+        return pipeline.run(captureId, edits)
+    }
+
+    // detekt LongParameterList: the capture, its recipients and caption, the story and logger seams, the stripped
+    // capture's options and the early answer.
+    @Suppress("LongParameterList")
+    private suspend fun uploadCapture(
+        captureId: String,
+        plan: CaptureSendPlan,
+        caption: String?,
+        story: StoryPublishing?,
+        logger: Logger,
+        stripped: StrippedCapture,
         enqueued: () -> Unit,
     ): CaptureSendOutcome {
-        val stripped =
-            try {
-                // MSGR-31.7-ANDROID: the plan's hd is the one signal that picks the original size over the standard.
-                CaptureMediaStripper(CaptureStore(app)).strip(captureId, CaptureQuality.of(plan.hd))
-            } catch (e: IOException) {
-                logger.error(TAG, "capture_strip_failed", e)
-                return CaptureSendOutcome.Failed
-            }
         val send =
             CaptureSend(
                 uploader = uploader,

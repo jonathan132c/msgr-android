@@ -76,6 +76,50 @@ internal object CameraSendFixtures {
         return plantTags(file)
     }
 
+    /**
+     * MSGR-31.22-ANDROID: a [width] x [height] JPEG whose four quadrants are the solid [QUADRANTS] (top-left, top-right,
+     * bottom-left, bottom-right, as STORED) and, with [tagged], the same GPS, device and timestamp tags as [taggedJpeg]
+     * plus [orientation] (EXIF 6 = shown turned 90 degrees clockwise). Solid quadrants survive JPEG within a small
+     * tolerance, so a flattened copy's quadrant centres say how the pixels moved.
+     */
+    fun quadrantJpeg(
+        scratch: File,
+        width: Int,
+        height: Int,
+        orientation: Int = ExifInterface.ORIENTATION_NORMAL,
+        tagged: Boolean = true,
+    ): ByteArray {
+        val file = File(scratch, "quadrants-$width-$height-$orientation.jpg")
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(bitmap)
+            val paint = android.graphics.Paint()
+            val halfW = width / 2f
+            val halfH = height / 2f
+            listOf(
+                android.graphics.RectF(0f, 0f, halfW, halfH),
+                android.graphics.RectF(halfW, 0f, width.toFloat(), halfH),
+                android.graphics.RectF(0f, halfH, halfW, height.toFloat()),
+                android.graphics.RectF(halfW, halfH, width.toFloat(), height.toFloat()),
+            ).forEachIndexed { i, rect ->
+                paint.color = QUADRANTS[i]
+                canvas.drawRect(rect, paint)
+            }
+            file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, QUADRANT_QUALITY, it)) }
+        } finally {
+            bitmap.recycle()
+        }
+        if (tagged) plantTags(file)
+        val exif = ExifInterface(file.path)
+        exif.setAttribute(ExifInterface.TAG_ORIENTATION, orientation.toString())
+        exif.saveAttributes()
+        return file.readBytes()
+    }
+
+    /** Top-left, top-right, bottom-left, bottom-right as stored: red, green, blue, yellow. */
+    val QUADRANTS = intArrayOf(Color.rgb(220, 30, 30), Color.rgb(30, 200, 60), Color.rgb(30, 60, 220), Color.rgb(230, 210, 30))
+    private const val QUADRANT_QUALITY = 95
+
     private fun plantTags(file: File): ByteArray {
         val exif = ExifInterface(file.path)
         mapOf(

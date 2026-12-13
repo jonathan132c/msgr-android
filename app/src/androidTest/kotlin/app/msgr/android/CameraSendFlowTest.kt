@@ -10,6 +10,7 @@ import app.msgr.android.db.MsgrDb
 import app.msgr.android.messaging.CaptureSendOutcome
 import app.msgr.android.messaging.Messaging
 import app.msgr.core.camera.CaptureSendPlan
+import app.msgr.core.camera.PhotoEdits
 import app.msgr.core.content.AttachmentPointer
 import app.msgr.core.content.Content
 import kotlinx.coroutines.CompletableDeferred
@@ -112,9 +113,8 @@ class CameraSendFlowTest {
         val videos = mediaStoreCount(MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
 
         val answered = CompletableDeferred<CaptureSendOutcome>()
-        runtime.attachments.sendCapture(id, CaptureSendPlan(false, listOf(chat), emptyList()), caption, null) {
-            answered.complete(it)
-        }
+        val plan = CaptureSendPlan(false, listOf(chat), emptyList())
+        runtime.attachments.sendCapture(id, plan, caption, PhotoEdits.None, null) { answered.complete(it.outcome) }
         val outcome = withTimeout(SEND_TIMEOUT_MS) { answered.await() }
         assertEquals("the send's answer", CaptureSendOutcome.Enqueued, outcome)
 

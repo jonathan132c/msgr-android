@@ -14,6 +14,27 @@
     <string name="camera_send_hd_on">High quality on</string>
     <string name="camera_send_hd_off">High quality off</string>
     <string name="camera_send_hd_glyph" translatable="false">HD</string>
+    <!-- MSGR-31.22-ANDROID: the edit tools. The toolbar names are the artboard's; each is a toggle (its state is semantics). -->
+    <string name="camera_edit_crop">Crop and rotate</string>
+    <string name="camera_edit_draw">Draw</string>
+    <string name="camera_edit_crop_glyph" translatable="false">⌗</string>
+    <string name="camera_edit_draw_glyph" translatable="false">✎</string>
+    <string name="camera_edit_undo">Undo stroke</string>
+    <string name="camera_edit_rotate">Rotate</string>
+    <string name="camera_edit_ratio_free">Free</string>
+    <string name="camera_edit_ratio_original">Original</string>
+    <string name="camera_edit_ratio_square">Square</string>
+    <string name="camera_edit_ratio_four_three">4:3</string>
+    <string name="camera_edit_ratio_sixteen_nine">16:9</string>
+    <string name="camera_edit_width_thin">Thin pen</string>
+    <string name="camera_edit_width_medium">Medium pen</string>
+    <string name="camera_edit_width_thick">Thick pen</string>
+    <string name="camera_edit_colour_white">White</string>
+    <string name="camera_edit_colour_blue">Blue</string>
+    <string name="camera_edit_colour_purple">Purple</string>
+    <string name="camera_edit_colour_red">Red</string>
+    <string name="camera_edit_colour_green">Green</string>
+    <string name="camera_edit_canvas">Photo with edits</string>
     <string name="camera_send_title">Send to</string>
     <string name="camera_send_search">Search chats and contacts</string>
     <string name="camera_send_my_story">My story</string>

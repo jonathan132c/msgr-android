@@ -1,5 +1,6 @@
 package app.msgr.android.ui.camera
 
+import app.msgr.android.attachments.captureSampleSize
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 

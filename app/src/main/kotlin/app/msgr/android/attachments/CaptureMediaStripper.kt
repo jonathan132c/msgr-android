@@ -44,8 +44,21 @@ class CaptureMediaStripper(
             val options = AttachmentOptions(expireAfterSendSeconds = AttachmentPointer.VIDEO_MAX_SECONDS)
             return StrippedCapture(video = true, options)
         }
-        val original = store.read(id)
-        val source = { ByteArrayInputStream(original) }
+        return stripPhoto(id, store.read(id), quality)
+    }
+
+    /**
+     * The photo half of [strip], over [photo]'s own bytes instead of the stored ones (MSGR-31.22-ANDROID: the bytes
+     * the edit list was just flattened into, still only in memory). It sanitizes FROM [photo], checks the result
+     * carries no [ImageSanitizer.METADATA_TAGS] and only then does the ONE [CaptureStore.replacePhoto] — so a
+     * flatten, a decode or a check that fails leaves the stored capture byte-identical.
+     */
+    fun stripPhoto(
+        id: String,
+        photo: ByteArray,
+        quality: CaptureQuality = CaptureQuality.Standard,
+    ): StrippedCapture {
+        val source = { ByteArrayInputStream(photo) }
         val clean =
             when (quality) {
                 CaptureQuality.Original -> ImageSanitizer.sanitizeOriginal(source)

@@ -1,9 +1,6 @@
 package app.msgr.android.ui.camera
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Matrix
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
@@ -11,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -38,8 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -50,13 +48,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.exifinterface.media.ExifInterface
 import app.msgr.android.R
 import app.msgr.android.attachments.CaptureStore
 import app.msgr.android.db.ConversationDao
 import app.msgr.android.db.MsgrDb
-import app.msgr.android.log.MsgrLogger
 import app.msgr.android.messaging.CaptureSendOutcome
+import app.msgr.android.messaging.CaptureSendResult
 import app.msgr.android.messaging.Messaging
 import app.msgr.android.ui.chatlist.openConversationDao
 import app.msgr.android.ui.conversation.rememberMotionEnabled
@@ -77,7 +74,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayInputStream
 
 /**
  * Review and send (MSGR-31.19-ANDROID; replaces MSGR-31.3's placeholder): capture [captureId] decrypted from the
@@ -86,7 +82,9 @@ import java.io.ByteArrayInputStream
  * a clip) once: Discard deletes the capture and calls [onDiscarded], Keep editing (or Back again) dismisses it. Send
  * keeps the review up, Send disabled with a progress ring, until every chat's row exists, then calls [onSent]; a
  * failed send stays here with an error line and the capture kept. The encrypted file is deleted as it is discarded
- * or once its send is done.
+ * or once its send is done. A shown photo (never a clip) gets the edit tools (MSGR-31.22-ANDROID): the edit list is
+ * non-destructive, lives only as long as this capture's screen, and is flattened by the send, once, before the
+ * metadata strip; a swipe down never asks to discard while a tool is on.
  */
 // detekt LongParameterList: the capture, its three exits and the three test seams (dispatcher, sender, HD default).
 @Suppress("LongParameterList")
@@ -104,10 +102,15 @@ fun CameraReviewRoute(
     CameraStatusBarIcons()
     val context = LocalContext.current.applicationContext
     val store = remember(context) { CaptureStore(context) }
-    val photo by produceState<ReviewPhoto>(ReviewPhoto.Loading, captureId) {
+    // Bumped when a failed send had already flattened the edits into the stored capture: the preview is read again.
+    var reloads by remember(captureId) { mutableIntStateOf(0) }
+    val photo by produceState<ReviewPhoto>(ReviewPhoto.Loading, captureId, reloads) {
         value = withContext(io) { loadCapture(store, captureId) }
     }
     val state = remember(captureId) { CameraSendState() }
+    // MSGR-31.22-ANDROID: one edit list per capture, so a Retake, a Discard or a new capture starts empty.
+    val editState = remember(captureId) { CameraEditState { state.sending } }
+    val style = CameraStyle(rememberMotionEnabled(), LocalIndication.current)
     // MSGR-31.7-ANDROID: HD starts as the stored server default for EACH capture; a tap changes only this send.
     SeedHdDefault(state, hdDefault)
     // My story is offered only once the stored Stories switch reads on: never while it is unread (null) or off.
@@ -136,15 +139,15 @@ fun CameraReviewRoute(
             onRetake()
         },
         onSend = { plan, caption ->
-            sender.send(captureId, plan, caption) { outcome ->
-                when (outcome) {
-                    CaptureSendOutcome.Enqueued -> onSent()
-                    CaptureSendOutcome.TooLarge -> state.failed(CameraSendProblem.TooLarge)
-                    CaptureSendOutcome.Failed -> state.failed(CameraSendProblem.Failed)
-                }
+            sender.send(captureId, plan, caption, editState.edits) { result ->
+                state.settle(result, editState, onSent) { reloads++ }
             }
         },
-        onAskDiscard = { if (!state.sending) asking = true },
+        // A drag with a tool on draws or crops: only an idle capture asks to discard on a swipe down.
+        onAskDiscard = { if (!state.sending && editState.tool == EditTool.None) asking = true },
+        // Photos only: a clip, and a capture still loading or unreadable, get no edit tools.
+        tools = { if (photo is ReviewPhoto.Shown) CameraEditToolbar(editState, !state.sending, style) },
+        editor = { image -> CameraEditOverlay(image, editState, !state.sending, style) },
         video = { modifier -> CameraReviewVideo(captureId, store, modifier, io) },
     )
     if (asking) {
@@ -165,7 +168,8 @@ fun CameraReviewRoute(
  * bottom corners; Retake and the edit toolbar's slot on its top row; the caption field, the View once toggle (a photo
  * only; MSGR-31.20) and the HD toggle (a photo or a clip; MSGR-31.7) in a row 12dp above the sheet. [targets] is
  * every row the sheet can offer (null while they load), [state] what is typed and picked, [onSend] gets the plan
- * and caption of a tap on an enabled Send, [onAskDiscard] a swipe down on the capture and [video] draws a clip.
+ * and caption of a tap on an enabled Send, [onAskDiscard] a swipe down on the capture, [editor] (MSGR-31.22-ANDROID)
+ * the edit overlay over a shown photo and [video] draws a clip.
  * While [targets] is null the sheet offers My story only when [storyWhileLoading] (the Stories switch read on), and
  * [loadFailed] replaces the loading line with a failure and a Try again that calls [onRetryLoad]. The camera side
  * is always dark like the camera; the sheet follows the theme.
@@ -185,6 +189,7 @@ fun CameraReviewScreen(
     onRetryLoad: () -> Unit = {},
     tools: @Composable RowScope.() -> Unit = {},
     options: @Composable RowScope.() -> Unit = {},
+    editor: (@Composable BoxScope.(ImageBitmap) -> Unit)? = null,
     video: @Composable (Modifier) -> Unit = {},
 ) {
     val style = CameraStyle(rememberMotionEnabled(), LocalIndication.current)
@@ -197,7 +202,7 @@ fun CameraReviewScreen(
             .imePadding()
             .testTag(CameraTags.REVIEW),
     ) {
-        CaptureArea(photo, style, onAskDiscard, video)
+        CaptureArea(photo, style, onAskDiscard, editor, video)
         CameraSendTopRow(style, retakeEnabled = !state.sending, onRetake = onRetake, tools = tools)
         // View once is for photos only: the wire has view-once photos, so a clip (or no capture shown) has no toggle.
         val shown = photo is ReviewPhoto.Shown
@@ -224,6 +229,7 @@ private fun CaptureArea(
     photo: ReviewPhoto,
     style: CameraStyle,
     onAskDiscard: () -> Unit,
+    editor: (@Composable BoxScope.(ImageBitmap) -> Unit)?,
     video: @Composable (Modifier) -> Unit,
 ) {
     val threshold = with(LocalDensity.current) { CameraSendDimens.dismissDrag.toPx() }
@@ -245,13 +251,16 @@ private fun CaptureArea(
             }.testTag(CameraTags.REVIEW_CAPTURE),
     ) {
         when (photo) {
-            is ReviewPhoto.Shown ->
+            is ReviewPhoto.Shown -> {
                 Image(
                     bitmap = photo.image,
                     contentDescription = stringResource(R.string.camera_review_photo),
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize().testTag(CameraTags.REVIEW_IMAGE),
                 )
+                // MSGR-31.22-ANDROID: the edit overlay draws over the plain image once an edit exists or a tool is on.
+                editor?.invoke(this, photo.image)
+            }
             ReviewPhoto.Video -> video(Modifier.fillMaxSize())
             ReviewPhoto.Failed ->
                 Text(
@@ -426,13 +435,14 @@ private sealed interface Opened<out T> {
 }
 
 /** The production sender: the messaging runtime's own scope runs the strip, the fan-out and the story post. */
-internal fun productionCaptureSender(context: Context): CaptureSender = CaptureSender { id, plan, caption, done ->
+internal fun productionCaptureSender(context: Context) = CaptureSender { id, plan, caption, edits, done ->
     CaptureDiscards.scope.launch {
         val runtime = Messaging.guarded("camera_send_runtime_failed") { Messaging.get(context) }
         if (runtime == null) {
-            withContext(Dispatchers.Main) { done(CaptureSendOutcome.Failed) }
+            val refused = CaptureSendResult(CaptureSendOutcome.Failed, editsCommitted = false)
+            withContext(Dispatchers.Main) { done(refused) }
         } else {
-            runtime.attachments.sendCapture(id, plan, caption, runtime.storyPublishing, onDone = done)
+            runtime.attachments.sendCapture(id, plan, caption, edits, runtime.storyPublishing, onDone = done)
         }
     }
 }
@@ -441,58 +451,3 @@ internal fun productionCaptureSender(context: Context): CaptureSender = CaptureS
 private object CaptureDiscards {
     val scope = CoroutineScope(SupervisorJob())
 }
-
-/** Decrypts and decodes capture [id] off the main thread; any failure is the Failed state, logged as an event. */
-private fun loadCapture(
-    store: CaptureStore,
-    id: String,
-): ReviewPhoto = try {
-    if (store.isVideo(id)) {
-        ReviewPhoto.Video
-    } else {
-        decodeCapture(store.read(id))?.let { ReviewPhoto.Shown(it.asImageBitmap()) } ?: ReviewPhoto.Failed
-    }
-} catch (
-    // detekt TooGenericExceptionCaught: a missing file, a decrypt failure (GeneralSecurityException inside IOException)
-    // or a bad id all show the same "could not be opened".
-    @Suppress("TooGenericExceptionCaught") e: Exception,
-) {
-    MsgrLogger.error(LOG_TAG, "capture_review_failed", e)
-    ReviewPhoto.Failed
-}
-
-/**
- * The capture's JPEG decoded at most [maxEdge] pixels on its long side and turned upright by its EXIF orientation;
- * null when the bytes are not an image.
- */
-internal fun decodeCapture(
-    bytes: ByteArray,
-    maxEdge: Int = MAX_EDGE,
-): Bitmap? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-    val decoded =
-        bounds
-            .takeIf { it.outWidth > 0 && it.outHeight > 0 }
-            ?.let { captureSampleSize(it.outWidth, it.outHeight, maxEdge) }
-            ?.let { sample -> BitmapFactory.Options().apply { inSampleSize = sample } }
-            ?.let { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
-            ?: return null
-    val degrees = ExifInterface(ByteArrayInputStream(bytes)).rotationDegrees
-    val turn = Matrix().apply { postRotate(degrees.toFloat()) }
-    return if (degrees == 0) decoded else Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, turn, true)
-}
-
-/** The power-of-two sample that brings a [width] x [height] image to at most [maxEdge] on its long side. */
-internal fun captureSampleSize(
-    width: Int,
-    height: Int,
-    maxEdge: Int,
-): Int {
-    var sample = 1
-    while (maxOf(width, height) / sample > maxEdge) sample *= 2
-    return sample
-}
-
-private const val LOG_TAG = "msgr.camera"
-private const val MAX_EDGE = 2048

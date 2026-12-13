@@ -37,6 +37,25 @@ object CameraTags {
     /** MSGR-31.20-ANDROID: the options row's View once toggle. */
     const val VIEW_ONCE = "camera.review.viewOnce"
     const val HD = "camera.review.hd"
+
+    // MSGR-31.22-ANDROID: the edit tools, their panels and the canvas (the crop frame's bounds are measured).
+    const val EDIT_CROP = "camera.review.edit.crop"
+    const val EDIT_DRAW = "camera.review.edit.draw"
+    const val EDIT_UNDO = "camera.review.edit.undo"
+    const val EDIT_ROTATE = "camera.review.edit.rotate"
+    const val EDIT_CANVAS = "camera.review.edit.canvas"
+    const val EDIT_CROP_FRAME = "camera.review.edit.cropFrame"
+    const val EDIT_PANEL = "camera.review.edit.panel"
+
+    /** A crop ratio chip, by [app.msgr.core.camera.CropRatio] name. */
+    fun cropRatio(key: String) = "camera.review.edit.ratio.$key"
+
+    /** A pen width chip, by [app.msgr.core.camera.PenWidth] name. */
+    fun penWidth(key: String) = "camera.review.edit.width.$key"
+
+    /** A pen colour swatch, by [app.msgr.core.camera.PenColour] name. */
+    fun penColour(key: String) = "camera.review.edit.colour.$key"
+
     const val SEND_SHEET = "camera.send.sheet"
     const val SEND_TITLE = "camera.send.title"
     const val SEND_NOTE = "camera.send.note"

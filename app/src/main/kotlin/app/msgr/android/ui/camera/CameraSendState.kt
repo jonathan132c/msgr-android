@@ -3,8 +3,9 @@ package app.msgr.android.ui.camera
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import app.msgr.android.messaging.CaptureSendOutcome
+import app.msgr.android.messaging.CaptureSendResult
 import app.msgr.core.camera.CaptureSendPlan
+import app.msgr.core.camera.PhotoEdits
 import app.msgr.core.camera.SendButton
 import app.msgr.core.camera.SendSheetRules
 import app.msgr.core.camera.SendTarget
@@ -15,14 +16,16 @@ enum class CameraSendProblem { Failed, TooLarge }
 /**
  * Starts the send of capture [captureId] (MSGR-31.19-ANDROID); [done] runs on the main thread. The seam the review
  * route calls: production is [productionCaptureSender] (the messaging runtime's AttachmentRuntime.sendCapture), tests
- * pass their own.
+ * pass their own. [edits] (MSGR-31.22-ANDROID) has NO default, so no caller can silently drop the user's edits; [done]
+ * says whether they went into the stored capture ([CaptureSendResult.editsCommitted]).
  */
 fun interface CaptureSender {
     fun send(
         captureId: String,
         plan: CaptureSendPlan,
         caption: String?,
-        done: (CaptureSendOutcome) -> Unit,
+        edits: PhotoEdits,
+        done: (CaptureSendResult) -> Unit,
     )
 }
 

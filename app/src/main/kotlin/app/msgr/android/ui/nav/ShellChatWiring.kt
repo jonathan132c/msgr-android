@@ -39,6 +39,7 @@ import app.msgr.android.ui.profile.ProfileRoute
 import app.msgr.android.ui.profile.ProfileTags
 import app.msgr.android.ui.safety.SafetyNumberRoute
 import app.msgr.android.ui.username.UsernameRoute
+import app.msgr.core.camera.CameraDestination
 import app.msgr.core.settings.Settings
 import app.msgr.core.username.DefaultUsernameClient
 import app.msgr.core.username.UsernameClient
@@ -204,6 +205,10 @@ internal fun NavGraphBuilder.conversationDestinations(navController: NavHostCont
             onOpenGroupTimer = { navController.openGroup(MsgrRoutes.GROUP_TIMER, id) },
             // MSGR-8.2-ANDROID: CallLaunchEffect opens the call screen, which places the call.
             onStartCall = { peer, video -> CallLaunch.request(CallRequest.Outgoing(peer, video)) },
+            // MSGR-31.21-ANDROID: the one camera route, whose review sends straight back to this conversation.
+            onOpenCamera = {
+                navController.navigate(cameraRoute(CameraDestination.Conversation(id))) { launchSingleTop = true }
+            },
         )
     }
     contactProfileDestination(navController)

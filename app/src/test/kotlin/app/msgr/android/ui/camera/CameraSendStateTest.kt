@@ -50,6 +50,46 @@ class CameraSendStateTest {
     }
 
     @Test
+    fun `a conversation send is that one chat with the toggles as they stand, and a double tap sends once`() {
+        val state = CameraSendState()
+        state.toggleViewOnce()
+        state.toggleHd()
+        // A pick left in the sheet's selection (a state the conversation mode never reaches) must not widen the plan.
+        state.toggle("chat:dad")
+
+        val first = state.beginTo(mara)
+        val second = state.beginTo(mara)
+
+        assertEquals(SendSheetRules.conversationPlan(mara, viewOnce = true, hd = true), first, "the plan")
+        assertEquals(listOf("mara"), first?.chats?.map { it.id }, "only that conversation")
+        assertTrue(first?.story == false && first.contacts.isEmpty(), "no story, no contact: $first")
+        assertNull(second, "the second tap sent again")
+        assertTrue(state.sending, "sending")
+    }
+
+    @Test
+    fun `a failed conversation send gives Send back with its problem and the next tap sends again`() {
+        val state = CameraSendState()
+        state.beginTo(mara)
+
+        state.failed(CameraSendProblem.Failed)
+        val again = state.beginTo(mara)
+
+        assertNotNull(again, "Send is live again")
+        assertNull(state.problem, "the problem clears as the retry begins")
+    }
+
+    @Test
+    fun `a late HD default never overrides a tap on a conversation capture`() {
+        val state = CameraSendState()
+        state.toggleHd()
+
+        state.seedHd(false)
+
+        assertEquals(true, state.beginTo(mara)?.hd, "the tap stands")
+    }
+
+    @Test
     fun `a failed send gives the sheet back with its problem and keeps the picks and the caption`() {
         val state = CameraSendState()
         state.caption = "lunch"

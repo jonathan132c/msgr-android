@@ -135,6 +135,28 @@ class SendSheetRulesTest {
     }
 
     @Test
+    fun `a conversation plan is that one chat and nothing else, whatever kind of chat it is`() {
+        listOf(mara, union, chat("self", "Note to Self", at = 1, peer = SELF)).forEach { row ->
+            val plan = SendSheetRules.conversationPlan(row)
+
+            assertEquals(listOf(row.id), plan.chats.map { it.id }, "chats of ${row.id}")
+            assertEquals(false, plan.story, "never My story: ${row.id}")
+            assertTrue(plan.contacts.isEmpty(), "no contact: ${row.id}")
+            assertEquals(1, plan.count, "one recipient: ${row.id}")
+        }
+    }
+
+    @Test
+    fun `a conversation plan carries view once and HD as they are, and view once never meets the story`() {
+        val both = SendSheetRules.conversationPlan(mara, viewOnce = true, hd = true)
+        val neither = SendSheetRules.conversationPlan(mara)
+
+        assertTrue(both.viewOnce && both.hd && !both.story, "both on: $both")
+        assertTrue(!neither.viewOnce && !neither.hd, "both off: $neither")
+        assertEquals(setOf("mara"), setOf(both.chats.single().id), "still that chat")
+    }
+
+    @Test
     fun `view once keeps a My story pick but never makes it live, and carries the flag into the plan`() {
         val all = SendSheetRules.targets(rows, contacts, SELF)
         val picked = setOf("story", "chat:mara")

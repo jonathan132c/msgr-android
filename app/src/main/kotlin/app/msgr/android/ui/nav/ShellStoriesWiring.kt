@@ -15,6 +15,7 @@ import app.msgr.android.ui.stories.StoriesActions
 import app.msgr.android.ui.stories.StoriesRoute
 import app.msgr.android.ui.stories.StoryMediaCompose
 import app.msgr.android.ui.stories.StoryViewerRoute
+import app.msgr.core.camera.CameraDestination
 
 // Shell pieces added by MSGR-23.2-ANDROID: the Stories tab, and the Stories switch's hold on the tab bar.
 
@@ -24,7 +25,8 @@ internal fun NavGraphBuilder.storiesDestinations(navController: NavHostControlle
         StoriesRoute(
             actions = StoriesActions(
                 onNewPhotoStory = { navController.navigate(MsgrRoutes.STORY_MEDIA) },
-                onCamera = { navController.navigate(MsgrRoutes.CAMERA) },
+                // MSGR-31.21-ANDROID: the one camera route, told it came from Stories (its review is unchanged here).
+                onCamera = { navController.navigate(cameraRoute(CameraDestination.Stories)) },
                 onMyStory = { navController.navigate(MsgrRoutes.STORY_MEDIA) },
                 onOpen = { id -> navController.navigate(MsgrRoutes.STORY_VIEWER.replace("{rowId}", Uri.encode(id))) },
             ),

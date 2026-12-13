@@ -128,6 +128,8 @@ internal fun DayTimeLabel(
         )
         AndroidView(
             factory = { TimeLabelAccessibilityView(it) },
+            // Non-null so a scrolled-out label's View is reused; update below resets every field it reads.
+            onReset = {},
             update = {
                 it.tag = tag
                 it.contentDescription = text

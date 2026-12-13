@@ -22,8 +22,9 @@ separator (`role="separator"`, `aria-label` = text, 12px, 600, `var(--muted)`, `
   ConversationTimeGapsTest reads the view's own `createAccessibilityNodeInfo()` and asserts the content description,
   the role description, importance and that the view's size equals the drawn label's.
 - **Page boundary.** The oldest LOADED row is not necessarily the conversation's first (`MESSAGE_PAGE` = 100).
-  `ConversationUiState.olderMessagesMayExist` (route: `messages.size >= window.value`, the test `onReachedOldest`
-  uses) keeps that row at the default gap with no label until the real first row is loaded.
+  `ConversationUiState.olderMessagesMayExist` (route: `messages.size >=` the window those messages were queried
+  with, the test `onReachedOldest` uses) keeps that row at the default gap with no label until the real first row is
+  loaded; reading the queried window, not the live one, keeps the row unlabelled while a widened page is loading.
 - **`Later`.** A message dated after today (skewed sender clock) is an explicit branch of `DayTimeLabelFormatter`: its
   full date, with the year when it is not this year.
 - **Inside the keyed item.** The label and extra spacing are inside each message's own lazy item (`itemsIndexed`, key =
@@ -40,7 +41,7 @@ separator (`role="separator"`, `aria-label` = text, 12px, 600, `var(--muted)`, `
 ## Commands
 
 ```
-python3 /Users/jonathan/Github/ocm_mobileapps_ecom_forge/.claude/hooks/test_lifecycle.py run --workspace <worktree> --cwd <worktree> --mode mutate --phase core-targeted --timeout 900 --resource device -- ./gradlew --console=plain :core:test --tests=app.msgr.core.conversation.TimeGapsTest --tests=app.msgr.core.conversation.DayTimeLabelFormatterTest
+python3 .../test_lifecycle.py run --workspace <worktree> --cwd <worktree> --mode mutate --phase core-targeted --timeout 900 --resource device -- ./gradlew --console=plain :core:test --tests=app.msgr.core.conversation.TimeGapsTest --tests=app.msgr.core.conversation.DayTimeLabelFormatterTest
 python3 .../test_lifecycle.py run ... --phase app-compile ... -- ./gradlew --console=plain :app:compileDebugKotlin :app:compileDebugUnitTestKotlin :app:compileDebugAndroidTestKotlin -q
 python3 scripts/ci/ui-tests.py --mode focused --receipt build/ui-selection.json -- ./gradlew mediumPhoneApi35DebugAndroidTest --console=plain
 ```

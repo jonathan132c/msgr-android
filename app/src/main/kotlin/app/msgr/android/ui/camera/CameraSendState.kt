@@ -9,6 +9,7 @@ import app.msgr.core.camera.PhotoEdits
 import app.msgr.core.camera.SendButton
 import app.msgr.core.camera.SendSheetRules
 import app.msgr.core.camera.SendTarget
+import app.msgr.core.chatlist.ConversationRow
 
 /** Why the last Send did not go: shown as one error line on the sheet, the capture kept for another try. */
 enum class CameraSendProblem { Failed, TooLarge }
@@ -36,6 +37,9 @@ fun interface CaptureSender {
  * only renders it. The rows themselves are rules in :core ([SendSheetRules]). [hdDefault] (MSGR-31.7-ANDROID) is what
  * HD starts as for this capture; a later [seedHd] can replace it until the user taps the toggle.
  */
+// detekt TooManyFunctions: one door per tap (the sheet's `begin`, a conversation's `beginTo`) and one per held toggle;
+// the rules are one object's state, and splitting it would scatter what a double tap must see together.
+@Suppress("TooManyFunctions")
 class CameraSendState(
     hdDefault: Boolean = false,
 ) {
@@ -125,6 +129,18 @@ class CameraSendState(
             problem = null
         }
         return plan
+    }
+
+    /**
+     * The tap on a conversation camera's Send (MSGR-31.21-ANDROID): the plan for [row] alone
+     * ([SendSheetRules.conversationPlan], with this capture's View once and HD), and from now on [sending]; null
+     * (nothing happens) while a send is already under way — a double tap sends once.
+     */
+    fun beginTo(row: ConversationRow): CaptureSendPlan? {
+        if (sending) return null
+        sending = true
+        problem = null
+        return SendSheetRules.conversationPlan(row, viewOnce, hd)
     }
 
     /** The send did not go: the sheet is live again, with [why] on it. */

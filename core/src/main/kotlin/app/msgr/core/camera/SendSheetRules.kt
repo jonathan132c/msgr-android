@@ -169,6 +169,23 @@ object SendSheetRules {
         )
     }
 
+    /**
+     * The plan of a capture taken from inside one conversation (MSGR-31.21-ANDROID): that [row] only — never My story,
+     * a contact or any other chat. The ONE rule for a conversation-entry send; [viewOnce] and [hd] are carried as they
+     * are. `story` is fixed false, so [CaptureSendPlan]'s view-once-with-story refusal cannot fire here.
+     */
+    fun conversationPlan(
+        row: ConversationRow,
+        viewOnce: Boolean = false,
+        hd: Boolean = false,
+    ): CaptureSendPlan = CaptureSendPlan(
+        story = false,
+        chats = listOf(row),
+        contacts = emptyList(),
+        viewOnce = viewOnce,
+        hd = hd,
+    )
+
     /** Whether [target] can be picked: with [viewOnce] on, My story cannot (a view-once photo is never a story). */
     fun offered(
         target: SendTarget,

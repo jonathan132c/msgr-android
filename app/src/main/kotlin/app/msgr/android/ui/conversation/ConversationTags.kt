@@ -16,6 +16,9 @@ object ConversationTags {
     /** The composer's text field. */
     const val COMPOSER_FIELD = "conversation.composer"
 
+    /** The composer's Camera button (MSGR-31.21-ANDROID). */
+    const val CAMERA = "conversation.camera"
+
     /**
      * The header's avatar and name block: a direct conversation's opens the contact profile (MSGR-18.1-ANDROID; it
      * opened Verify safety number before), a group's opens Group info (MSGR-6.2-ANDROID).

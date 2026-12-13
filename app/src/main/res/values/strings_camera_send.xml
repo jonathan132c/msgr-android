@@ -52,6 +52,7 @@
     <string name="camera_send_load_retry">Try again</string>
     <string name="camera_send_choose">Choose who to send to</string>
     <string name="camera_send_to">Send to %1$d</string>
+    <string name="camera_send_direct">Send</string>
     <string name="camera_send_sending">Sending…</string>
     <string name="camera_send_failed">The capture could not be sent. Try again.</string>
     <string name="camera_send_too_large">This capture is too large to send.</string>

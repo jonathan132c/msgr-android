@@ -30,6 +30,7 @@ import app.msgr.android.ui.camera.MicPermission
 import app.msgr.android.ui.camera.QrAnalysisPace
 import app.msgr.android.ui.camera.QrFrameDecoder
 import app.msgr.android.ui.camera.ScreenFlashLight
+import app.msgr.android.ui.conversation.ConversationTags
 import app.msgr.core.camera.FlashMode
 import app.msgr.core.camera.Lens
 import app.msgr.core.camera.ScreenFlash
@@ -336,6 +337,18 @@ fun ComposeTestRule.openCameraFromChatList() {
     val menuCamera = androidx.compose.ui.test.hasText("Camera") and hasClickAction()
     awaitNode(menuCamera)
     onNode(menuCamera).performClick()
+    awaitNode(hasTestTag(CameraTags.SCREEN))
+}
+
+/**
+ * MSGR-31.21-ANDROID: opens conversation [id] from the chat list, taps the composer's Camera and waits for the
+ * camera's controls (the same camera screen the chat list's button opens).
+ */
+fun ComposeTestRule.openCameraFromConversation(id: String) {
+    awaitNode(chatRow(id))
+    onNode(chatRow(id)).performClick()
+    awaitNode(hasTestTag(ConversationTags.CAMERA))
+    onNode(hasTestTag(ConversationTags.CAMERA)).performClick()
     awaitNode(hasTestTag(CameraTags.SCREEN))
 }
 

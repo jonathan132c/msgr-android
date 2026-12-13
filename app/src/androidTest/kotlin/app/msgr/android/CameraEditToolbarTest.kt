@@ -21,15 +21,12 @@ import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.attachments.CaptureStore
-import app.msgr.android.db.MsgrDb
 import app.msgr.android.ui.camera.CameraReviewRoute
 import app.msgr.android.ui.camera.CameraTags
 import app.msgr.android.ui.camera.CaptureSender
 import app.msgr.android.ui.theme.MsgrTheme
 import app.msgr.core.camera.CropRatio
 import app.msgr.core.camera.PhotoEdits
-import app.msgr.core.chatlist.ConversationRow
-import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -73,7 +70,7 @@ class CameraEditToolbarTest {
 
     @Test
     fun aPhotoShowsBothToolsAsOffSwitchesOfAtLeast44dp() {
-        reviewViaRoute()
+        compose.reviewPhotoViaRoute()
 
         crop.assertIsOff().assertWidthIsAtLeast(44.dp).assertHeightIsAtLeast(44.dp)
         draw.assertIsOff().assertWidthIsAtLeast(44.dp).assertHeightIsAtLeast(44.dp)
@@ -81,7 +78,7 @@ class CameraEditToolbarTest {
 
     @Test
     fun theToolsExcludeEachOtherAndATapOnTheOneThatIsOnTurnsItOff() {
-        reviewViaRoute()
+        compose.reviewPhotoViaRoute()
 
         crop.performClick()
         crop.assertIsOn()
@@ -96,7 +93,7 @@ class CameraEditToolbarTest {
 
     @Test
     fun undoStrokeIsDisabledBeforeAStrokeEnabledAfterOneAndTakesItBack() {
-        reviewViaRoute()
+        compose.reviewPhotoViaRoute()
         draw.performClick()
         val undo = compose.onNode(described("Undo stroke") and hasTestTag(CameraTags.EDIT_UNDO))
 
@@ -121,7 +118,7 @@ class CameraEditToolbarTest {
 
     @Test
     fun squareMakesTheCropFrameASquareUnlikeTheWholePhotoFrameBefore() {
-        reviewViaRoute()
+        compose.reviewPhotoViaRoute()
         crop.performClick()
         compose.awaitNode(hasTestTag(CameraTags.EDIT_CROP_FRAME))
         val whole = compose.onNodeWithTag(CameraTags.EDIT_CROP_FRAME).getBoundsInRoot()
@@ -139,7 +136,7 @@ class CameraEditToolbarTest {
         val seen = CopyOnWriteArrayList<PhotoEdits>()
         val sender = CaptureSender { _, _, _, edits, _ -> seen += edits }
         val chat = ConversationFixture.conversation()
-        val id = seedCapture(chat)
+        val id = seedPhotoCapture(chat)
         compose.setContent { MsgrTheme { CameraReviewRoute(id, onRetake = {}, onDiscarded = {}, onSent = {}, sender = sender) } }
 
         compose.awaitNode(hasTestTag(CameraTags.REVIEW_IMAGE))
@@ -156,14 +153,6 @@ class CameraEditToolbarTest {
         assertEquals("the crop the sender was handed", CropRatio.Square, seen.single().crop?.ratio)
     }
 
-    // Reviews through the production route in MainActivity's place: the route over a seeded capture, as in the flow.
-
-    private fun reviewViaRoute() {
-        val id = seedCapture(null)
-        compose.setContent { MsgrTheme { CameraReviewRoute(id, onRetake = {}, onDiscarded = {}, onSent = {}) } }
-        compose.awaitNode(hasTestTag(CameraTags.REVIEW_IMAGE))
-    }
-
     private fun reviewVideoViaRoute() {
         val store = CaptureStore(targetContext())
         val id = store.newId()
@@ -172,12 +161,5 @@ class CameraEditToolbarTest {
         store.sealVideo(id, store.videoTemp(id))
         compose.setContent { MsgrTheme { CameraReviewRoute(id, onRetake = {}, onDiscarded = {}, onSent = {}) } }
         compose.awaitNode(hasTestTag(CameraTags.REVIEW_VIDEO))
-    }
-
-    /** Stores the fake camera's JPEG as a capture and, with [chat], a conversation to send to. */
-    private fun seedCapture(chat: ConversationRow?): String = runBlocking {
-        chat?.let { MsgrDb.get(targetContext()).conversations.upsert(it) }
-        val store = CaptureStore(targetContext())
-        store.newId().also { id -> store.open(id).use { it.write(fixtureJpeg()) } }
     }
 }

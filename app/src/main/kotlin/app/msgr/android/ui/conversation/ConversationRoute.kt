@@ -100,6 +100,7 @@ fun ConversationRoute(
     }.collectAsState(initial = null)
     // A bounded window of the newest messages (MSGR-11.18-ANDROID), widened a page at a time as the user scrolls back.
     val window = remember(conversationId) { MutableStateFlow(MESSAGE_PAGE) }
+    val windowSize by window.collectAsState()
     val messages by remember(messageDao, conversationId) {
         messageDao?.let { dao -> window.flatMapLatest { dao.observeMessages(conversationId, it) } } ?: emptyFlow()
     }.collectAsState(initial = emptyList())
@@ -366,6 +367,8 @@ fun ConversationRoute(
             callsEnabled = CallPolicy.canCall(conversation, safetyNumberChanged),
             peerAvatar = peerAvatar,
             chatBackground = background.image,
+            // The same test onReachedOldest uses: a full window may have older rows behind it (MSGR-34.1-ANDROID).
+            olderMessagesMayExist = messages.size >= windowSize,
         ),
         composer =
         composer.copy(

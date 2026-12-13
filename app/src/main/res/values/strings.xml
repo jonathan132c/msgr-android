@@ -148,6 +148,8 @@
     <!-- Conversation (MSGR-3.6-ANDROID), copy as drawn on the Conversation artboard. The %s arguments are a timer
          label ("1 week"), a first name, or pinned text; no string here carries a message body on its own. -->
     <string name="conversation_back">Back to chats</string>
+    <!-- MSGR-34.1: the accessibility role read after a day-and-time label (the artboard's role="separator"). -->
+    <string name="conversation_time_label_role">Separator</string>
     <string name="conversation_video_call">Video call</string>
     <string name="conversation_voice_call">Voice call</string>
     <string name="conversation_verified">Verified</string>

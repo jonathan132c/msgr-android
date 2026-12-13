@@ -44,6 +44,15 @@
   "features": [
     {
       "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/theme/TimeGapsDimens.kt"
+      ],
+      "tests": [
+        "app.msgr.android.ConversationTimeGapsTest",
+        "app.msgr.android.ConversationScreenTest"
+      ]
+    },
+    {
+      "paths": [
         "app/src/main/kotlin/app/msgr/android/ui/theme/EmojiBubbleDimens.kt",
         "app/src/test/kotlin/app/msgr/android/ui/conversation/LargeEmojiTextTest.kt"
       ],

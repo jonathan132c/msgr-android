@@ -16,12 +16,18 @@ import java.util.Locale
  */
 class ConversationFormat(
     private val zone: ZoneId = ZoneId.systemDefault(),
-    locale: Locale = Locale.UK,
+    private val locale: Locale = Locale.UK,
 ) {
     private val time = DateTimeFormatter.ofPattern("HH:mm", locale)
 
     /** "HH:mm" for a message sent at [epochMillis]. */
     fun time(epochMillis: Long): String = time.format(Instant.ofEpochMilli(epochMillis).atZone(zone))
+
+    /**
+     * The day-and-time labels (MSGR-34.1-ANDROID) in this format's own zone and locale, so a label's time always
+     * matches the bubble times beside it; [clock] decides what "Today" is.
+     */
+    fun dayTimeLabels(clock: () -> Long): DayTimeLabelFormatter = DayTimeLabelFormatter(clock, zone, locale)
 
     /**
      * The line inside an outgoing bubble: "[Edited · ]HH:mm · Sending|Sent|Delivered|Read", or

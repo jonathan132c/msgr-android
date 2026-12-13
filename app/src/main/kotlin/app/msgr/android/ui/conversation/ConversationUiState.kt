@@ -74,6 +74,11 @@ data class ConversationUiState(
     val timerSeconds: Int = 0,
     val pinned: PinnedBanner? = null,
     val messages: List<MessageRow> = emptyList(),
+    /**
+     * A full window may hide older rows (MSGR-34.1-ANDROID), so the oldest loaded row is not known to be the
+     * conversation's first and gets no first-message label; false (the default) = [messages] is the whole history.
+     */
+    val olderMessagesMayExist: Boolean = false,
     val peerTyping: Boolean = false,
     /**
      * The peer's identity key changed after the user verified it, and the user has not accepted the new one

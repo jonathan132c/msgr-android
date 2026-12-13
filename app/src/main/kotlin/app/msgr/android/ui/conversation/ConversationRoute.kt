@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -101,9 +102,14 @@ fun ConversationRoute(
     }.collectAsState(initial = null)
     // A bounded window of the newest messages (MSGR-11.18-ANDROID), widened a page at a time as the user scrolls back.
     val window = remember(conversationId) { MutableStateFlow(MESSAGE_PAGE) }
-    val messages by remember(messageDao, conversationId) {
-        messageDao?.let { dao -> window.flatMapLatest { dao.observeMessages(conversationId, it) } } ?: emptyFlow()
-    }.collectAsState(initial = emptyList())
+    // Each page is paired with the window it was queried with, so a widened window whose rows have not landed yet
+    // never reads as a short (complete) history (MSGR-34.1-ANDROID).
+    val messagePage by remember(messageDao, conversationId) {
+        messageDao?.let { dao ->
+            window.flatMapLatest { size -> dao.observeMessages(conversationId, size).map { size to it } }
+        } ?: emptyFlow()
+    }.collectAsState(initial = MESSAGE_PAGE to emptyList())
+    val (queriedWindow, messages) = messagePage
     val extras by remember(messageDao, conversationId) {
         messageDao?.let { dao -> window.flatMapLatest { dao.observeExtras(conversationId, it) } } ?: emptyFlow()
     }.collectAsState(initial = ConversationExtras())
@@ -371,6 +377,8 @@ fun ConversationRoute(
             callsEnabled = CallPolicy.canCall(conversation, safetyNumberChanged),
             peerAvatar = peerAvatar,
             chatBackground = background.image,
+            // The same test onReachedOldest uses: a full window may have older rows behind it (MSGR-34.1-ANDROID).
+            olderMessagesMayExist = messages.size >= queriedWindow,
         ),
         composer =
         composer.copy(

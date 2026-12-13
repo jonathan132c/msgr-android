@@ -58,14 +58,17 @@ class ChatTimeFormatter(
 
     private companion object {
         const val YESTERDAY = "Yesterday"
-
-        // Keyed by ChronoField.MONTH_OF_YEAR (January = 1).
-        val SHORT_MONTHS: Map<Long, String> =
-            listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-                .withIndex()
-                .associate { (index, name) -> (index + 1).toLong() to name }
     }
 }
+
+/**
+ * The fixed three-letter month names (MSGR-11.245), keyed by ChronoField.MONTH_OF_YEAR (January = 1); shared by
+ * [ChatTimeFormatter] and the conversation's day-and-time label (MSGR-34.1) so neither reads en-GB's "Sept".
+ */
+internal val SHORT_MONTHS: Map<Long, String> =
+    listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+        .withIndex()
+        .associate { (index, name) -> (index + 1).toLong() to name }
 
 /** A row's one-line preview; [isDraft] tells the UI to render it in the warn color. */
 data class ChatPreview(

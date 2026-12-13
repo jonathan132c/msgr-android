@@ -129,6 +129,9 @@ object ConversationTags {
     /** A message row's tag: its id, so a test can find the row it seeded. */
     fun message(id: String): String = "conversation.message.$id"
 
+    /** The day-and-time label above message [id] after a long pause (MSGR-34.1-ANDROID); absent when it has none. */
+    fun timeLabel(id: String): String = "conversation.timeLabel.$id"
+
     /**
      * Message [id]'s bubble with its reaction chips, inside the full-width [message] row: the area its long-press menu
      * covers (MSGR-29.1-ANDROID); the row's space beside it belongs to the chat background.

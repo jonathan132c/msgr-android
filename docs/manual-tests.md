@@ -1795,6 +1795,30 @@ nothing here is claimed by local checks. One phone with this build, Stories on, 
    holding the avatar grows only the avatar's 1dp circle, not the whole card.
 6. Wait out the story's 24 h: the card goes back to the dashed avatar, the plus badge and the composer-only tap.
 
+## MSGR-34.1-ANDROID — time gaps and day-and-time labels with TalkBack, against the artboards (PENDING)
+
+ConversationTimeGapsTest measures the 10 / 12 / 20 dp gaps, the label's text, size, weight, colour and centring, its
+content description, and the AccessibilityNodeInfo of its role-carrying view (content description = the text, role
+description "Separator"), on the phone and in a 1180 x 820 dp box; TimeGapsTest and DayTimeLabelFormatterTest pin the
+rule. What TalkBack actually speaks, and how the page looks beside the TimeGapsConversation and TimeGapsTablet
+artboards, cannot be established by those checks.
+Not yet run; nothing here is claimed by local checks.
+
+Preconditions: a phone with this build and TalkBack, a conversation with messages sent 1 minute, 25 minutes and 3 hours
+apart, and one from an earlier day; the two artboards open beside it.
+
+1. Open the conversation: a label such as "Today · 13:26" sits centred above the message that follows the 3-hour pause
+   and above the very first message; none sits inside the 1-minute and 25-minute stretches.
+2. Compare the page with the TimeGapsConversation artboard: label size, weight and muted colour; the 25-minute gap
+   looks slightly wider than the 1-minute one. Record that the artboard draws 20 px before the 14:02 bubble after a
+   32-minute pause where the ticket's rule gives 12 dp.
+3. With TalkBack on, swipe to a label: it reads its text ("Today · 13:26") followed by "Separator", once (the drawn
+   text is hidden from accessibility, so it is not read a second time).
+4. Scroll back through a conversation with more than 100 messages: the oldest row of each loaded page has no label
+   until the first-ever message loads, and then it gets one.
+5. Open a conversation on a tablet or the Android resizable emulator at 1180 x 820 dp: the gaps keep 10 / 12 / 20 dp
+   (this build has no two-pane layout, MSGR-10.2).
+
 ## MSGR-31.21-ANDROID — Camera from a conversation on a real phone (pending)
 
 Local tests prove the route argument, the conversation review's layout (no sheet, the capture ending where the Send bar

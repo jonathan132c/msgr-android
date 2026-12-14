@@ -70,6 +70,43 @@ class ConversationFormatTest {
         }
     }
 
+    private fun utcMillis(
+        hour: Int,
+        minute: Int,
+        second: Int = 0,
+        nano: Int = 0,
+    ) = LocalDateTime.of(2026, 12, 3, hour, minute, second, nano).atZone(ZoneId.of("UTC")).toInstant().toEpochMilli()
+
+    /** MSGR-11.262-ANDROID: the wait until the label's "Today" changes is counted to the local midnight. */
+    @Test
+    fun `the wait to the next local midnight is exact and never zero`() {
+        val utc = ConversationFormat(ZoneId.of("UTC"))
+
+        assertEquals(60_000L, utc.millisUntilNextDay(utcMillis(23, 59)), "23:59:00")
+        assertEquals(1L, utc.millisUntilNextDay(utcMillis(23, 59, 59, 999_000_000)), "23:59:59.999")
+        assertEquals(86_400_000L, utc.millisUntilNextDay(utcMillis(0, 0)), "exactly 00:00:00.000 is a whole day")
+    }
+
+    @Test
+    fun `the label day changes at local midnight and not before`() {
+        val utc = ConversationFormat(ZoneId.of("UTC"))
+        val lastMilli = utc.labelDay(utcMillis(23, 59, 59, 999_000_000))
+        val midnight = utc.labelDay(utcMillis(0, 0) + 86_400_000L)
+
+        assertEquals(lastMilli + 1, midnight, "23:59:59.999 is day $lastMilli, the next 00:00:00.000 is day $midnight")
+        assertEquals(utc.labelDay(utcMillis(0, 0)), lastMilli, "00:00 and 23:59:59.999 share a day")
+    }
+
+    @Test
+    fun `a daylight saving day ends at its own midnight`() {
+        val london = ConversationFormat(ZoneId.of("Europe/London"))
+        val springForward = LocalDateTime.of(2026, 3, 29, 0, 30).atZone(zone).toInstant().toEpochMilli()
+        val fallBack = LocalDateTime.of(2026, 10, 25, 0, 30).atZone(zone).toInstant().toEpochMilli()
+
+        assertEquals(22.5 * 3_600_000, london.millisUntilNextDay(springForward).toDouble(), "the 23-hour day")
+        assertEquals(24.5 * 3_600_000, london.millisUntilNextDay(fallBack).toDouble(), "the 25-hour day")
+    }
+
     @Test
     fun `the first name is the first word of the title`() {
         assertEquals("Mara", ConversationFormat.firstName("Mara Okafor"), "two words")

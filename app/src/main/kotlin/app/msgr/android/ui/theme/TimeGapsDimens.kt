@@ -34,11 +34,22 @@ val MsgrColors.timeLabel: Color
     @Composable @ReadOnlyComposable
     get() = muted
 
+/** The gap above a message 20 minutes up to and including 2 hours after the previous one (MSGR-34.1's 12dp rule). */
+val MsgrDimens.timeGapWide: Dp get() = 12.dp
+
+/** The gap above a labelled message, more than 2 hours after the previous one or the first (MSGR-34.1's 20dp rule). */
+val MsgrDimens.timeGapLabelled: Dp get() = 20.dp
+
 /**
- * The space between the previous row and a row whose [gap] is [TimeGap]: the gap's own size, or the list's default
- * [MsgrDimens.messageGap] when the rule says "default".
+ * The space between the previous row and a row whose [gap] is [TimeGap]: the list's default [MsgrDimens.messageGap]
+ * for "default", else this file's own size. MSGR-11.262-ANDROID: the sizes moved here from :core's TimeGap, so this
+ * `when` is exhaustive with no else and the header's "only place the values live" is true.
  */
-fun MsgrDimens.timeGapAbove(gap: TimeGap): Dp = gap.dp?.dp ?: messageGap
+fun MsgrDimens.timeGapAbove(gap: TimeGap): Dp = when (gap) {
+    TimeGap.Default -> messageGap
+    TimeGap.Wide -> timeGapWide
+    TimeGap.Labelled -> timeGapLabelled
+}
 
 /** The space between a label and the message under it: the list's ordinary 10 dp gap. */
 val MsgrDimens.timeLabelToMessage: Dp get() = messageGap

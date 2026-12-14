@@ -30,6 +30,24 @@ class ConversationFormat(
     fun dayTimeLabels(clock: () -> Long): DayTimeLabelFormatter = DayTimeLabelFormatter(clock, zone, locale)
 
     /**
+     * The local calendar day of [epochMillis] in this format's own zone (its epoch day), the zone the labels count
+     * "Today" in. MSGR-11.262-ANDROID: a label's "Today" and "Yesterday" change when this does, so :app re-reads it
+     * to find the moment an idle, open conversation's labels have gone stale.
+     */
+    fun labelDay(epochMillis: Long): Long = Instant.ofEpochMilli(epochMillis).atZone(zone).toLocalDate().toEpochDay()
+
+    /**
+     * How long from [epochMillis] until the next local midnight in this zone, at least 1 ms (exactly at midnight it is
+     * a whole day, never 0). Counted on the calendar, not as 24 h, so a daylight-saving day of 23 or 25 hours ends at
+     * its own midnight.
+     */
+    fun millisUntilNextDay(epochMillis: Long): Long {
+        val now = Instant.ofEpochMilli(epochMillis).atZone(zone)
+        val midnight = now.toLocalDate().plusDays(1).atStartOfDay(zone)
+        return (midnight.toInstant().toEpochMilli() - epochMillis).coerceAtLeast(1L)
+    }
+
+    /**
      * The line inside an outgoing bubble: "[Edited · ]HH:mm · Sending|Sent|Delivered|Read", or
      * "Not sent · tap to retry" for a failed one.
      */

@@ -197,33 +197,38 @@ internal fun rowPlacement(
 }
 
 /**
- * A new row's entrance: its height opening from 0 to its measured height (the content placed at the row's top, so it
- * rises in from the list's bottom edge, which clips it, as the artboard's list does), and the bubble offset, scaled
- * about its bottom-trailing (sent) or bottom-leading (received) corner and faded. With motion off, opacity only.
- * Every value is sampled in the layout/draw phase.
+ * A new row's height opening from 0 to its measured height, the content placed at the row's top, so the row rises in
+ * from the list's bottom edge (which clips it), as the artboard's list does. Nothing moves, scales or fades here: the
+ * row's day-and-time label and its gap above are revealed by this growth alone, and only the bubble inside takes
+ * [messageEntranceLayer] (MSGR-11.262-ANDROID: the label used to slide, scale and fade with the bubble, which the
+ * artboard's separator does not). Skipped with no entrance or with motion off. Sampled in the layout phase.
  */
-internal fun Modifier.messageEntrance(
+internal fun Modifier.messageEntranceHeight(clock: EntranceClock?): Modifier {
+    if (clock == null || clock.reduced) return this
+    return layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        val height = (placeable.height * clock.frame().height).roundToInt()
+        layout(placeable.width, height) { placeable.place(0, 0) }
+    }
+}
+
+/**
+ * A new row's bubble entrance: its offset, scaled about its bottom-trailing (sent) or bottom-leading (received) corner
+ * and faded. With motion off, opacity only. It wraps the bubble alone (full row width, so the pivot is the row's edge)
+ * and not the row's label or gap (MSGR-11.262-ANDROID). Every value is sampled in the draw phase.
+ */
+internal fun Modifier.messageEntranceLayer(
     id: String,
     clock: EntranceClock?,
     probe: MessageMotionProbe?,
     layoutDirection: LayoutDirection,
 ): Modifier {
     if (clock == null) return this
-    val grown =
-        if (clock.reduced) {
-            this
-        } else {
-            layout { measurable, constraints ->
-                val placeable = measurable.measure(constraints)
-                val height = (placeable.height * clock.frame().height).roundToInt()
-                layout(placeable.width, height) { placeable.place(0, 0) }
-            }
-        }
     val rtl = layoutDirection == LayoutDirection.Rtl
     val trailing = clock.kind == EntranceKind.Send
     // Layer pivots and translations are physical; resolve the logical leading/trailing corners here.
     val origin = TransformOrigin(if (trailing != rtl) 1f else 0f, 1f)
-    return grown.graphicsLayer {
+    return graphicsLayer {
         val frame = clock.frame()
         translationX = frame.offsetXDp.dp.toPx() * if (rtl) -1f else 1f
         translationY = frame.offsetYDp.dp.toPx()

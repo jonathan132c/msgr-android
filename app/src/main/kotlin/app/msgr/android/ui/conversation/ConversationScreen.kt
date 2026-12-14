@@ -343,8 +343,9 @@ private fun PinnedBannerRow(
  * A new newest message the user sent scrolls back to the bottom (MSGR-3.10-ANDROID); a received one does only when
  * the list is already there, and otherwise the [NewMessagesPill] counts it until a tap or a scroll reaches the bottom
  * (MSGR-21.4-ANDROID). A row that arrives while the list scrolls to it plays its one-shot entrance
- * (MSGR-21.1-ANDROID, [rememberArrivals] / [messageEntrance]): it opens to its height while its bubble lifts out of
- * the composer or rises in from below — after the typing row fades out, when a peer's message replaces it.
+ * (MSGR-21.1-ANDROID, [rememberArrivals] / [messageEntranceHeight] / [messageEntranceLayer]): it opens to its height
+ * while its bubble lifts out of the composer or rises in from below — after the typing row fades out, when a peer's
+ * message replaces it.
  */
 @Composable
 private fun MessageList(
@@ -368,7 +369,8 @@ private fun MessageList(
     PinnedScroll(state, listState, typingShown)
     val scope = rememberCoroutineScope()
     // MSGR-34.1-ANDROID: the day-and-time labels, in the bubble times' zone and locale, on the state's clock.
-    val labels = remember(format, state.clock) { format.dayTimeLabels(state.clock) }
+    // MSGR-11.262-ANDROID: also re-made when the local day turns, so an idle open chat's "Today" becomes "Yesterday".
+    val labels = rememberDayTimeLabels(format, state.clock)
     // The oldest loaded message is the last item of the reversed list. Matching its KEY (not just "last index is the
     // final one") keeps a not-yet-measured layout — empty, or only the typing row — from reading as "oldest reached"
     // the moment a page arrives, which would load a second page before the user has scrolled at all.

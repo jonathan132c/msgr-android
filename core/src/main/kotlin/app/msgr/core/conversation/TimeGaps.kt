@@ -5,25 +5,22 @@ import app.msgr.core.messaging.MessageRow
 /**
  * The space above one message row and whether a day-and-time label sits there (MSGR-34.1-ANDROID).
  *
- * [dp] is the gap's size in density-independent pixels; null is "the list's existing default spacing", which this
- * rule never restates so the default cannot drift from the list's own value.
+ * MSGR-11.262-ANDROID: [TimeGaps] chooses the KIND of gap and :app's TimeGapsDimens.kt owns its size (12 dp, 20 dp,
+ * or the list's own default), so a visual value lives in the one place that says it is the only place. Only
+ * [labelled] is a rule here.
  */
 enum class TimeGap(
-    val dp: Int?,
     val labelled: Boolean,
 ) {
     /** Less than 20 minutes after the previous message: the list's default spacing, no label. */
-    Default(null, false),
+    Default(false),
 
-    /** 20 minutes up to and including 2 hours after the previous message: a 12 dp gap, no label. */
-    Wide(WIDE_GAP_DP, false),
+    /** 20 minutes up to and including 2 hours after the previous message: a wide gap, no label. */
+    Wide(false),
 
-    /** More than 2 hours after the previous message, or the first message of the conversation: 20 dp and a label. */
-    Labelled(LABELLED_GAP_DP, true),
+    /** More than 2 hours after the previous message, or the first message of the conversation: a label. */
+    Labelled(true),
 }
-
-private const val WIDE_GAP_DP = 12
-private const val LABELLED_GAP_DP = 20
 
 /**
  * The ONE spacing rule between two consecutive messages (MSGR-34.1-ANDROID): the elapsed time between their

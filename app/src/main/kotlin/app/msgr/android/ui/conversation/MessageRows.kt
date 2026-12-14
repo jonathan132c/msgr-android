@@ -7,6 +7,7 @@ import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -55,6 +56,10 @@ internal class MessageRowMotion(
  * MSGR-34.1-ANDROID: the space above a row follows [TimeGaps] on its predecessor's send time. The extra space and the
  * day-and-time label ([labels]) live INSIDE the row's own keyed item, so no lazy item is added and every index, key,
  * scroll anchor and entrance keeps meaning what it did.
+ *
+ * MSGR-11.262-ANDROID: the entrance is split across that one item. The item's own height grows from 0
+ * ([messageEntranceHeight]) so older rows glide as before, but only the BUBBLE inside it takes the offset, scale and
+ * fade ([messageEntranceLayer]); the label and the gap above are not transformed.
  */
 internal fun LazyListScope.messageRows(
     state: ConversationUiState,
@@ -72,24 +77,29 @@ internal fun LazyListScope.messageRows(
         // spacing and no label until the true first row is loaded.
         val pageBoundary = previous == null && state.olderMessagesMayExist
         val gap = if (pageBoundary) TimeGap.Default else TimeGaps.between(previous, message)
-        Box(
+        Column(
             modifier =
             Modifier
                 .animateItem(fadeInSpec = null, placementSpec = motion.placement, fadeOutSpec = null)
-                .messageEntrance(message.id, entrance, motion.probe, LocalLayoutDirection.current),
+                .messageEntranceHeight(entrance)
+                .padding(top = (MsgrDimens.timeGapAbove(gap) - MsgrDimens.messageGap).coerceAtLeast(0.dp)),
         ) {
-            Column(
+            if (gap.labelled) {
+                DayTimeLabel(
+                    text = labels.format(message.sentAt),
+                    messageId = message.id,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                )
+                Spacer(Modifier.height(MsgrDimens.timeLabelToMessage))
+            }
+            // Only the bubble slides, scales and fades (MSGR-11.262-ANDROID); the label and gap above it are revealed
+            // by the row's height growth, and show at full opacity with motion removed.
+            Box(
                 modifier =
-                Modifier.padding(top = (MsgrDimens.timeGapAbove(gap) - MsgrDimens.messageGap).coerceAtLeast(0.dp)),
+                Modifier
+                    .fillMaxWidth()
+                    .messageEntranceLayer(message.id, entrance, motion.probe, LocalLayoutDirection.current),
             ) {
-                if (gap.labelled) {
-                    DayTimeLabel(
-                        text = labels.format(message.sentAt),
-                        messageId = message.id,
-                        modifier = Modifier.align(Alignment.CenterHorizontally),
-                    )
-                    Spacer(Modifier.height(MsgrDimens.timeLabelToMessage))
-                }
                 CompositionLocalProvider(LocalMessageEntrance provides entrance) {
                     MessageItem(message, state, format, actions)
                 }

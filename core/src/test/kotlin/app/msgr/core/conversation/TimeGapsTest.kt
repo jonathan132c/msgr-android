@@ -4,7 +4,6 @@ import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageRow
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -26,28 +25,27 @@ class TimeGapsTest {
     fun `19 minutes 59 seconds keeps the default spacing and no label`() {
         val g = gap(after(minutes = 19, seconds = 59))
         assertEquals(TimeGap.Default, g, "19:59 gave $g")
-        assertNull(g.dp, "the default carries no size of its own, got ${g.dp}")
         assertFalse(g.labelled, "19:59 must not be labelled")
     }
 
     @Test
     fun `exactly 20 minutes is a 12 dp gap with no label`() {
         val g = gap(after(minutes = 20))
-        assertEquals(12, g.dp, "20:00 gave $g")
+        assertEquals(TimeGap.Wide, g, "20:00 gave $g")
         assertFalse(g.labelled, "20:00 must not be labelled")
     }
 
     @Test
     fun `exactly 2 hours is still a 12 dp gap with no label`() {
         val g = gap(after(minutes = 120))
-        assertEquals(12, g.dp, "2:00:00 gave $g")
+        assertEquals(TimeGap.Wide, g, "2:00:00 gave $g")
         assertFalse(g.labelled, "2:00:00 must not be labelled")
     }
 
     @Test
     fun `2 hours 1 second is a 20 dp gap with a label`() {
         val g = gap(after(minutes = 120, seconds = 1))
-        assertEquals(20, g.dp, "2:00:01 gave $g")
+        assertEquals(TimeGap.Labelled, g, "2:00:01 gave $g")
         assertTrue(g.labelled, "2:00:01 must be labelled")
     }
 
@@ -55,7 +53,7 @@ class TimeGapsTest {
     fun `the first message of a conversation is labelled`() {
         val g = TimeGaps.between(null as Long?, start)
         assertTrue(g.labelled, "no previous message gave $g")
-        assertEquals(20, g.dp, "no previous message gave $g")
+        assertEquals(TimeGap.Labelled, g, "no previous message gave $g")
     }
 
     @Test

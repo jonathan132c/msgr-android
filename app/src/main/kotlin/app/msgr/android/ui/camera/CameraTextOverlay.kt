@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
@@ -51,6 +53,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.withTranslation
@@ -94,37 +97,71 @@ internal fun TextLayer(
             val bounds = PhotoEditPainter.textBounds(entry, placement.plan, placement.shortEdge, face)
             val description = stringResource(itemLabel, entry.text)
             val isSelected = entry.id == state.selectedText
-            // The selected item (the one a drag or pinch acts on) is outlined; the outline is preview only, never sent.
-            val outline =
-                if (isSelected) {
-                    Modifier.border(CameraSendDimens.textSelectedLine, CameraSendDimens.textSelectedColour)
-                } else {
-                    Modifier
-                }
-            Box(
-                Modifier
-                    .offset {
-                        IntOffset(
-                            (placement.left + bounds.left * placement.fit).roundToInt(),
-                            (placement.top + bounds.top * placement.fit).roundToInt(),
-                        )
-                    }.size(
-                        with(density) { (bounds.width() * placement.fit).toDp() },
-                        with(density) { (bounds.height() * placement.fit).toDp() },
-                    ).then(outline)
-                    .semantics {
-                        contentDescription = description
-                        selected = isSelected
-                        // TalkBack and Switch Access select (and retype) an item through this, as a tap does.
-                        if (enabled) {
-                            onClick {
-                                state.selectText(entry.id)
-                                true
-                            }
-                        }
-                    }.testTag(CameraTags.EDIT_TEXT_ITEM),
-            )
+            val glyphs =
+                Rect(
+                    placement.left + bounds.left * placement.fit,
+                    placement.top + bounds.top * placement.fit,
+                    placement.left + bounds.right * placement.fit,
+                    placement.top + bounds.bottom * placement.fit,
+                )
+            val select: (() -> Unit)? = if (enabled) ({ state.selectText(entry.id) }) else null
+            TextItemNode(glyphs, isSelected, density, description, select)
         }
+    }
+}
+
+/**
+ * One text item's accessibility node (MSGR-11.264-ANDROID): a box at least [CameraSendDimens.textItemMinTarget] on each
+ * axis, centred on the item's drawn [glyphs] (screen pixels), so TalkBack, Switch Access and touch-target checks see a
+ * 44dp target for a one-letter item. It carries the description, selected state and, when [onSelect] is not null (the
+ * layer is enabled), the click that runs it. The inner box is the glyphs'
+ * exact box and keeps the selection outline, which is preview only, never sent. Neither box takes pointer input: a
+ * touch is still hit-tested by [textGestures] against the glyphs plus textHitSlop, so the padding is semantic only.
+ */
+@Composable
+private fun TextItemNode(
+    glyphs: Rect,
+    isSelected: Boolean,
+    density: Density,
+    description: String,
+    onSelect: (() -> Unit)?,
+) {
+    val minPx = with(density) { CameraSendDimens.textItemMinTarget.toPx() }
+    val nodeW = maxOf(glyphs.width, minPx)
+    val nodeH = maxOf(glyphs.height, minPx)
+    val outline =
+        if (isSelected) {
+            Modifier.border(CameraSendDimens.textSelectedLine, CameraSendDimens.textSelectedColour)
+        } else {
+            Modifier
+        }
+    Box(
+        Modifier
+            .offset {
+                IntOffset(
+                    (glyphs.left - (nodeW - glyphs.width) / 2f).roundToInt(),
+                    (glyphs.top - (nodeH - glyphs.height) / 2f).roundToInt(),
+                )
+            }.size(with(density) { nodeW.toDp() }, with(density) { nodeH.toDp() })
+            .semantics {
+                contentDescription = description
+                selected = isSelected
+                // TalkBack and Switch Access select (and retype) an item through this, as a tap does.
+                if (onSelect != null) {
+                    onClick {
+                        onSelect()
+                        true
+                    }
+                }
+            }.testTag(CameraTags.EDIT_TEXT_ITEM),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(with(density) { glyphs.width.toDp() }, with(density) { glyphs.height.toDp() })
+                .then(outline)
+                .testTag(CameraTags.EDIT_TEXT_GLYPHS),
+        )
     }
 }
 
@@ -220,7 +257,8 @@ private fun hitText(
 
 /**
  * The text entry field (MSGR-31.23-ANDROID), shown while the Text tool is on and its field is open: the selected item's
- * text in the display face, at least 44dp high, focused with the keyboard up. Typing edits the list at once (so Send
+ * text in the display face, at least 44dp high, focused with the keyboard up; while empty it shows the "Add text…" hint
+ * (MSGR-11.264-ANDROID), like the message field. Typing edits the list at once (so Send
  * never misses a half-typed item); Done or Back closes only the field — the item stays and the next Back asks to
  * discard.
  */
@@ -232,6 +270,7 @@ internal fun TextEntryField(
 ) {
     val focus = remember { FocusRequester() }
     val description = stringResource(R.string.camera_edit_text_field)
+    val hint = stringResource(R.string.camera_edit_text_hint)
     LaunchedEffect(focus) { focus.requestFocus() }
     BackHandler { state.closeText() }
     BasicTextField(
@@ -254,6 +293,10 @@ internal fun TextEntryField(
             .testTag(CameraTags.EDIT_TEXT_FIELD),
         decorationBox = { field ->
             Box(Modifier.fillMaxSize().padding(horizontal = CameraSendDimens.textFieldPadding), Alignment.CenterStart) {
+                // MSGR-11.264: an empty field says what it is for, as the message field's hint does.
+                if (state.selectedValue.isEmpty()) {
+                    Text(hint, style = CameraSendDimens.textFieldStyle, color = CameraSendDimens.textHint)
+                }
                 field()
             }
         },

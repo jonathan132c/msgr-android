@@ -127,12 +127,18 @@ internal object CameraSendDimens {
     // Add text (MSGR-31.23-ANDROID). The artboard draws only the "Aa" chip (toolStyle / toggle fills above); the text
     // item, its entry field and its limits are derived from the ticket: white ink in the display face (Bricolage 700,
     // the same family as MsgrTypography.display), a 44dp-high field in the panel's slot above the options row. The
-    // item's own size is TextSizing's fraction of the photo's short edge, never a dp.
-    val textInk = Color.White
-    val textFieldHeight = 44.dp
-    val textFieldRadius = 22.dp
-    val textFieldPadding = 16.dp
+    // item's own size is TextSizing's fraction of the photo's short edge, never a dp. MSGR-11.264: the entry field is
+    // the message field's pill, so its height, radius, padding, ink and hint ARE those tokens (references, so the two
+    // cannot drift apart); only textFieldStyle differs on purpose, the display face the item itself is drawn in.
+    val textInk = fieldInk
+    val textFieldHeight = fieldHeight
+    val textFieldRadius = fieldRadius
+    val textFieldPadding = fieldPadding
+    val textHint = fieldHint
     val textFieldStyle = MsgrTypography.display.copy(fontSize = 20.sp, letterSpacing = 0.sp)
+
+    /** A text item's accessibility node is padded to this per axis (MSGR-11.264); its glyphs stay as drawn. */
+    val textItemMinTarget = MinTouchTarget
 
     /** A tap this close to an item's drawn box still selects it, so a thin line of text is not a pixel-hunt. */
     val textHitSlop = 12.dp

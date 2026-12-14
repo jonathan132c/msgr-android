@@ -44,6 +44,9 @@ object CameraTags {
     const val EDIT_TEXT = "camera.review.edit.text"
     const val EDIT_TEXT_FIELD = "camera.review.edit.text.field"
     const val EDIT_TEXT_ITEM = "camera.review.edit.text.item"
+
+    /** MSGR-11.264-ANDROID, test-only geometry: the text item's glyph box inside its padded accessibility node. */
+    const val EDIT_TEXT_GLYPHS = "camera.review.edit.text.glyphs"
     const val EDIT_UNDO = "camera.review.edit.undo"
     const val EDIT_ROTATE = "camera.review.edit.rotate"
     const val EDIT_CANVAS = "camera.review.edit.canvas"

@@ -1824,6 +1824,19 @@ checks. Precondition: phone A (this build) with TalkBack on.
    the live line follows the finger without the earlier strokes flickering or lagging.
 5. Not covered and not claimed: a hardware-keyboard or D-pad path for the crop corners.
 
+## MSGR-11.264-ANDROID — the text item's 44dp node and the entry field's hint with TalkBack (pending)
+
+CameraTextAccessibilityTest proves the semantics and bounds (the item's node at least 44dp each way, centred on its glyph
+box, still one described node whose click reopens the field; the "Add text…" hint inside the pill and gone once typed
+into). It cannot show what TalkBack speaks or highlights on a phone, or whether the glyph-box wrapper adds a second focus
+stop. Not yet run; nothing here is claimed by local checks. Precondition: phone A (this build) with TalkBack on.
+
+1. Take a photo, open Add text and type "i". With the field empty the pill showed "Add text…"; once typed it is gone.
+   TalkBack reads the field as "Your text" (and, while empty, the hint after it).
+2. Press Done. Swipe to the item: ONE element reads "i, text on the photo, selected"; its focus rectangle is at least
+   44dp square and centred on the letter, and no second focus stop sits on the same letter. Double-tap: the field reopens.
+3. Repeat over a clip (Video mode): the same node, the same size.
+
 ## MSGR-23.18-ANDROID — My story cell with an active story on a real phone (pending)
 
 Local tests prove the cell's pixels (the circular accent ring and the newest story's preview on the emulator), the split

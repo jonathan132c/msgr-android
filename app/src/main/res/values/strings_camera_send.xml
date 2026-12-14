@@ -22,6 +22,8 @@
     <string name="camera_edit_text">Add text</string>
     <string name="camera_edit_text_glyph" translatable="false">Aa</string>
     <string name="camera_edit_text_field">Your text</string>
+    <!-- MSGR-11.264-ANDROID: the empty entry field's hint, as the message field's "Add a message…". -->
+    <string name="camera_edit_text_hint">Add text…</string>
     <string name="camera_edit_text_item">%1$s, text on the photo</string>
     <string name="camera_edit_text_item_video">%1$s, text on the video</string>
     <string name="camera_edit_undo">Undo stroke</string>

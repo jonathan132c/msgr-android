@@ -91,15 +91,15 @@ class CameraEditState(
     fun typeText(value: String) {
         if (frozen()) return
         val id = selectedText
+        val text = TextSizing.clip(value)
         if (id == null) {
-            if (value.isBlank()) return
+            if (text.isBlank()) return
             val next = (edits.texts.maxOfOrNull { it.id } ?: 0L) + 1L
-            val text = value.take(TextSizing.MAX_TEXT_CHARS)
             change(edits.withText(EditEntry.Text(next, text, NormPoint(HALF, HALF), 1f)))
             selectedText = next
         } else {
-            change(edits.editedText(id, value))
-            if (value.isBlank()) selectedText = null
+            change(edits.editedText(id, text))
+            if (text.isBlank()) selectedText = null
         }
     }
 
@@ -109,6 +109,15 @@ class CameraEditState(
         tool = EditTool.Text
         selectedText = id
         fieldOpen = true
+    }
+
+    /**
+     * Makes text [id] the one a drag or pinch acts on (a gesture that starts on it), leaving the field as it is.
+     * Ignored while frozen or for an unknown id.
+     */
+    fun grabText(id: Long) {
+        if (frozen() || edits.texts.none { it.id == id }) return
+        selectedText = id
     }
 
     /** Text [id] dragged so its centre is at [to] (source-normalized, clamped into the photo). */

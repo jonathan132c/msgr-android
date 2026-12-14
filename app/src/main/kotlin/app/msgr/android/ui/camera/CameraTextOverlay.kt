@@ -5,6 +5,9 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
@@ -23,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -33,13 +37,17 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -52,9 +60,11 @@ import app.msgr.android.attachments.EditTextFace
 import app.msgr.android.attachments.PhotoEditPainter
 import app.msgr.android.ui.theme.CameraSendDimens
 import app.msgr.core.camera.FlattenPlan
+import app.msgr.core.camera.PhotoEdits
 import app.msgr.core.camera.PxPoint
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /**
@@ -83,6 +93,14 @@ internal fun TextLayer(
         state.edits.texts.forEach { entry ->
             val bounds = PhotoEditPainter.textBounds(entry, placement.plan, placement.shortEdge, face)
             val description = stringResource(itemLabel, entry.text)
+            val isSelected = entry.id == state.selectedText
+            // The selected item (the one a drag or pinch acts on) is outlined; the outline is preview only, never sent.
+            val outline =
+                if (isSelected) {
+                    Modifier.border(CameraSendDimens.textSelectedLine, CameraSendDimens.textSelectedColour)
+                } else {
+                    Modifier
+                }
             Box(
                 Modifier
                     .offset {
@@ -93,17 +111,65 @@ internal fun TextLayer(
                     }.size(
                         with(density) { (bounds.width() * placement.fit).toDp() },
                         with(density) { (bounds.height() * placement.fit).toDp() },
-                    ).semantics { contentDescription = description }
-                    .testTag(CameraTags.EDIT_TEXT_ITEM),
+                    ).then(outline)
+                    .semantics {
+                        contentDescription = description
+                        selected = isSelected
+                        // TalkBack and Switch Access select (and retype) an item through this, as a tap does.
+                        if (enabled) {
+                            onClick {
+                                state.selectText(entry.id)
+                                true
+                            }
+                        }
+                    }.testTag(CameraTags.EDIT_TEXT_ITEM),
             )
         }
     }
 }
 
 /**
- * A tap inside an item's bounds (plus a touch slop) selects it and opens its field; a transform gesture moves the
- * SELECTED item by the centroid's pan (through [FlattenPlan.toSource], so it stays on the content under a crop or turn)
- * and resizes it by the pinch's zoom. Consumed, so the review's swipe-down-to-discard never sees it.
+ * The text items' own preview layer (MSGR-31.23-ANDROID): [PhotoEditPainter.paintTexts] at [placement], clipped to the
+ * output, the code the send draws with. Over a photo it sits on the committed layer (the photo and strokes), so a text
+ * drag or pinch re-records only this layer; over a clip it sits on the player.
+ */
+@Composable
+internal fun TextItemsLayer(
+    placement: TextPlacement,
+    edits: PhotoEdits,
+    face: Typeface,
+) {
+    if (edits.texts.isEmpty()) return
+    val plan = placement.plan
+    Canvas(Modifier.fillMaxSize().graphicsLayer()) {
+        drawIntoCanvas { canvas ->
+            canvas.nativeCanvas.withTranslation(placement.left, placement.top) {
+                scale(placement.fit, placement.fit)
+                clipRect(0f, 0f, plan.outputW.toFloat(), plan.outputH.toFloat())
+                PhotoEditPainter.paintTexts(this, plan, edits, placement.shortEdge, face)
+            }
+        }
+    }
+}
+
+/**
+ * The display face for the review's text (MSGR-31.23-ANDROID), loaded on [io] — the first load is a resource read —
+ * so the review's first frame never waits for it: null until it has loaded (the text shows once it has).
+ */
+@Composable
+internal fun rememberEditTextFace(io: CoroutineDispatcher = Dispatchers.IO): Typeface? {
+    val context = LocalContext.current.applicationContext
+    return produceState(EditTextFace.displayIfLoaded(), context) {
+        if (value == null) value = withContext(io) { EditTextFace.display(context) }
+    }.value
+}
+
+/**
+ * A tap inside an item's bounds (plus a touch slop) selects it and opens its field. A gesture that STARTS on an item
+ * first grabs that item (selected, field left as it is), so a drag moves the item under the finger; one that starts
+ * elsewhere acts on the item already selected (a pinch beside small text). A transform gesture moves the selected item
+ * by the centroid's pan (through [FlattenPlan.toSource], so it stays on the content under a crop or turn) and resizes
+ * it by the pinch's zoom. Consumed, so the review's swipe-down-to-discard never sees it.
  */
 private fun Modifier.textGestures(
     state: CameraEditState,
@@ -111,18 +177,15 @@ private fun Modifier.textGestures(
     placement: () -> TextPlacement,
 ): Modifier = pointerInput(state) {
     val slop = CameraSendDimens.textHitSlop.toPx()
+    // The Initial pass runs before the transform detector sees the gesture, so the grab is in place for its first move.
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        hitText(state, face, placement(), down.position, slop)?.let { state.grabText(it) }
+    }
+}.pointerInput(state) {
+    val slop = CameraSendDimens.textHitSlop.toPx()
     detectTapGestures { offset ->
-        val p = placement()
-        val x = (offset.x - p.left) / p.fit
-        val y = (offset.y - p.top) / p.fit
-        val reach = slop / p.fit
-        val hit =
-            state.edits.texts.lastOrNull { entry ->
-                val box = PhotoEditPainter.textBounds(entry, p.plan, p.shortEdge, face)
-                box.inset(-reach, -reach)
-                box.contains(x, y)
-            }
-        if (hit != null) state.selectText(hit.id)
+        hitText(state, face, placement(), offset, slop)?.let { state.selectText(it) }
     }
 }.pointerInput(state) {
     detectTransformGestures { _, pan, zoom, _ ->
@@ -135,6 +198,24 @@ private fun Modifier.textGestures(
         }
         if (zoom != 1f) state.scaleText(id, zoom)
     }
+}
+
+/** The id of the topmost item whose drawn box, grown by [slop] screen pixels, holds [offset]; null when none does. */
+private fun hitText(
+    state: CameraEditState,
+    face: Typeface,
+    p: TextPlacement,
+    offset: Offset,
+    slop: Float,
+): Long? {
+    val x = (offset.x - p.left) / p.fit
+    val y = (offset.y - p.top) / p.fit
+    val reach = slop / p.fit
+    return state.edits.texts.lastOrNull { entry ->
+        val box = PhotoEditPainter.textBounds(entry, p.plan, p.shortEdge, face)
+        box.inset(-reach, -reach)
+        box.contains(x, y)
+    }?.id
 }
 
 /**
@@ -198,13 +279,13 @@ internal fun CameraReviewVideoEdits(
     modifier: Modifier = Modifier,
     io: CoroutineDispatcher = Dispatchers.IO,
 ) {
-    val context = LocalContext.current.applicationContext
-    val face = remember(context) { EditTextFace.display(context) }
+    val face = rememberEditTextFace(io)
     var frame by remember(captureId) { mutableStateOf<IntSize?>(null) }
     Box(modifier) {
         CameraReviewVideo(captureId, store, Modifier.fillMaxSize(), io) { frame = it }
         val size = frame
-        if (size != null && (state.tool == EditTool.Text || !state.edits.isEmpty)) {
+        val hasText = state.tool == EditTool.Text || !state.edits.isEmpty
+        if (face != null && size != null && hasText) {
             VideoTextLayer(state, enabled, face, size)
         }
         if (state.tool == EditTool.Text && state.fieldOpen) {
@@ -232,15 +313,7 @@ private fun VideoTextLayer(
                 plan,
                 minOf(frame.width, frame.height).toFloat(),
             )
-        val edits = state.edits
-        Canvas(Modifier.fillMaxSize()) {
-            drawIntoCanvas { canvas ->
-                canvas.nativeCanvas.withTranslation(placement.left, placement.top) {
-                    scale(fit, fit)
-                    PhotoEditPainter.paintTexts(this, plan, edits, placement.shortEdge, face)
-                }
-            }
-        }
+        TextItemsLayer(placement, state.edits, face)
         TextLayer(state, enabled, face, placement, itemLabel = R.string.camera_edit_text_item_video)
     }
 }

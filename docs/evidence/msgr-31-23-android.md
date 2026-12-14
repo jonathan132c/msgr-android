@@ -17,7 +17,11 @@ derived from the ticket and live in `CameraSendDimens` (the "Add text" block) an
   the burn (the overlay is sized from the frame Transformer hands it via `configure`, so it needs no size up front); the
   strip scales a clip over the standard size, as before.
 - Back while the entry field is open closes only the field; the next Back asks "Discard photo?/video?".
-- A tap selects an item (reopens the field); a drag moves and a pinch resizes the SELECTED item (the last typed or tapped).
+- A tap selects an item (reopens the field); a gesture that starts on an item grabs it (selected, field unchanged), and a
+  drag moves and a pinch resizes the SELECTED item, which is outlined in the preview only.
+- Review round 1: the 80-char cut (`TextSizing.clip`, never splitting a surrogate pair) runs BEFORE the blank check in
+  `typeText` and `editedText`; the face loads on IO; text has its own preview layer; an over-wide line is drawn smaller
+  to fit `MAX_WIDTH_FRACTION` of the width; items expose `selected` and an `onClick` action.
 
 ## Commands (all through test_lifecycle.py, cwd = the worktree)
 
@@ -49,4 +53,4 @@ permission): checked with `./gradlew :app:processReleaseMainManifest` and read f
 ## Pending
 
 Real-camera portrait clips, TalkBack and the artboard comparison are pending steps in `docs/manual-tests.md`.
-Drag and pinch have no TalkBack alternative (the item exposes a description only).
+Drag and pinch have no TalkBack alternative (the item exposes a description, its selected state and a click action).

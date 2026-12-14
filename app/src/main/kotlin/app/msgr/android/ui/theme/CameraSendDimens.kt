@@ -137,6 +137,10 @@ internal object CameraSendDimens {
     /** A tap this close to an item's drawn box still selects it, so a thin line of text is not a pixel-hunt. */
     val textHitSlop = 12.dp
 
+    /** The selected item's outline while the Text tool is on (preview only, never sent): the crop frame's line. */
+    val textSelectedLine = cropLine
+    val textSelectedColour = cropLineColour
+
     /** Stroke colour of [colour]; the one place a [PenColour] becomes a value. */
     fun pen(colour: PenColour): Color = when (colour) {
         PenColour.White -> penWhite

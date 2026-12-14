@@ -206,16 +206,15 @@ class PhotoEdits(
     }
 
     /**
-     * Text [id] retyped as [text] (cut to [TextSizing.MAX_TEXT_CHARS]); blank text removes the item. An unknown id
+     * Text [id] retyped as [text] (cut by [TextSizing.clip]); text blank after the cut removes the item. An unknown id
      * changes nothing.
      */
     fun editedText(
         id: Long,
         text: String,
-    ): PhotoEdits = if (text.isBlank()) {
-        withoutText(id)
-    } else {
-        replacingText(id) { it.copy(text = text.take(TextSizing.MAX_TEXT_CHARS)) }
+    ): PhotoEdits {
+        val cut = TextSizing.clip(text)
+        return if (cut.isBlank()) withoutText(id) else replacingText(id) { it.copy(text = cut) }
     }
 
     /** This list without text [id]. */

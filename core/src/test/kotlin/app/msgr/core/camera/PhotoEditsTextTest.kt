@@ -77,6 +77,29 @@ class PhotoEditsTextTest {
     }
 
     @Test
+    fun `a retype whose first characters up to the limit are blank removes the item instead of throwing`() {
+        val edits = PhotoEdits.None.withText(text())
+        val padded = " ".repeat(TextSizing.MAX_TEXT_CHARS) + "late"
+
+        val after = edits.editedText(1L, padded)
+
+        assertTrue(after.isEmpty, "only blank text fits the limit, so the item goes: $after")
+    }
+
+    @Test
+    fun `the cut to the limit never splits a surrogate pair`() {
+        val emoji = "😀"
+        val edits = PhotoEdits.None.withText(text())
+        val typed = "x".repeat(TextSizing.MAX_TEXT_CHARS - 1) + emoji
+
+        val kept = edits.editedText(1L, typed).texts.single().text
+
+        val expected = "x".repeat(TextSizing.MAX_TEXT_CHARS - 1)
+        assertEquals(expected, kept, "the pair is dropped whole, length ${kept.length}")
+        assertEquals(emoji, edits.editedText(1L, emoji).texts.single().text, "a short text is kept as typed")
+    }
+
+    @Test
     fun `crop rotate and undo stroke leave text and its source frame position untouched`() {
         val base = PhotoEdits.None.withText(text(at = NormPoint(0.2f, 0.9f))).withStroke(dot())
 

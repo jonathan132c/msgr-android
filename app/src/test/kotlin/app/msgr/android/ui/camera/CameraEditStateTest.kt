@@ -9,6 +9,7 @@ import app.msgr.core.camera.NormRect
 import app.msgr.core.camera.PenColour
 import app.msgr.core.camera.PenWidth
 import app.msgr.core.camera.PhotoEdits
+import app.msgr.core.camera.TextSizing
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -217,6 +218,48 @@ class CameraEditStateTest {
         assertEquals(null, state.selectedText, "nothing selected")
         state.typeText("B")
         assertEquals(NormPoint(0.5f, 0.5f), state.edits.texts.single().position, "a fresh item at the centre")
+    }
+
+    @Test
+    fun `text whose first characters up to the limit are blank adds nothing and retyping to it removes the item`() {
+        val state = CameraEditState()
+        val padded = " ".repeat(TextSizing.MAX_TEXT_CHARS) + "late"
+        state.startText()
+
+        state.typeText(padded)
+        assertTrue(state.edits.isEmpty, "a new item would be blank after the cut: ${state.edits}")
+        assertEquals(null, state.selectedText, "nothing selected")
+
+        state.typeText("Hi")
+        state.typeText(padded)
+        assertTrue(state.edits.isEmpty, "the retyped item is blank after the cut, so it goes: ${state.edits}")
+        assertEquals(null, state.selectedText, "the removed item is no longer selected")
+    }
+
+    @Test
+    fun `a gesture starting on an item grabs it without opening the field and moves that item`() {
+        var sending = false
+        val state = CameraEditState { sending }
+        state.startText()
+        state.typeText("One")
+        val first = checkNotNull(state.selectedText)
+        state.startText()
+        state.typeText("Two")
+        state.closeText()
+
+        state.grabText(first)
+        state.moveText(checkNotNull(state.selectedText), NormPoint(0.2f, 0.3f))
+
+        assertEquals(first, state.selectedText, "the grabbed item is selected")
+        assertFalse(state.fieldOpen, "a grab leaves the field closed")
+        val grabbed = state.edits.texts.first { it.id == first }
+        assertEquals(NormPoint(0.2f, 0.3f), grabbed.position, "the grabbed item moved")
+        assertEquals(NormPoint(0.5f, 0.5f), state.edits.texts.last().position, "the other item stayed")
+        state.grabText(99L)
+        assertEquals(first, state.selectedText, "an unknown id changes nothing")
+        sending = true
+        state.grabText(state.edits.texts.last().id)
+        assertEquals(first, state.selectedText, "no grab while sending")
     }
 
     @Test

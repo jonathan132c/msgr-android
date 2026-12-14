@@ -27,13 +27,11 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.withTranslation
-import app.msgr.android.attachments.EditTextFace
 import app.msgr.android.attachments.PhotoEditPainter
 import app.msgr.android.ui.theme.CameraDimens
 import app.msgr.android.ui.theme.CameraSendDimens
@@ -106,8 +104,10 @@ private class Placement(
  * Two layers (MSGR-11.259-ANDROID): the committed one (the photo, the committed strokes and the crop scrim) reads only
  * values captured at composition, and the live one (the stroke in progress) is the only draw block that reads the
  * growing point list and the pen. Each added point therefore re-records only the live layer, so a frame's cost follows
- * the stroke in progress, not every point ever drawn. The photo's one accessible node is the review's own image, which
- * names itself edited or not; this area carries only its test tag.
+ * the stroke in progress, not every point ever drawn. The text items (MSGR-31.23-ANDROID) have a layer of their own
+ * between them, so a text drag or pinch re-records only the text; the display face loads off the main thread and the
+ * text shows once it has. The photo's one accessible node is the review's own image, which names itself edited or
+ * not; this area carries only its test tag.
  */
 @Composable
 private fun EditPreview(
@@ -119,8 +119,7 @@ private fun EditPreview(
     val cropping = state.tool == EditTool.Crop
     val drawing = state.tool == EditTool.Draw
     val live = remember(state.tool) { mutableStateListOf<NormPoint>() }
-    val appContext = LocalContext.current.applicationContext
-    val face = remember(appContext) { EditTextFace.display(appContext) }
+    val face = rememberEditTextFace()
     BoxWithConstraints(modifier = modifier.testTag(CameraTags.EDIT_CANVAS)) {
         val areaW = constraints.maxWidth.toFloat()
         val areaH = constraints.maxHeight.toFloat()
@@ -136,16 +135,18 @@ private fun EditPreview(
                 shown,
             )
         val currentPlacement by rememberUpdatedState(placement)
-        Canvas(Modifier.fillMaxSize().graphicsLayer()) {
-            CameraEditProbe.reportPaint(PreviewPaint(shownEdits.strokes.size, 0))
-            drawIntoCanvas { canvas ->
-                canvas.nativeCanvas.withTranslation(placement.left, placement.top) {
-                    scale(fit, fit)
-                    PhotoEditPainter.paint(this, bitmap, shownEdits, shown.outputW, shown.outputH, face)
-                }
+        // The committed layer's draw block is keyed on everything but the text, so a text drag or pinch (which only
+        // replaces text entries) never re-records the photo and its strokes; the text has its own layer over it. The
+        // keys are the WHOLE list's non-text entries (the crop scrim reads the full plan) and the shown geometry.
+        val allUnderText = state.edits.entries.filterNot { it is EditEntry.Text }
+        val drawCommitted =
+            remember(bitmap, allUnderText, cropping, placement.left, placement.top, fit) {
+                committedDraw(bitmap, shownEdits, placement, fullPlan.takeIf { cropping })
             }
-            if (cropping) dimOutside(placement, fullPlan)
-        }
+        Canvas(Modifier.fillMaxSize().graphicsLayer(), drawCommitted)
+        val textPlacement =
+            TextPlacement(placement.left, placement.top, fit, shown, minOf(bitmap.width, bitmap.height).toFloat())
+        if (face != null) TextItemsLayer(textPlacement, shownEdits, face)
         if (drawing) {
             val gestures = Modifier.fillMaxSize()
             val layer =
@@ -162,10 +163,33 @@ private fun EditPreview(
                 }
             }
         }
-        val shortEdge = minOf(bitmap.width, bitmap.height).toFloat()
-        val textPlacement = TextPlacement(placement.left, placement.top, fit, shown, shortEdge)
-        TextLayer(state, enabled, face, textPlacement, Modifier.fillMaxSize())
+        if (face != null) TextLayer(state, enabled, face, textPlacement, Modifier.fillMaxSize())
         if (cropping) CropFrame(state, enabled, placement, fullPlan) { currentPlacement }
+    }
+}
+
+/**
+ * The committed layer's draw block: the photo and the committed strokes of [shown] (never its text), and the crop
+ * scrim when [cropFull] (the full plan) is given. Reads only what it is built from, so it is rebuilt only when those
+ * change.
+ */
+private fun committedDraw(
+    bitmap: android.graphics.Bitmap,
+    shown: PhotoEdits,
+    placement: Placement,
+    cropFull: FlattenPlan?,
+): DrawScope.() -> Unit {
+    val base = PhotoEdits(shown.entries.filterNot { it is EditEntry.Text })
+    val plan = placement.plan
+    return {
+        CameraEditProbe.reportPaint(PreviewPaint(base.strokes.size, 0))
+        drawIntoCanvas { canvas ->
+            canvas.nativeCanvas.withTranslation(placement.left, placement.top) {
+                scale(placement.fit, placement.fit)
+                PhotoEditPainter.paintUnderText(this, bitmap, base, plan.outputW, plan.outputH)
+            }
+        }
+        if (cropFull != null) dimOutside(placement, cropFull)
     }
 }
 

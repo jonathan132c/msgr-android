@@ -38,6 +38,36 @@ internal object PhotoEditPainter {
         outH: Int,
         face: Typeface,
     ) {
+        paintScaled(canvas, upright, edits, outW, outH) { plan, shortEdge ->
+            paintTexts(this, plan, edits, shortEdge, face)
+        }
+    }
+
+    /**
+     * [paint] without the text items: the photo and its strokes only. The review's committed preview layer draws this
+     * and puts the text on its own layer over it ([paintTexts] with the same plan), so a text drag or pinch re-records
+     * only the text, never the photo and every stroke.
+     */
+    fun paintUnderText(
+        canvas: Canvas,
+        upright: Bitmap,
+        edits: PhotoEdits,
+        outW: Int,
+        outH: Int,
+    ) {
+        paintScaled(canvas, upright, edits, outW, outH) { _, _ -> }
+    }
+
+    // detekt LongParameterList: paint's own parameters plus what is drawn last, inside the same clip and scale.
+    @Suppress("LongParameterList")
+    private fun paintScaled(
+        canvas: Canvas,
+        upright: Bitmap,
+        edits: PhotoEdits,
+        outW: Int,
+        outH: Int,
+        last: Canvas.(FlattenPlan, Float) -> Unit,
+    ) {
         val plan = FlattenPlan.of(upright.width, upright.height, edits)
         val scaleX = outW.toFloat() / plan.outputW
         val scaleY = outH.toFloat() / plan.outputH
@@ -56,14 +86,15 @@ internal object PhotoEditPainter {
             edits.entries.forEach { entry ->
                 if (entry is EditEntry.Stroke) drawStroke(this, plan, entry, shortEdge, pen)
             }
-            paintTexts(this, plan, edits, shortEdge, face)
+            last(plan, shortEdge)
         }
     }
 
     /**
      * Draws every text item of [edits] into [canvas], whose pixels are [plan]'s OUTPUT pixels (the plain output, or
      * scaled to it by the caller). Each is centred on [FlattenPlan.toOutput] of its source-frame position, upright in
-     * the output whatever the quarter turns, as tall as [TextSizing.BASE_FRACTION] x [shortEdge] x its scale, in
+     * the output whatever the quarter turns, as tall as [TextSizing.BASE_FRACTION] x [shortEdge] x its scale — or
+     * smaller, so its one line is at most [TextSizing.MAX_WIDTH_FRACTION] of the output's width — in
      * [CameraSendDimens.textInk]. [shortEdge] is the UPRIGHT source's short edge. The ONE text path: the photo's
      * preview and flatten and the video's burn-in overlay all come here.
      */
@@ -84,7 +115,7 @@ internal object PhotoEditPainter {
         }
         texts.forEach { entry ->
             val at = plan.toOutput(entry.position)
-            paint.textSize = glyphHeight(entry, shortEdge)
+            paint.textSize = fittedSize(paint, entry, plan, shortEdge)
             val metrics = paint.fontMetrics
             canvas.drawText(entry.text, at.x, baseline(at.y, metrics), paint)
         }
@@ -100,10 +131,8 @@ internal object PhotoEditPainter {
         shortEdge: Float,
         face: Typeface,
     ): RectF {
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = glyphHeight(entry, shortEdge)
-            typeface = face
-        }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face }
+        paint.textSize = fittedSize(paint, entry, plan, shortEdge)
         val at = plan.toOutput(entry.position)
         val metrics = paint.fontMetrics
         val base = baseline(at.y, metrics)
@@ -111,10 +140,23 @@ internal object PhotoEditPainter {
         return RectF(at.x - half, base + metrics.ascent, at.x + half, base + metrics.descent)
     }
 
-    private fun glyphHeight(
+    /**
+     * The text size [paintTexts] and [textBounds] both use: the glyph height ([TextSizing.BASE_FRACTION] x [shortEdge]
+     * x the item's scale), scaled down (never up) so the line is at most [TextSizing.MAX_WIDTH_FRACTION] of [plan]'s
+     * output width. [paint] carries the face; its size is overwritten.
+     */
+    private fun fittedSize(
+        paint: Paint,
         entry: EditEntry.Text,
+        plan: FlattenPlan,
         shortEdge: Float,
-    ): Float = TextSizing.BASE_FRACTION * shortEdge * entry.scale
+    ): Float {
+        val wanted = TextSizing.BASE_FRACTION * shortEdge * entry.scale
+        paint.textSize = wanted
+        val width = paint.measureText(entry.text)
+        val room = TextSizing.MAX_WIDTH_FRACTION * plan.outputW
+        return if (width <= room) wanted else wanted * room / width
+    }
 
     /** The baseline that puts the glyph box's vertical middle on [centreY]. */
     private fun baseline(

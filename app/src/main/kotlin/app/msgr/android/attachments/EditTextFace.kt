@@ -27,6 +27,9 @@ internal object EditTextFace {
         TextFont.Display -> display(context)
     }
 
+    /** The display face when it is already loaded, else null; never reads a resource (safe on the main thread). */
+    fun displayIfLoaded(): Typeface? = display
+
     /** The display face (Bricolage Grotesque 700). */
     fun display(context: Context): Typeface = display ?: synchronized(this) {
         display ?: load(context).also { display = it }

@@ -1,5 +1,6 @@
 package app.msgr.android
 
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -91,11 +92,19 @@ class CameraChatListEntryTest {
         compose.awaitNode(hasTestTag(CameraTags.sendRow("chat:mara")))
         compose.onNodeWithTag(CameraTags.sendRow("chat:mara")).performClick()
         send.assertIsEnabled().assertTextEquals("Send to 1")
+        // The send's per-peer fan-out and the outbox PUT take the protocol lock the launch's pre-key pool generation
+        // holds, measured past the 10 s bound on the emulator. Settle that first, so the waits below measure the send.
+        relay.mailbox.awaitSharePreKeyRefresh()
         send.performClick()
 
-        compose.awaitNode(heading("Chats"))
+        compose.waitUntil(PREKEY_SETTLE_MS) { exists(heading("Chats")) }
         compose.awaitNoNode(hasTestTag(CameraTags.REVIEW))
-        compose.waitUntil(ASYNC_TIMEOUT_MS) { relay.submitted.size == 1 }
+        compose.waitUntil(PREKEY_SETTLE_MS) { relay.submitted.size == 1 }
         assertEquals("one message, to Mara", 1, relay.submitted.size)
     }
+
+    private fun exists(matcher: SemanticsMatcher): Boolean = compose
+        .onAllNodes(matcher)
+        .fetchSemanticsNodes()
+        .isNotEmpty()
 }

@@ -1,5 +1,6 @@
 package app.msgr.android
 
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOn
@@ -14,6 +15,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.ui.camera.CameraTags
 import app.msgr.core.content.Content
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -25,7 +27,8 @@ import org.junit.runner.RunWith
  * story button opens the camera in ONE tap (no Camera/Photos menu), its review shows the Send to sheet with My story
  * checked and "Send to 1", and Send posts exactly one story (one Content.Story to the accepted chat, no chat message,
  * one upload, one own stories row) and lands back on the Stories tab with the capture cache empty. Every wait is on the
- * effect's own signal (a node, the stories table, the relay's record), bounded by ASYNC_TIMEOUT_MS.
+ * effect's own signal (a node, the stories table, the relay's record), bounded by ASYNC_TIMEOUT_MS; the story post
+ * itself, after the launch's pre-key refresh has settled, by STORY_POST_TIMEOUT_MS.
  */
 @RunWith(AndroidJUnit4::class)
 class CameraStoriesEntryTest {
@@ -53,8 +56,18 @@ class CameraStoriesEntryTest {
             .around(audience)
             .around(compose)
 
-    private fun photoReview() {
+    /**
+     * Settles the launch's pre-key refresh (PUT /v1/keys, then the protocol lock it held) before the camera opens: on
+     * the emulator that first pool generation was measured past the 10 s bound, and a camera opened under it missed
+     * that bound too. Every later wait then measures the camera and the post, not the launch.
+     */
+    private fun openCamera() {
+        relay.mailbox.awaitSharePreKeyRefresh()
         compose.openCameraFromStories()
+    }
+
+    private fun photoReview() {
+        openCamera()
         compose.awaitNode(described("Take photo"))
         compose.onNode(described("Take photo")).performClick()
         compose.awaitNode(hasTestTag(CameraTags.REVIEW_IMAGE))
@@ -62,7 +75,7 @@ class CameraStoriesEntryTest {
 
     @Test
     fun newPhotoStoryOpensTheCameraInOneTapWithNoPhotosMenu() {
-        compose.openCameraFromStories()
+        openCamera()
 
         compose.onAllNodes(hasText("Photos") and hasClickAction()).assertCountEquals(0)
         compose.onAllNodes(hasText("Camera") and hasClickAction()).assertCountEquals(0)
@@ -83,9 +96,14 @@ class CameraStoriesEntryTest {
         photoReview()
         compose.awaitNode(hasTestTag(CameraTags.sendRow("story")))
         compose.onNodeWithTag(CameraTags.SEND_BUTTON).assertTextEquals("Send to 1")
-
+        // A story-only send answers only once the story is POSTED (no chat row to close on first): strip, upload and
+        // one encrypted send per audience peer under the protocol lock, which openCamera() already found settled.
         compose.onNodeWithTag(CameraTags.SEND_BUTTON).performClick()
 
+        // The post's own end: the review leaves for Stories, or the sheet shows its failure line (fail fast, named).
+        val failed = hasTestTag(CameraTags.SEND_ERROR)
+        compose.waitUntil(STORY_POST_TIMEOUT_MS) { exists(heading("Stories")) || exists(failed) }
+        assertFalse("the story send failed: the sheet shows its error line", exists(failed))
         compose.awaitNode(heading("Stories"))
         compose.awaitNoNode(hasTestTag(CameraTags.REVIEW))
         compose.awaitNoNode(hasTestTag(CameraTags.SCREEN))
@@ -98,5 +116,15 @@ class CameraStoriesEntryTest {
         assertEquals("chat messages to the peer: $opened", 0, opened.count { it is Content.Attachment })
         val uploads = relay.bodies.count { it.first == "POST /v1/attachments/upload-url" }
         assertEquals("upload-url requests (the story's only)", 1, uploads)
+    }
+
+    private fun exists(matcher: SemanticsMatcher): Boolean = compose
+        .onAllNodes(matcher)
+        .fetchSemanticsNodes()
+        .isNotEmpty()
+
+    private companion object {
+        /** The story post's bound: strip, upload and one encrypted send per audience peer over the TLS relay. */
+        const val STORY_POST_TIMEOUT_MS = 45_000L
     }
 }

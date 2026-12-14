@@ -64,10 +64,42 @@ saturated), so no red is claimed. Run each against the new tests before relying 
 2. `CameraDestination.picksIntoStoryComposer` returning false turns CameraDestinationTest red.
 3. `CameraSendState` ignoring `preselected` turns the CameraSendStateTest Stories cases red.
 
+## Review round 1 (PR #196)
+
+- **AC1 instrumented red.** Two direct runs of `CameraStoriesEntryTest` failed
+  `sendPostsOneStoryAndReturnsToTheStoriesTab` with a ComposeTimeoutException in `awaitNode(heading("Stories"))` (10 s)
+  after Send. Reading of the cause (not reproduced in this round, so not claimed as proven): a story-only plan has no
+  chat row to close on, so `CaptureSend` answers only once `StoryPublishing.post` has stripped, uploaded and sent the
+  story to every audience peer; that per-peer send takes the protocol lock the launch's pre-key pool generation holds
+  (measured past 10 s on the emulator, docs/evidence/msgr-28-3-android.md). The test now settles the launch's pre-key
+  refresh (`awaitSharePreKeyRefresh`) before Send and waits on the post's own end — the Stories heading or the sheet's
+  `SEND_ERROR` line, which fails the test by name — within `STORY_POST_TIMEOUT_MS` (45 s). Production code is unchanged.
+- **AC1, repair round 2.** With only the settle before Send, `./gradlew --console=plain mediumPhoneApi35DebugAndroidTest
+  -x :app:forceStopRelaunch -Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.CameraStoriesEntryTest`
+  was still red, 2 of 3: `newPhotoStoryOpensTheCameraInOneTapWithNoPhotosMenu` and
+  `sendPostsOneStoryAndReturnsToTheStoriesTab` timed out (10 s) in `openCameraFromStories`'s
+  `awaitNode(hasTestTag(CameraTags.SCREEN))` (CameraTestSupport.kt:354) — the camera opened under the launch's pre-key
+  pool generation too, before the settle was reached. The class now settles that refresh (`openCamera()`:
+  `awaitSharePreKeyRefresh`, then `openCameraFromStories`) before the camera opens in every case. After the change the
+  same command ran 3/3 green.
+- **ui-policy nit.** ShellStoriesWiring.kt / StoriesScreen.kt now select `CameraStories*` and `CameraNavigationTest`
+  instead of the whole `Camera*` suite (plus `Stories*`, `MyStory*`, PressRowSweepTest as before).
+- **The same wait in the sibling send tests.** The round-1 gate's 363-test `instrumented` run failed only
+  `CameraChatListEntryTest.sendAsksWhoUntilAChatIsPickedThenSendsToItAndReturnsToTheChatList` at its 10 s
+  `awaitNode(heading("Chats"))` after Send, with the send still in flight at teardown: the same protocol-lock wait.
+  It, and `CameraConversationSendFlowTest`'s send (whose outbox PUT takes the same lock), now settle the launch's
+  pre-key refresh before Send and bound the send's own signals by `PREKEY_SETTLE_MS` (45 s). Not reproduced locally.
+  After the change, `mediumPhoneApi35DebugAndroidTest` over `CameraChatListEntryTest`, `CameraStoriesEntryTest` and
+  `CameraConversationSendFlowTest` ran 9/9 green.
+
+- **AC1, repair round 3.** The same command, re-run on the round-2 tree through the build queue, ran 3/3 green
+  (`mediumPhoneApi35 Tests 3/3 completed. (0 skipped) (0 failed)`, BUILD SUCCESSFUL). The round-1 red was not
+  reproduced in this round (the reviewer's result XML was gone), so its cause stays a reading, not an observation.
+
 ## Status
 
 The instrumented runs need the Gradle managed device `mediumPhoneApi35`, which the build queue serialises (one android
-unit); during this implementation step the unit was held by another run, so the instrumented classes and the pre-fix
-reds were NOT executed here and are not claimed. The lane gate's `instrumented` phase (focused mode, selected through
-the new `scripts/ci/ui-policy.json` entry) runs them. Real-device checks (a second phone seeing the story, TalkBack, the
+unit). The original implementation step could not take that unit, so its pre-change reds are not claimed; the review
+rounds above record the runs made since. The lane gate's `instrumented` phase (focused mode, selected through the
+`scripts/ci/ui-policy.json` entry) runs them too. Real-device checks (a second phone seeing the story, TalkBack, the
 artboard comparison) are pending in docs/manual-tests.md.

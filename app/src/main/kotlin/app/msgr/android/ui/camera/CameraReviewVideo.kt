@@ -8,15 +8,18 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -49,6 +52,7 @@ internal fun CameraReviewVideo(
     store: CaptureStore,
     modifier: Modifier = Modifier,
     io: CoroutineDispatcher = Dispatchers.IO,
+    onSize: (IntSize) -> Unit = {},
 ) {
     // The data source needs the clip's plaintext length, which EncryptedFile does not keep: one streaming count.
     val size by produceState<Long?>(null, captureId) {
@@ -65,7 +69,7 @@ internal fun CameraReviewVideo(
     val description = stringResource(R.string.camera_review_video)
     // The wrapper carries the description and tag from the first frame; the surface has nothing to say of its own.
     Box(modifier = modifier.semantics { contentDescription = description }.testTag(CameraTags.REVIEW_VIDEO)) {
-        size?.let { ReviewPlayer(captureId, store, it) }
+        size?.let { ReviewPlayer(captureId, store, it, onSize) }
     }
 }
 
@@ -75,7 +79,9 @@ private fun ReviewPlayer(
     captureId: String,
     store: CaptureStore,
     length: Long,
+    onSize: (IntSize) -> Unit,
 ) {
+    val reportSize by rememberUpdatedState(onSize)
     val context = LocalContext.current
     val motion = rememberMotionEnabled()
     val cursor = remember(captureId, length) { StoryPlaintextCursor { store.openVideo(captureId) } }
@@ -99,6 +105,14 @@ private fun ReviewPlayer(
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     CameraSendVideoProbe.event("state=$playbackState", player)
+                }
+
+                // The upright frame size (MSGR-31.23-ANDROID): the player applies a clip's rotation hint itself, so the
+                // size it reports is already the one shown (a clip coded sideways with a 90 turn reports it turned).
+                override fun onVideoSizeChanged(videoSize: VideoSize) {
+                    if (videoSize.width > 0 && videoSize.height > 0) {
+                        reportSize(IntSize(videoSize.width, videoSize.height))
+                    }
                 }
 
                 override fun onRenderedFirstFrame() {

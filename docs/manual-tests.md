@@ -1774,9 +1774,33 @@ with an accepted chat with A.
    same edited image. Turn HD on and send a large edited photo: it arrives at the camera's size, edited.
 5. Force a failed send after a flatten (airplane mode during Send, then a retry with the network back): the review still
    shows the edited picture once, the edits are not drawn twice, and the retry sends.
-6. Open a recorded clip on the review: neither tool is shown.
+6. Open a recorded clip on the review: only Add text is shown (MSGR-31.23-ANDROID; neither Crop and rotate nor Draw).
 7. Compare the two toolbar chips side by side with design/msgr/CameraSend.dc.html (44dp, radius 15, "⌗" and "✎" in bold
    Bricolage 15sp, white .95 with a dark glyph while on).
+
+## MSGR-31.23-ANDROID — Add text on a photo and on a recorded clip, on real phones (pending)
+
+The JVM and emulator suites prove the edit list's text rules, the shared painter's pixels (a photo's flatten and a clip's
+decoded mid-frame), the Transformer export count, the toolbar's semantics and measured sizes, the drag and pinch through
+the real gesture layer and the discard path (PhotoEditsTextTest, CaptureSendPipelineTest, CameraTextToolbarTest,
+CameraTextGestureTest, CameraTextDiscardTest, CameraSendTextFlowTest, CameraSendVideoTextFlowTest, CameraEditFlattenTest).
+They cannot show a real camera's portrait clip on a hardware encoder, TalkBack's speech, or how the text looks against the
+artboard: the artboard draws only the "Aa" chip, so the text's size, ink, entry field and limits are ticket-derived. Not
+yet run; nothing here is claimed by local checks. Phone A (this build) and phone B with an accepted chat with A.
+
+1. On A, take a photo, tap Add text with TalkBack on: "Add text, Switch, off", then "on" and the keyboard opens on a field.
+   Type a few words, tap Done: the words sit in the middle of the photo. Drag them, then pinch two fingers to resize; send
+   to B: B's copy has the words where and as large as A's preview showed, in the app's heading typeface.
+2. Record a PORTRAIT clip with the real camera (hold the phone upright), open the review: only Add text is offered. Add text,
+   place it, send to B: B's clip plays upright with the words at the same place from first to last frame. Repeat with HD on
+   and with a 1080p clip; the send finishes (a long clip takes a while) and B's copy has no location or creation date.
+3. With text added, tap Retake: the camera shows; take another capture: Add text is off and no text carried over.
+4. With the keyboard open on a text field, press the system Back once: only the keyboard closes; press again: "Discard
+   photo?" (or "Discard video?"). Drag and pinch have no TalkBack alternative yet: note how that reads with TalkBack on.
+5. Send a clip with text in airplane mode, then bring the network back and retry: the preview shows the text once (the
+   clip already carries it) and B's copy has it once, not twice.
+6. Compare the Add text chip with design/msgr/CameraSend.dc.html (44dp, radius 15, "Aa" in bold Bricolage 15sp, white .95
+   with a dark glyph while on), and judge the text's look and size and the entry field, which the artboard does not draw.
 
 ## MSGR-11.259-ANDROID — the review's one photo node and Free crop's edge actions with TalkBack (pending)
 

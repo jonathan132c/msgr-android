@@ -124,6 +124,23 @@ internal object CameraSendDimens {
     const val CROP_NUDGE_FRACTION = 0.05f
     val cropScrim = Color.Black.copy(alpha = 0.55f)
 
+    // Add text (MSGR-31.23-ANDROID). The artboard draws only the "Aa" chip (toolStyle / toggle fills above); the text
+    // item, its entry field and its limits are derived from the ticket: white ink in the display face (Bricolage 700,
+    // the same family as MsgrTypography.display), a 44dp-high field in the panel's slot above the options row. The
+    // item's own size is TextSizing's fraction of the photo's short edge, never a dp.
+    val textInk = Color.White
+    val textFieldHeight = 44.dp
+    val textFieldRadius = 22.dp
+    val textFieldPadding = 16.dp
+    val textFieldStyle = MsgrTypography.display.copy(fontSize = 20.sp, letterSpacing = 0.sp)
+
+    /** A tap this close to an item's drawn box still selects it, so a thin line of text is not a pixel-hunt. */
+    val textHitSlop = 12.dp
+
+    /** The selected item's outline while the Text tool is on (preview only, never sent): the crop frame's line. */
+    val textSelectedLine = cropLine
+    val textSelectedColour = cropLineColour
+
     /** Stroke colour of [colour]; the one place a [PenColour] becomes a value. */
     fun pen(colour: PenColour): Color = when (colour) {
         PenColour.White -> penWhite

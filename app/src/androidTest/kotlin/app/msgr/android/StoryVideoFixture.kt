@@ -34,10 +34,14 @@ internal object StoryVideoFixture {
     private const val TONE_HZ = 440.0
     private const val AMPLITUDE = 8000
 
-    /** The clip at [width] x [height] (default a 64x64 square). */
+    /**
+     * The clip at [width] x [height] (default a 64x64 square). With [rotation] (0, 90, 180 or 270, MSGR-31.23-ANDROID)
+     * its video track carries the display matrix of a camera clip shot sideways; the default writes exactly what it did.
+     */
     fun mp4(
         width: Int = EDGE,
         height: Int = EDGE,
+        rotation: Int = 0,
     ): ByteArray {
         val videoFormat = MediaFormat.createVideoFormat("video/avc", width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
@@ -72,7 +76,7 @@ internal object StoryVideoFixture {
         val mdat = atom("mdat") { (videoSamples + audio.samples).forEach { write(it.bytes) } }
         val moov = atom("moov") {
             write(movieHeader())
-            write(track(video.copy(samples = videoSamples), 1, FPS, 1, videoOffset, Frame(width, height)))
+            write(track(video.copy(samples = videoSamples), 1, FPS, 1, videoOffset, Frame(width, height), rotation))
             write(track(audio, 2, AUDIO_RATE, AUDIO_SAMPLES, audioOffset, frame = null))
         }
         return ftyp + mdat + moov
@@ -146,7 +150,15 @@ internal object StoryVideoFixture {
     }
 
     @Suppress("LongParameterList") // Independent MP4 track fields, kept explicit in this fixture-only atom writer.
-    private fun track(data: Encoded, id: Int, timescale: Int, duration: Int, offset: Int, frame: Frame?): ByteArray =
+    private fun track(
+        data: Encoded,
+        id: Int,
+        timescale: Int,
+        duration: Int,
+        offset: Int,
+        frame: Frame?,
+        rotation: Int = 0,
+    ): ByteArray =
         atom("trak") {
             val video = frame != null
             write(
@@ -154,7 +166,7 @@ internal object StoryVideoFixture {
                     ints(7, 0, 0, id, 0, DURATION_MS)
                     write(ByteArray(8))
                     shorts(0, 0, if (video) 0 else 0x100, 0)
-                    matrix()
+                    matrix(if (video) rotation else 0)
                     ints((frame?.width ?: 0) shl 16, (frame?.height ?: 0) shl 16)
                 },
             )
@@ -327,8 +339,17 @@ internal object StoryVideoFixture {
         }
     }
 
-    private fun DataOutputStream.matrix() {
-        listOf(0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000).forEach(::writeInt)
+    /** The unity matrix, or (MSGR-31.23-ANDROID) the one a camera writes for a clip to be shown turned by [rotation]. */
+    private fun DataOutputStream.matrix(rotation: Int = 0) {
+        val (a, b) =
+            when (rotation) {
+                90 -> 0 to 0x10000
+                180 -> -0x10000 to 0
+                270 -> 0 to -0x10000
+                else -> 0x10000 to 0
+            }
+        // [a b u / c d v / x y w]: a quarter turn is (a, b) = (0, 1) with (c, d) = (-b, a).
+        listOf(a, b, 0, -b, a, 0, 0, 0, 0x40000000).forEach(::writeInt)
     }
 
     private fun DataOutputStream.ints(vararg values: Int) {

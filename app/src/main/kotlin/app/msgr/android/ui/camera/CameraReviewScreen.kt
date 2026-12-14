@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -86,7 +87,7 @@ import kotlinx.coroutines.withContext
  * a clip) once: Discard deletes the capture and calls [onDiscarded], Keep editing (or Back again) dismisses it. Send
  * keeps the review up, Send disabled with a progress ring, until every chat's row exists, then calls [onSent]; a
  * failed send stays here with an error line and the capture kept. The encrypted file is deleted as it is discarded
- * or once its send is done. A shown photo (never a clip) gets the edit tools (MSGR-31.22-ANDROID): the edit list is
+ * or once its send is done. A shown photo gets the edit tools, a clip only Add text (MSGR-31.22/23): the edit list is
  * non-destructive, lives only as long as this capture's screen, and is flattened by the send, once, before the
  * metadata strip; a swipe down never asks to discard while a tool is on.
  *
@@ -162,10 +163,9 @@ fun CameraReviewRoute(
         },
         // A drag with a tool on draws or crops: only an idle capture asks to discard on a swipe down.
         onAskDiscard = { if (!state.sending && editState.tool == EditTool.None) asking = true },
-        // Photos only: a clip, and a capture still loading or unreadable, get no edit tools.
-        tools = { if (photo is ReviewPhoto.Shown) CameraEditToolbar(editState, !state.sending, style) },
+        tools = { CameraReviewTools(photo, editState, !state.sending, style) },
         editor = { image -> CameraEditOverlay(image, editState, !state.sending, style) },
-        video = { modifier -> CameraReviewVideo(captureId, store, modifier, io) },
+        video = { m -> key(reloads) { CameraReviewVideoEdits(captureId, store, editState, !state.sending, m, io) } },
         photoEdited = !editState.edits.isEmpty,
     )
     if (asking) {

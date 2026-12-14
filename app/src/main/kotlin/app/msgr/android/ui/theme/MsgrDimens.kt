@@ -109,10 +109,19 @@ object MsgrDimens {
 
     // Conversation (MSGR-3.6-ANDROID, Conversation artboard).
 
-    /** Header: 56dp tall, 8dp side inset and gaps; 44dp buttons with 22dp glyphs; 40dp initials tile, 13dp corners. */
+    /**
+     * Header: 56dp tall, 8dp side inset and 8dp gaps between the back button, title block and action group; 44dp
+     * buttons with 22dp glyphs; 40dp initials tile, 13dp corners.
+     */
     val conversationHeaderHeight = 56.dp
     val conversationHeaderPadding = 8.dp
     val conversationHeaderGap = 8.dp
+
+    /**
+     * Gap between the header's adjacent top-right action buttons (video, voice, overflow): a third of
+     * [conversationHeaderGap]'s 8dp, rounded to the nearest whole dp (MSGR-27.20-ANDROID).
+     */
+    val conversationHeaderActionGap = 3.dp
     val conversationAvatarSize = 40.dp
     val conversationAvatarCorner = 13.dp
     val conversationGlyphSize = 22.dp

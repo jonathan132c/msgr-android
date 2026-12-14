@@ -139,10 +139,10 @@ object MessageNotifier {
      * nothing is posted; with no activity resumed this is exactly the background path it always was.
      *
      * MSGR-19.4-ANDROID: a peer's reaction to a message the user sent ([NotificationGate.reactionCandidate]) posts
-     * "<name> liked your comment / photo / file" ([ReactionNotice.notice]) through the SAME privacy rule, public
-     * version and per-conversation tag as a message, so app lock / previews off show "New message". It has its own id
-     * under that tag ([REACTION_NOTIFICATION_ID]), so it never replaces an unread message's notification; [cancel] and
-     * [redactShown] cover both ids. A muted chat posts no reaction notification.
+     * "<name> liked / disliked / loves / reacted to your message" ([ReactionNotice.notice]) through the SAME privacy
+     * rule, public version and per-conversation tag as a message, so app lock / previews off show "New message". It
+     * has its own id under that tag ([REACTION_NOTIFICATION_ID]), so it never replaces an unread message's
+     * notification; [cancel] and [redactShown] cover both ids. A muted chat posts no reaction notification.
      */
     // detekt ReturnCount: five guards (banner instead, a reaction, not a background text, row gone, not incoming).
     @Suppress("ReturnCount")

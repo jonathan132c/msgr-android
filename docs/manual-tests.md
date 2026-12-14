@@ -1394,16 +1394,17 @@ Not yet run; nothing here is claimed by local checks.
 
 Local tests prove the client half: the receiver signals only a peer's new or changed reaction to a message this
 account authored (core ReactionReceiveSignalTest), the notifier and banner compose "<name> liked your comment / photo /
-file" on the device from the decrypted reaction (app MessageNotifierReactionTest, NotificationGateTest), and a reaction
+file" on the device from the decrypted reaction (superseded by MSGR-5.25-ANDROID's "<name> liked / disliked / loves /
+reacted to your message", below; app MessageNotifierReactionTest, NotificationGateTest), and a reaction
 drained by a content-free wake posts it while its relay traffic carries no name, text or emoji in plaintext
 (ReactionNotificationTest, incl. the user's own reaction synced from a sibling device; banner: InAppBannerReactionTest).
 They cannot show a real FCM push, a real linked tablet or the lock screen. Two
 phones on the live relay: A (this build) and B (this build), a 1:1 chat between them. Not yet run; nothing here is
 claimed by local checks.
-1. A sends B a text, a photo and a PDF, then backgrounds msgr (screen off). B reacts to each: A shows "<B's name> liked
-   your comment", then "… liked your photo", then "… liked your file", each titled with B's profile name (also when A
-   gave B a nickname), one reaction notification for the chat (each replaces the last), shown beside — never replacing
-   — an unread message notification from B. On A's lock screen each shows only "msgr" / "New message".
+1. A sends B a text, a photo and a PDF, then backgrounds msgr (screen off). B reacts to each: A shows a reaction
+   notification titled with B's profile name (also when A gave B a nickname; its comment / photo / file wording was
+   superseded by MSGR-5.25-ANDROID, below), one reaction notification for the chat (each replaces the last), shown
+   beside — never replacing — an unread message notification from B. On A's lock screen each shows only "msgr" / "New message".
 2. B changes one reaction to another emoji: A notifies again. B removes it, then adds it again: the remove is silent,
    the add notifies. B reacts to a message B sent: A shows nothing.
 3. A, on a linked tablet, reacts to B's message and to A's own message: A's phone shows nothing.
@@ -1905,3 +1906,27 @@ an accepted chat between them, a third contact C.
    "Sending…"; the failure line is announced.
 9. Compare the conversation review's bar (94dp, 26dp top corners, Send 50dp) with the chat list's 330dp sheet side by
    side and with a 320dp-wide phone (the field still has room beside Attach, Camera and the mic).
+
+## MSGR-5.25-ANDROID — Reaction notification copy
+
+Status: pending (not yet run; local checks do not establish it)
+
+Local tests prove the wording: ReactionCopyTest (the emoji to verb mapping, incl. skin tones, the heart with and without
+U+FE0F and the fallback), ReactionNoticeCopyTest (the composed sentences from the real string resources),
+MessageNotifierReactionTest (the real onOutcome: the system notification and the in-app banner, privacy unchanged) and,
+on the emulator, ReactionNotificationTest and InAppBannerReactionTest. They cannot show a real FCM push, the shade or the
+lock screen on a phone. Two phones on the live relay: A (this build) and B (this build, or iOS for step 8), a 1:1 chat
+between them. "<B>" is B's profile name.
+1. A sends B a text, then backgrounds msgr (screen on, unlocked). B long-presses it and taps the thumbs-up in the quick
+   bar: A's shade shows the title "<B>" and the text "<B> liked your message".
+2. B changes it to the thumbs-down from the full picker: the same notification is replaced by "<B> disliked your
+   message".
+3. B changes it to the heart (red heart in the quick bar): "<B> loves your message".
+4. B changes it to the laughing face, then to the fire from the picker: "<B> reacted to your message" each time.
+5. With A on msgr in a different chat, B reacts with the heart: the in-app banner shows the same title and "<B> loves
+   your message", with no shade entry and no tone. With B's chat open on A, nothing shows.
+6. A: Privacy, "Show message previews in notifications" off. B reacts with the thumbs-up: A shows "msgr" / "New message".
+   Turn it back on. Turn app lock on: the same reaction shows "msgr" / "New message".
+7. A's lock screen shows only "msgr" / "New message" for each of steps 1 to 4.
+8. (iOS B, optional) B reacts with the heart that carries U+FE0F (the emoji keyboard's): A reads "loves". B reacts with
+   a skin-toned thumbs-up (e.g. medium): A reads "liked".

@@ -1,13 +1,10 @@
 package app.msgr.android.notify
 
-import app.msgr.core.content.AttachmentPointer
-import app.msgr.core.messaging.AttachmentState
 import app.msgr.core.messaging.DecryptFailure
 import app.msgr.core.messaging.EnvelopeOutcome
 import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.ReceiveResult
-import app.msgr.core.messaging.StoredAttachment
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -97,33 +94,6 @@ class NotificationGateTest {
         assertTrue(NotificationGate.reactionNotifies(row(sender = SELF), PEER, SELF), "peer reacts to mine")
         assertFalse(NotificationGate.reactionNotifies(row(sender = PEER), PEER, SELF), "peer reacts to theirs")
         assertFalse(NotificationGate.reactionNotifies(row(sender = SELF), SELF, SELF), "my own reaction")
-    }
-
-    @Test
-    fun `a text is a comment, an image or GIF attachment a photo, anything else a file`() {
-        val text = row(sender = SELF)
-        val photo = attachmentRow(MessageKind.Attachment, "image/jpeg")
-        val gif = attachmentRow(MessageKind.Attachment, "image/gif")
-        val pdf = attachmentRow(MessageKind.Attachment, "application/pdf")
-        val voice = attachmentRow(MessageKind.Voice, "audio/mp4")
-        val viewOnce = attachmentRow(MessageKind.ViewOnce, "image/jpeg")
-
-        assertEquals(ReactionTarget.Comment, NotificationGate.reactionTarget(text), "text")
-        assertEquals(ReactionTarget.Photo, NotificationGate.reactionTarget(photo), "photo")
-        assertEquals(ReactionTarget.Photo, NotificationGate.reactionTarget(gif), "gif")
-        assertEquals(ReactionTarget.File, NotificationGate.reactionTarget(pdf), "file")
-        assertEquals(ReactionTarget.File, NotificationGate.reactionTarget(voice), "voice note")
-        assertEquals(ReactionTarget.File, NotificationGate.reactionTarget(viewOnce), "view-once photo stays secret")
-    }
-
-    private fun attachmentRow(
-        kind: MessageKind,
-        contentType: String,
-    ): MessageRow {
-        val pointer =
-            AttachmentPointer("a1", ByteArray(32), ByteArray(12), ByteArray(32), size = 10, contentType = contentType)
-        return row(sender = SELF, kind = kind, body = null)
-            .copy(attachments = listOf(StoredAttachment(0, pointer, AttachmentState.Ready)))
     }
 
     private companion object {

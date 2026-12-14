@@ -17,7 +17,8 @@ import org.junit.runner.RunWith
 /**
  * MSGR-19.4-ANDROID AC3 on a device: MainActivity over msgr.db, open on Dad's chat; Mara's reaction to a text this
  * account sent her, served by the TLS relay stand-in as ciphertext and decrypted by the drain, raises the in-app
- * banner with the same title and "<name> liked your comment" a backgrounded app would post — after grouped messages
+ * banner with the same title and "<name> reacted to your message" (MSGR-5.25-ANDROID; the test emoji has no verb of
+ * its own) a backgrounded app would post — after grouped messages
  * from Mara as their latest text, keeping their count (MSGR-11.203-ANDROID) — and no notification.
  * With Mara's own chat on top it raises nothing. The banner's 4 s life is on InAppBannerRule's pinned clock, so no
  * wait can outlive it; every wait is on its own signal (the node, the drain's return), never a sleep.
@@ -71,7 +72,7 @@ class InAppBannerReactionTest {
                     R.plurals.in_app_banner_count_latest,
                     2,
                     2,
-                    "$MARA liked your comment",
+                    "$MARA reacted to your message",
                 )
             awaitBannerBody(reaction)
             compose.assertBanner(MARA, reaction)
@@ -101,7 +102,7 @@ class InAppBannerReactionTest {
             mailbox.drainFrom(mara, reactionTo(mine))
 
             compose.awaitBanner()
-            compose.assertBanner(MARA, "$MARA liked your comment")
+            compose.assertBanner(MARA, "$MARA reacted to your message")
         }
     }
 

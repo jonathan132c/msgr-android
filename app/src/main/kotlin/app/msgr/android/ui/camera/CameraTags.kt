@@ -41,6 +41,12 @@ object CameraTags {
     // MSGR-31.22-ANDROID: the edit tools, their panels and the canvas (the crop frame's bounds are measured).
     const val EDIT_CROP = "camera.review.edit.crop"
     const val EDIT_DRAW = "camera.review.edit.draw"
+    const val EDIT_TEXT = "camera.review.edit.text"
+    const val EDIT_TEXT_FIELD = "camera.review.edit.text.field"
+    const val EDIT_TEXT_ITEM = "camera.review.edit.text.item"
+
+    /** MSGR-11.264-ANDROID, test-only geometry: the text item's glyph box inside its padded accessibility node. */
+    const val EDIT_TEXT_GLYPHS = "camera.review.edit.text.glyphs"
     const val EDIT_UNDO = "camera.review.edit.undo"
     const val EDIT_ROTATE = "camera.review.edit.rotate"
     const val EDIT_CANVAS = "camera.review.edit.canvas"

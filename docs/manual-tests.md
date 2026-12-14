@@ -1394,16 +1394,17 @@ Not yet run; nothing here is claimed by local checks.
 
 Local tests prove the client half: the receiver signals only a peer's new or changed reaction to a message this
 account authored (core ReactionReceiveSignalTest), the notifier and banner compose "<name> liked your comment / photo /
-file" on the device from the decrypted reaction (app MessageNotifierReactionTest, NotificationGateTest), and a reaction
+file" on the device from the decrypted reaction (superseded by MSGR-5.25-ANDROID's "<name> liked / disliked / loves /
+reacted to your message", below; app MessageNotifierReactionTest, NotificationGateTest), and a reaction
 drained by a content-free wake posts it while its relay traffic carries no name, text or emoji in plaintext
 (ReactionNotificationTest, incl. the user's own reaction synced from a sibling device; banner: InAppBannerReactionTest).
 They cannot show a real FCM push, a real linked tablet or the lock screen. Two
 phones on the live relay: A (this build) and B (this build), a 1:1 chat between them. Not yet run; nothing here is
 claimed by local checks.
-1. A sends B a text, a photo and a PDF, then backgrounds msgr (screen off). B reacts to each: A shows "<B's name> liked
-   your comment", then "… liked your photo", then "… liked your file", each titled with B's profile name (also when A
-   gave B a nickname), one reaction notification for the chat (each replaces the last), shown beside — never replacing
-   — an unread message notification from B. On A's lock screen each shows only "msgr" / "New message".
+1. A sends B a text, a photo and a PDF, then backgrounds msgr (screen off). B reacts to each: A shows a reaction
+   notification titled with B's profile name (also when A gave B a nickname; its comment / photo / file wording was
+   superseded by MSGR-5.25-ANDROID, below), one reaction notification for the chat (each replaces the last), shown
+   beside — never replacing — an unread message notification from B. On A's lock screen each shows only "msgr" / "New message".
 2. B changes one reaction to another emoji: A notifies again. B removes it, then adds it again: the remove is silent,
    the add notifies. B reacts to a message B sent: A shows nothing.
 3. A, on a linked tablet, reacts to B's message and to A's own message: A's phone shows nothing.
@@ -1774,9 +1775,33 @@ with an accepted chat with A.
    same edited image. Turn HD on and send a large edited photo: it arrives at the camera's size, edited.
 5. Force a failed send after a flatten (airplane mode during Send, then a retry with the network back): the review still
    shows the edited picture once, the edits are not drawn twice, and the retry sends.
-6. Open a recorded clip on the review: neither tool is shown.
+6. Open a recorded clip on the review: only Add text is shown (MSGR-31.23-ANDROID; neither Crop and rotate nor Draw).
 7. Compare the two toolbar chips side by side with design/msgr/CameraSend.dc.html (44dp, radius 15, "⌗" and "✎" in bold
    Bricolage 15sp, white .95 with a dark glyph while on).
+
+## MSGR-31.23-ANDROID — Add text on a photo and on a recorded clip, on real phones (pending)
+
+The JVM and emulator suites prove the edit list's text rules, the shared painter's pixels (a photo's flatten and a clip's
+decoded mid-frame), the Transformer export count, the toolbar's semantics and measured sizes, the drag and pinch through
+the real gesture layer and the discard path (PhotoEditsTextTest, CaptureSendPipelineTest, CameraTextToolbarTest,
+CameraTextGestureTest, CameraTextDiscardTest, CameraSendTextFlowTest, CameraSendVideoTextFlowTest, CameraEditFlattenTest).
+They cannot show a real camera's portrait clip on a hardware encoder, TalkBack's speech, or how the text looks against the
+artboard: the artboard draws only the "Aa" chip, so the text's size, ink, entry field and limits are ticket-derived. Not
+yet run; nothing here is claimed by local checks. Phone A (this build) and phone B with an accepted chat with A.
+
+1. On A, take a photo, tap Add text with TalkBack on: "Add text, Switch, off", then "on" and the keyboard opens on a field.
+   Type a few words, tap Done: the words sit in the middle of the photo. Drag them, then pinch two fingers to resize; send
+   to B: B's copy has the words where and as large as A's preview showed, in the app's heading typeface.
+2. Record a PORTRAIT clip with the real camera (hold the phone upright), open the review: only Add text is offered. Add text,
+   place it, send to B: B's clip plays upright with the words at the same place from first to last frame. Repeat with HD on
+   and with a 1080p clip; the send finishes (a long clip takes a while) and B's copy has no location or creation date.
+3. With text added, tap Retake: the camera shows; take another capture: Add text is off and no text carried over.
+4. With the keyboard open on a text field, press the system Back once: only the keyboard closes; press again: "Discard
+   photo?" (or "Discard video?"). Drag and pinch have no TalkBack alternative yet: note how that reads with TalkBack on.
+5. Send a clip with text in airplane mode, then bring the network back and retry: the preview shows the text once (the
+   clip already carries it) and B's copy has it once, not twice.
+6. Compare the Add text chip with design/msgr/CameraSend.dc.html (44dp, radius 15, "Aa" in bold Bricolage 15sp, white .95
+   with a dark glyph while on), and judge the text's look and size and the entry field, which the artboard does not draw.
 
 ## MSGR-11.259-ANDROID — the review's one photo node and Free crop's edge actions with TalkBack (pending)
 
@@ -1799,6 +1824,19 @@ checks. Precondition: phone A (this build) with TalkBack on.
 4. With a finger, draw a long scribble (hundreds of points) over a photo that already has many strokes on a slow phone:
    the live line follows the finger without the earlier strokes flickering or lagging.
 5. Not covered and not claimed: a hardware-keyboard or D-pad path for the crop corners.
+
+## MSGR-11.264-ANDROID — the text item's 44dp node and the entry field's hint with TalkBack (pending)
+
+CameraTextAccessibilityTest proves the semantics and bounds (the item's node at least 44dp each way, centred on its glyph
+box, still one described node whose click reopens the field; the "Add text…" hint inside the pill and gone once typed
+into). It cannot show what TalkBack speaks or highlights on a phone, or whether the glyph-box wrapper adds a second focus
+stop. Not yet run; nothing here is claimed by local checks. Precondition: phone A (this build) with TalkBack on.
+
+1. Take a photo, open Add text and type "i". With the field empty the pill showed "Add text…"; once typed it is gone.
+   TalkBack reads the field as "Your text" (and, while empty, the hint after it).
+2. Press Done. Swipe to the item: ONE element reads "i, text on the photo, selected"; its focus rectangle is at least
+   44dp square and centred on the letter, and no second focus stop sits on the same letter. Double-tap: the field reopens.
+3. Repeat over a clip (Video mode): the same node, the same size.
 
 ## MSGR-23.18-ANDROID — My story cell with an active story on a real phone (pending)
 
@@ -1891,3 +1929,27 @@ accepted chat between them.
    still has nothing preselected.
 7. With TalkBack on: New photo story reads as one button that opens the camera; My story's row reads checked; the
    disabled My story row reads "Not available for view-once".
+
+## MSGR-5.25-ANDROID — Reaction notification copy
+
+Status: pending (not yet run; local checks do not establish it)
+
+Local tests prove the wording: ReactionCopyTest (the emoji to verb mapping, incl. skin tones, the heart with and without
+U+FE0F and the fallback), ReactionNoticeCopyTest (the composed sentences from the real string resources),
+MessageNotifierReactionTest (the real onOutcome: the system notification and the in-app banner, privacy unchanged) and,
+on the emulator, ReactionNotificationTest and InAppBannerReactionTest. They cannot show a real FCM push, the shade or the
+lock screen on a phone. Two phones on the live relay: A (this build) and B (this build, or iOS for step 8), a 1:1 chat
+between them. "<B>" is B's profile name.
+1. A sends B a text, then backgrounds msgr (screen on, unlocked). B long-presses it and taps the thumbs-up in the quick
+   bar: A's shade shows the title "<B>" and the text "<B> liked your message".
+2. B changes it to the thumbs-down from the full picker: the same notification is replaced by "<B> disliked your
+   message".
+3. B changes it to the heart (red heart in the quick bar): "<B> loves your message".
+4. B changes it to the laughing face, then to the fire from the picker: "<B> reacted to your message" each time.
+5. With A on msgr in a different chat, B reacts with the heart: the in-app banner shows the same title and "<B> loves
+   your message", with no shade entry and no tone. With B's chat open on A, nothing shows.
+6. A: Privacy, "Show message previews in notifications" off. B reacts with the thumbs-up: A shows "msgr" / "New message".
+   Turn it back on. Turn app lock on: the same reaction shows "msgr" / "New message".
+7. A's lock screen shows only "msgr" / "New message" for each of steps 1 to 4.
+8. (iOS B, optional) B reacts with the heart that carries U+FE0F (the emoji keyboard's): A reads "loves". B reacts with
+   a skin-toned thumbs-up (e.g. medium): A reads "liked".

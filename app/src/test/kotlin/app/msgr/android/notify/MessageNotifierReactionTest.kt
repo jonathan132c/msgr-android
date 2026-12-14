@@ -18,6 +18,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.ArgumentMatchers.anyCollection
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mockito
 import org.mockito.Mockito.never
@@ -30,8 +31,9 @@ import java.util.concurrent.atomic.AtomicReference
 
 /**
  * MSGR-19.4-ANDROID: the real MessageNotifier.onOutcome — the door LiveDelivery.bridge hands every processed envelope
- * to — turns a peer's reaction to a message the user sent ([ReceiveResult.ReactionStored]) into "<name> liked your
- * comment / photo / file", titled with the reactor's profile name (the chat's stored title when none is known), on
+ * to — turns a peer's reaction to a message the user sent ([ReceiveResult.ReactionStored]) into "<name> liked /
+ * disliked / loves / reacted to your message" (MSGR-5.25: the verb follows the emoji stored in msgr.db, whatever the
+ * message was), titled with the reactor's profile name (the chat's stored title when none is known), on
  * messages_v2 beside, never replacing, an unread message notification of the same chat; the privacy rule still makes
  * it "New message"; a reaction to the peer's own message, the user's own reaction and an edit post nothing. With an
  * activity resumed the same text goes to the in-app banner instead. Only msgr.db's collaborators are mocked.
@@ -40,7 +42,7 @@ import java.util.concurrent.atomic.AtomicReference
 @Config(sdk = [35], application = Application::class)
 class MessageNotifierReactionTest : MessageNotifierReactionFixture() {
     @Test
-    fun `a backgrounded reaction to the user's text posts the reactor's title and liked your comment`() {
+    fun `a backgrounded thumbs up on the user's text posts the reactor's title and liked your message`() {
         runBlocking { MessageNotifier.onOutcome(context, runtime, reacted(MINE_TEXT), foreground = false) }
 
         val shown = manager.activeNotifications
@@ -49,7 +51,7 @@ class MessageNotifierReactionTest : MessageNotifierReactionFixture() {
         val notification = shown.single().notification
         assertEquals("channel", CHANNEL, notification.channelId)
         assertEquals("title", TITLE, notification.extras.getString(Notification.EXTRA_TITLE))
-        assertEquals("text", "$TITLE liked your comment", notification.extras.getString(Notification.EXTRA_TEXT))
+        assertEquals("text", "$TITLE liked your message", notification.extras.getString(Notification.EXTRA_TEXT))
         val public = notification.publicVersion.extras
         assertEquals("public title", "msgr", public.getString(Notification.EXTRA_TITLE))
         assertEquals("public text", "New message", public.getString(Notification.EXTRA_TEXT))
@@ -63,7 +65,7 @@ class MessageNotifierReactionTest : MessageNotifierReactionFixture() {
 
         val extras = posted()?.extras
         assertEquals("title", PROFILE_NAME, extras?.getString(Notification.EXTRA_TITLE))
-        assertEquals("text", "$PROFILE_NAME liked your comment", extras?.getString(Notification.EXTRA_TEXT))
+        assertEquals("text", "$PROFILE_NAME liked your message", extras?.getString(Notification.EXTRA_TEXT))
     }
 
     @Test
@@ -75,7 +77,7 @@ class MessageNotifierReactionTest : MessageNotifierReactionFixture() {
         }
 
         val texts = manager.activeNotifications.map { it.notification.extras.getString(Notification.EXTRA_TEXT) }
-        assertEquals("both shown", setOf("lunch?", "$TITLE liked your comment"), texts.toSet())
+        assertEquals("both shown", setOf("lunch?", "$TITLE liked your message"), texts.toSet())
         assertEquals("tags", setOf(CONVERSATION), manager.activeNotifications.map { it.tag }.toSet())
 
         MessageNotifier.redactShown(context)
@@ -87,7 +89,7 @@ class MessageNotifierReactionTest : MessageNotifierReactionFixture() {
     }
 
     @Test
-    fun `a reaction to the user's photo or file names it`() {
+    fun `a reaction to the user's photo or file reads the same, naming no noun`() {
         runBlocking {
             MessageNotifier.onOutcome(context, runtime, reacted(MINE_PHOTO), foreground = false)
             val photo = posted()?.extras?.getString(Notification.EXTRA_TEXT)
@@ -95,9 +97,39 @@ class MessageNotifierReactionTest : MessageNotifierReactionFixture() {
             MessageNotifier.onOutcome(context, runtime, reacted(MINE_FILE), foreground = false)
             val file = posted()?.extras?.getString(Notification.EXTRA_TEXT)
 
-            assertEquals("photo", "$TITLE liked your photo", photo)
-            assertEquals("file", "$TITLE liked your file", file)
+            assertEquals("photo", "$TITLE liked your message", photo)
+            assertEquals("file", "$TITLE liked your message", file)
         }
+    }
+
+    // MSGR-5.25-ANDROID AC1: the verb is picked by the emoji stored in msgr.db, one case per clause.
+    @Test
+    fun `the posted text follows the reactor's emoji`() {
+        val expected =
+            listOf(
+                LIKE to "$TITLE liked your message",
+                DISLIKE to "$TITLE disliked your message",
+                HEART to "$TITLE loves your message",
+                LAUGH to "$TITLE reacted to your message",
+            )
+        runBlocking {
+            expected.forEach { (emoji, text) ->
+                manager.cancelAll()
+                MessageNotifier.onOutcome(context, runtime, reacted(MINE_TEXT, emoji = emoji), foreground = false)
+
+                assertEquals("text for $emoji", text, posted()?.extras?.getString(Notification.EXTRA_TEXT))
+            }
+        }
+    }
+
+    @Test
+    fun `a reaction no longer in msgr db still posts, as reacted to your message`() {
+        runBlocking {
+            MessageNotifier.onOutcome(context, runtime, reacted(MINE_TEXT, emoji = null), foreground = false)
+        }
+
+        val text = posted()?.extras?.getString(Notification.EXTRA_TEXT)
+        assertEquals("text", "$TITLE reacted to your message", text)
     }
 
     @Test
@@ -118,6 +150,7 @@ class MessageNotifierReactionTest : MessageNotifierReactionFixture() {
             assertEquals("text, app lock", "New message", locked?.getString(Notification.EXTRA_TEXT))
         }
         verify(runtime.db.profiles, never()).contact(PEER)
+        verify(runtime.dao, never()).reactions(anyCollection<String>())
     }
 
     @Test
@@ -167,7 +200,7 @@ class MessageNotifierReactionTest : MessageNotifierReactionFixture() {
         val shade = QueuedShade()
 
         runBlocking { MessageNotifier.onOutcome(shade.context, runtime, reacted(MINE_TEXT), foreground = false) }
-        assertEquals("the queued preview", "$PROFILE_NAME liked your comment", shade.queuedText())
+        assertEquals("the queued preview", "$PROFILE_NAME liked your message", shade.queuedText())
         assertNull("listed in the shade before the redaction", posted())
         runBlocking { settings.setNotificationPreviews(false) }
         MessageNotifier.redactShown(shade.context)
@@ -214,7 +247,7 @@ class MessageNotifierReactionTest : MessageNotifierReactionFixture() {
             }
 
         assertEquals("a msgr.db hop while the reaction post is held", "ran", probe)
-        assertEquals("posted once released", "$TITLE liked your comment", shade.queuedText())
+        assertEquals("posted once released", "$TITLE liked your message", shade.queuedText())
     }
 
     // MSGR-11.203-ANDROID: the guarantee the old dispatcher-wide hold bought — a muted chat keeps no reaction.
@@ -277,7 +310,7 @@ class MessageNotifierReactionTest : MessageNotifierReactionFixture() {
 
         val extras = posted()?.extras
         assertEquals("title", "Someone", extras?.getString(Notification.EXTRA_TITLE))
-        assertEquals("text", "Someone liked your comment", extras?.getString(Notification.EXTRA_TEXT))
+        assertEquals("text", "Someone liked your message", extras?.getString(Notification.EXTRA_TEXT))
     }
 
     @Test
@@ -307,11 +340,13 @@ class MessageNotifierReactionTest : MessageNotifierReactionFixture() {
         InAppBannerController.state.activityResumed = true
         InAppBannerController.state.onScreen(BannerScreen(topConversationId = "another-chat"))
 
-        runBlocking { MessageNotifier.onOutcome(context, runtime, reacted(MINE_TEXT), foreground = true) }
+        runBlocking {
+            MessageNotifier.onOutcome(context, runtime, reacted(MINE_TEXT, emoji = HEART), foreground = true)
+        }
 
         val banner = InAppBannerController.state.banner.value
         assertEquals("banner title", TITLE, banner?.title)
-        assertEquals("banner text", "$TITLE liked your comment", banner?.latestText)
+        assertEquals("banner text", "$TITLE loves your message", banner?.latestText)
         assertEquals("notifications while resumed", 0, manager.activeNotifications.size)
     }
 

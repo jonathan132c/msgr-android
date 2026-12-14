@@ -51,28 +51,4 @@ internal object NotificationGate {
         reactorAci: String,
         selfAci: String,
     ): Boolean = target.senderAci == selfAci && reactorAci != selfAci
-
-    /**
-     * MSGR-19.4-ANDROID: what the reaction was to, which picks the body ("liked your comment / photo / file"): a text
-     * is a comment, an attachment whose first pointer is an image (a GIF included) a photo, and anything else — a
-     * file, a voice note, a view-once photo, whose content stays secret — a file.
-     */
-    fun reactionTarget(target: MessageRow): ReactionTarget = when {
-        target.kind == MessageKind.Text -> ReactionTarget.Comment
-        target.kind == MessageKind.Attachment && target.attachments.firstOrNull()?.pointer?.isImage == true ->
-            ReactionTarget.Photo
-        else -> ReactionTarget.File
-    }
-}
-
-/** What a reacted message was, as a reaction notification names it (MSGR-19.4-ANDROID). */
-internal enum class ReactionTarget {
-    /** A text message: "<name> liked your comment". */
-    Comment,
-
-    /** A photo or GIF: "<name> liked your photo". */
-    Photo,
-
-    /** Any other attachment: "<name> liked your file". */
-    File,
 }

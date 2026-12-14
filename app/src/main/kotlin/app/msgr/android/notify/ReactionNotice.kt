@@ -13,9 +13,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /**
- * One reaction notification's text (MSGR-19.4-ANDROID), composed on this device after the reaction was decrypted —
- * the push that woke the app carries none of it. Shared by the system notification ([MessageNotifier]) and the in-app
- * banner ([InAppBannerFeed]) so both show the same title and body. Never printed: it carries a name.
+ * One reaction notification's text (MSGR-19.4-ANDROID; its wording MSGR-5.25-ANDROID's: the verb follows the emoji),
+ * composed on this device after the reaction was decrypted — the push that woke the app carries none of it. Shared by
+ * the system notification ([MessageNotifier]) and the in-app banner ([InAppBannerFeed]) so both show the same title
+ * and body. Never printed: it carries a name.
  */
 internal class ReactionArrival(
     val conversation: ConversationRow,
@@ -63,10 +64,17 @@ internal object ReactionNotice {
         conversation: ConversationRow,
         target: MessageRow,
     ): ReactionArrival {
-        val profileName = withContext(MsgrDb.dispatcher) { runtime.db.profiles.contact(reactorAci)?.name }
+        // One msgr.db hop for both lookups. The emoji is read here, not carried by the receiver's signal (ids only),
+        // and only when a preview is built, so the app-lock / previews-off path never touches it (MSGR-5.25).
+        val (profileName, emoji) =
+            withContext(MsgrDb.dispatcher) {
+                val name = runtime.db.profiles.contact(reactorAci)?.name
+                val reactions = runtime.dao.reactions(listOf(target.id))[target.id].orEmpty()
+                name to reactions.firstOrNull { it.authorAci == reactorAci }?.emoji
+            }
         val title = title(profileName, ChatListFormat.displayTitle(conversation))
             .ifBlank { context.getString(R.string.notification_reaction_unknown_actor) }
-        return ReactionArrival(conversation, title, text(context, NotificationGate.reactionTarget(target), title))
+        return ReactionArrival(conversation, title, text(context, emoji, title))
     }
 
     /**
@@ -109,17 +117,18 @@ internal object ReactionNotice {
         return conversation.id to notice
     }
 
-    /** "<name> liked your comment / photo / file". */
+    /** "<name> liked / disliked / loves / reacted to your message", the verb picked by [emoji] ([ReactionCopy]). */
     fun text(
         context: Context,
-        target: ReactionTarget,
+        emoji: String?,
         title: String,
     ): String {
         val resource =
-            when (target) {
-                ReactionTarget.Comment -> R.string.notification_reaction_comment
-                ReactionTarget.Photo -> R.string.notification_reaction_photo
-                ReactionTarget.File -> R.string.notification_reaction_file
+            when (ReactionCopy.verb(emoji)) {
+                ReactionVerb.Liked -> R.string.notification_reaction_liked
+                ReactionVerb.Disliked -> R.string.notification_reaction_disliked
+                ReactionVerb.Loves -> R.string.notification_reaction_loves
+                ReactionVerb.Reacted -> R.string.notification_reaction_reacted
             }
         return context.getString(resource, title)
     }

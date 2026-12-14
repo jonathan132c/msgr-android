@@ -60,9 +60,9 @@ internal object InAppBannerFeed {
 
     /**
      * MSGR-19.4-ANDROID: a peer's reaction to a message the user sent shows the banner with the SAME title and
-     * "<name> liked your …" text as its notification ([ReactionNotice]), through the same [InAppBannerGate] rules
-     * (lock, call screen, the reacted chat on top, muted) and previews setting. No in-app tone: a reaction is not a
-     * message, and the ticket names none.
+     * "<name> liked / disliked / loves / reacted to your message" text as its notification ([ReactionNotice]),
+     * through the same [InAppBannerGate] rules (lock, call screen, the reacted chat on top, muted) and previews
+     * setting. No in-app tone: a reaction is not a message, and the ticket names none.
      */
     private suspend fun offerReaction(
         context: Context,

@@ -56,7 +56,8 @@ internal fun CameraEditPanel(
     freeSeed: () -> NormRect?,
     modifier: Modifier = Modifier,
 ) {
-    if (state.tool == EditTool.None) return
+    // Text has no panel: its entry field is TextEntryField, placed by the overlay.
+    if (state.tool == EditTool.None || state.tool == EditTool.Text) return
     Column(
         modifier =
         modifier
@@ -68,7 +69,7 @@ internal fun CameraEditPanel(
         when (state.tool) {
             EditTool.Crop -> CropPanel(state, enabled, style, freeSeed)
             EditTool.Draw -> DrawPanel(state, enabled, style)
-            EditTool.None -> Unit
+            EditTool.None, EditTool.Text -> Unit
         }
     }
 }

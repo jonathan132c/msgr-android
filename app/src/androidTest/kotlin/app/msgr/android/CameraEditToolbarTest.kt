@@ -108,12 +108,15 @@ class CameraEditToolbarTest {
     }
 
     @Test
-    fun aClipShowsNeitherToolAndItsToolbarSlotIsEmpty() {
+    fun aClipShowsOnlyAddText() {
+        // MSGR-31.23-ANDROID: this case was "a clip shows neither tool and its toolbar slot is empty"; text is the one
+        // edit a clip takes (burned into its frames), so the slot now holds exactly the Add text chip.
         reviewVideoViaRoute()
 
         compose.onAllNodesWithContentDescription("Crop and rotate").assertCountEquals(0)
         compose.onAllNodesWithContentDescription("Draw").assertCountEquals(0)
-        compose.onNodeWithTag(CameraTags.EDIT_TOOLBAR).onChildren().assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("Add text").assertCountEquals(1)
+        compose.onNodeWithTag(CameraTags.EDIT_TOOLBAR).onChildren().assertCountEquals(1)
     }
 
     @Test

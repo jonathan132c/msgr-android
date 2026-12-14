@@ -74,13 +74,14 @@ class ReactionNotificationTest {
     }
 
     /**
-     * AC1 + AC4: a reaction to the user's text posts "<name> liked your comment" titled with Mara's PROFILE name —
+     * AC1 + AC4: a reaction to the user's text posts "<name> reacted to your message" (the 👏 has no verb of its own,
+     * MSGR-5.25-ANDROID) titled with Mara's PROFILE name —
      * stored as her decrypted profile while the chat is titled by a nickname this account gave her, so the title can
      * only be the profile name; the push that woke the app held only `wake`, and neither her name, the composed text
      * nor the emoji crossed the relay in plaintext in either direction — the text was composed on this device.
      */
     @Test
-    fun aReactionToTheUsersTextThroughAContentFreeWakePostsLikedYourComment() {
+    fun aReactionToTheUsersTextThroughAContentFreeWakePostsReactedToYourMessage() {
         assertFalse("background precondition: an activity is resumed", InAppBannerController.state.activityResumed)
         storeProfileNameAndNickname(mara, MARA, MARA_NICKNAME)
         assertEquals("the chat's stored title", MARA_NICKNAME, storedTitle(MARA_CHAT))
@@ -88,18 +89,19 @@ class ReactionNotificationTest {
 
         val push = wakeWith(reactionTo(mine))
 
-        val posted = awaitComment().notification
+        val posted = awaitReaction().notification
         assertEquals(
             "reactor's profile name in the posted title for the nickname-titled chat",
             MARA,
             posted.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
         )
-        assertEquals("text", "$MARA liked your comment", text(posted))
+        assertEquals("text", "$MARA reacted to your message", text(posted))
         assertEquals("channel", MessageNotifier.CHANNEL_ID, posted.channelId)
-        assertGenericPublicVersion(posted, "liked your")
+        assertGenericPublicVersion(posted, "your message")
         assertEquals("wake push data", mapOf("wake" to "1"), push.data)
         val wire = mailbox.served + mailbox.received
-        listOf(MARA, MARA_NICKNAME, "liked your", REACTION_EMOJI).forEach { plaintext ->
+        val composed = listOf("liked your", "disliked your", "loves your", "reacted to your", "your message")
+        (listOf(MARA, MARA_NICKNAME, REACTION_EMOJI) + composed).forEach { plaintext ->
             assertTrue("'$plaintext' crossed the relay", wire.none { containsPlaintext(it, plaintext) })
         }
     }
@@ -121,16 +123,16 @@ class ReactionNotificationTest {
         }
     }
 
-    /** AC2: the same trigger on a photo says "liked your photo", on a file attachment "liked your file". */
+    /** AC2: a photo or a file names no noun: a 👍 reads "liked your message", a ❤ "loves your message". */
     @Test
-    fun aReactionToTheUsersPhotoOrFileNamesIt() {
+    fun aReactionToTheUsersPhotoOrFileReadsAsAMessage() {
         val photo = seedMessage(MARA_CHAT, SeededKind.Photo)
         val file = seedMessage(MARA_CHAT, SeededKind.File)
 
-        wakeWith(reactionTo(photo))
-        val onPhoto = awaitNotification(context, MARA_CHAT) { text(it) == "$MARA liked your photo" }
-        wakeWith(reactionTo(file))
-        val onFile = awaitNotification(context, MARA_CHAT) { text(it) == "$MARA liked your file" }
+        wakeWith(reactionTo(photo, emoji = "👍"))
+        val onPhoto = awaitNotification(context, MARA_CHAT) { text(it) == "$MARA liked your message" }
+        wakeWith(reactionTo(file, emoji = "❤"))
+        val onFile = awaitNotification(context, MARA_CHAT) { text(it) == "$MARA loves your message" }
 
         assertEquals("photo title", MARA, title(onPhoto))
         assertEquals("file title", MARA, title(onFile))
@@ -152,14 +154,14 @@ class ReactionNotificationTest {
         assertEquals("notifications after a reaction to Mara's message", emptyList<String>(), messageNotifications())
 
         wakeWith(reactionTo(mine))
-        awaitComment()
+        awaitReaction()
         NotificationManagerCompat.from(context).cancelAll()
         wakeWith(reactionTo(mine, remove = true))
         assertTrue("the remove was not applied", storedReactions(mine.id).isEmpty())
         assertEquals("notifications after a removed reaction", emptyList<String>(), messageNotifications())
 
         wakeWith(reactionTo(mine))
-        assertEquals("the control reaction", "$MARA liked your comment", text(awaitComment()))
+        assertEquals("the control reaction", "$MARA reacted to your message", text(awaitReaction()))
     }
 
     /**
@@ -188,7 +190,7 @@ class ReactionNotificationTest {
         )
 
         wakeWith(reactionTo(mine))
-        assertEquals("the control reaction", "$MARA liked your comment", text(awaitComment()))
+        assertEquals("the control reaction", "$MARA reacted to your message", text(awaitReaction()))
     }
 
     /** [inner] as this account's other device syncs what it sent to Mara (MessageSender's SelfSync shape). */
@@ -231,7 +233,9 @@ class ReactionNotificationTest {
         return push
     }
 
-    private fun awaitComment() = awaitNotification(context, MARA_CHAT) { text(it) == "$MARA liked your comment" }
+    private fun awaitReaction() = awaitNotification(context, MARA_CHAT) {
+        text(it) == "$MARA reacted to your message"
+    }
 
     private fun text(notification: Notification): String? = notification.extras
         .getCharSequence(Notification.EXTRA_TEXT)

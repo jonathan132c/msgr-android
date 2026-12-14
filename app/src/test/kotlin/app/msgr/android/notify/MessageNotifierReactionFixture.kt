@@ -16,12 +16,14 @@ import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.ReceiveResult
 import app.msgr.core.messaging.StoredAttachment
+import app.msgr.core.messaging.StoredReaction
 import app.msgr.core.settings.Settings
 import app.msgr.core.settings.SettingsStorage
 import kotlinx.coroutines.flow.flow
 import org.junit.After
 import org.junit.Before
 import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyCollection
 import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mockito
@@ -37,6 +39,7 @@ abstract class MessageNotifierReactionFixture {
     protected lateinit var runtime: MessagingRuntime
     protected lateinit var settings: Settings
     protected lateinit var storage: MemorySettingsStorage
+    private val storedReactions = mutableMapOf<String, List<StoredReaction>>()
 
     @Before
     fun background() {
@@ -59,6 +62,10 @@ abstract class MessageNotifierReactionFixture {
         )
         // No profile known by default: the title falls back to the chat's stored title.
         Mockito.`when`(runtime.db.profiles.contact(anyString())).thenReturn(null)
+        // msgr.db's reactions rows, as ReactionNotice reads the reactor's current emoji (MSGR-5.25-ANDROID).
+        Mockito.`when`(runtime.dao.reactions(anyCollection<String>())).thenAnswer { call ->
+            call.getArgument<Collection<String>>(0).mapNotNull { id -> storedReactions[id]?.let { id to it } }.toMap()
+        }
         MessageNotifier.createChannel(context)
         manager.cancelAll()
     }
@@ -93,10 +100,19 @@ abstract class MessageNotifierReactionFixture {
         return MessageRow(id, CONVERSATION, sender, sentAt = 1, body = body, kind = kind, attachments = attachments)
     }
 
+    /**
+     * The receiver's signal for [reactor]'s reaction to [messageId], with [emoji] already stored in msgr.db's
+     * reactions (ids only travel in the signal); a null [emoji] stores nothing, as a reaction removed since.
+     */
     protected fun reacted(
         messageId: String,
         reactor: String = PEER,
-    ) = EnvelopeOutcome.Ack(ReceiveResult.ReactionStored(messageId, reactor))
+        emoji: String? = LIKE,
+    ): EnvelopeOutcome.Ack {
+        storedReactions.remove(messageId)
+        emoji?.let { storedReactions[messageId] = listOf(StoredReaction(messageId, reactor, it)) }
+        return EnvelopeOutcome.Ack(ReceiveResult.ReactionStored(messageId, reactor))
+    }
 
     protected fun posted(): Notification? = manager.activeNotifications.singleOrNull()?.notification
 
@@ -172,6 +188,12 @@ abstract class MessageNotifierReactionFixture {
         const val CONVERSATION = "c1"
         const val TITLE = "Mara"
         const val PROFILE_NAME = "Mara Okafor"
+
+        // The quick bar's thumbs up and heart (Reactions.kt), a thumbs down, and one the copy has no verb for.
+        const val LIKE = "👍"
+        const val DISLIKE = "👎"
+        const val HEART = "❤"
+        const val LAUGH = "😂"
 
         // A literal pins the system contract independently of MessageNotifier's constants.
         const val CHANNEL = "messages_v2"

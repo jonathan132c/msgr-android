@@ -23,13 +23,15 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * MSGR-31.22-ANDROID AC6: the production [CaptureSendPipeline] over recording fakes that append to ONE list, so the
  * order of read, flatten, strip, replace, encrypt and upload is asserted, flatten runs exactly once, and a failure
- * before the single replace leaves the stored capture byte-identical.
+ * before the single replace leaves the stored capture byte-identical. MSGR-31.23-ANDROID AC2: a clip takes text only,
+ * burned once before the strip.
  */
 class CaptureSendPipelineTest {
     private class Rig(
         val video: Boolean = false,
         val flattenFails: Boolean = false,
         val stripFailsBeforeReplace: Boolean = false,
+        val burnFails: Boolean = false,
         val sendOutcome: CaptureSendOutcome = CaptureSendOutcome.Enqueued,
         val sendThrows: Boolean = false,
     ) {
@@ -40,6 +42,7 @@ class CaptureSendPipelineTest {
         var stored: ByteArray = original.copyOf()
         val writes = mutableListOf<ByteArray>()
         val flattenedWith = mutableListOf<PhotoEdits>()
+        val burnedWith = mutableListOf<PhotoEdits>()
         val committed = AtomicBoolean(false)
         private val flattened = byteArrayOf(9, 9, 9)
         private val logger =
@@ -87,6 +90,11 @@ class CaptureSendPipelineTest {
                     writes += photo
                     calls += "replace"
                     StrippedCapture(video = false, AttachmentOptions(width = 3, height = 1))
+                },
+                burnVideo = { _, list ->
+                    calls += "burn"
+                    burnedWith += list
+                    if (burnFails) throw IOException("video burn failed")
                 },
                 stripVideo = {
                     calls += "stripVideo"
@@ -199,16 +207,62 @@ class CaptureSendPipelineTest {
         assertTrue(rig.committed.get(), "the flag the runtime reads for its failure answer")
     }
 
+    private val text = EditEntry.Text(1L, "Hi", NormPoint(0.5f, 0.5f), 2f)
+
     @Test
-    fun `a video with edits is refused before any strip or encryption`() {
+    fun `a video with crop, rotate or stroke edits is still refused before any burn, strip or encryption`() {
+        listOf(edits, PhotoEdits.None.withText(text).rotated(), PhotoEdits.None.withText(text).withStroke(stroke))
+            .forEach { refused ->
+                val rig = Rig(video = true)
+
+                val result = rig.run(refused)
+
+                assertEquals(CaptureSendOutcome.Failed, result.outcome, "outcome for $refused")
+                assertFalse(result.editsCommitted, "committed for $refused")
+                assertEquals(listOf("isVideo", "log:capture_strip_failed"), rig.calls, "calls for $refused")
+                assertTrue(rig.writes.isEmpty(), "writes: ${rig.writes}")
+            }
+    }
+
+    @Test
+    fun `a video with text only is burned once, committed, then stripped, encrypted and uploaded`() {
         val rig = Rig(video = true)
 
-        val result = rig.run(edits)
+        val result = rig.run(PhotoEdits.None.withText(text))
+
+        assertEquals(CaptureSendOutcome.Enqueued, result.outcome, "outcome")
+        assertEquals(listOf("isVideo", "burn", "stripVideo", "encrypt", "upload"), rig.calls, "call order")
+        assertTrue(result.editsCommitted, "the stored clip carries the text")
+        assertEquals(1, rig.burnedWith.size, "burns: ${rig.burnedWith}")
+        assertEquals(listOf(text), rig.burnedWith.single().texts, "what was burned")
+    }
+
+    @Test
+    fun `a burn that throws leaves nothing committed and never strips or encrypts`() {
+        val rig = Rig(video = true, burnFails = true)
+
+        val result = rig.run(PhotoEdits.None.withText(text))
 
         assertEquals(CaptureSendOutcome.Failed, result.outcome, "outcome")
-        assertFalse(result.editsCommitted, "committed")
-        assertEquals(listOf("isVideo", "log:capture_strip_failed"), rig.calls, "calls")
-        assertTrue(rig.writes.isEmpty(), "writes: ${rig.writes}")
+        assertFalse(result.editsCommitted, "committed after a failed burn")
+        assertEquals(listOf("isVideo", "burn", "log:capture_strip_failed"), rig.calls, "calls")
+    }
+
+    @Test
+    fun `an upload failing after the burn reports committed, so the retry sends None and burns nothing`() {
+        val rig = Rig(video = true, sendOutcome = CaptureSendOutcome.Failed)
+
+        val first = rig.run(PhotoEdits.None.withText(text))
+
+        assertEquals(CaptureSendOutcome.Failed, first.outcome, "first outcome")
+        assertTrue(first.editsCommitted, "the stored clip already carries the text")
+
+        rig.calls.clear()
+        val retry = rig.run(PhotoEdits.None)
+
+        assertEquals(CaptureSendOutcome.Failed, retry.outcome, "retry outcome")
+        assertEquals(listOf("isVideo", "stripVideo", "encrypt", "upload"), rig.calls, "the retry burns nothing")
+        assertEquals(1, rig.burnedWith.size, "burns across both runs: ${rig.burnedWith}")
     }
 
     @Test

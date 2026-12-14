@@ -3,11 +3,18 @@
 
 package app.msgr.android
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Typeface
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.createBitmap
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.attachments.CaptureEditFlattener
+import app.msgr.android.attachments.EditTextFace
+import app.msgr.android.attachments.PhotoEditPainter
 import app.msgr.android.ui.theme.CameraSendDimens
 import app.msgr.core.attachments.CaptureQuality
 import app.msgr.core.camera.CropRatio
@@ -29,7 +36,7 @@ import java.io.ByteArrayInputStream
 import java.io.File
 
 /**
- * MSGR-31.22-ANDROID AC1 and AC5 on real pixels (the supplementary proof; the declared one is the :core unit tests):
+ * (MSGR-31.23-ANDROID adds the display-font text case.) MSGR-31.22-ANDROID AC1 and AC5 on real pixels (the supplementary proof; the declared one is the :core unit tests):
  * [CaptureEditFlattener] over a JPEG of four solid quadrants. A Square crop plus one turn is a square image whose
  * quadrants moved one place clockwise; each preset and a free rectangle have their size and shape; four turns restore
  * the orientation; every pen colour and width draws its own colour; the result carries no EXIF. Empty edits hand back
@@ -53,7 +60,46 @@ class CameraEditFlattenTest {
     private fun flatten(
         bytes: ByteArray,
         edits: PhotoEdits,
-    ) = CaptureEditFlattener.flatten(bytes, edits, CaptureQuality.Standard)
+    ) = CaptureEditFlattener.flatten(bytes, edits, CaptureQuality.Standard, EditTextFace.display(targetContext()))
+
+    private fun render(
+        upright: Bitmap,
+        edits: PhotoEdits,
+        face: Typeface,
+    ): Bitmap {
+        val out = createBitmap(upright.width, upright.height)
+        PhotoEditPainter.paint(Canvas(out), upright, edits, upright.width, upright.height, face)
+        return out
+    }
+
+    private fun differingPixels(
+        a: Bitmap,
+        b: Bitmap,
+    ): Int = (0 until a.height).sumOf { y -> (0 until a.width).count { x -> a.getPixel(x, y) != b.getPixel(x, y) } }
+
+    @Test
+    fun aTextItemIsDrawnInTheDisplayFaceNotASystemOne() {
+        // MSGR-31.23-ANDROID: one text item through the shared painter, in Bricolage 700 versus the system's bold.
+        val upright = decodePhoto(photo(800, 600))
+        val edits = PhotoEdits.None.withText(EditEntry.Text(1L, "MM", NormPoint(0.5f, 0.5f), 2f))
+        val context = targetContext()
+
+        val display = render(upright, edits, EditTextFace.display(context))
+        val direct = render(upright, edits, checkNotNull(ResourcesCompat.getFont(context, R.font.bricolage_grotesque_bold)))
+        val system = render(upright, edits, Typeface.DEFAULT_BOLD)
+        val plain = render(upright, PhotoEdits.None, Typeface.DEFAULT_BOLD)
+
+        assertEquals("the display face is the bundled Bricolage file", 0, differingPixels(display, direct))
+        assertTrue("the display face differs from the system face", differingPixels(display, system) > 0)
+        assertTrue("text changed pixels at all", differingPixels(display, plain) > 0)
+        val plan = FlattenPlan.of(upright.width, upright.height, edits)
+        val box = PhotoEditPainter.textBounds(edits.texts.single(), plan, 600f, EditTextFace.display(context))
+        val inside = (box.top.toInt()..box.bottom.toInt()).flatMap { y ->
+            (box.left.toInt()..box.right.toInt()).map { x -> display.getPixel(x, y) }
+        }
+        assertTrue("some pixel inside the box is the text ink", inside.any { it == CameraSendDimens.textInk.toArgb() })
+        assertEquals("a pixel far outside the box is untouched", plain.getPixel(5, 5), display.getPixel(5, 5))
+    }
 
     @Test
     fun emptyEditsAreTheOriginalBytesUntouched() {

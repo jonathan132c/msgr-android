@@ -510,10 +510,12 @@
     <string name="notification_generic_title">msgr</string>
     <string name="notification_new_message">New message</string>
     <!-- MSGR-19.4-ANDROID: a contact reacted to a message this account sent; %1$s is the reactor's title. Composed on
-         the device after decryption; the in-app banner shows the same text. -->
-    <string name="notification_reaction_comment">%1$s liked your comment</string>
-    <string name="notification_reaction_photo">%1$s liked your photo</string>
-    <string name="notification_reaction_file">%1$s liked your file</string>
+         the device after decryption; the in-app banner shows the same text. MSGR-5.25-ANDROID: the verb follows the
+         emoji (ReactionCopy), whatever the message was. -->
+    <string name="notification_reaction_liked">%1$s liked your message</string>
+    <string name="notification_reaction_disliked">%1$s disliked your message</string>
+    <string name="notification_reaction_loves">%1$s loves your message</string>
+    <string name="notification_reaction_reacted">%1$s reacted to your message</string>
     <string name="notification_reaction_unknown_actor">Someone</string>
     <!-- Profile (MSGR-2.8-ANDROID): name, about and photo, encrypted so only contacts holding the key can read them. -->
     <string name="settings_profile_row">Profile</string>

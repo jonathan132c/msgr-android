@@ -80,6 +80,9 @@ object CameraTags {
     /** MSGR-31.21-ANDROID: a conversation camera's review has this panel (just Send) in place of the sheet. */
     const val DIRECT_SEND_BAR = "camera.send.direct"
 
+    /** MSGR-11.261-ANDROID: the bar's "This chat is no longer available" line, once msgr.db answered null. */
+    const val SEND_CHAT_GONE = "camera.send.chatGone"
+
     /** A recipient row of the Send to sheet, by its [app.msgr.core.camera.SendTarget] key. */
     fun sendRow(key: String) = "camera.send.row.$key"
 

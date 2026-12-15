@@ -157,16 +157,22 @@ private fun ConversationHeader(
             AvatarTile(state.title, state.peerAvatar)
             TitleColumn(state, actions::onOpenTimer, Modifier.weight(1f))
         }
-        // MSGR-8.2-ANDROID: each starts a 1:1 call (video or voice) through the call screen.
-        val calls = state.callsEnabled
-        HeaderButton(ConversationIcons.video, stringResource(R.string.conversation_video_call), calls) {
-            actions.onStartCall(video = true)
+        // MSGR-27.20-ANDROID: the three actions are one group with their own, tighter gap.
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(MsgrDimens.conversationHeaderActionGap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // MSGR-8.2-ANDROID: each starts a 1:1 call (video or voice) through the call screen.
+            val calls = state.callsEnabled
+            HeaderButton(ConversationIcons.video, stringResource(R.string.conversation_video_call), calls) {
+                actions.onStartCall(video = true)
+            }
+            HeaderButton(ConversationIcons.phone, stringResource(R.string.conversation_voice_call), calls) {
+                actions.onStartCall(video = false)
+            }
+            // MSGR-29.1-ANDROID: the three-dot overflow menu (Change / Remove chat background).
+            ChatOverflowMenu(hasBackground = state.chatBackground != null, actions = actions)
         }
-        HeaderButton(ConversationIcons.phone, stringResource(R.string.conversation_voice_call), calls) {
-            actions.onStartCall(video = false)
-        }
-        // MSGR-29.1-ANDROID: the three-dot overflow menu (Change / Remove chat background).
-        ChatOverflowMenu(hasBackground = state.chatBackground != null, actions = actions)
     }
 }
 

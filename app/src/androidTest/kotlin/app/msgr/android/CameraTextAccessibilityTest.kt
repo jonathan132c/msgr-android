@@ -80,8 +80,11 @@ class CameraTextAccessibilityTest {
         openField()
 
         awaitHint(true)
-        val pill = bounds(CameraTags.EDIT_TEXT_FIELD)
-        val shown = compose.onNode(hint, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        // Both rects from ONE layout: the review's imePadding moves the field while the keyboard animates, so two
+        // separate fetches can read the field mid-animation and the hint once it settled.
+        val field = compose.onNodeWithTag(CameraTags.EDIT_TEXT_FIELD).fetchSemanticsNode()
+        val hintNode = compose.onNode(hint, useUnmergedTree = true).fetchSemanticsNode()
+        val (pill, shown) = compose.runOnIdle { field.boundsInRoot to hintNode.boundsInRoot }
         assertTrue("the hint $shown lies inside the field $pill", shown.left >= pill.left && shown.right <= pill.right)
         assertTrue("the hint $shown lies inside the field $pill", shown.top >= pill.top && shown.bottom <= pill.bottom)
     }

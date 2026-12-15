@@ -42,21 +42,48 @@ import app.msgr.android.ui.theme.accentFill
 import app.msgr.android.ui.theme.accentFillBrush
 import app.msgr.core.chatlist.ConversationRow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
 
 /**
  * The review's conversation mode (MSGR-31.21-ANDROID): the capture was taken from inside one chat, so there is no
- * "Send to" sheet — only [row], that conversation (null while it is read), and whether reading msgr.db [failed]
- * ([onRetry] opens it again). It never reads contacts or the Send to targets.
+ * "Send to" sheet — only [row], that conversation, and why it is not there yet. While [row] is null exactly one of
+ * three things holds (MSGR-11.261-ANDROID): [loading] (msgr.db has not answered yet — still opening, or the first read
+ * is pending), [gone] (msgr.db answered null for this id, so the chat was deleted — by the expiry job, a linked device
+ * or anything else) or [failed] (msgr.db did not open; [onRetry] opens it again). It never reads contacts or the
+ * Send to targets.
  */
 class DirectSend(
     val row: ConversationRow?,
     val failed: Boolean = false,
+    val gone: Boolean = false,
     val onRetry: () -> Unit = {},
-)
+) {
+    /** No answer from msgr.db yet: no row, and neither a failed open nor a null answer. */
+    val loading: Boolean get() = row == null && !failed && !gone
+}
+
+/** A finished read of the conversation's row, in which a null [row] means msgr.db answered "no such chat". */
+internal class RowRead(val row: ConversationRow?)
 
 /**
- * The conversation [conversationId]'s row, read live from msgr.db (null until read, or if it is gone). When msgr.db
- * cannot be opened the result is [DirectSend.failed] (never "loading" for good); a new [attempt] opens it again.
+ * The one mapping from what msgr.db has said to the bar's state, kept pure so "still reading" and "the chat is gone"
+ * are told apart on the signal itself: no [read] yet is loading, never gone. A failed open wins over a stale [read],
+ * and a [read] only counts once msgr.db is [Opened.Ready] (a reopen cannot show an old answer).
+ */
+internal fun directSendOf(
+    opened: Opened<*>,
+    read: RowRead?,
+    onRetry: () -> Unit,
+): DirectSend {
+    if (opened is Opened.Failed) return DirectSend(row = null, failed = true, onRetry = onRetry)
+    val answer = read.takeIf { opened is Opened.Ready }
+    return DirectSend(row = answer?.row, gone = answer != null && answer.row == null, onRetry = onRetry)
+}
+
+/**
+ * The conversation [conversationId]'s row, read live from msgr.db ([DirectSend.loading] until read, [DirectSend.gone]
+ * if it is gone). When msgr.db cannot be opened the result is [DirectSend.failed] (never "loading" for good); a new
+ * [attempt] opens it again.
  */
 @Composable
 internal fun rememberDirectChat(
@@ -70,9 +97,9 @@ internal fun rememberDirectChat(
         value = openConversationDao(context, "camera_send_db_open_failed")?.let { Opened.Ready(it) } ?: Opened.Failed
     }
     val dao = (opened as? Opened.Ready)?.value
-    val row by remember(dao, conversationId) { dao?.conversation(conversationId) ?: emptyFlow() }
+    val read by remember(dao, conversationId) { dao?.conversation(conversationId)?.map(::RowRead) ?: emptyFlow() }
         .collectAsState(initial = null)
-    return DirectSend(row = row, failed = opened == Opened.Failed, onRetry = onRetry)
+    return directSendOf(opened, read, onRetry)
 }
 
 /**
@@ -80,7 +107,9 @@ internal fun rememberDirectChat(
  * corners, 14/16/30 padding) around just the Send button — the sheet's 50dp, radius 17, accent fade and onAccent ink.
  * It reads "Send" (never "Send to N"), "Sending…" with the progress ring while the send runs, and stays on the raised
  * fill, disabled, until [DirectSend.row] has resolved. A send that failed shows the sheet's error line above Send; an
- * unreadable msgr.db shows its failure line and a 44dp Try again. Not drawn on the artboard (see [CameraSendDimens]).
+ * unreadable msgr.db shows its failure line and a 44dp Try again; while the row is read it shows the sheet's loading
+ * line, and a chat msgr.db no longer has says "This chat is no longer available" (MSGR-11.261-ANDROID) — Send is
+ * disabled in all three. Not drawn on the artboard (see [CameraSendDimens]).
  */
 @Composable
 internal fun CameraDirectSendBar(
@@ -104,7 +133,11 @@ internal fun CameraDirectSendBar(
                 bottom = CameraSendDimens.sheetBottom,
             ),
     ) {
-        if (direct.failed) LoadFailedLine(direct.onRetry)
+        when {
+            direct.failed -> LoadFailedLine(direct.onRetry)
+            direct.gone -> ChatGoneLine()
+            direct.loading -> LoadingLine()
+        }
         val problem = state.problem
         if (problem != null) {
             val tooLarge = problem == CameraSendProblem.TooLarge
@@ -122,6 +155,41 @@ internal fun CameraDirectSendBar(
         }
         DirectSendButton(state, direct.row, onSend)
     }
+}
+
+/**
+ * MSGR-11.261-ANDROID: msgr.db has not yet answered for this chat (still opening, or the first read is pending), so
+ * Send's disabled grey is explained — the sheet's own loading line, under the same `SEND_LOADING` tag (the sheet is
+ * never composed in conversation mode, so the tag names one node).
+ */
+@Composable
+private fun LoadingLine() {
+    Text(
+        text = stringResource(R.string.camera_send_loading),
+        style = CameraSendDimens.subtitleStyle,
+        color = MsgrColors.muted,
+        modifier = Modifier.padding(bottom = CameraSendDimens.rowPadding).testTag(CameraTags.SEND_LOADING),
+    )
+}
+
+/**
+ * MSGR-11.261-ANDROID: msgr.db answered null for this chat — it was deleted while the review was open (the expiry job,
+ * a linked device, any deleter) — so Send, which can never become live, says why. Announced politely; no Try again,
+ * as there is nothing to retry. Leaving the review on its own was considered and declined: it would drop the user's
+ * capture without being asked, and Retake, Back and Discard are all still available.
+ */
+@Composable
+private fun ChatGoneLine() {
+    Text(
+        text = stringResource(R.string.camera_send_direct_gone),
+        style = CameraSendDimens.subtitleStyle,
+        color = MsgrColors.warn,
+        modifier =
+        Modifier
+            .padding(bottom = CameraSendDimens.rowPadding)
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .testTag(CameraTags.SEND_CHAT_GONE),
+    )
 }
 
 /** msgr.db did not open: "Could not load your chats" (announced) and a 44dp Try again, as on the sheet. */

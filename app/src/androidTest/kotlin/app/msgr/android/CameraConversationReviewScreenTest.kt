@@ -4,6 +4,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsEnabled
@@ -75,7 +79,14 @@ class CameraConversationReviewScreenTest {
         direct = DirectSend(mara)
         show()
 
-        listOf(CameraTags.SEND_SHEET, CameraTags.SEND_TITLE, CameraTags.SEND_SEARCH, CameraTags.SEND_LIST).forEach {
+        listOf(
+            CameraTags.SEND_SHEET,
+            CameraTags.SEND_TITLE,
+            CameraTags.SEND_SEARCH,
+            CameraTags.SEND_LIST,
+            CameraTags.SEND_LOADING,
+            CameraTags.SEND_CHAT_GONE,
+        ).forEach {
             compose.onAllNodes(hasTestTag(it)).assertCountEquals(0)
         }
         val bar = compose.onNodeWithTag(CameraTags.DIRECT_SEND_BAR).getBoundsInRoot()
@@ -170,9 +181,65 @@ class CameraConversationReviewScreenTest {
         show()
 
         compose.onNodeWithTag(CameraTags.SEND_LOAD_FAILED).assertExists()
+        compose.onAllNodes(hasTestTag(CameraTags.SEND_LOADING)).assertCountEquals(0)
+        compose.onAllNodes(hasTestTag(CameraTags.SEND_CHAT_GONE)).assertCountEquals(0)
         compose.onNodeWithTag(CameraTags.SEND_LOAD_RETRY).assertHeightIsAtLeast(44.dp).performClick()
         assertEquals("Try again", 1, retries)
         compose.onNodeWithTag(CameraTags.SEND_BUTTON).assertIsNotEnabled()
+    }
+
+    @Test
+    fun whileTheConversationIsReadTheBarSaysLoadingAndSendStaysDisabled() {
+        show()
+
+        compose.onNodeWithTag(CameraTags.SEND_LOADING).assertTextEquals("Loading your chats…")
+        compose.onAllNodes(hasTestTag(CameraTags.SEND_CHAT_GONE)).assertCountEquals(0)
+        compose.onAllNodes(hasTestTag(CameraTags.SEND_LOAD_FAILED)).assertCountEquals(0)
+        compose.onNodeWithTag(CameraTags.SEND_BUTTON).assertIsNotEnabled().assertTextEquals("Send")
+        // Measured, apart from the node's presence: the line is inside the bar, which grew, and the capture follows it.
+        val loading = compose.onNodeWithTag(CameraTags.DIRECT_SEND_BAR).getBoundsInRoot()
+        val capture = compose.onNodeWithTag(CameraTags.REVIEW_CAPTURE).getBoundsInRoot()
+        assertNear("capture bottom against the bar's top", loading.top.value, capture.bottom.value)
+        assertTrue(
+            "the bar grew for the line: ${loading.height} vs ${CameraSendDimens.directBarHeight}",
+            loading.height > CameraSendDimens.directBarHeight,
+        )
+
+        direct = DirectSend(mara)
+        compose.waitForIdle()
+
+        compose.onAllNodes(hasTestTag(CameraTags.SEND_LOADING)).assertCountEquals(0)
+        compose.onNodeWithTag(CameraTags.SEND_BUTTON).assertIsEnabled().assertTextEquals("Send")
+        val resolved = compose.onNodeWithTag(CameraTags.DIRECT_SEND_BAR).getBoundsInRoot()
+        assertNear("the resolved bar's height", CameraSendDimens.directBarHeight.value, resolved.height.value)
+    }
+
+    @Test
+    fun aConversationThatIsGoneSaysSoWithNoTryAgainAndSendStaysDisabled() {
+        direct = DirectSend(row = null, gone = true)
+        show()
+
+        val gone = compose.onNodeWithTag(CameraTags.SEND_CHAT_GONE)
+        gone.assertTextEquals("This chat is no longer available")
+        gone.assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        listOf(CameraTags.SEND_LOADING, CameraTags.SEND_LOAD_FAILED, CameraTags.SEND_LOAD_RETRY).forEach {
+            compose.onAllNodes(hasTestTag(it)).assertCountEquals(0)
+        }
+        compose.onNodeWithTag(CameraTags.SEND_BUTTON).assertIsNotEnabled()
+        compose.onNodeWithTag(CameraTags.SEND_BUTTON).performClick()
+        assertEquals("sends after a tap on Send for a chat that is gone", 0, sends.size)
+        // Measured, apart from presence: the line sits inside the bar above Send, the bar grew, the capture follows it.
+        val bar = compose.onNodeWithTag(CameraTags.DIRECT_SEND_BAR).getBoundsInRoot()
+        val line = gone.getBoundsInRoot()
+        val send = compose.onNodeWithTag(CameraTags.SEND_BUTTON).getBoundsInRoot()
+        val capture = compose.onNodeWithTag(CameraTags.REVIEW_CAPTURE).getBoundsInRoot()
+        assertNear("capture bottom against the bar's top", bar.top.value, capture.bottom.value)
+        assertTrue("the line is inside the bar: line $line, bar $bar", line.top >= bar.top && line.bottom <= bar.bottom)
+        assertTrue("the line is above Send: line $line, Send $send", line.bottom <= send.top)
+        assertTrue(
+            "the bar grew for the line: ${bar.height} vs ${CameraSendDimens.directBarHeight}",
+            bar.height > CameraSendDimens.directBarHeight,
+        )
     }
 
     private fun assertNear(

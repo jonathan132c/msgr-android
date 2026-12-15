@@ -3,11 +3,13 @@ package app.msgr.android
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -85,6 +87,8 @@ class CameraConversationSendFlowTest {
     @Test
     fun theConversationReviewHasNoSheetAndItsCaptureEndsWhereTheSendBarStarts() {
         photoReview()
+        // MSGR-11.261-ANDROID: the bar carries the loading line until the row resolves, so wait before measuring.
+        awaitSendEnabled()
 
         listOf(CameraTags.SEND_SHEET, CameraTags.SEND_TITLE, CameraTags.SEND_SEARCH, CameraTags.SEND_LIST).forEach {
             // Presence, not layout: none of the sheet's parts is composed at all.
@@ -95,8 +99,9 @@ class CameraConversationSendFlowTest {
         val gap = abs(capture.bottom.value - bar.top.value)
         assertTrue("capture bottom ${capture.bottom} vs bar top ${bar.top}", gap <= 1f)
         assertEquals("the bar's height", CameraSendDimens.directBarHeight.value, bar.height.value, 1f)
-        compose.awaitNode(hasTestTag(CameraTags.SEND_BUTTON))
         compose.onNodeWithTag(CameraTags.SEND_BUTTON).assertIsEnabled().assertTextEquals("Send")
+        compose.onAllNodes(hasTestTag(CameraTags.SEND_LOADING)).assertCountEquals(0)
+        compose.onAllNodes(hasTestTag(CameraTags.SEND_CHAT_GONE)).assertCountEquals(0)
         assertEquals("nothing sent yet", emptyList<String>(), messagePuts())
     }
 
@@ -112,6 +117,28 @@ class CameraConversationSendFlowTest {
         status: String,
     ): SemanticsMatcher = hasTestTag(ConversationTags.message(id)) and
         hasAnyDescendant(hasTextMatching(Regex("""\d\d:\d\d · $status""")))
+
+    /** Waits (bounded) until Send is enabled: the conversation's row has been read from msgr.db. */
+    private fun awaitSendEnabled() = compose.waitUntil(ASYNC_TIMEOUT_MS) {
+        compose.onAllNodes(hasTestTag(CameraTags.SEND_BUTTON) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    @Test
+    fun aConversationDeletedWhileTheReviewIsOpenSaysSoAndSendStaysDisabled() {
+        photoReview()
+        awaitSendEnabled()
+        compose.onAllNodes(hasTestTag(CameraTags.SEND_CHAT_GONE)).assertCountEquals(0)
+
+        // Any deleter (the expiry job, a linked device) reaches the bar through this same version-to-null emission.
+        runBlocking { MsgrDb.get(targetContext()).conversations.delete("mara") }
+
+        compose.awaitNode(hasTestTag(CameraTags.SEND_CHAT_GONE) and hasText("This chat is no longer available"))
+        compose.onNodeWithTag(CameraTags.SEND_BUTTON).assertIsNotEnabled().performClick()
+        assertEquals("a tap on the disabled Send", emptyList<String>(), messagePuts())
+        compose.onNodeWithTag(CameraTags.REVIEW).assertExists()
+        assertEquals("the capture is kept", 1, captureFiles().size)
+        compose.onAllNodes(hasTestTag(CameraTags.SEND_LOADING)).assertCountEquals(0)
+    }
 
     @Test
     fun sendDeliversOneMessageToMaraOnlyAndReturnsToTheConversation() {

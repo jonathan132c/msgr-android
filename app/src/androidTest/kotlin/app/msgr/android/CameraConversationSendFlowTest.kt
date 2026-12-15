@@ -124,10 +124,11 @@ class CameraConversationSendFlowTest {
         relay.mailbox.awaitSharePreKeyRefresh()
         compose.onNodeWithTag(CameraTags.SEND_BUTTON).performClick()
 
-        compose.awaitNode(hasTestTag(ConversationTags.LIST))
-        compose.awaitNoNode(hasTestTag(CameraTags.REVIEW))
+        // Read on the main thread while the send navigates away (see awaitNodeOnMain).
+        compose.awaitNodeOnMain(hasTestTag(ConversationTags.LIST))
+        compose.awaitNoNodeOnMain(hasTestTag(CameraTags.REVIEW))
         // An attempt reached the relay and was refused: the stored row is Sending and the conversation shows it so.
-        compose.waitUntil(PREKEY_SETTLE_MS) { messagePuts().isNotEmpty() }
+        compose.waitUntil(ASYNC_TIMEOUT_MS) { messagePuts().isNotEmpty() }
         val sending = checkNotNull(storedPhoto()) { "no photo row stored for Mara" }
         assertEquals("the stored row after a refused attempt", MessageStatus.Sending, sending.status)
         compose.awaitNode(photoRow(sending.id, "Sending"))

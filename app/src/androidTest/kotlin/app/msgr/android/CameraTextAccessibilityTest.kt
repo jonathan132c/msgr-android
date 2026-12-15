@@ -83,6 +83,23 @@ class CameraTextAccessibilityTest {
         return across && inner.top >= outer.top && inner.bottom <= outer.bottom
     }
 
+    /**
+     * The review sits under imePadding, so the layout moves while the keyboard's inset animation runs, and each fetch
+     * waits for idle (letting frames pass): two nodes read one after the other can come from different frames. Read both
+     * until two consecutive reads agree and [holds] is true of them, bounded, and return THAT read for the assertions.
+     */
+    private fun settledPair(first: () -> Rect, second: () -> Rect, holds: (Rect, Rect) -> Boolean): Pair<Rect, Rect> {
+        var previous: Pair<Rect, Rect>? = null
+        var settled: Pair<Rect, Rect>? = null
+        compose.waitUntil(ASYNC_TIMEOUT_MS) {
+            val read = first() to second()
+            settled = read.takeIf { it == previous && holds(it.first, it.second) }
+            previous = read
+            settled != null
+        }
+        return checkNotNull(settled) { "no settled read; the last was $previous" }
+    }
+
     private fun centred(item: Rect, glyphs: Rect): Boolean {
         val acrossX = abs(item.center.x - glyphs.center.x) <= 1f
         return acrossX && abs(item.center.y - glyphs.center.y) <= 1f
@@ -93,11 +110,8 @@ class CameraTextAccessibilityTest {
         openField()
 
         awaitHint(true)
-        // The review sits under imePadding: while the keyboard's inset animation runs the field moves between two reads,
-        // so the geometry is awaited (bounded) on one read of both nodes, then asserted on that same read.
-        compose.waitUntil(ASYNC_TIMEOUT_MS) { inside(hintBounds(), bounds(CameraTags.EDIT_TEXT_FIELD)) }
-        val pill = bounds(CameraTags.EDIT_TEXT_FIELD)
-        val shown = hintBounds()
+        // Asserted on the one settled read, never on fresh reads taken after it (the keyboard may still be moving them).
+        val (shown, pill) = settledPair(::hintBounds, { bounds(CameraTags.EDIT_TEXT_FIELD) }, ::inside)
         assertTrue("the hint $shown lies inside the field $pill", shown.left >= pill.left && shown.right <= pill.right)
         assertTrue("the hint $shown lies inside the field $pill", shown.top >= pill.top && shown.bottom <= pill.bottom)
     }
@@ -128,12 +142,9 @@ class CameraTextAccessibilityTest {
     fun theNodeIsCentredOnTheGlyphsAndTheOutlineStillHugsThem() {
         addNarrowItem()
 
-        // Closing the field hides the keyboard, so the layout moves under imePadding: await the two reads agreeing.
-        compose.waitUntil(ASYNC_TIMEOUT_MS) {
-            centred(bounds(CameraTags.EDIT_TEXT_ITEM), bounds(CameraTags.EDIT_TEXT_GLYPHS))
-        }
-        val item = bounds(CameraTags.EDIT_TEXT_ITEM)
-        val glyphs = bounds(CameraTags.EDIT_TEXT_GLYPHS)
+        // Closing the field hides the keyboard, so the layout moves under imePadding: assert on one settled read.
+        val (item, glyphs) =
+            settledPair({ bounds(CameraTags.EDIT_TEXT_ITEM) }, { bounds(CameraTags.EDIT_TEXT_GLYPHS) }, ::centred)
         val minPx = 44 * density()
         assertTrue("the glyph box ${glyphs.width} x ${glyphs.height} px is under 44dp", glyphs.width < minPx && glyphs.height < minPx)
         assertTrue("the padded node $item is bigger than the glyphs $glyphs", item.width > glyphs.width && item.height > glyphs.height)

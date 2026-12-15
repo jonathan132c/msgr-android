@@ -11,12 +11,16 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.view.View
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.performClick
 import androidx.core.app.ActivityCompat
@@ -364,6 +368,45 @@ fun ComposeTestRule.openCameraFromConversation(id: String) {
     awaitNode(hasTestTag(ConversationTags.CAMERA))
     onNode(hasTestTag(ConversationTags.CAMERA)).performClick()
     awaitNode(hasTestTag(CameraTags.SCREEN))
+}
+
+/**
+ * Waits (bounded) until a node matching [matcher] exists, reading the merged semantics tree on the MAIN thread.
+ * [awaitNode] reads it from the test thread, and Compose 1.8 observes that read: when it overlaps a main-thread draw,
+ * as it can while a camera send navigates away, Compose throws "Detected multithreaded access to
+ * SnapshotStateObserver" (the gate's red at CameraChatListEntryTest's post-send "Chats" wait). Reads only the
+ * activity's own window, so use it for nodes outside dialogs and popups.
+ */
+fun AndroidComposeTestRule<*, out ComponentActivity>.awaitNodeOnMain(matcher: SemanticsMatcher) {
+    waitUntil(ASYNC_TIMEOUT_MS) { existsOnMain(matcher) }
+}
+
+/** Waits (bounded) until no node matches [matcher], read on the main thread like [awaitNodeOnMain]. */
+fun AndroidComposeTestRule<*, out ComponentActivity>.awaitNoNodeOnMain(matcher: SemanticsMatcher) {
+    waitUntil(ASYNC_TIMEOUT_MS) { !existsOnMain(matcher) }
+}
+
+/** Whether a node matching [matcher] exists now, read on the main thread like [awaitNodeOnMain]; never waits. */
+fun AndroidComposeTestRule<*, out ComponentActivity>.existsOnMain(matcher: SemanticsMatcher): Boolean {
+    val decor = activity.window.decorView
+    return runOnUiThread {
+        composeRoots(decor).sumOf { root -> matching(root.semanticsOwner.rootSemanticsNode, matcher) } > 0
+    }
+}
+
+private fun composeRoots(view: View): List<ViewRootForTest> = when (view) {
+    is ViewRootForTest -> listOf(view)
+    is ViewGroup -> (0 until view.childCount).flatMap { composeRoots(view.getChildAt(it)) }
+    else -> emptyList()
+}
+
+private fun matching(
+    node: SemanticsNode,
+    matcher: SemanticsMatcher,
+): Int {
+    val live = node.layoutInfo.isAttached && !node.layoutInfo.isDeactivated
+    val self = if (live && matcher.matches(node)) 1 else 0
+    return self + node.children.sumOf { matching(it, matcher) }
 }
 
 /** The CAMERA permission name, for request assertions. */

@@ -1,6 +1,5 @@
 package app.msgr.android
 
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -97,14 +96,11 @@ class CameraChatListEntryTest {
         relay.mailbox.awaitSharePreKeyRefresh()
         send.performClick()
 
-        compose.waitUntil(PREKEY_SETTLE_MS) { exists(heading("Chats")) }
-        compose.awaitNoNode(hasTestTag(CameraTags.REVIEW))
-        compose.waitUntil(PREKEY_SETTLE_MS) { relay.submitted.size == 1 }
+        // Read on the main thread: a test-thread read overlapping the navigation's draws tripped Compose's
+        // SnapshotStateObserver thread check here.
+        compose.awaitNodeOnMain(heading("Chats"))
+        compose.awaitNoNodeOnMain(hasTestTag(CameraTags.REVIEW))
+        compose.waitUntil(ASYNC_TIMEOUT_MS) { relay.submitted.size == 1 }
         assertEquals("one message, to Mara", 1, relay.submitted.size)
     }
-
-    private fun exists(matcher: SemanticsMatcher): Boolean = compose
-        .onAllNodes(matcher)
-        .fetchSemanticsNodes()
-        .isNotEmpty()
 }

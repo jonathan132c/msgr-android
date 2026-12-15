@@ -1,6 +1,5 @@
 package app.msgr.android
 
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOn
@@ -102,11 +101,14 @@ class CameraStoriesEntryTest {
 
         // The post's own end: the review leaves for Stories, or the sheet shows its failure line (fail fast, named).
         val failed = hasTestTag(CameraTags.SEND_ERROR)
-        compose.waitUntil(STORY_POST_TIMEOUT_MS) { exists(heading("Stories")) || exists(failed) }
-        assertFalse("the story send failed: the sheet shows its error line", exists(failed))
-        compose.awaitNode(heading("Stories"))
-        compose.awaitNoNode(hasTestTag(CameraTags.REVIEW))
-        compose.awaitNoNode(hasTestTag(CameraTags.SCREEN))
+        // Read on the main thread while the send navigates away (see awaitNodeOnMain).
+        compose.waitUntil(STORY_POST_TIMEOUT_MS) {
+            compose.existsOnMain(heading("Stories")) || compose.existsOnMain(failed)
+        }
+        assertFalse("the story send failed: the sheet shows its error line", compose.existsOnMain(failed))
+        compose.awaitNodeOnMain(heading("Stories"))
+        compose.awaitNoNodeOnMain(hasTestTag(CameraTags.REVIEW))
+        compose.awaitNoNodeOnMain(hasTestTag(CameraTags.SCREEN))
         compose.onAllNodes(heading("Chats")).assertCountEquals(0)
         compose.waitUntil(ASYNC_TIMEOUT_MS) { ownStories().size == 1 && relay.opened().isNotEmpty() }
         compose.waitUntil(ASYNC_TIMEOUT_MS) { captureFiles().isEmpty() }
@@ -117,11 +119,6 @@ class CameraStoriesEntryTest {
         val uploads = relay.bodies.count { it.first == "POST /v1/attachments/upload-url" }
         assertEquals("upload-url requests (the story's only)", 1, uploads)
     }
-
-    private fun exists(matcher: SemanticsMatcher): Boolean = compose
-        .onAllNodes(matcher)
-        .fetchSemanticsNodes()
-        .isNotEmpty()
 
     private companion object {
         /** The story post's bound: strip, upload and one encrypted send per audience peer over the TLS relay. */

@@ -88,9 +88,8 @@ saturated), so no red is claimed. Run each against the new tests before relying 
   `CameraChatListEntryTest.sendAsksWhoUntilAChatIsPickedThenSendsToItAndReturnsToTheChatList` at its 10 s
   `awaitNode(heading("Chats"))` after Send, with the send still in flight at teardown: the same protocol-lock wait.
   It, and `CameraConversationSendFlowTest`'s send (whose outbox PUT takes the same lock), now settle the launch's
-  pre-key refresh before Send and bound the send's own signals by `PREKEY_SETTLE_MS` (45 s). Not reproduced locally.
-  After the change, `mediumPhoneApi35DebugAndroidTest` over `CameraChatListEntryTest`, `CameraStoriesEntryTest` and
-  `CameraConversationSendFlowTest` ran 9/9 green.
+  pre-key refresh before Send. Not reproduced locally. (Repair round 6 restored the original 10 s post-send bounds;
+  see below. The "9/9 green" first recorded here had no receipt and is superseded by round 6's run.)
 
 - **AC1, repair round 3.** The same command, re-run on the round-2 tree through the build queue, ran 3/3 green
   (`mediumPhoneApi35 Tests 3/3 completed. (0 skipped) (0 failed)`, BUILD SUCCESSFUL). The round-1 red was not
@@ -103,7 +102,7 @@ saturated), so no red is claimed. Run each against the new tests before relying 
   test read the field's bounds while the keyboard's inset animation was still moving it, then read the hint's bounds
   after the field had settled. The test now awaits the geometry (bounded by `ASYNC_TIMEOUT_MS`) before asserting. Its
   centring sibling reads two bounds while the keyboard hides, so it awaits the same way. No production code changed.
-  After the change, the class and `CameraStoriesEntryTest` ran 9/9 green.
+  After the change, the class and `CameraStoriesEntryTest` were run together (no receipt kept; see round 6).
 
 - **Repair round 5.** Commit 38d3d101 answers the review's AC1 thread and the ui-policy nit, so no source changed
   this round. The previous gate's `instrumented` phase stopped at 170 of 385 tests with 0 failed, which is an
@@ -111,6 +110,67 @@ saturated), so no red is claimed. Run each against the new tests before relying 
   `-Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.CameraStoriesEntryTest` ran 3/3 green
   (`sendPostsOneStoryAndReturnsToTheStoriesTab` 14.1 s, within its 45 s bound), and `CameraTextAccessibilityTest`
   ran 6/6 green. The original round-1 red was not reproduced.
+
+- **Repair round 6.** The gate's focused `instrumented` phase (`python3 scripts/ci/ui-tests.py --mode focused ...
+  mediumPhoneApi35DebugAndroidTest`) timed out at its 6600 s budget (exit 124; `build/ui-selection.json`
+  complete=false, exitCode=null) after 170 of 385 selected tests with 0 failed. It was not completed, so it proves
+  neither green nor red. The 385 come from the existing `app.msgr.android.Camera*` rule that this change's camera main
+  files match; the policy is unchanged. The post-send waits in `CameraChatListEntryTest` (the Chats heading, one
+  submitted message) and `CameraConversationSendFlowTest` (the first message PUT) are back to their original 10 s
+  bounds (`awaitNode` / `ASYNC_TIMEOUT_MS`) after the pre-key settle; no measured send duration backed 45 s.
+  Receipt pending: `./gradlew --console=plain mediumPhoneApi35DebugAndroidTest -x :app:forceStopRelaunch
+  -Pandroid.testInstrumentationRunnerArguments.class=` over CameraChatListEntryTest, CameraConversationSendFlowTest,
+  CameraTextAccessibilityTest, CameraStoriesEntryTest, CameraStoriesNavigationTest, CameraStoriesPickerTest and
+  CameraStoriesViewOnceTest was queued through the build queue but never got the android unit this round, so no result
+  is claimed.
+
+- **Repair round 7.** The ui-policy nit is answered by 38d3d101 (`scripts/ci/ui-policy.json` lines 135-147: the
+  Stories files select `CameraStories*` and `CameraNavigationTest`, not `Camera*`). The post-send waits are
+  `ASYNC_TIMEOUT_MS` / `awaitNode` again (CameraChatListEntryTest 99-101, CameraConversationSendFlowTest 130, 139,
+  177); `PREKEY_SETTLE_MS` bounds only the pre-send settle in ShareTestSupport.kt. The gate's focused run selected 87
+  classes (the existing `Camera*` rule matches this change's camera main files) and hit its 6600 s timeout: a
+  throughput limit, not a red test. The narrow command above, plus `CameraNavigationTest`, ran on the round-6 tree:
+  `mediumPhoneApi35 Tests 29/29`, 1 failed — `CameraTextAccessibilityTest > anEmptyTextFieldShowsTheAddTextHintInsideThePill`:
+  `the hint Rect.fromLTRB(74.0, 394.0, 330.0, 457.0) lies inside the field Rect.fromLTRB(32.0, 1057.0, 1048.0, 1173.0)`.
+  Round 4's wait passed, but the test then read the field and the hint again, and each fetch waits for idle, so the two
+  reads came from different keyboard-inset frames (a hint 63 px high centred in a 116 px field puts that field at
+  y 368, not 1057; the hint is inside the field's decoration box by construction). The test, and its centring sibling,
+  now assert on the read that satisfied the wait: both nodes read until two consecutive reads agree (bounded by
+  `ASYNC_TIMEOUT_MS`). No production code changed. After the change, the class alone
+  (`-Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.CameraTextAccessibilityTest`) ran
+  `mediumPhoneApi35 Tests 6/6 completed. (0 skipped) (0 failed)`, BUILD SUCCESSFUL; the other 23 tests of the narrow
+  run were green before the change and their files are untouched.
+
+- **Repair round 8.** The round-7 gate's focused `instrumented` phase failed fast at test 24 of 385:
+  `CameraChatListEntryTest > sendAsksWhoUntilAChatIsPickedThenSendsToItAndReturnsToTheChatList` threw
+  `IllegalArgumentException: Detected multithreaded access to SnapshotStateObserver: previousThreadId=79),
+  currentThread=main` from a main-thread draw, surfaced through `awaitNode(heading("Chats"))` at line 99 (the wait
+  just after Send). The trace is Compose internals only: the test thread's semantics read (Compose 1.8 observes it)
+  overlapped a main-thread draw while the send navigated away — the family MSGR-5.8 recorded for the image viewer.
+  It was not reproduced locally, so the cause is our reading, not proven. The post-send navigation waits in
+  `CameraChatListEntryTest`, `CameraConversationSendFlowTest` and `CameraStoriesEntryTest` now read the semantics
+  tree on the main thread (`awaitNodeOnMain` / `awaitNoNodeOnMain` / `existsOnMain` in CameraTestSupport.kt, walking
+  the activity window's compose roots inside `runOnUiThread`), so no test-thread read can overlap a draw there. The
+  assertions are unchanged. No production code changed. A 15/15 green run of four of the classes was recorded here
+  without a kept receipt; round 9 below supersedes it.
+
+- **Repair round 9 (AC5 receipt).** No source changed beyond round 8's test helpers. No post-send wait in the Camera
+  tests uses `PREKEY_SETTLE_MS` (it bounds only the pre-send `awaitSharePreKeyRefresh()`). The ui-policy nit stays
+  answered by 38d3d101 (`scripts/ci/ui-policy.json` lines 135-147). The gate's full focused selection is about 87
+  classes and 385 tests, because the existing `app.msgr.android.Camera*` rule (lines 112-134) matches this change's
+  camera main files (`ui/camera/CameraRoute.kt`, `CameraReviewScreen.kt`, `CameraSendState.kt`,
+  `ui/nav/ShellCameraWiring.kt`), and `ui-tests.py` `select()` takes the first matching rule. That selection does not fit
+  the 6600 s budget (the earlier gate stopped at 170 of 385 with 0 failed), which is a throughput limit, not a red test.
+  The policy is unchanged. The AC5 proof for the tests this change touches or adds is the narrow run, made through the
+  build queue on this tree (`test_lifecycle.py run --resource device`):
+  `./gradlew --console=plain mediumPhoneApi35DebugAndroidTest -x :app:forceStopRelaunch
+  -Pandroid.testInstrumentationRunnerArguments.class=` over CameraChatListEntryTest, CameraConversationSendFlowTest,
+  CameraTextAccessibilityTest, CameraStoriesEntryTest, CameraStoriesNavigationTest, CameraStoriesPickerTest,
+  CameraStoriesViewOnceTest and CameraNavigationTest. It printed `mediumPhoneApi35 Tests 29/29 completed. (0 skipped)
+  (0 failed)`, `Finished 29 tests on mediumPhoneApi35` and `BUILD SUCCESSFUL in 2m 38s` (report under
+  `app/build/reports/androidTests/managedDevice/debug/allDevices/`). Before it, `:app:compileDebugAndroidTestKotlin
+  :app:compileDebugUnitTestKotlin :app:ktlintCheck :app:detekt` and `:core:compileTestKotlin
+  :app:compileReleaseUnitTestKotlin` passed.
 
 ## Status
 

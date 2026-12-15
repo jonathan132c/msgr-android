@@ -96,6 +96,22 @@ saturated), so no red is claimed. Run each against the new tests before relying 
   (`mediumPhoneApi35 Tests 3/3 completed. (0 skipped) (0 failed)`, BUILD SUCCESSFUL). The round-1 red was not
   reproduced in this round (the reviewer's result XML was gone), so its cause stays a reading, not an observation.
 
+- **Gate red, repair round 4.** The focused `instrumented` phase stopped at its first failure,
+  `CameraTextAccessibilityTest > anEmptyTextFieldShowsTheAddTextHintInsideThePill` (MSGR-11.264, merged from main).
+  The class run alone on the branch tree was red the same way: `the hint Rect.fromLTRB(74.0, 394.0, 330.0, 457.0)
+  lies inside the field Rect.fromLTRB(32.0, 1187.0, 1048.0, 1303.0)`. The review sits under `imePadding()`, and the
+  test read the field's bounds while the keyboard's inset animation was still moving it, then read the hint's bounds
+  after the field had settled. The test now awaits the geometry (bounded by `ASYNC_TIMEOUT_MS`) before asserting. Its
+  centring sibling reads two bounds while the keyboard hides, so it awaits the same way. No production code changed.
+  After the change, the class and `CameraStoriesEntryTest` ran 9/9 green.
+
+- **Repair round 5.** Commit 38d3d101 answers the review's AC1 thread and the ui-policy nit, so no source changed
+  this round. The previous gate's `instrumented` phase stopped at 170 of 385 tests with 0 failed, which is an
+  interrupted run and not a red test. On the round-4 tree, re-run through the build queue,
+  `-Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.CameraStoriesEntryTest` ran 3/3 green
+  (`sendPostsOneStoryAndReturnsToTheStoriesTab` 14.1 s, within its 45 s bound), and `CameraTextAccessibilityTest`
+  ran 6/6 green. The original round-1 red was not reproduced.
+
 ## Status
 
 The instrumented runs need the Gradle managed device `mediumPhoneApi35`, which the build queue serialises (one android

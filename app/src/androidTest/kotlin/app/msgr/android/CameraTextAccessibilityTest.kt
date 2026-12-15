@@ -3,6 +3,7 @@
 
 package app.msgr.android
 
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
@@ -75,13 +76,28 @@ class CameraTextAccessibilityTest {
 
     private fun bounds(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
 
+    private fun hintBounds() = compose.onNode(hint, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+
+    private fun inside(inner: Rect, outer: Rect): Boolean {
+        val across = inner.left >= outer.left && inner.right <= outer.right
+        return across && inner.top >= outer.top && inner.bottom <= outer.bottom
+    }
+
+    private fun centred(item: Rect, glyphs: Rect): Boolean {
+        val acrossX = abs(item.center.x - glyphs.center.x) <= 1f
+        return acrossX && abs(item.center.y - glyphs.center.y) <= 1f
+    }
+
     @Test
     fun anEmptyTextFieldShowsTheAddTextHintInsideThePill() {
         openField()
 
         awaitHint(true)
+        // The review sits under imePadding: while the keyboard's inset animation runs the field moves between two reads,
+        // so the geometry is awaited (bounded) on one read of both nodes, then asserted on that same read.
+        compose.waitUntil(ASYNC_TIMEOUT_MS) { inside(hintBounds(), bounds(CameraTags.EDIT_TEXT_FIELD)) }
         val pill = bounds(CameraTags.EDIT_TEXT_FIELD)
-        val shown = compose.onNode(hint, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val shown = hintBounds()
         assertTrue("the hint $shown lies inside the field $pill", shown.left >= pill.left && shown.right <= pill.right)
         assertTrue("the hint $shown lies inside the field $pill", shown.top >= pill.top && shown.bottom <= pill.bottom)
     }
@@ -112,6 +128,10 @@ class CameraTextAccessibilityTest {
     fun theNodeIsCentredOnTheGlyphsAndTheOutlineStillHugsThem() {
         addNarrowItem()
 
+        // Closing the field hides the keyboard, so the layout moves under imePadding: await the two reads agreeing.
+        compose.waitUntil(ASYNC_TIMEOUT_MS) {
+            centred(bounds(CameraTags.EDIT_TEXT_ITEM), bounds(CameraTags.EDIT_TEXT_GLYPHS))
+        }
         val item = bounds(CameraTags.EDIT_TEXT_ITEM)
         val glyphs = bounds(CameraTags.EDIT_TEXT_GLYPHS)
         val minPx = 44 * density()

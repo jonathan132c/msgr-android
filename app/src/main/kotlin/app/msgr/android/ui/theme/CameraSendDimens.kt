@@ -147,6 +147,35 @@ internal object CameraSendDimens {
     val textSelectedLine = cropLine
     val textSelectedColour = cropLineColour
 
+    // Blur faces (MSGR-31.9-ANDROID). Artboard L42: the blurred area carries
+    // `outline:1.5px dashed rgba(255,255,255,.7); outline-offset:4px` (its shape is a 120px circle there; here it is
+    // the face's rectangle, see docs/evidence/msgr-31-9-android.md). The strength is :core's BlurRules.STRENGTH because
+    // the flatten needs it too. The chip itself is an edit chip like the others (L83 `['blur','Blur faces','◐']`).
+    val blurOutline = 1.5.dp
+    val blurOutlineOffset = 4.dp
+    val blurDash = 6.dp
+    val blurGap = 4.dp
+    val blurOutlineColour = Color.White.copy(alpha = 0.7f)
+
+    /** A dragged area's live outline: the same dashed line while the finger is down. */
+    val blurLiveColour = blurOutlineColour
+
+    /** A blurred area's accessibility node is padded to this per axis, as a text item's (review round 1). */
+    val blurAreaMinTarget = MinTouchTarget
+
+    /** The line saying a detection failed (review round 1): the caption field's style on the camera's dark chip. */
+    val blurFailedStyle = fieldStyle
+    val blurFailedPadding = 12.dp
+
+    /**
+     * Below the top row's chips (review round 2): the review is edge to edge and the top row draws over the
+     * 54-98dp band, so 12dp sat under the status bar and behind Retake and the tools.
+     */
+    val blurFailedTop = topRowTop + toolSize + 12.dp
+
+    /** The line's inset from the screen edges, the top row's own side inset (review round 2). */
+    val blurFailedSideMargin = topRowSide
+
     /** Stroke colour of [colour]; the one place a [PenColour] becomes a value. */
     fun pen(colour: PenColour): Color = when (colour) {
         PenColour.White -> penWhite

@@ -4,10 +4,15 @@
 package app.msgr.android
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Rect
 import android.media.MediaMetadataRetriever
 import androidx.exifinterface.media.ExifInterface
+import app.msgr.core.camera.NormRect
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 
@@ -112,6 +117,71 @@ internal object CameraSendFixtures {
         if (tagged) plantTags(file)
         val exif = ExifInterface(file.path)
         exif.setAttribute(ExifInterface.TAG_ORIENTATION, orientation.toString())
+        exif.saveAttributes()
+        return file.readBytes()
+    }
+
+    /** MSGR-31.9-ANDROID: a real photo of two people (origin, licence and sha256 in docs/third-party.md), EXIF stripped. */
+    const val TWO_FACES_ASSET = "two-faces.jpg"
+
+    /**
+     * [TWO_FACES_ASSET] with the crouching boy's head in the background ([BACKGROUND_FACE]) painted over, re-encoded:
+     * upright, no orientation tag, no metadata. The bundled detector finds his face too (three on the raw asset at its
+     * defaults, observed on mediumPhoneApi35), so only the painted copy is "a photo with two faces".
+     */
+    fun twoFacesJpeg(): ByteArray = twoFacesBytes.copyOf()
+
+    private val twoFacesBytes: ByteArray by lazy {
+        val raw = testAsset(TWO_FACES_ASSET)
+        val decoded = BitmapFactory.decodeByteArray(raw, 0, raw.size)
+        val photo = decoded.copy(Bitmap.Config.ARGB_8888, true)
+        decoded.recycle()
+        try {
+            Canvas(photo).apply {
+                clipRect(BACKGROUND_FACE)
+                drawColor(Color.rgb(128, 112, 88))
+            }
+            ByteArrayOutputStream().use { out ->
+                check(photo.compress(Bitmap.CompressFormat.JPEG, QUADRANT_QUALITY, out))
+                out.toByteArray()
+            }
+        } finally {
+            photo.recycle()
+        }
+    }
+
+    /** The background boy's head in the 1280 x 960 asset, in pixels, clear of both subjects and the lace top. */
+    private val BACKGROUND_FACE = Rect(190, 440, 278, 530)
+
+    /**
+     * The two faces of [TWO_FACES_ASSET], hand-annotated, normalized in the upright photo (left, top, right, bottom),
+     * left face first. The detector's areas are judged against these (overlap), so "two areas" means these faces.
+     */
+    val twoFacesTruth =
+        listOf(
+            // The woman (left) and the man (right) of the 1280 x 960 photo: hairline to chin, ear to ear, read off it.
+            NormRect(0.29f, 0.29f, 0.41f, 0.47f),
+            NormRect(0.57f, 0.22f, 0.69f, 0.41f),
+        )
+
+    /**
+     * [twoFacesJpeg] stored turned a quarter counter-clockwise and tagged EXIF orientation 6 (so it still shows upright)
+     * with the GPS, device and timestamp tags of [taggedJpeg]: what a phone's camera hands over, with faces to find.
+     */
+    fun taggedTwoFacesJpeg(scratch: File): ByteArray {
+        val upright = BitmapFactory.decodeByteArray(twoFacesJpeg(), 0, twoFacesJpeg().size)
+        val file = File(scratch, "two-faces-tagged.jpg")
+        val turned =
+            Bitmap.createBitmap(upright, 0, 0, upright.width, upright.height, Matrix().apply { postRotate(-90f) }, true)
+        try {
+            file.outputStream().use { check(turned.compress(Bitmap.CompressFormat.JPEG, QUADRANT_QUALITY, it)) }
+        } finally {
+            upright.recycle()
+            turned.recycle()
+        }
+        plantTags(file)
+        val exif = ExifInterface(file.path)
+        exif.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_ROTATE_90.toString())
         exif.saveAttributes()
         return file.readBytes()
     }

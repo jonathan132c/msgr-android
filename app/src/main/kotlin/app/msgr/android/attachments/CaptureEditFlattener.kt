@@ -3,6 +3,7 @@ package app.msgr.android.attachments
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Typeface
+import androidx.annotation.VisibleForTesting
 import androidx.core.graphics.createBitmap
 import app.msgr.android.log.MsgrLogger
 import app.msgr.core.attachments.CaptureQuality
@@ -49,18 +50,37 @@ internal object CaptureEditFlattener {
         maxEdge: Int,
         face: Typeface,
     ): ByteArray {
+        val flat = renderBitmap(original, edits, maxEdge, face)
+        try {
+            return jpeg(flat)
+        } finally {
+            flat.recycle()
+        }
+    }
+
+    /**
+     * The flattened pixels BEFORE the JPEG: [original] decoded upright (bounded by [maxEdge]) and painted under
+     * [edits], blur areas included (MSGR-31.9-ANDROID). The JPEG path above is the only production caller; it is split
+     * out so a test reads the exact pixels (JPEG blocking would bleed across a blur area's edge). The caller recycles
+     * the result.
+     */
+    @VisibleForTesting
+    internal fun renderBitmap(
+        original: ByteArray,
+        edits: PhotoEdits,
+        maxEdge: Int,
+        face: Typeface,
+    ): Bitmap {
         requireFits(original, maxEdge)
         val upright = decodeCapture(original, maxEdge) ?: throw IOException("decode failed")
+        val patches = BlurPatches()
         try {
             val plan = FlattenPlan.of(upright.width, upright.height, edits)
             val flat = createBitmap(plan.outputW, plan.outputH)
-            try {
-                PhotoEditPainter.paint(Canvas(flat), upright, edits, plan.outputW, plan.outputH, face)
-                return jpeg(flat)
-            } finally {
-                flat.recycle()
-            }
+            PhotoEditPainter.paint(Canvas(flat), upright, edits, plan.outputW, plan.outputH, face, patches)
+            return flat
         } finally {
+            patches.release()
             upright.recycle()
         }
     }

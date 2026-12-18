@@ -428,6 +428,11 @@ dependencies {
     // cache (CaptureStore), never MediaStore.
     implementation(libs.androidx.camera.video)
     implementation(libs.mlkit.barcode.scanning)
+    // Blur faces (MSGR-31.9-ANDROID): ML Kit's BUNDLED face model (ML Kit terms, closed-source), the same shape as the
+    // barcode one above. Security: it merges no permission and no component beyond the non-exported
+    // MlKitComponentDiscoveryService / MlKitInitProvider the barcode artifact already merged; it analyses ONE captured
+    // photo in memory on the device, and the detections live only in the edit list: nothing is stored, logged or sent.
+    implementation(libs.mlkit.face.detection)
     // Attachments (MSGR-5.4-ANDROID): androidx ExifInterface (Apache-2.0, pure Java, no manifest entries or permissions)
     // reads a photo's orientation before it is re-encoded, and proves the re-encoded JPEG holds no GPS tag before upload.
     // It only ever reads in-memory bytes; it never writes a file.

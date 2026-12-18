@@ -128,6 +128,20 @@ sealed interface EditEntry {
 
         override fun toString(): String = "Text(#$id, ${text.length} chars, $position, x$scale, $font)"
     }
+
+    /**
+     * An area of the photo to hide (MSGR-31.9-ANDROID). [rect] is normalized in the UPRIGHT SOURCE frame like a
+     * stroke's points, so a crop or turn never moves it off its face. [detected] is true for an area the on-device
+     * face detector found and false for one the user dragged. Where a face was is a privacy fact about the photo, so
+     * [toString] prints the id and the flag, never a coordinate.
+     */
+    data class Blur(
+        val id: Long,
+        val rect: NormRect,
+        val detected: Boolean,
+    ) : EditEntry {
+        override fun toString(): String = "Blur(#$id, detected=$detected)"
+    }
 }
 
 /**
@@ -155,6 +169,11 @@ class PhotoEdits(
 
     /** The text items in the order they were added. */
     val texts: List<EditEntry.Text> get() = entries.filterIsInstance<EditEntry.Text>()
+
+    /** The blur areas in the order they were added (MSGR-31.9-ANDROID). */
+    val blurs: List<EditEntry.Blur> get() = entries.filterIsInstance<EditEntry.Blur>()
+
+    val hasBlur: Boolean get() = entries.any { it is EditEntry.Blur }
 
     /** True when the list holds text and nothing else: the only edit a video can take (it is burned into frames). */
     val isTextOnly: Boolean get() = entries.isNotEmpty() && entries.all { it is EditEntry.Text }
@@ -219,6 +238,24 @@ class PhotoEdits(
 
     /** This list without text [id]. */
     fun withoutText(id: Long): PhotoEdits = PhotoEdits(entries.filterNot { it is EditEntry.Text && it.id == id })
+
+    /** One blur area per rect of [rects], in order, ids after the highest blur id; [detected] says who made them. */
+    fun withBlurs(
+        rects: List<NormRect>,
+        detected: Boolean = true,
+    ): PhotoEdits {
+        var next = (blurs.maxOfOrNull { it.id } ?: 0L) + 1L
+        return PhotoEdits(entries + rects.map { EditEntry.Blur(next++, it, detected) })
+    }
+
+    /** One area the user dragged ([EditEntry.Blur.detected] false). */
+    fun withBlur(rect: NormRect): PhotoEdits = withBlurs(listOf(rect), detected = false)
+
+    /** This list without blur [id]; an unknown id changes nothing. */
+    fun withoutBlur(id: Long): PhotoEdits = PhotoEdits(entries.filterNot { it is EditEntry.Blur && it.id == id })
+
+    /** This list without any blur area (Blur faces turned off). */
+    fun withoutBlurs(): PhotoEdits = PhotoEdits(entries.filterNot { it is EditEntry.Blur })
 
     private fun replacingText(
         id: Long,

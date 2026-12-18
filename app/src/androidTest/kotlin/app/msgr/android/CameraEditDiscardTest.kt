@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -114,5 +115,38 @@ class CameraEditDiscardTest {
         compose.waitUntil(ASYNC_TIMEOUT_MS) { probe.latest.strokes.size == 1 }
         compose.onAllNodes(hasText("Discard photo?")).assertCountEquals(0)
         assertEquals("the capture is kept", 1, captureFiles().size)
+    }
+
+    // MSGR-31.9-ANDROID: with Blur faces on a drag adds an area (the fake photo has no face to find), and nothing of it
+    // outlives the capture.
+    @Test
+    fun aDownwardDragWithBlurFacesOnAddsAnAreaAndNeverAsksToDiscard() {
+        compose.reviewPhoto()
+        compose.onNode(described("Blur faces")).performClick()
+
+        compose.dragAStroke(down = true)
+
+        compose.waitUntil(ASYNC_TIMEOUT_MS) { probe.latest.blurs.size == 1 }
+        compose.onAllNodes(hasText("Discard photo?")).assertCountEquals(0)
+        assertEquals("the capture is kept", 1, captureFiles().size)
+    }
+
+    @Test
+    fun backAfterBlurringDiscardsTheCaptureAndTheNextOneStartsWithNoBlur() {
+        compose.reviewPhoto()
+        compose.onNode(described("Blur faces")).performClick()
+        compose.dragAStroke(down = true)
+        compose.waitUntil(ASYNC_TIMEOUT_MS) { probe.latest.blurs.size == 1 }
+
+        systemBack()
+        compose.awaitNode(hasText("Discard photo?"))
+        compose.onNode(hasText("Discard")).performClick()
+
+        compose.awaitNode(heading("Chats"))
+        compose.waitUntil(ASYNC_TIMEOUT_MS) { captureFiles().isEmpty() }
+        assertEquals("capture directory after Discard", emptyList<String>(), captureFiles().map { it.name })
+        compose.reviewPhoto()
+        compose.onNode(described("Blur faces")).assertIsOff()
+        compose.onAllNodesWithTag(CameraTags.EDIT_BLUR_AREA).assertCountEquals(0)
     }
 }

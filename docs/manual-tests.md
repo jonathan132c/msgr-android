@@ -1956,3 +1956,15 @@ so the comparison step records that difference. One phone with this build, a sec
 8. Compare the toolbar with the CameraSend artboard side by side: four 44dp buttons on the dark chip at the top right,
    the active one white with dark ink, and the dashed outline (1.5dp, white at 70 %, 4dp clear of the area).
 9. Compare the release APK's size with the previous build's: record the delta the bundled face model adds.
+
+## MSGR-17.13-ANDROID — ten force-stop relaunch loops on the main-thread compose rule
+
+Status: pending (not yet run; local checks do not establish it)
+
+The dispose crash (`SlotWriter.moveSlotGapTo` ArrayIndexOutOfBoundsException from `CompositionImpl.dispose` while
+MainActivity is destroyed) was intermittent (about 4 of 38 lane receipts) and was not reproduced locally, so the
+fix (the force-stop proofs' `verify` halves and MainActivityDisposeTest on `mainThreadComposeRule()`) is proven only
+by repetition on the managed device. See docs/evidence/msgr-17-13-android.md.
+1. On an otherwise idle host, run `./gradlew --console=plain :app:forceStopRelaunch` ten times in a row.
+   Expected: every run's receipt reads `force_stop_relaunch: green`; no `moveSlotGapTo` in any logcat.
+2. Record the ten receipts (or their summary lines) under docs/evidence/msgr-17-13-android.md.

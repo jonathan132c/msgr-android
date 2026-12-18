@@ -19,15 +19,18 @@ internal enum class ReactionVerb {
  * Which [ReactionVerb] an emoji earns, kept free of Android types so the rule is a plain JVM test (ReactionCopyTest)
  * and the iOS twin (MSGR-5.26) can pin the same table. Matches are exact after dropping the variation selectors
  * (U+FE0E, U+FE0F: the quick bar sends a bare U+2764, an emoji keyboard U+2764 U+FE0F) and the skin-tone modifiers
- * (U+1F3FB..U+1F3FF: a toned thumb is still a thumb). Only the red heart is a "heart": 💚, 💔, 😍 and the ZWJ sequence
- * ❤️‍🔥 are different emoji and fall back to "reacted".
+ * (U+1F3FB..U+1F3FF: a toned thumb is still a thumb). Only the red heart is a "heart": the green heart, the broken
+ * heart, the heart eyes and the ZWJ sequence U+2764 U+FE0F U+200D U+1F525 (heart on fire) are different emoji and fall
+ * back to "reacted".
  */
 internal object ReactionCopy {
     private const val THUMBS_UP = "👍"
     private const val THUMBS_DOWN = "👎"
     private const val RED_HEART = "❤"
-    private const val VARIATION_SELECTOR_TEXT = '︎'
-    private const val VARIATION_SELECTOR_EMOJI = '️'
+
+    // U+FE0E text / U+FE0F emoji presentation selectors, spelled as escapes so editors, diffs and reviews show them.
+    private const val VARIATION_SELECTOR_TEXT = '\uFE0E'
+    private const val VARIATION_SELECTOR_EMOJI = '\uFE0F'
     private const val SKIN_TONE_FIRST = 0x1F3FB
     private const val SKIN_TONE_LAST = 0x1F3FF
 

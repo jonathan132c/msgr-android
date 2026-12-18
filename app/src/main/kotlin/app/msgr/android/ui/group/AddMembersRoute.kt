@@ -3,6 +3,7 @@ package app.msgr.android.ui.group
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,10 +19,12 @@ import app.msgr.android.contacts.ContactsReader
 import app.msgr.android.contacts.DiscoveryState
 import app.msgr.android.messaging.Messaging
 import app.msgr.android.messaging.MessagingRuntime
+import app.msgr.android.profile.rememberScreenshotFlags
 import app.msgr.android.ui.chatlist.rememberConversationDao
 import app.msgr.android.ui.contacts.ContactsPermissionRequester
 import app.msgr.android.ui.contacts.SystemContactsPermission
 import app.msgr.android.ui.registration.SecureWindow
+import app.msgr.android.ui.theme.LocalScreenshotFlags
 import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.discovery.DiscoveryDecision
@@ -79,26 +82,30 @@ fun AddMembersRoute(
             permission = ok
             if (ok) startDiscovery(context)
         }
+    // MSGR-33.6-ANDROID: the picker's person tiles carry the warning dot for people whose flag opened to true.
+    val screenshotFlags = rememberScreenshotFlags()
     val group = record ?: return
     val ready = runtime ?: return
-    AddMembersContent(
-        group = group,
-        selfAci = ready.selfAci,
-        conversations = conversations.orEmpty(),
-        contacts = contacts,
-        contactsGranted = permission,
-        onFindContacts = {
-            when (DiscoveryPrompt.decide(DiscoveryTrigger.UserOpenedFindContacts, permission)) {
-                DiscoveryDecision.Run -> startDiscovery(context)
-                DiscoveryDecision.RequestPermission -> request()
-                DiscoveryDecision.Skip -> Unit
-            }
-        },
-        add = { acis, names -> ready.groups.addMembers(groupId, acis, names) },
-        rosterNow = { ready.groups.observe(groupId).first() },
-        onBack = onBack,
-        onBackToGroup = onBackToGroup,
-    )
+    CompositionLocalProvider(LocalScreenshotFlags provides screenshotFlags) {
+        AddMembersContent(
+            group = group,
+            selfAci = ready.selfAci,
+            conversations = conversations.orEmpty(),
+            contacts = contacts,
+            contactsGranted = permission,
+            onFindContacts = {
+                when (DiscoveryPrompt.decide(DiscoveryTrigger.UserOpenedFindContacts, permission)) {
+                    DiscoveryDecision.Run -> startDiscovery(context)
+                    DiscoveryDecision.RequestPermission -> request()
+                    DiscoveryDecision.Skip -> Unit
+                }
+            },
+            add = { acis, names -> ready.groups.addMembers(groupId, acis, names) },
+            rosterNow = { ready.groups.observe(groupId).first() },
+            onBack = onBack,
+            onBackToGroup = onBackToGroup,
+        )
+    }
 }
 
 /**

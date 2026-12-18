@@ -31,8 +31,8 @@ class ProfileClientTest {
         val transport = FakeTransport(204 to "", 204 to "")
         val client = DefaultProfileClient(transport, SELF)
 
-        val withAvatar = client.put(ProfileUpload(byteArrayOf(1, 2, 3), byteArrayOf(4), AVATAR_KEY))
-        val without = client.put(ProfileUpload(byteArrayOf(1, 2, 3), byteArrayOf(4), null))
+        val withAvatar = client.put(ProfileUpload(byteArrayOf(1, 2, 3), byteArrayOf(4), AVATAR_KEY, null))
+        val without = client.put(ProfileUpload(byteArrayOf(1, 2, 3), byteArrayOf(4), null, null))
 
         assertEquals(ProfileResult.Success(Unit), withAvatar, "put returned $withAvatar")
         assertEquals(ProfileResult.Success(Unit), without, "put returned $without")
@@ -47,6 +47,31 @@ class ProfileClientTest {
                 HttpRequest(HttpMethod.PUT, "/profile", """{"nameCiphertext":"AQID","aboutCiphertext":"BA=="}""", true),
             )
         assertEquals(expected, transport.requests, "requests ${transport.requests}")
+    }
+
+    /** MSGR-33.6-ANDROID: the optional flag is one base64 key on PUT, omitted when null, and optional on GET. */
+    @Test
+    fun `put carries flagsCiphertext only when given, and get parses it or reads an undecodable one as none`() {
+        val flagged = """{"nameCiphertext":"AQID","aboutCiphertext":"BA==","flagsCiphertext":"AQI="}"""
+        val transport =
+            FakeTransport(
+                204 to "",
+                200 to flagged,
+                200 to """{"nameCiphertext":"AQID","aboutCiphertext":"BA=="}""",
+                200 to flagged.replace("AQI=", "!!not base64!!"),
+            )
+        val client = DefaultProfileClient(transport, SELF)
+
+        client.put(ProfileUpload(byteArrayOf(1, 2, 3), byteArrayOf(4), null, byteArrayOf(1, 2)))
+        val present = (client.get(PEER) as ProfileResult.Success).value
+        val absent = (client.get(PEER) as ProfileResult.Success).value
+        val garbled = (client.get(PEER) as ProfileResult.Success).value
+
+        assertEquals(flagged, transport.requests.first().jsonBody, "PUT body ${transport.requests.first()}")
+        assertArrayEquals(byteArrayOf(1, 2), present?.flagsCiphertext, "present flag")
+        assertEquals(null, absent?.flagsCiphertext, "absent flag")
+        assertEquals(null, garbled?.flagsCiphertext, "an undecodable flag is no flag")
+        assertArrayEquals(byteArrayOf(1, 2, 3), garbled?.nameCiphertext, "the name still opens beside a bad flag")
     }
 
     @Test
@@ -137,7 +162,7 @@ class ProfileClientTest {
             )
         cases.forEach { (status, expected) ->
             val client = DefaultProfileClient(FakeTransport(status to "{}"), SELF)
-            val result = client.put(ProfileUpload(byteArrayOf(1), byteArrayOf(1), null))
+            val result = client.put(ProfileUpload(byteArrayOf(1), byteArrayOf(1), null, null))
             assertEquals(expected, result, "status $status -> $result")
         }
         val offline = DefaultProfileClient(FakeTransport(null), SELF).get(PEER)

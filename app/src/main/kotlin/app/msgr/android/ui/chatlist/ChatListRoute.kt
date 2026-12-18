@@ -19,12 +19,14 @@ import app.msgr.android.db.MsgrDb
 import app.msgr.android.device.MsgrSettingsStore
 import app.msgr.android.log.MsgrLogger
 import app.msgr.android.messaging.MessagingRuntime
+import app.msgr.android.profile.rememberScreenshotFlags
 import app.msgr.core.chatlist.ChatFilter
 import app.msgr.core.chatlist.ChatTimeFormatter
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.groups.GroupRole
 import app.msgr.core.groups.GroupStatus
+import app.msgr.core.profile.ScreenshotWarning
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.emptyFlow
@@ -74,6 +76,13 @@ fun ChatListRoute(
     // MSGR-33.9-ANDROID: rows locked on this phone show "Locked: screenshots allowed" instead of a preview.
     val locked = rememberLockedChats(rows)
     val removal = rememberConversationRemoval(context, runtime)
+    // MSGR-33.6-ANDROID: the rows whose person's stored flag opened to true; follows msgr.db, so the dot comes and goes
+    // while the list is open. Gated by :core's one rule: a group or Note to Self is never in it.
+    val flags = rememberScreenshotFlags()
+    val screenshotsAllowed =
+        remember(rows, flags) {
+            rows.orEmpty().filter { ScreenshotWarning.shows(it.kind, it.peerAci, flags) }.mapTo(HashSet()) { it.id }
+        }
 
     // A remembered folder that has since gone shows All, but only once the folders have actually loaded.
     val selected =
@@ -136,6 +145,7 @@ fun ChatListRoute(
             confirmDelete = menu.confirming,
             undoName = menu.pending?.deleted?.name,
             typing = typing,
+            screenshotsAllowed = screenshotsAllowed,
             locked = locked,
         )
     ReportFolderMenu(drawn = openMenuFolder(ui) != null, menu = menu, onChange = onFolderMenuChange)

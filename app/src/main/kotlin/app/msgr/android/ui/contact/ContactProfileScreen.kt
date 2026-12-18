@@ -55,6 +55,7 @@ import app.msgr.android.ui.theme.DISABLED_CONTENT_ALPHA
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.PersonAvatar
 import app.msgr.android.ui.theme.VerifiedBadge
 import app.msgr.android.ui.theme.contactActionCorner
 import app.msgr.android.ui.theme.contactActionGap
@@ -162,21 +163,23 @@ internal fun Header(onBack: () -> Unit) {
     }
 }
 
-/** The large avatar, then the name (a heading) with the verified check when the safety number is marked verified. */
+/**
+ * The large avatar (picture, else initials), through the shared PersonAvatar (MSGR-33.6-ANDROID): its warning dot is a
+ * sibling of the tile, outside the cleared initials subtree, so it is announced even though the tile is decorative.
+ */
 @Composable
-private fun Identity(state: ContactProfileUiState) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = MsgrDimens.screenHorizontalPadding),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(MsgrDimens.contactIdentityGap),
+private fun IdentityAvatar(state: ContactProfileUiState) {
+    PersonAvatar(
+        size = MsgrDimens.contactAvatarSize,
+        screenshotsAllowed = state.screenshotsAllowed,
+        modifier = Modifier.testTag(ContactProfileTags.AVATAR),
     ) {
         Box(
             modifier =
             Modifier
-                .size(MsgrDimens.contactAvatarSize)
+                .fillMaxSize()
                 .clip(RoundedCornerShape(MsgrDimens.contactAvatarCorner))
-                .background(MsgrColors.avatarTile)
-                .testTag(ContactProfileTags.AVATAR),
+                .background(MsgrColors.avatarTile),
             contentAlignment = Alignment.Center,
         ) {
             val photo = state.avatar
@@ -198,6 +201,18 @@ private fun Identity(state: ContactProfileUiState) {
                 )
             }
         }
+    }
+}
+
+/** The large avatar, then the name (a heading) with the verified check when the safety number is marked verified. */
+@Composable
+private fun Identity(state: ContactProfileUiState) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = MsgrDimens.screenHorizontalPadding),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(MsgrDimens.contactIdentityGap),
+    ) {
+        IdentityAvatar(state)
         Row(
             horizontalArrangement = Arrangement.spacedBy(MsgrDimens.contactTitleGap),
             verticalAlignment = Alignment.CenterVertically,

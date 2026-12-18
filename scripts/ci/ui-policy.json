@@ -289,6 +289,31 @@
     },
     {
       "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/theme/ScreenshotWarningDot.kt",
+        "app/src/main/kotlin/app/msgr/android/ui/theme/ScreenshotDotDimens.kt",
+        "app/src/main/kotlin/app/msgr/android/profile/ScreenshotFlagsState.kt",
+        "app/src/main/kotlin/app/msgr/android/profile/ProfileRuntime.kt",
+        "app/src/main/kotlin/app/msgr/android/db/ProfileDao.kt",
+        "app/src/main/kotlin/app/msgr/android/messaging/Messaging.kt",
+        "app/src/main/kotlin/app/msgr/android/messaging/MessagingSettings.kt",
+        "app/src/main/kotlin/app/msgr/android/ui/contact/**",
+        "app/src/main/kotlin/app/msgr/android/ui/stories/**"
+      ],
+      "tests": [
+        "app.msgr.android.ScreenshotWarningDot*",
+        "app.msgr.android.*ContactProfile*",
+        "app.msgr.android.ProfileDaoTest",
+        "app.msgr.android.GroupInfoScreenTest",
+        "app.msgr.android.ChatListScreenTest",
+        "app.msgr.android.ConversationScreenTest",
+        "app.msgr.android.VerifiedBadge*",
+        "app.msgr.android.AddMembersScreenTest",
+        "app.msgr.android.ProfileScreenTest",
+        "app.msgr.android.Stories*"
+      ]
+    },
+    {
+      "paths": [
         "app/src/main/kotlin/app/msgr/android/ui/stories/**",
         "app/src/main/kotlin/app/msgr/android/ui/theme/StoryCompose*.kt",
         "app/src/main/kotlin/app/msgr/android/ui/nav/ShellStoriesWiring.kt",

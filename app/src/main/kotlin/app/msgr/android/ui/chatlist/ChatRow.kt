@@ -47,6 +47,7 @@ import app.msgr.android.R
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.PersonAvatar
 import app.msgr.android.ui.theme.VerifiedBadge
 import app.msgr.android.ui.theme.accentFillBrush
 import app.msgr.android.ui.theme.pressFill
@@ -85,6 +86,7 @@ internal fun ChatRow(
     locked: Boolean,
     photo: ImageBitmap? = null,
     typing: TypingLabel? = null,
+    screenshotsAllowed: Boolean = false,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     // MSGR-33.9-ANDROID: a locked chat shows "Locked: screenshots allowed" in place of its preview, draft and typing,
@@ -116,7 +118,7 @@ internal fun ChatRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(MsgrDimens.chatRowGap),
         ) {
-            BadgedAvatar(row, photo)
+            BadgedAvatar(row, photo, screenshotsAllowed)
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(MsgrDimens.chatRowLineGap),
@@ -134,15 +136,21 @@ internal fun ChatRow(
  * (MSGR-30.2-ANDROID, Main artboard). The wrapper does not clip, so the badge and its ring overhang the tile; the tile
  * clips itself. :core's derived `verified` is already false for groups and Note to Self — the direct-kind check is a
  * second guard. TalkBack reads "Verified" on the avatar only when the badge shows; the badge itself is decorative.
+ *
+ * MSGR-33.6-ANDROID: it is the shared [PersonAvatar], so a person whose primary device allows screenshots
+ * ([screenshotsAllowed], already gated by :core) also gets the warning dot at its top-left corner.
  */
 @Composable
 private fun BadgedAvatar(
     row: ConversationRow,
     photo: ImageBitmap?,
+    screenshotsAllowed: Boolean,
 ) {
     val verified = row.verified && row.kind == ConversationKind.Direct
     val description = stringResource(R.string.chat_list_avatar_verified)
-    Box(
+    PersonAvatar(
+        size = MsgrDimens.avatarSize,
+        screenshotsAllowed = screenshotsAllowed,
         modifier =
         Modifier
             .testTag(ChatListTags.avatar(row.id))

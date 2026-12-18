@@ -43,7 +43,7 @@ class MsgrMigrationsTest {
     fun `0003 settings through 0022 the group disband tables, contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals((1..25).toList(), versions, "shipped versions $versions")
+        assertEquals((1..26).toList(), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
         val fifth = MsgrMigrations.ALL[4]
@@ -83,8 +83,26 @@ class MsgrMigrationsTest {
         assertEquals(MsgrMigrations.CONVERSATION_BACKGROUNDS, twentyFirst, "twenty-first migration $twentyFirst")
         assertEquals(MsgrMigrations.ATTACHMENT_SEND_EXPIRY, MsgrMigrations.ALL[22], "0023 stays where it shipped")
         assertEquals(MsgrMigrations.SCREENSHOT_PRIVACY, MsgrMigrations.ALL[23], "0024 stays where it shipped")
-        assertEquals(MsgrMigrations.STORY_LISTS, last, "last migration $last")
-        assertEquals(25, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        assertEquals(MsgrMigrations.STORY_LISTS, MsgrMigrations.ALL[24], "0025 stays where it shipped")
+        assertEquals(MsgrMigrations.CONTACT_SCREENSHOTS_ALLOWED, last, "last migration $last")
+        assertEquals(26, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+    }
+
+    /**
+     * MSGR-33.6-ANDROID: a contact's screenshot flag is ONE new NOT NULL column defaulting to 0, so an existing contact
+     * shows no dot until its profile is fetched again; numbered after MSGR-23.8's shipped 0025, editing none.
+     */
+    @Test
+    fun `0026 adds contacts screenshots_allowed defaulting to 0 without touching an older migration`() {
+        val statements = RecordingSql().also { MsgrMigrations.CONTACT_SCREENSHOTS_ALLOWED.apply(it) }.statements
+
+        assertEquals(
+            listOf("ALTER TABLE contacts ADD COLUMN screenshots_allowed INTEGER NOT NULL DEFAULT 0"),
+            statements,
+            "0026 ran $statements",
+        )
+        assertEquals(26, MsgrMigrations.CONTACT_SCREENSHOTS_ALLOWED.version, "0026's version")
+        assertTrue(statementsBefore(26).none { "screenshots_allowed" in it }, "an older migration was edited")
     }
 
     /**

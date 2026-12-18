@@ -149,7 +149,11 @@ class InAppSoundsFollowTest {
             )
         val settings = Settings(storage)
 
-        val prefs = runBlocking { withTimeout(FOLLOW_TIMEOUT_MS) { followMessagingSettings(settings, scope) } }
+        // MSGR-33.6-ANDROID: on the primary device the screenshot-flag follower rides the same shared flow too.
+        val prefs =
+            runBlocking {
+                withTimeout(FOLLOW_TIMEOUT_MS) { followMessagingSettings(settings, scope, 1) { } }
+            }
 
         assertEquals(1, storage.collections.get(), "collections of the settings table")
         assertEquals(false, prefs.readReceipts(), "read_receipts right after the followers returned")

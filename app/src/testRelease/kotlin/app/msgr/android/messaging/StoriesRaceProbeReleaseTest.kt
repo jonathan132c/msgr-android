@@ -90,7 +90,7 @@ class StoriesRaceProbeReleaseTest {
 
         val prefs =
             runBlocking {
-                withTimeout(INITIAL_FOLLOW_TIMEOUT_MS) { followMessagingSettings(settings, scope) }
+                withTimeout(INITIAL_FOLLOW_TIMEOUT_MS) { followMessagingSettings(settings, scope, 1) { } }
             }
 
         assertFalse("Stories immediately after follow returns", prefs.stories())

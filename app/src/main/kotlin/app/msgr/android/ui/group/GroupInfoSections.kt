@@ -13,11 +13,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -54,6 +54,7 @@ import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrSwitchVisual
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.PersonAvatar
 import app.msgr.android.ui.theme.pressFill
 import app.msgr.android.ui.theme.pressRaised
 import app.msgr.core.conversation.ConversationFormat
@@ -314,6 +315,7 @@ internal fun RequestsRow(
 internal fun MemberRow(
     member: MemberRowState,
     actions: GroupInfoActions,
+    screenshotsAllowed: Boolean = false,
 ) {
     var menu by remember { mutableStateOf(false) }
     Box(modifier = Modifier.padding(horizontal = MsgrDimens.screenHorizontalPadding)) {
@@ -328,7 +330,7 @@ internal fun MemberRow(
             horizontalArrangement = Arrangement.spacedBy(MsgrDimens.groupRowGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            MemberAvatar(member)
+            MemberAvatar(member, screenshotsAllowed)
             val lines = Arrangement.spacedBy(MsgrDimens.memberLineGap)
             Column(modifier = Modifier.weight(1f), verticalArrangement = lines) {
                 Text(member.name, style = MsgrTypography.bodyStrong, color = MsgrColors.text, maxLines = 1)
@@ -362,18 +364,28 @@ internal fun MemberRow(
 }
 
 @Composable
-private fun MemberAvatar(member: MemberRowState) {
-    Box(
-        modifier =
-        Modifier
-            .size(MsgrDimens.memberAvatarSize)
-            .clip(RoundedCornerShape(MsgrDimens.memberAvatarCorner))
-            .background(if (member.self) MsgrColors.avatarTile else MsgrColors.memberAvatarTile),
-        contentAlignment = Alignment.Center,
+private fun MemberAvatar(
+    member: MemberRowState,
+    screenshotsAllowed: Boolean,
+) {
+    // MSGR-33.6-ANDROID: the shared PersonAvatar carries the warning dot for a member whose flag opened to true.
+    PersonAvatar(
+        size = MsgrDimens.memberAvatarSize,
+        screenshotsAllowed = screenshotsAllowed,
+        modifier = Modifier.testTag(GroupInfoTags.memberAvatar(member.aci)),
     ) {
-        val text = if (member.self) stringResource(R.string.group_member_you) else member.initials
-        val color = if (member.self) MsgrColors.accent else MsgrColors.memberAvatarText
-        Text(text, style = MsgrTypography.initials, color = color)
+        Box(
+            modifier =
+            Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(MsgrDimens.memberAvatarCorner))
+                .background(if (member.self) MsgrColors.avatarTile else MsgrColors.memberAvatarTile),
+            contentAlignment = Alignment.Center,
+        ) {
+            val text = if (member.self) stringResource(R.string.group_member_you) else member.initials
+            val color = if (member.self) MsgrColors.accent else MsgrColors.memberAvatarText
+            Text(text, style = MsgrTypography.initials, color = color)
+        }
     }
 }
 

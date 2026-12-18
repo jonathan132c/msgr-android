@@ -16,6 +16,7 @@ import app.msgr.android.R
 import app.msgr.android.db.ConversationDao
 import app.msgr.android.messaging.Messaging
 import app.msgr.android.messaging.MessagingRuntime
+import app.msgr.android.profile.rememberPeerScreenshotsAllowed
 import app.msgr.android.ui.conversation.rememberPeerAvatar
 import app.msgr.android.ui.registration.SecureWindow
 import app.msgr.core.calls.CallPolicy
@@ -86,6 +87,8 @@ fun ContactProfileRoute(
     // Re-read after every profile or nickname write (MSGR-18.4-ANDROID: a saved nickname shows at once).
     val contact = rememberContact(peer)
     val avatar = rememberPeerAvatar(runtime, peer)
+    // MSGR-33.6-ANDROID: the stored flag, live; hooks called before the early return below, so the order never changes.
+    val screenshotsAllowed = rememberPeerScreenshotsAllowed(conversation?.kind, peer)
     val safetyNumberState = rememberSafetyNumberChanged(runtime, peer, conversation, safetyNumberChanged)
     var failed by remember(conversationId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -189,6 +192,7 @@ fun ContactProfileRoute(
             profileName = contact?.name,
             username = contact?.username,
             avatar = avatar,
+            screenshotsAllowed = screenshotsAllowed,
             // Derived by ConversationDao from the identities table (MSGR-2.6-ANDROID): false unless the user verified.
             verified = row?.verified == true,
             timerSeconds = row?.expireTimerSeconds ?: 0,

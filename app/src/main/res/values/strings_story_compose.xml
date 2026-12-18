@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- New story (MSGR-23.8-ANDROID): copy from design/msgr/StoryCompose.dc.html and the ticket's acceptance criteria. -->
+<resources>
+    <string name="story_compose_cancel">Cancel</string>
+    <string name="story_compose_tab_text">Text</string>
+    <string name="story_compose_tab_photo">Photo</string>
+    <string name="story_compose_tab_video">Video</string>
+    <string name="story_compose_placeholder">Type something</string>
+    <string name="story_compose_font_style">Font style</string>
+    <string name="story_compose_font_display">Display</string>
+    <string name="story_compose_font_body">Body</string>
+    <string name="story_compose_font_mono">Mono</string>
+    <string name="story_compose_add_link">Add link</string>
+    <string name="story_compose_link_field">Link</string>
+    <string name="story_compose_link_add">Add</string>
+    <string name="story_compose_link_error">Use an https link</string>
+    <string name="story_compose_link_remove">Remove link</string>
+    <string name="story_compose_background">Background colour</string>
+    <string name="story_compose_swatch_moss">Moss</string>
+    <string name="story_compose_swatch_ocean">Ocean</string>
+    <string name="story_compose_swatch_plum">Plum</string>
+    <string name="story_compose_swatch_clay">Clay</string>
+    <string name="story_compose_swatch_ink">Ink</string>
+    <string name="story_compose_swatch_rose">Rose</string>
+    <string name="story_compose_send_to">Send to</string>
+    <string name="story_compose_my_story_sub">Everyone you have a chat with</string>
+    <plurals name="story_compose_list_sub">
+        <item quantity="one">Custom list · %d person</item>
+        <item quantity="other">Custom list · %d people</item>
+    </plurals>
+    <plurals name="story_compose_group_sub">
+        <item quantity="one">Group story · %d member</item>
+        <item quantity="other">Group story · %d members</item>
+    </plurals>
+    <string name="story_compose_new_list">New custom list</string>
+    <string name="story_compose_footer">Visible for 24 hours. Viewers can reply privately.</string>
+    <string name="story_compose_post">Post</string>
+    <string name="story_compose_posting">Posting</string>
+    <string name="story_compose_post_failed">Couldn\'t post. Check your connection.</string>
+    <string name="story_compose_discard_title">Discard this story?</string>
+    <string name="story_compose_discard">Discard</string>
+    <string name="story_compose_keep_editing">Keep editing</string>
+    <string name="story_compose_video_too_long">Videos can be up to 30 seconds</string>
+    <string name="story_compose_caption">Add a caption</string>
+    <string name="story_compose_choose_photo">Choose a photo</string>
+    <string name="story_compose_choose_video">Choose a video</string>
+    <string name="story_compose_photo_description">Story photo</string>
+    <string name="story_compose_video_description">Story video preview</string>
+    <string name="story_list_title">New custom list</string>
+    <string name="story_list_name">List name</string>
+    <string name="story_list_save">Save</string>
+    <string name="story_list_back">Back</string>
+    <string name="story_list_empty">No chats to add yet</string>
+</resources>

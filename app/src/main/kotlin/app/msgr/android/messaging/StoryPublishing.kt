@@ -6,6 +6,7 @@ import app.msgr.android.attachments.CaptureStore
 import app.msgr.android.attachments.EncryptedAttachmentStore
 import app.msgr.android.attachments.EncryptedStoryStore
 import app.msgr.android.attachments.ImageSanitizer
+import app.msgr.android.attachments.ImageSignature
 import app.msgr.android.attachments.UriAttachmentSource
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.log.MsgrLogger
@@ -14,11 +15,19 @@ import app.msgr.android.net.MsgrHttp
 import app.msgr.core.attachments.AttachmentSource
 import app.msgr.core.attachments.AttachmentUploadResult
 import app.msgr.core.attachments.AttachmentUploader
-import app.msgr.core.chatlist.ConversationKind
+import app.msgr.core.content.AttachmentPointer
 import app.msgr.core.content.Content
 import app.msgr.core.messaging.ContentSender
-import app.msgr.core.messaging.SendResult
+import app.msgr.core.stories.Audience
+import app.msgr.core.stories.GroupStorySend
 import app.msgr.core.stories.StoredStory
+import app.msgr.core.stories.StoryDraft
+import app.msgr.core.stories.StoryListStore
+import app.msgr.core.stories.StoryMediaUpload
+import app.msgr.core.stories.StoryProtocolHop
+import app.msgr.core.stories.StoryPublication
+import app.msgr.core.stories.StoryPublishResult
+import app.msgr.core.stories.StoryPublisher
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -33,84 +42,123 @@ sealed interface StoryMediaInput {
     data class Capture(val id: String) : StoryMediaInput
 }
 
-/** Prepares a private local copy while publishing encrypted media to the accepted My story audience. */
+/**
+ * The app half of the ONE story send path (MSGR-23.8-ANDROID): a thin adapter over :core's [StoryPublisher]. It
+ * prepares media (a photo through ImageSanitizer, so no location survives; a video as it is), uploads it once, keeps a
+ * private encrypted local copy for the own story row, and saves that row only once the story went out. A post that did
+ * not reach everyone is kept, so an identical retry neither uploads again nor re-sends to anyone already reached.
+ */
 @Suppress("LongParameterList") // One dependency per runtime port; the IO dispatcher is replaceable for verification.
 class StoryPublishing internal constructor(
     private val app: Context,
     private val db: MsgrDb,
     private val self: String,
-    private val sender: ContentSender,
+    sender: ContentSender,
+    groupSend: GroupStorySend,
+    lists: StoryListStore,
     private val enabled: () -> Boolean,
-    private val clock: () -> Long,
+    clock: () -> Long,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val mutex = Mutex()
     private val vault = StoryMediaRuntime.store(app)
     private val attachments = EncryptedAttachmentStore(app)
     private val uploader = AttachmentUploader(MsgrHttp, MsgrBlobs(), attachments.outboxDir, MsgrLogger)
-    private var pending: Publication? = null
-    private var lastTimestamp = 0L
+    private var pending: Attempt? = null
 
-    private data class Publication(
-        val input: StoryMediaInput,
-        val content: Content.Story,
-        val row: StoredStory,
-        val stage: EncryptedStoryStore.Stage,
-        val reached: MutableSet<String> = mutableSetOf(),
+    private val publisher =
+        StoryPublisher(
+            self,
+            sender,
+            { id, story -> enabled() && groupSend.send(id, story) },
+            lists,
+            clock,
+            // Under the protocol lock like every send; a Stories switch turned off meanwhile sends nothing more, and
+            // null (not Blocked) keeps that peer unreached, so a later retry still delivers to it.
+            StoryProtocolHop { send -> Messaging.protocolWork { if (enabled()) send() else null } },
+            MsgrLogger,
+        )
+
+    private data class Key(
+        val draft: StoryDraft,
+        val audience: Audience,
+        val input: StoryMediaInput?,
     )
 
+    private class Attempt(val key: Key) {
+        lateinit var publication: StoryPublication
+        var stage: EncryptedStoryStore.Stage? = null
+    }
+
+    /** A media story to My story with no caption: the camera review's story path, and what the first release posted. */
+    suspend fun post(input: StoryMediaInput): Boolean = post(input, Audience.MyStory, caption = null, link = null)
+
+    /** A photo or video story to [audience]; true once it reached everyone and its own row is saved. */
+    suspend fun post(
+        input: StoryMediaInput,
+        audience: Audience,
+        caption: String?,
+        link: String?,
+    ): Boolean = run(Key(StoryDraft.Media(caption, link), audience, input))
+
+    /** A text story to [audience]; true once it reached everyone and its own row is saved. */
+    suspend fun post(
+        draft: StoryDraft.Text,
+        audience: Audience,
+    ): Boolean = run(Key(draft, audience, null))
+
     /** Retains each successful delivery on retry. Local media becomes visible only once the post succeeds. */
-    suspend fun post(input: StoryMediaInput): Boolean = mutex.withLock {
+    private suspend fun run(key: Key): Boolean = mutex.withLock {
         if (!enabled()) return@withLock false
-        val attempt = pending?.takeIf { it.input == input } ?: withContext(io) {
-            pending?.stage?.close()
-            prepare(input).also { pending = it }
-        } ?: return@withLock false
-        if (!deliver(attempt)) return@withLock false
+        val attempt = pending?.takeIf { it.key == key } ?: begin(key)
+        val conversations = db.conversations.conversations.first()
+        val result = withContext(io) { publisher.publish(attempt.publication, conversations) }
+        val story = (result as? StoryPublishResult.Posted)?.story ?: return@withLock false
+        val row = StoredStory.of(self, story, story.timestamp).copy(viewed = true)
         val saved = withContext(MsgrDb.dispatcher) {
             if (!enabled()) return@withContext false
-            attempt.stage.publish()
-            db.stories.insert(attempt.row)
+            attempt.stage?.publish()
+            db.stories.insert(row)
             true
         }
         if (!saved) return@withLock false
-        withContext(io) { attempt.stage.close() }
+        withContext(io) { attempt.stage?.close() }
         pending = null
         StoryExpiryRunner.wake()
         true
     }
 
-    private suspend fun deliver(attempt: Publication): Boolean {
-        val audience = db.conversations.conversations.first().mapNotNull { row ->
-            row.peerAci?.takeIf { row.kind == ConversationKind.Direct && !row.request && !row.blocked && it != self }
-        }.distinct()
-        for (peer in audience) {
-            if (peer in attempt.reached) continue
-            val sent = Messaging.protocolWork {
-                if (enabled()) sender.send(peer, attempt.content, attempt.content.timestamp) else SendResult.Blocked
-            }
-            if (sent == SendResult.Sent) attempt.reached.add(peer)
-        }
-        return audience.all { it in attempt.reached } && enabled()
+    private suspend fun begin(key: Key): Attempt {
+        withContext(io) { pending?.stage?.close() }
+        val attempt = Attempt(key)
+        val upload = key.input?.let { input -> StoryMediaUpload { timestamp -> upload(attempt, input, timestamp) } }
+        attempt.publication = StoryPublication(key.draft, key.audience, upload)
+        pending = attempt
+        return attempt
     }
 
-    @Suppress("ReturnCount") // Failed preparation and upload leave no staged publication.
-    private fun prepare(input: StoryMediaInput): Publication? {
-        val media = prepareMedia(input.source(app)) ?: return null
-        val uploaded = uploader.upload(media) as? AttachmentUploadResult.Uploaded ?: return null
-        return try {
-            val timestamp = maxOf(clock(), lastTimestamp + 1)
-            lastTimestamp = timestamp
-            val content = Content.Story(timestamp = timestamp, attachment = uploaded.pointer)
-            val row = StoredStory.of(self, content, timestamp).copy(viewed = true)
-            Publication(input, content, row, stageCopy(row, media))
+    /** Prepares, uploads once and stages the local copy under the story's own name; null when any step fails. */
+    private suspend fun upload(
+        attempt: Attempt,
+        input: StoryMediaInput,
+        timestamp: Long,
+    ): AttachmentPointer? = withContext(io) {
+        val media = prepareMedia(input.source(app)) ?: return@withContext null
+        val uploaded = uploader.upload(media) as? AttachmentUploadResult.Uploaded ?: return@withContext null
+        try {
+            val face = StoredStory.of(self, Content.Story(timestamp, attachment = uploaded.pointer), timestamp)
+            attempt.stage = stageCopy(face, media)
+            uploaded.pointer
         } finally {
             attachments.deleteOutboxFile(uploaded.outboxFileName)
         }
     }
 
+    // The bytes decide as well as the label (ImageSignature, MSGR-5.4-ANDROID): a photo whose provider reports no or a
+    // wrong MIME type is still re-encoded, never refused as an upload failure or sent with its location.
     private fun prepareMedia(source: AttachmentSource): AttachmentSource? = when {
-        source.contentType.startsWith("image/", ignoreCase = true) -> ImageSanitizer.sanitize(source::open)
+        source.contentType.startsWith("image/", ignoreCase = true) || source.open().use(ImageSignature::matches) ->
+            ImageSanitizer.sanitize(source::open)
         source.contentType.startsWith("video/", ignoreCase = true) -> source
         else -> null
     }

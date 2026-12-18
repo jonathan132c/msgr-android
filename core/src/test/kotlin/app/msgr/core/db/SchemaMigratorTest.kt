@@ -122,7 +122,8 @@ class SchemaMigratorTest {
                 listOf("message_story_quotes") +
                 listOf("conversation_backgrounds") +
                 listOf("group_distributions", "group_disbands_pending") +
-                listOf("screenshot_requirements", "screenshot_lock_reports", "screenshot_lock_sent")
-        assertEquals(expected, tables, "migrations 0001..0024 created $tables")
+                listOf("screenshot_requirements", "screenshot_lock_reports", "screenshot_lock_sent") +
+                listOf("story_lists")
+        assertEquals(expected, tables, "migrations 0001..0025 created $tables")
     }
 }

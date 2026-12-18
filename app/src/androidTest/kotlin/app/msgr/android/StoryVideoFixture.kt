@@ -31,17 +31,22 @@ internal object StoryVideoFixture {
     private const val DEADLINE_MS = 30_000L
     private const val MILLION = 1_000_000L
     private const val DURATION_MS = 1500
+    private const val MS_PER_SECOND = 1000
     private const val TONE_HZ = 440.0
     private const val AMPLITUDE = 8000
 
     /**
      * The clip at [width] x [height] (default a 64x64 square). With [rotation] (0, 90, 180 or 270, MSGR-31.23-ANDROID)
      * its video track carries the display matrix of a camera clip shot sideways; the default writes exactly what it did.
+     * It reports [durationMs] as its length (MSGR-23.8-ANDROID: the 30 s and 31 s story limits). A non-default length
+     * keeps the same 45 frames and stretches their timing in the container (timescale 45,000, [durationMs] per frame),
+     * so a 31 s clip costs no more to encode than a 1.5 s one.
      */
     fun mp4(
         width: Int = EDGE,
         height: Int = EDGE,
         rotation: Int = 0,
+        durationMs: Int = DURATION_MS,
     ): ByteArray {
         val videoFormat = MediaFormat.createVideoFormat("video/avc", width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
@@ -74,10 +79,24 @@ internal object StoryVideoFixture {
         val videoOffset = ftyp.size + 8
         val audioOffset = videoOffset + videoSamples.sumOf { it.bytes.size }
         val mdat = atom("mdat") { (videoSamples + audio.samples).forEach { write(it.bytes) } }
+        val stretched = durationMs != DURATION_MS
+        val videoScale = if (stretched) FRAMES * MS_PER_SECOND else FPS
+        val frameTicks = if (stretched) durationMs else 1
         val moov = atom("moov") {
-            write(movieHeader())
-            write(track(video.copy(samples = videoSamples), 1, FPS, 1, videoOffset, Frame(width, height), rotation))
-            write(track(audio, 2, AUDIO_RATE, AUDIO_SAMPLES, audioOffset, frame = null))
+            write(movieHeader(durationMs))
+            write(
+                track(
+                    video.copy(samples = videoSamples),
+                    1,
+                    videoScale,
+                    frameTicks,
+                    videoOffset,
+                    Frame(width, height),
+                    durationMs,
+                    rotation,
+                ),
+            )
+            write(track(audio, 2, AUDIO_RATE, AUDIO_SAMPLES, audioOffset, frame = null, movieDurationMs = durationMs))
         }
         return ftyp + mdat + moov
     }
@@ -140,8 +159,8 @@ internal object StoryVideoFixture {
         }
     }
 
-    private fun movieHeader(): ByteArray = atom("mvhd") {
-        ints(0, 0, 0, 1000, DURATION_MS, 0x10000)
+    private fun movieHeader(durationMs: Int): ByteArray = atom("mvhd") {
+        ints(0, 0, 0, MS_PER_SECOND, durationMs, 0x10000)
         writeShort(0x100)
         write(ByteArray(10))
         matrix()
@@ -157,13 +176,14 @@ internal object StoryVideoFixture {
         duration: Int,
         offset: Int,
         frame: Frame?,
+        movieDurationMs: Int,
         rotation: Int = 0,
     ): ByteArray =
         atom("trak") {
             val video = frame != null
             write(
                 atom("tkhd") {
-                    ints(7, 0, 0, id, 0, DURATION_MS)
+                    ints(7, 0, 0, id, 0, movieDurationMs)
                     write(ByteArray(8))
                     shorts(0, 0, if (video) 0 else 0x100, 0)
                     matrix(if (video) rotation else 0)

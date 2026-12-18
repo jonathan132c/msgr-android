@@ -196,6 +196,11 @@ abstract class MyStoryDeviceTest {
 
     protected fun awaitRoute(expected: String) = compose.waitUntil(ASYNC_TIMEOUT_MS) { route() == expected }
 
+    /** The New story route's `tab` argument on the current destination (MSGR-23.8-ANDROID). */
+    protected fun composeTab(): String? = compose.runOnIdle {
+        navigation.get()?.currentBackStackEntry?.arguments?.getString(MsgrRoutes.STORY_COMPOSE_TAB_ARG)
+    }
+
     protected fun card() = compose.onNode(hasTestTag(StoriesTags.MY_STORY), useUnmergedTree = true)
 
     protected fun image() = compose.onNode(hasTestTag(StoriesTags.MY_STORY_IMAGE), useUnmergedTree = true)

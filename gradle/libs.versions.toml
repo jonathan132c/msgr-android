@@ -66,6 +66,11 @@ cameraX = "1.5.3"
 # (closed-source, Google); pulls play-services-basement/tasks and Google's datatransport, which firebase-messaging
 # already brings.
 mlkitBarcode = "17.3.0"
+# ML Kit face detection for Blur faces (MSGR-31.9-ANDROID), the BUNDLED model (com.google.mlkit:face-detection, NOT
+# play-services-mlkit-face-detection, whose model is downloaded by Play services): the model ships inside the APK, so
+# nothing is downloaded at runtime and detection makes no request. ML Kit terms (closed-source, Google); it shares the
+# barcode artifact's play-services-basement/tasks and datatransport, which firebase-messaging already brings.
+mlkitFace = "16.1.7"
 # Attachments (MSGR-5.4-ANDROID): reads a picked photo's orientation and asserts its re-encoded JPEG carries no GPS
 # EXIF before upload. Apache-2.0, Google Maven, pure Java (no native code, no manifest entries or permissions); its only
 # transitive edges are androidx.annotation and org.jspecify (annotations). The framework android.media.ExifInterface
@@ -119,6 +124,7 @@ androidx-camera-view = { group = "androidx.camera", name = "camera-view", versio
 # Camera video (MSGR-31.5-ANDROID): VideoCapture + Recorder, same cameraX pin; merges no permission.
 androidx-camera-video = { group = "androidx.camera", name = "camera-video", version.ref = "cameraX" }
 mlkit-barcode-scanning = { group = "com.google.mlkit", name = "barcode-scanning", version.ref = "mlkitBarcode" }
+mlkit-face-detection = { group = "com.google.mlkit", name = "face-detection", version.ref = "mlkitFace" }
 androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxTestExtJunit" }
 androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidxTestRunner" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }

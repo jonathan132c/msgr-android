@@ -32,6 +32,7 @@ import app.msgr.android.log.MsgrLogger
 import app.msgr.android.messaging.Messaging
 import app.msgr.android.messaging.StoryExpiryRunner
 import app.msgr.android.messaging.StoryMediaRuntime
+import app.msgr.android.profile.rememberScreenshotFlags
 import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
@@ -127,8 +128,11 @@ private fun OpenStories(
     val thumbnail by produceState<ImageBitmap?>(null, newest) {
         value = newest?.let { ownStoryPreview(context, it, io) }
     }
+    // MSGR-33.6-ANDROID: a person's row carries the warning dot while their stored flag is true; a group story never.
+    val screenshotFlags = rememberScreenshotFlags()
     val ui = source?.let { (stories, rows) ->
-        storiesUi(stories.filterNot { it.authorAci == open.selfAci }, rows, now, open.selfInitials, palette)
+        val others = stories.filterNot { it.authorAci == open.selfAci }
+        storiesUi(others, rows, now, open.selfInitials, palette, screenshotFlags)
             .copy(ownStoryCount = owned.size, ownStoryThumbnail = thumbnail)
     }
     StoriesScreen(ui = ui, modifier = modifier, actions = myStoryActions(owned.isNotEmpty(), open.selfAci, actions))
@@ -177,14 +181,18 @@ private suspend fun ownStoryPreview(
 /**
  * [stories] as the tab's rows at [now]: :core's StoryFormat sections, each person titled by their direct conversation
  * (else "Unknown"), each group by its conversation (else "Group"); the meta and label are the artboard's. Avatar
- * tints come from [palette], the active theme's (MSGR-25.3-ANDROID).
+ * tints come from [palette], the active theme's (MSGR-25.3-ANDROID). A person's row (never a group's) carries the
+ * warning dot when its key is in [screenshotsAllowed] (MSGR-33.6-ANDROID).
  */
+// detekt LongParameterList: the stories, the conversations, the clock, the account, the theme and the flags.
+@Suppress("LongParameterList")
 internal fun storiesUi(
     stories: List<StoredStory>,
     rows: List<ConversationRow>,
     now: Long,
     selfInitials: String,
     palette: MsgrPalette,
+    screenshotsAllowed: Set<String> = emptySet(),
 ): StoriesUi {
     val sections = storySections(stories, rows, now)
     fun ui(row: StoryRow): StoryRowUi {
@@ -202,6 +210,7 @@ internal fun storiesUi(
             label = StoryFormat.label(row, now),
             tint = tint,
             ink = ink,
+            screenshotsAllowed = row.owner is StoryOwner.Person && key in screenshotsAllowed,
         )
     }
     return StoriesUi(selfInitials, sections.fresh.map(::ui), sections.viewed.map(::ui))

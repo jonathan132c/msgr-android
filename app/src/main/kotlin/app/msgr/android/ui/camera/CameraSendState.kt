@@ -60,6 +60,19 @@ class CameraSendState(
     var problem by mutableStateOf<CameraSendProblem?>(null)
         private set
 
+    private var hold: () -> Boolean = { false }
+
+    /**
+     * Send waits while [condition] holds (MSGR-31.9-ANDROID review round 1: Blur faces' detection still on its way), so
+     * the route wires its edit state's `detecting` here. [condition] should read snapshot state, so [held] recomposes.
+     */
+    fun holdWhile(condition: () -> Boolean) {
+        hold = condition
+    }
+
+    /** Whether Send is held now: drawn as such, and [begin] / [beginTo] start nothing. */
+    val held: Boolean get() = !sending && hold()
+
     /**
      * View once (MSGR-31.20-ANDROID): every chat message is a view-once photo, and My story is neither selectable nor
      * live. Frozen while sending like the rest of the sheet.
@@ -127,7 +140,7 @@ class CameraSendState(
      * send is already under way — a double tap sends once.
      */
     fun begin(all: List<SendTarget>): CaptureSendPlan? {
-        val plan = SendSheetRules.plan(selection, all, viewOnce, hd).takeIf { !sending && it.count > 0 }
+        val plan = SendSheetRules.plan(selection, all, viewOnce, hd).takeIf { !sending && !held && it.count > 0 }
         if (plan != null) {
             sending = true
             problem = null
@@ -141,7 +154,7 @@ class CameraSendState(
      * (nothing happens) while a send is already under way — a double tap sends once.
      */
     fun beginTo(row: ConversationRow): CaptureSendPlan? {
-        if (sending) return null
+        if (sending || held) return null
         sending = true
         problem = null
         return SendSheetRules.conversationPlan(row, viewOnce, hd)

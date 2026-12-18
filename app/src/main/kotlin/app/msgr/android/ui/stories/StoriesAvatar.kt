@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,6 +22,7 @@ import androidx.compose.ui.unit.Dp
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.PersonAvatar
 import app.msgr.android.ui.theme.storiesActiveRing
 import app.msgr.android.ui.theme.storiesAvatarSize
 import app.msgr.android.ui.theme.storiesDash
@@ -41,6 +41,8 @@ import app.msgr.android.ui.theme.storiesViewedRing
  * 2 dp dashed line-strong ([mine]), a New row's 2.5 dp accent ([fresh]), a Viewed row's 2 dp line-strong — and the
  * initials tile inset 5 dp at radius 15 dp. No semantics: the row's label already names the person.
  */
+// detekt LongParameterList: the tile's initials and colours, the ring's two states and the screenshot flag.
+@Suppress("LongParameterList")
 @Composable
 internal fun StoryAvatar(
     initials: String,
@@ -48,6 +50,7 @@ internal fun StoryAvatar(
     ink: Color,
     fresh: Boolean,
     mine: Boolean = false,
+    screenshotsAllowed: Boolean = false,
 ) {
     val color = if (fresh && !mine) MsgrColors.accent else MsgrColors.storiesLineStrong
     val width =
@@ -56,24 +59,28 @@ internal fun StoryAvatar(
             fresh -> MsgrDimens.storiesNewRing
             else -> MsgrDimens.storiesViewedRing
         }
-    Box(
-        modifier =
-        Modifier
-            .size(MsgrDimens.storiesAvatarSize)
-            .ringBehind(color, width, dashed = mine)
-            .clearAndSetSemantics {},
-        contentAlignment = Alignment.Center,
-    ) {
+    // MSGR-33.6-ANDROID: the shared PersonAvatar adds the warning dot beside the ring tile, outside the cleared
+    // semantics (the row's label names the person; the dot is its own node).
+    PersonAvatar(size = MsgrDimens.storiesAvatarSize, screenshotsAllowed = screenshotsAllowed) {
         Box(
             modifier =
             Modifier
-                .padding(MsgrDimens.storiesTileInset)
                 .fillMaxSize()
-                .clip(RoundedCornerShape(MsgrDimens.storiesTileRadius))
-                .background(tint),
+                .ringBehind(color, width, dashed = mine)
+                .clearAndSetSemantics {},
             contentAlignment = Alignment.Center,
         ) {
-            Text(text = initials, style = MsgrTypography.storiesName, color = ink)
+            Box(
+                modifier =
+                Modifier
+                    .padding(MsgrDimens.storiesTileInset)
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(MsgrDimens.storiesTileRadius))
+                    .background(tint),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(text = initials, style = MsgrTypography.storiesName, color = ink)
+            }
         }
     }
 }

@@ -122,7 +122,9 @@ fun CameraReviewRoute(
     }
     val state = remember(captureId) { CameraSendState(preselected = SendSheetRules.preselected(destination)) }
     // MSGR-31.22-ANDROID: one edit list per capture, so a Retake, a Discard or a new capture starts empty.
-    val editState = remember(captureId) { CameraEditState { state.sending } }
+    // MSGR-31.9-ANDROID: Send waits while Blur faces' detection is on its way, so no photo leaves with faces unblurred.
+    val editState =
+        remember(captureId) { CameraEditState { state.sending }.also { e -> state.holdWhile { e.detecting } } }
     val style = CameraStyle(rememberMotionEnabled(), LocalIndication.current)
     // MSGR-31.7-ANDROID: HD starts as the stored server default for EACH capture; a tap changes only this send.
     SeedHdDefault(state, hdDefault)
@@ -163,7 +165,7 @@ fun CameraReviewRoute(
             }
         },
         // A drag with a tool on draws or crops: only an idle capture asks to discard on a swipe down.
-        onAskDiscard = { if (!state.sending && editState.tool == EditTool.None) asking = true },
+        onAskDiscard = { if (!state.sending && editState.tool == EditTool.None && !editState.blurOn) asking = true },
         tools = { CameraReviewTools(photo, editState, !state.sending, style) },
         editor = { image -> CameraEditOverlay(image, editState, !state.sending, style) },
         video = { m -> key(reloads) { CameraReviewVideoEdits(captureId, store, editState, !state.sending, m, io) } },

@@ -11,10 +11,14 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -32,6 +36,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.withTranslation
+import app.msgr.android.attachments.BlurPatches
 import app.msgr.android.attachments.PhotoEditPainter
 import app.msgr.android.ui.theme.CameraDimens
 import app.msgr.android.ui.theme.CameraSendDimens
@@ -42,6 +47,9 @@ import app.msgr.core.camera.NormPoint
 import app.msgr.core.camera.NormRect
 import app.msgr.core.camera.PhotoEdits
 import app.msgr.core.camera.PxPoint
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /**
@@ -57,7 +65,7 @@ internal fun BoxScope.CameraEditOverlay(
     enabled: Boolean,
     style: CameraStyle,
 ) {
-    val active = state.tool != EditTool.None || !state.edits.isEmpty
+    val active = state.tool != EditTool.None || !state.edits.isEmpty || state.blurOn
     if (!active) return
     val bitmap = remember(image) { image.asAndroidBitmap() }
     val oneRow = CameraSendDimens.editPanelBottom + CameraSendDimens.editPanelSize
@@ -75,6 +83,15 @@ internal fun BoxScope.CameraEditOverlay(
         enabled,
         Modifier.fillMaxSize().drawBehind { drawRect(CameraDimens.background) }.padding(bottom = reserved),
     )
+    if (state.blurFailed) {
+        BlurFailedLine(
+            Modifier.align(Alignment.TopCenter).padding(
+                top = CameraSendDimens.blurFailedTop,
+                start = CameraSendDimens.blurFailedSideMargin,
+                end = CameraSendDimens.blurFailedSideMargin,
+            ),
+        )
+    }
     CameraEditPanel(
         state = state,
         enabled = enabled,
@@ -115,11 +132,23 @@ private fun EditPreview(
     state: CameraEditState,
     enabled: Boolean,
     modifier: Modifier,
+    work: CoroutineDispatcher = Dispatchers.Default,
 ) {
     val cropping = state.tool == EditTool.Crop
     val drawing = state.tool == EditTool.Draw
     val live = remember(state.tool) { mutableStateListOf<NormPoint>() }
     val face = rememberEditTextFace()
+    // The blurred pixels of this photo's areas, cut once per (photo, area): a Draw drag never recomputes a blur. They
+    // are cut OFF the main thread (review round 1) and each area shows once its patch is ready; [patchesReady] re-keys
+    // the committed layer then. Removed areas' patches are dropped, and all are recycled when the preview leaves.
+    val patches = remember(bitmap) { BlurPatches(cutOnDraw = false) }
+    DisposableEffect(patches) { onDispose { patches.release() } }
+    val blurRects = state.edits.blurs.map { it.rect }
+    var patchesReady by remember(patches) { mutableIntStateOf(0) }
+    LaunchedEffect(patches, blurRects) {
+        withContext(work) { patches.prepare(bitmap, blurRects) }
+        patchesReady++
+    }
     BoxWithConstraints(modifier = modifier.testTag(CameraTags.EDIT_CANVAS)) {
         val areaW = constraints.maxWidth.toFloat()
         val areaH = constraints.maxHeight.toFloat()
@@ -140,8 +169,8 @@ private fun EditPreview(
         // keys are the WHOLE list's non-text entries (the crop scrim reads the full plan) and the shown geometry.
         val allUnderText = state.edits.entries.filterNot { it is EditEntry.Text }
         val drawCommitted =
-            remember(bitmap, allUnderText, cropping, placement.left, placement.top, fit) {
-                committedDraw(bitmap, shownEdits, placement, fullPlan.takeIf { cropping })
+            remember(bitmap, allUnderText, cropping, placement.left, placement.top, fit, patchesReady) {
+                committedDraw(bitmap, shownEdits, placement, fullPlan.takeIf { cropping }, patches)
             }
         Canvas(Modifier.fillMaxSize().graphicsLayer(), drawCommitted)
         val textPlacement =
@@ -164,6 +193,7 @@ private fun EditPreview(
             }
         }
         if (face != null) TextLayer(state, enabled, face, textPlacement, Modifier.fillMaxSize())
+        BlurLayer(state, enabled, textPlacement, Modifier.fillMaxSize())
         if (cropping) CropFrame(state, enabled, placement, fullPlan) { currentPlacement }
     }
 }
@@ -178,6 +208,7 @@ private fun committedDraw(
     shown: PhotoEdits,
     placement: Placement,
     cropFull: FlattenPlan?,
+    patches: BlurPatches,
 ): DrawScope.() -> Unit {
     val base = PhotoEdits(shown.entries.filterNot { it is EditEntry.Text })
     val plan = placement.plan
@@ -186,7 +217,7 @@ private fun committedDraw(
         drawIntoCanvas { canvas ->
             canvas.nativeCanvas.withTranslation(placement.left, placement.top) {
                 scale(placement.fit, placement.fit)
-                PhotoEditPainter.paintUnderText(this, bitmap, base, plan.outputW, plan.outputH)
+                PhotoEditPainter.paintUnderText(this, bitmap, base, plan.outputW, plan.outputH, patches)
             }
         }
         if (cropFull != null) dimOutside(placement, cropFull)

@@ -162,15 +162,44 @@ class ProfileDao internal constructor(
         about: String?,
         avatar: StoredAvatar?,
         fetchedAt: Long,
+        screenshotsAllowed: Boolean,
     ) {
         ensureRow(aci)
         sql.execSQL(
-            "UPDATE contacts SET name = ?, about = ?, avatar_file = ?, avatar_id = ?, avatar_at = ?, fetched_at = ? " +
-                "WHERE aci = ?",
-            arrayOf<Any?>(name, about, avatar?.file, avatar?.id, avatar?.at, fetchedAt, aci),
+            "UPDATE contacts SET name = ?, about = ?, avatar_file = ?, avatar_id = ?, avatar_at = ?, fetched_at = ?, " +
+                "screenshots_allowed = ? WHERE aci = ?",
+            arrayOf<Any?>(name, about, avatar?.file, avatar?.id, avatar?.at, fetchedAt, screenshotsAllowed.sql(), aci),
         )
         retitle(aci)
     }
+
+    override fun setContactScreenshotsAllowed(
+        aci: String,
+        allowed: Boolean,
+    ) {
+        val held = contact(aci) ?: return
+        if (held.screenshotsAllowed == allowed) return
+        sql.execSQL(
+            "UPDATE contacts SET screenshots_allowed = ? WHERE aci = ?",
+            arrayOf<Any?>(allowed.sql(), aci),
+        )
+        changed()
+    }
+
+    /**
+     * The accounts whose primary device allows screenshots, re-read after every write (MSGR-33.6-ANDROID): every
+     * contacts row whose stored flag opened to true. The chat list, headers, member lists and pickers read it, so a
+     * flag ProfileSync stores shows or clears the dot without the screen reopening.
+     */
+    val screenshotFlags: Flow<Set<String>> =
+        version.map { withContext(MsgrDb.dispatcher) { screenshotFlagsNow() } }
+
+    /** [screenshotFlags]' query; call on [MsgrDb.dispatcher]. */
+    internal fun screenshotFlagsNow(): Set<String> = sql
+        .query("SELECT aci FROM contacts WHERE screenshots_allowed = 1")
+        .use { cursor ->
+            buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) }
+        }
 
     override fun needsKeyShare(aci: String): Boolean = contact(aci)?.keyShared != true
 
@@ -338,7 +367,8 @@ class ProfileDao internal constructor(
          */
         const val CONTACT_QUERY =
             "SELECT c.aci, c.profile_key, c.name, c.about, c.avatar_file, c.username, c.e164, c.key_shared, " +
-                "c.fetched_at, c.avatar_id, c.avatar_at, c.contact_name, NULLIF(n.nickname, '') " +
+                "c.fetched_at, c.avatar_id, c.avatar_at, c.contact_name, NULLIF(n.nickname, ''), " +
+                "c.screenshots_allowed " +
                 "FROM contacts c LEFT JOIN nicknames n ON n.peer_aci = c.aci"
 
         fun Cursor.text(index: Int): String? = if (isNull(index)) null else getString(index)
@@ -364,7 +394,10 @@ class ProfileDao internal constructor(
             avatarAt = if (isNull(Col.AVATAR_AT)) null else getLong(Col.AVATAR_AT),
             contactName = text(Col.CONTACT_NAME),
             nickname = text(Col.NICKNAME),
+            screenshotsAllowed = getInt(Col.SCREENSHOTS_ALLOWED) != 0,
         )
+
+        fun Boolean.sql(): Int = if (this) 1 else 0
     }
 
     /** Column positions of the profile_self query. */
@@ -390,5 +423,6 @@ class ProfileDao internal constructor(
         const val AVATAR_AT = 10
         const val CONTACT_NAME = 11
         const val NICKNAME = 12
+        const val SCREENSHOTS_ALLOWED = 13
     }
 }

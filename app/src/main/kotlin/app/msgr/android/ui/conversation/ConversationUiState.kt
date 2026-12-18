@@ -119,6 +119,11 @@ data class ConversationUiState(
      */
     val peerAvatar: ImageBitmap? = null,
     /**
+     * MSGR-33.6-ANDROID: the peer's primary device allows screenshots, so the header tile carries the warning dot. The
+     * route derives it through :core's ScreenshotWarning, so it is false for a group and for Note to Self.
+     */
+    val peerScreenshotsAllowed: Boolean = false,
+    /**
      * This conversation's chat background, decoded (MSGR-29.1-ANDROID), drawn behind the message list; null for the
      * default background.
      */

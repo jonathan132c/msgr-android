@@ -1954,6 +1954,32 @@ between them. "<B>" is B's profile name.
 8. (iOS B, optional) B reacts with the heart that carries U+FE0F (the emoji keyboard's): A reads "loves". B reacts with
    a skin-toned thumbs-up (e.g. medium): A reads "liked".
 
+## MSGR-31.9-ANDROID — Blur faces and the four-tool toolbar on a real phone (pending)
+
+Local tests prove the rules (:core), the detector's seam, the merged manifest, the pixels (inside each area altered,
+outside byte-identical), the outline pattern, the gestures and the delivered image over a local relay; they cannot judge
+TalkBack, a real camera's faces, the artboard or the APK's size. Not yet run; nothing here is claimed by local checks.
+The artboard (CameraSend.dc.html L42) draws a 120px CIRCLE; the build draws the face's RECTANGLE (see the evidence file),
+so the comparison step records that difference. One phone with this build, a second phone for the receiving side.
+1. Open the chat list's camera, take a photo of two people standing side by side, tap Blur faces: after a moment each
+   face has a dashed outline and is blurred beyond recognition; the background and clothes are sharp.
+2. Drag across a third thing (a poster, a screen): an area appears under your finger and is blurred; tap one of the
+   detected faces: its blur goes and the others stay. Turn Blur faces off: every area goes. Turn it on again: the faces
+   are found again.
+3. With Blur faces on, use Crop and rotate, Draw and Add text: the blur stays on, drawing and the caption sit crisply
+   over it, and a downward drag on the photo outside Draw never asks "Discard photo?".
+4. Send to the second phone: the photo arrives once, blurred where the review showed it, with no location (check the
+   file's details on that phone).
+5. Switch on airplane mode before step 1: Blur faces still finds the faces (nothing is downloaded or sent).
+6. Take a photo with no face in it (a wall): Blur faces finds nothing; a dragged area still works. Cover the lens and
+   try a photo of a face in the dark: record whether it is found.
+7. Turn TalkBack on: the toolbar reads "Crop and rotate", "Draw", "Add text", "Blur faces", each as a switch with its
+   state; a blurred area reads "Blurred area" and offers the action "Remove blur"; the undo control still reads
+   "Undo stroke". A clip's toolbar offers only "Add text".
+8. Compare the toolbar with the CameraSend artboard side by side: four 44dp buttons on the dark chip at the top right,
+   the active one white with dark ink, and the dashed outline (1.5dp, white at 70 %, 4dp clear of the area).
+9. Compare the release APK's size with the previous build's: record the delta the bundled face model adds.
+
 ## MSGR-23.8-ANDROID — New story (two phones, TalkBack, the artboard)
 
 Local tests prove the screen's semantics and measured Post, the Ocean canvas pixel, the posted document Mara's session
@@ -2035,3 +2061,26 @@ cannot be committed, so this proof is run by hand on the managed device, and the
 3. Delete `timeout_msec` locally and run step 2 again. Expected: no `FAILED` line, and the run sits in
    `a_blocksForever` until you cancel it. Restore the line.
 4. Delete `PerTestTimeoutProbeTest.kt`. `git status` shows no probe file.
+
+## MSGR-33.6-ANDROID — the screenshot warning dot between two phones on a relay running MSGR-33.2-SERVER (pending)
+
+Status: pending (not yet run; local checks do not establish it)
+
+The unit tests prove the byte contract (ProfileFlagsTest against the ticket's vectors), that the primary device's PUT
+carries a flag that opens to the inverse of Block screenshots (ProfileFlagsPublishTest over a fake relay) and that every
+surface draws the dot from the stored flag (ScreenshotWarningDotTest, ScreenshotWarningDotRouteTest). They cannot show
+the live round trip through a deployed relay: that the server really stores `flagsCiphertext`, keeps it across a PUT that
+omits it, and serves it to a contact. Needs a relay running MSGR-33.2-SERVER. Two phones, A and B, each the primary
+device of its account, in a 1:1 chat where each has shared its profile key; both have saved a profile (the flag is only
+published once a profile exists). Block screenshots is on A's Settings, Privacy.
+1. A: Block screenshots off. B opens the chat list, the chat with A, A's contact profile, and a group both are in (Group
+   info's member list): A's avatar shows a small red dot at its top-left corner on each, and A's own avatar in
+   Settings, Profile shows it too. A group's avatar and Note to Self never show one.
+2. B keeps Group info open. A switches Block screenshots on. After B's profile refresh (reopen the chat, or wait for the
+   next foreground) the dot is gone from every surface on B, without B reopening the screen it was on.
+3. A switches it off again: the dot returns on B the same way.
+4. Link a tablet to A's account (linked device, deviceId 2). On the tablet flip Block screenshots both ways and edit
+   the profile name: B's dot still follows the phone's setting only (a linked device never writes the flag), and a name
+   edit on the tablet does not clear it (the relay keeps the stored value when a PUT omits it).
+5. A has never saved a profile (fresh account): B shows no dot for A until A saves one.
+6. With TalkBack on, B focuses A's chat-list row: the row reads "Allows screenshots" as part of its description.

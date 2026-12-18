@@ -47,6 +47,9 @@ object GroupInfoTags {
     /** A member row, by its ACI. */
     fun member(aci: String): String = "group_member_$aci"
 
+    /** A member row's avatar wrapper (MSGR-33.6-ANDROID), the box the screenshot warning dot is anchored to. */
+    fun memberAvatar(aci: String): String = "group_member_avatar_$aci"
+
     /** Every row the 44dp floor is asserted on, in screen order (members are added by ACI). */
     val ROWS: List<String> =
         listOf(

@@ -17,6 +17,10 @@ import java.lang.reflect.Proxy
  * adopts the identity) and every call the refresh makes on it hops back there ([dbHoppingStore]), so each store
  * access stays single-writer. [mutex] keeps two triggers from refreshing at once, so the second one finds
  * last_refresh_at fresh and never uploads the same pool twice.
+ *
+ * MSGR-23.8-ANDROID: [mutex] is the process-wide protocol lock, taken and released wholly on IO, never across a
+ * resume onto the caller's dispatcher (MsgrNavHost calls this from a composition effect): a caller whose dispatcher
+ * never runs again must not keep every later send waiting on the lock.
  */
 // detekt InjectDispatcher: the network leg must run on IO, the store leg on the injected [dbDispatcher].
 @Suppress("InjectDispatcher")
@@ -25,9 +29,11 @@ internal suspend fun <T> refreshOffDb(
     dbDispatcher: CoroutineDispatcher,
     openStore: suspend () -> MsgrPreKeyStore,
     refresh: (MsgrPreKeyStore) -> T,
-): T = mutex.withLock {
-    val store = withContext(dbDispatcher) { openStore() }
-    withContext(Dispatchers.IO) { refresh(dbHoppingStore(store, dbDispatcher)) }
+): T = withContext(Dispatchers.IO) {
+    mutex.withLock {
+        val store = withContext(dbDispatcher) { openStore() }
+        refresh(dbHoppingStore(store, dbDispatcher))
+    }
 }
 
 /**

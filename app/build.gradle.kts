@@ -53,9 +53,18 @@ android {
         // MsgrTestRunner (androidTest) grants POST_NOTIFICATIONS before any test starts (MSGR-3.7-ANDROID), so the API 33+
         // permission dialog can never cover a Compose screen under test.
         testInstrumentationRunner = "app.msgr.android.MsgrTestRunner"
-        // The hosted 2-core emulator gets a 30 s shared async bound (ASYNC_TIMEOUT_MS in RegistrationTestSupport);
-        // the lane's emulator keeps the 10 s default. The UI runner forbids passing runner arguments on its argv.
+        // Two runner arguments, both set here because the UI runner (scripts/ci/ui-tests.py) forbids passing runner
+        // arguments on its argv and the managed-device run reads only this block.
+        // asyncTimeoutMs: the hosted 2-core emulator gets a 30 s shared async bound (ASYNC_TIMEOUT_MS in
+        // RegistrationTestSupport); the lane's emulator keeps the 10 s default.
         if (System.getenv("GITHUB_ACTIONS") == "true") testInstrumentationRunnerArguments["asyncTimeoutMs"] = "30000"
+        // timeout_msec (MSGR-17.14-ANDROID): AndroidJUnitRunner (MsgrTestRunner extends it) wraps every JUnit4 test METHOD in
+        // FailOnTimeout, so a test that blocks forever fails by its own name with TestTimedOutException and the run goes on,
+        // instead of stalling the gate until it is cancelled with no verdict. It bounds the method body only: a wedge in a
+        // @Rule, @Before or @After is outside it. 180 s is about 2.6x the slowest PASSING test seen in recent gate logs
+        // (ConversationRetentionRouteTest's fast-scrolling case, 68.6 s under load, about 35 s usually); see
+        // docs/evidence/msgr-17-14-android.md. Unconditional: the lane's emulator and the hosted one both get it.
+        testInstrumentationRunnerArguments["timeout_msec"] = "180000"
 
         buildConfigField("String", "MSGR_BASE_URL", "\"${msgrBaseUrl.get()}\"")
         buildConfigField("String", "MSGR_PUBLIC_BASE_URL", "\"${msgrPublicBaseUrl.get()}\"")

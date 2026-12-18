@@ -172,6 +172,36 @@ saturated), so no red is claimed. Run each against the new tests before relying 
   :app:compileDebugUnitTestKotlin :app:ktlintCheck :app:detekt` and `:core:compileTestKotlin
   :app:compileReleaseUnitTestKotlin` passed.
 
+- **Repair round 10 (auto-fix attempt 6).** CameraChatListEntryTest called `relay.mailbox.awaitSharePreKeyRefresh()`
+  twice in a row before Send. The duplicate call and its comment were removed, and the MSGR-11.261 call and comment
+  were kept. Then this run went through the build queue (`test_lifecycle.py run --resource device`) on this tree:
+  `./gradlew mediumPhoneApi35DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=` over
+  CameraChatListEntryTest, CameraConversationSendFlowTest, CameraTextAccessibilityTest, CameraStoriesEntryTest,
+  CameraStoriesViewOnceTest, CameraStoriesPickerTest and CameraStoriesNavigationTest. It printed `mediumPhoneApi35_0
+  Tests 25/25 completed. (0 skipped) (0 failed)`. Its `:app:forceStopRelaunch` finalizer printed
+  `force_stop_relaunch: green`, and the run ended `BUILD SUCCESSFUL in 5m 54s` with exit 0. This is a narrow run and
+  not the gate's full focused selection. It is not a lane-gate receipt, and that selection's 6600 s budget is still
+  unmeasured on this tree. The changed JVM tests (`:core:test` for CameraDestinationTest, SendSheetRulesTest and
+  CaptureSendStoriesEntryTest, plus `:app:testDebugUnitTest` for CameraSendStateTest) ended `BUILD SUCCESSFUL`.
+  A re-run of only the three existing classes this change modifies, through the build queue on the same tree
+  (`./gradlew mediumPhoneApi35DebugAndroidTest --console=plain
+  -Pandroid.testInstrumentationRunnerArguments.class=` CameraChatListEntryTest, CameraConversationSendFlowTest,
+  CameraTextAccessibilityTest), printed `Finished 13 tests on mediumPhoneApi35_0` with `(0 failed)`,
+  `force_stop_relaunch: green` and `BUILD SUCCESSFUL in 10m 19s`, exit 0. `ui-tests.py --mode focused --plan-only`
+  on this tree selects 87 classes: the existing `app.msgr.android.Camera*` rule (`scripts/ci/ui-policy.json` lines
+  112-134) matches this change's camera main files. That selection is unchanged here.
+
+- **Repair round 11 (auto-fix attempt 7).** Round 10's lane gate went red only in the `instrumented` phase's
+  `:app:forceStopRelaunch` finalizer. In `build/force-stop-relaunch.json`, OnboardingForceStopTest's (MSGR-3.17)
+  `verify` half crashed with `ArrayIndexOutOfBoundsException: length=1280; index=-41` at `SlotTable.kt:4209`
+  ("Unable to destroy activity MainActivity"). This is the same intermittent Compose `SlotWriter.moveSlotGapTo` crash
+  on destroy that docs/evidence/msgr-11-192, msgr-11-107, msgr-11-156, msgr-11-43 and msgr-17-5 record on other
+  tickets. That proof lands on Chats and composes none of the Stories or camera code this change touches. The proof
+  was re-run alone on this tree through the build queue (`./gradlew :app:forceStopRelaunch
+  "-PmsgrForceStopTarget=--avd Medium_Phone_API_35 --only MSGR-3.17-ANDROID"`). Stage ended "Process crashed." as
+  expected, verify printed `OK (1 test)`, the run printed `force_stop_relaunch: green`, and it ended
+  `BUILD SUCCESSFUL in 2m 32s`. The crash did not reproduce, and no source changed this round.
+
 ## Status
 
 The instrumented runs need the Gradle managed device `mediumPhoneApi35`, which the build queue serialises (one android

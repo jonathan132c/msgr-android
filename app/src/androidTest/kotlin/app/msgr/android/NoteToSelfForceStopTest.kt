@@ -7,7 +7,6 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
@@ -47,7 +46,7 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class NoteToSelfForceStopTest {
-    private val compose = createEmptyComposeRule()
+    private val compose = forceStopComposeRule()
     private val stageRelay = TlsRegistrationServer(emptyMap())
     private val verifyRelay = TlsRegistrationServer(emptyMap())
 

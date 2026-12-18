@@ -8,6 +8,8 @@ import app.msgr.core.content.ReceiptType
 import app.msgr.core.log.Logger
 import app.msgr.core.profile.NicknameStore
 import app.msgr.core.profile.ProfileKey
+import app.msgr.core.screenshots.RequirementDirection
+import app.msgr.core.screenshots.ScreenshotInbound
 import app.msgr.core.store.IdentityVerificationStore
 import app.msgr.core.stories.StoredStory
 import org.signal.libsignal.protocol.SignalProtocolAddress
@@ -104,6 +106,8 @@ class MessageReceiver(
      */
     private val ownStory: (authorAci: String, timestamp: Long) -> StoredStory? = { _, _ -> null },
     private val directDisbandCutoff: (String) -> Long? = { null },
+    /** MSGR-33.9-ANDROID: screenshotPolicy / screenshotLock and a text's blockScreenshotters; null: ignored. */
+    private val screenshots: ScreenshotInbound? = null,
 ) : EnvelopeReceiver {
     /**
      * Decrypts [envelope] and applies its content. Every row it stores records [IncomingEnvelope.guid] as processed
@@ -137,6 +141,8 @@ class MessageReceiver(
         return dispatch(source, address.deviceId, content, envelope, now)
     }
 
+    // detekt CyclomaticComplexMethod: the one flat `when` over every content kind, this class's dispatch table.
+    @Suppress("CyclomaticComplexMethod")
     private fun dispatch(
         source: String,
         deviceId: Int,
@@ -161,6 +167,9 @@ class MessageReceiver(
             is Content.Edit, is Content.Pin, is Content.Call -> actOn(source, content)
             is Content.NicknameSync -> onNicknameSync(source, content)
             is Content.Story -> onStory(source, content, now)
+            // MSGR-33.9-ANDROID: screenshot privacy; a document no one wired a handler for is ignored.
+            is Content.ScreenshotPolicy -> screenshots?.onPolicy(source, content, now, guid) ?: ReceiveResult.Ignored
+            is Content.ScreenshotLock -> screenshots?.onLock(source, deviceId, content) ?: ReceiveResult.Ignored
             is Content.Unsupported -> onUnreadable(source, content, envelope.timestamp, now, guid)
         }
     }
@@ -465,6 +474,7 @@ class MessageReceiver(
             ).let { withPreview(it, text) }.let { ExpiryRules.incoming(it, text.expireTimerSeconds) }
         if (!messages.insertMessage(row, incoming = true, envelopeGuid = guid)) return ReceiveResult.Duplicate
         shareKey(source, text.profileKey)
+        screenshots?.onTextField(RequirementDirection.Theirs, source, text)
         val startedCountdown = acknowledge(source, conversation, row, now)
         return ReceiveResult.Stored(row.id, startedCountdown = startedCountdown)
     }
@@ -573,6 +583,8 @@ class MessageReceiver(
 
     private fun wasDisbanded(peer: String, timestamp: Long): Boolean = timestamp <= (directDisbandCutoff(peer) ?: -1)
 
+    // detekt ReturnCount: the own-device screenshot policy, then the text-only guard, each a typed early result.
+    @Suppress("ReturnCount")
     private fun onSentSync(
         source: String,
         sync: Content.SentSync,
@@ -581,6 +593,10 @@ class MessageReceiver(
     ): ReceiveResult {
         // Only this account's own other devices may tell it what it sent.
         val inner = ContentCodec.decodeJson(sync.content)
+        // MSGR-33.9-ANDROID: this account's own screenshot requirement, set on another of its devices.
+        if (source == selfAci && inner is Content.ScreenshotPolicy) {
+            return screenshots?.onSyncedPolicy(sync.destinationAci, inner, now, guid) ?: ReceiveResult.Ignored
+        }
         if (source != selfAci || inner !is Content.Text || wasDisbanded(sync.destinationAci, inner.timestamp)) {
             return ReceiveResult.Ignored
         }
@@ -597,6 +613,7 @@ class MessageReceiver(
                 quote = inner.quote,
             ).let { withPreview(it, inner) }.let { ExpiryRules.outgoing(it, inner.expireTimerSeconds) }
         val stored = messages.insertMessage(row, incoming = false, envelopeGuid = guid)
+        screenshots?.onTextField(RequirementDirection.Mine, sync.destinationAci, inner)
         // A synced outgoing row counts down from its sent_at at once (MSGR-11.26-ANDROID: the expiry job must hear).
         return if (stored) ReceiveResult.Stored(row.id, row.expireAt != null) else ReceiveResult.Duplicate
     }

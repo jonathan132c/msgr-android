@@ -92,6 +92,8 @@ data class GroupSnapshot(
     val permissions: GroupPermissions,
     val stateCiphertext: ByteArray,
     val inviteLinkApproval: Boolean,
+    /** MSGR-33.9-ANDROID: required, so a caller cannot silently leave the lock flag out. */
+    val blockScreenshotters: Boolean,
 ) {
     override fun equals(other: Any?): Boolean = other is GroupSnapshot &&
         id == other.id &&
@@ -99,7 +101,8 @@ data class GroupSnapshot(
         members == other.members &&
         permissions == other.permissions &&
         stateCiphertext.contentEquals(other.stateCiphertext) &&
-        inviteLinkApproval == other.inviteLinkApproval
+        inviteLinkApproval == other.inviteLinkApproval &&
+        blockScreenshotters == other.blockScreenshotters
 
     override fun hashCode(): Int = id.hashCode() * HASH + revision
 
@@ -119,12 +122,14 @@ data class GroupChange(
     val permissions: GroupPermissions? = null,
     val stateCiphertext: ByteArray? = null,
     val inviteLinkApproval: Boolean? = null,
+    val blockScreenshotters: Boolean? = null,
 ) {
     override fun equals(other: Any?): Boolean = other is GroupChange &&
         members == other.members &&
         permissions == other.permissions &&
         sameBytes(stateCiphertext, other.stateCiphertext) &&
-        inviteLinkApproval == other.inviteLinkApproval
+        inviteLinkApproval == other.inviteLinkApproval &&
+        blockScreenshotters == other.blockScreenshotters
 
     override fun hashCode(): Int = (members?.hashCode() ?: 0) * HASH + (permissions?.hashCode() ?: 0)
 

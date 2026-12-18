@@ -379,6 +379,27 @@ object MsgrMigrations {
             db.execSQL("ALTER TABLE attachments ADD COLUMN expire_after_send_seconds INTEGER")
         }
 
+    /**
+     * MSGR-33.9-ANDROID: screenshot privacy. `screenshot_requirements` holds each direct chat's two requirements, one
+     * row per (peer, direction `mine`|`theirs`) with the timestamp of the document that set it (newest wins);
+     * `screenshot_lock_reports` the lock state each of the peer's devices last reported; `screenshot_lock_sent` the
+     * state THIS device last sent the peer. Plain flags and timestamps, no message content. The group's flag is one
+     * more column on `groups`, default off (a relay without MSGR-33.2 never sets it). No shipped table is edited.
+     */
+    val SCREENSHOT_PRIVACY =
+        Migration(24) { db ->
+            listOf(
+                """CREATE TABLE screenshot_requirements (
+                    peer_aci TEXT NOT NULL, direction TEXT NOT NULL CHECK (direction IN ('mine', 'theirs')),
+                    required INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (peer_aci, direction))""",
+                """CREATE TABLE screenshot_lock_reports (
+                    peer_aci TEXT NOT NULL, device_id INTEGER NOT NULL, locked INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL, PRIMARY KEY (peer_aci, device_id))""",
+                "CREATE TABLE screenshot_lock_sent (peer_aci TEXT PRIMARY KEY, locked INTEGER NOT NULL)",
+                "ALTER TABLE groups ADD COLUMN block_screenshotters INTEGER NOT NULL DEFAULT 0",
+            ).forEach { db.execSQL(it) }
+        }
+
     /** Every migration, in order; what the app's database opens with. */
     val ALL: List<Migration> =
         listOf(
@@ -405,5 +426,6 @@ object MsgrMigrations {
             CONVERSATION_BACKGROUNDS,
             GROUP_DISBAND,
             ATTACHMENT_SEND_EXPIRY,
+            SCREENSHOT_PRIVACY,
         )
 }

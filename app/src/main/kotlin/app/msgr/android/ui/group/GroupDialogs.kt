@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import app.msgr.android.R
 import app.msgr.android.messaging.MessagingRuntime
+import app.msgr.android.ui.conversation.rememberBlockScreenshotsSetting
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
@@ -27,6 +28,7 @@ import app.msgr.android.ui.theme.pressRaised
 import app.msgr.core.groups.GroupInfoState
 import app.msgr.core.groups.GroupMessageFilters
 import app.msgr.core.messaging.MessageRow
+import app.msgr.core.screenshots.ScreenshotPrivacy
 import kotlinx.coroutines.flow.emptyFlow
 
 /** How many of the group's newest messages the Mentions and Search lists read: a bounded, on-device window. */
@@ -43,7 +45,8 @@ internal fun GroupPanels(
 ) {
     when (panel) {
         GroupPanel.Edit -> EditDialog(state, onEdit, onClose)
-        GroupPanel.Mentions, GroupPanel.Search -> MessagesDialog(panel, state.groupId, runtime, onClose)
+        GroupPanel.Mentions, GroupPanel.Search ->
+            MessagesDialog(panel, state.groupId, state.blockScreenshotters, runtime, onClose)
         null -> Unit
     }
 }
@@ -97,22 +100,29 @@ private fun EditDialog(
 
 /**
  * Mentions (messages that mention this account by its profile name) or Search (a typed filter), over this device's
- * stored messages of the group only.
+ * stored messages of the group only. MSGR-33.9-ANDROID: while the group is locked on this phone ([requiresBlocking] and
+ * Block screenshots not on — or not read yet) both lists are empty and nothing of the group is even read.
  */
 @Composable
 private fun MessagesDialog(
     panel: GroupPanel,
     groupId: String,
+    requiresBlocking: Boolean,
     runtime: MessagingRuntime?,
     onClose: () -> Unit,
 ) {
-    val messages by remember(runtime, groupId) { runtime?.dao?.observeMessages(groupId, LOCAL_WINDOW) ?: emptyFlow() }
-        .collectAsState(initial = emptyList())
+    val locked = ScreenshotPrivacy.locked(rememberBlockScreenshotsSetting(), requiresBlocking)
+    val messages by remember(runtime, groupId, locked) {
+        val window = runtime?.dao?.observeMessages(groupId, LOCAL_WINDOW)
+        if (locked || window == null) emptyFlow<List<MessageRow>>() else window
+    }.collectAsState(initial = emptyList())
     val self by remember(runtime) { runtime?.db?.profiles?.self ?: emptyFlow() }.collectAsState(initial = null)
     var query by remember { mutableStateOf("") }
     val search = panel == GroupPanel.Search
     val shown =
-        if (search) {
+        if (locked) {
+            emptyList<MessageRow>()
+        } else if (search) {
             GroupMessageFilters.search(messages, query)
         } else {
             GroupMessageFilters.mentioning(messages, runtime?.selfAci.orEmpty(), listOfNotNull(self?.name))

@@ -3,6 +3,7 @@ package app.msgr.core.messaging
 import app.msgr.core.chatlist.ConversationRow
 import app.msgr.core.content.AttachmentPointer
 import app.msgr.core.content.Content
+import app.msgr.core.screenshots.InMemoryScreenshotPolicyStore
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -24,6 +25,7 @@ class OutboxBackoffTest {
 
     /** How long each send takes on the test clock: 0 (the pinned default) or a slow relay. */
     private var sendTakes = 0L
+    private val screenshots = InMemoryScreenshotPolicyStore()
     private val outbox =
         Outbox(
             store,
@@ -34,6 +36,7 @@ class OutboxBackoffTest {
             },
             SELF,
             { now },
+            screenshots,
             deleteOutboxFile = { name -> deletedFiles += name },
         )
     private val conversation = ConversationRow(id = "c1", peerAci = PEER, title = "Mara Okafor")

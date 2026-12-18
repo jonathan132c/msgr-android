@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
+import android.service.notification.StatusBarNotification
 import androidx.annotation.VisibleForTesting
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -163,15 +164,20 @@ object MessageNotifier {
         val id = NotificationGate.candidate(outcome, foreground) ?: return
         val row = withContext(MsgrDb.dispatcher) { runtime.dao.message(id) } ?: return
         if (!NotificationGate.notifies(row, runtime.selfAci)) return
-        val title = withContext(MsgrDb.dispatcher) { runtime.conversations.conversationNow(row.conversationId)?.title }
+        val conversation = withContext(MsgrDb.dispatcher) { runtime.conversations.conversationNow(row.conversationId) }
         // One snapshot of msgr.db's settings: an FCM-started process has no UI state to ask (MSGR-3.11-ANDROID).
         val privacy = runtime.db.privacy.privacy.first()
+        // MSGR-33.9-ANDROID: a chat locked on this phone shows no sender and no text; one this device cannot read at
+        // all is treated the same way.
+        val locked =
+            conversation == null || ConversationLock.locked(runtime, conversation, privacy.blockScreenshots)
         val notice =
             IncomingNotice.noticeFor(
                 appLock = privacy.appLock,
                 previews = privacy.notificationPreviews,
-                senderTitle = title ?: context.getString(R.string.notification_generic_title),
+                senderTitle = conversation?.title ?: context.getString(R.string.notification_generic_title),
                 body = row.body,
+                locked = locked,
             )
         post(context, row.conversationId, notice)
     }
@@ -249,19 +255,21 @@ object MessageNotifier {
      * MSGR-19.4-ANDROID: reaction notifications are redacted the same way. A reaction this process posted with a
      * preview that Android does not list yet is cancelled (the cancel is queued after its post), and any reaction
      * still being prepared posts the generic copy ([postReaction]).
+     *
+     * MSGR-33.9-ANDROID: [only] narrows it to the conversations it accepts — [LockedNotifications] redacts the chats
+     * that became locked on this phone, and leaves every other chat's notification as it was.
      */
-    fun redactShown(context: Context): Unit = synchronized(redactionLock) {
+    fun redactShown(
+        context: Context,
+        only: (conversationId: String) -> Boolean = { true },
+    ): Unit = synchronized(redactionLock) {
         redactionVersion++
-        val shown =
-            context
-                .getSystemService(NotificationManager::class.java)
-                ?.activeNotifications
-                .orEmpty()
-                .filter { it.id in NOTIFICATION_IDS && it.notification.channelId == CHANNEL_ID && it.tag != null }
+        val shown = shownTagged(context).filter { posted -> posted.tag?.let(only) == true }
         val listedReactions = shown.filter { it.id == REACTION_NOTIFICATION_ID }.mapNotNull { it.tag }.toSet()
         val manager = NotificationManagerCompat.from(context)
-        (detailedReactions - listedReactions).forEach { manager.cancel(it, REACTION_NOTIFICATION_ID) }
-        detailedReactions.clear()
+        val revoked = detailedReactions.filter(only).toSet()
+        (revoked - listedReactions).forEach { manager.cancel(it, REACTION_NOTIFICATION_ID) }
+        detailedReactions -= revoked
         shown.forEach { posted ->
             val conversationId = posted.tag ?: return@forEach
             val postedAt = posted.notification.`when`
@@ -326,8 +334,22 @@ object MessageNotifier {
 
     /** A conversation's reaction notification (MSGR-19.4-ANDROID), beside its message notification. */
     private const val REACTION_NOTIFICATION_ID = 2
-    private val NOTIFICATION_IDS = listOf(NOTIFICATION_ID, REACTION_NOTIFICATION_ID)
+    internal val NOTIFICATION_IDS = listOf(NOTIFICATION_ID, REACTION_NOTIFICATION_ID)
 }
+
+/**
+ * This channel's per-conversation message and reaction notifications now in the shade (tag = conversation id); never
+ * the backup or call ones. Outside the object, which sits at detekt's function cap.
+ */
+internal fun shownTagged(context: Context): List<StatusBarNotification> = context
+    .getSystemService(NotificationManager::class.java)
+    ?.activeNotifications
+    .orEmpty()
+    .filter {
+        it.id in MessageNotifier.NOTIFICATION_IDS &&
+            it.notification.channelId == MessageNotifier.CHANNEL_ID &&
+            it.tag != null
+    }
 
 // Outside the object since MSGR-19.4-ANDROID's reaction path, which keeps MessageNotifier under detekt's function cap.
 private fun builder(

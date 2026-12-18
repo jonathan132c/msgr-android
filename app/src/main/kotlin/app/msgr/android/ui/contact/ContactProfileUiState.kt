@@ -29,6 +29,8 @@ data class ContactProfileUiState(
     val nicknamedName: String? = null,
     /** The empty-field sheet preview's display title, including address-book and Unknown fallbacks. */
     val nicknamePreviewTitle: String = ContactTitle.UNKNOWN,
+    /** MSGR-33.9-ANDROID: this account's stored requirement that the peer block screenshots (the "Require" switch). */
+    val screenshotsRequired: Boolean = false,
 ) {
     /** Flags only: a name, username or nickname never reaches a log line. */
     override fun toString(): String {
@@ -38,6 +40,7 @@ data class ContactProfileUiState(
 }
 
 /** The screen's events; the route turns them into the flows that already exist. All no-ops by default. */
+@Suppress("TooManyFunctions")
 interface ContactProfileActions {
     /** The back control (and the system Back): to the conversation. */
     fun onBack() = Unit
@@ -56,6 +59,9 @@ interface ContactProfileActions {
 
     /** "Mute notifications": flip the conversation's stored muted flag. */
     fun onToggleMute() = Unit
+
+    /** "Require screenshot blocking" was switched to [required] (MSGR-33.9-ANDROID): one policy to the peer. */
+    fun onToggleScreenshots(required: Boolean) = Unit
 
     /** "Block <first name>", once the confirmation dialog was confirmed. */
     fun onBlock() = Unit

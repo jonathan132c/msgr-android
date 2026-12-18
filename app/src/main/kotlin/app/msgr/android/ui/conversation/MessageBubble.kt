@@ -109,6 +109,9 @@ internal fun MessageItem(
             MessageKind.Call -> CallRow(message)
             MessageKind.MembersAdded -> MembersAddedRow(message)
             MessageKind.StoryReaction -> StoryReactionRow(message, state)
+            // MSGR-33.9-ANDROID: "You required screenshot blocking" / "<Name> requires …" / the group's sentence.
+            MessageKind.ScreenshotPolicy, MessageKind.GroupScreenshotPolicy ->
+                ScreenshotPolicyRow(message, outgoing, state.title)
             else -> SafetyNumberNotice(message, state.title)
         }
         return
@@ -159,7 +162,14 @@ internal fun MessageItem(
 
 /** The system rows drawn without a bubble, a long-press menu or reactions (MSGR-23.5-ANDROID: story reactions too). */
 private val BUBBLELESS_KINDS =
-    setOf(MessageKind.SafetyNumberChange, MessageKind.Call, MessageKind.MembersAdded, MessageKind.StoryReaction)
+    setOf(
+        MessageKind.SafetyNumberChange,
+        MessageKind.Call,
+        MessageKind.MembersAdded,
+        MessageKind.StoryReaction,
+        MessageKind.ScreenshotPolicy,
+        MessageKind.GroupScreenshotPolicy,
+    )
 
 /** The bubble a non-timer row renders as, with or without the swipe-to-reply wrapper. */
 @Composable

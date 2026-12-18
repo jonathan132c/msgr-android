@@ -16,6 +16,7 @@ import app.msgr.core.groups.GroupWipe
 import app.msgr.core.groups.PermissionLevel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
@@ -46,6 +47,30 @@ class GroupDao internal constructor(
     /** Group [id] as stored, re-emitted after every write (the Group info screen and the group composer). */
     fun observe(id: String): Flow<GroupRecord?> = version.map { withContext(MsgrDb.dispatcher) { group(id) } }
 
+    /** The ids of the groups whose screenshot requirement is on (MSGR-33.9-ANDROID), re-read after every write. */
+    val blockingGroups: Flow<Set<String>> =
+        version
+            .map {
+                withContext(MsgrDb.dispatcher) {
+                    sql.query("SELECT id FROM groups WHERE block_screenshotters = 1").use { cursor ->
+                        buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) }
+                    }
+                }
+            }.distinctUntilChanged()
+
+    /**
+     * Whether group [id]'s screenshot requirement is on (MSGR-33.9-ANDROID), read as that one column — never the whole
+     * record and its roster. False for a group not on record. Blocking: run it on [MsgrDb.dispatcher].
+     */
+    fun blocksScreenshotters(id: String): Boolean = sql
+        .query("SELECT block_screenshotters FROM groups WHERE id = ?", arrayOf<Any?>(id))
+        .use { it.moveToFirst() && it.getInt(0) != 0 }
+
+    /** [blocksScreenshotters] for group [id], re-read after every write (the conversation screen's lock). */
+    fun blocksScreenshottersFlow(id: String): Flow<Boolean> = version
+        .map { withContext(MsgrDb.dispatcher) { blocksScreenshotters(id) } }
+        .distinctUntilChanged()
+
     override fun group(id: String): GroupRecord? {
         val members =
             sql.query(MEMBERS_SQL, arrayOf<Any?>(id)).use {
@@ -71,8 +96,8 @@ class GroupDao internal constructor(
             sql.execSQL(
                 """INSERT OR REPLACE INTO groups (id, revision, add_members, send_messages, edit_info, pin_messages,
                     invite_link_approval, has_state, name, description, avatar_attachment_id, timer_seconds, group_key,
-                    distribution_id, status, sender_key_sent_to, invite_link_id)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    distribution_id, status, sender_key_sent_to, invite_link_id, block_screenshotters)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 arrayOf<Any?>(
                     record.id,
                     record.revision,
@@ -91,6 +116,7 @@ class GroupDao internal constructor(
                     record.status.sql,
                     record.senderKeySentTo.sorted().joinToString("\n").ifEmpty { null },
                     record.inviteLinkId,
+                    if (record.blockScreenshotters) 1 else 0,
                 ),
             )
             sql.execSQL("DELETE FROM group_members WHERE group_id = ?", arrayOf<Any?>(record.id))
@@ -217,7 +243,7 @@ class GroupDao internal constructor(
         const val SELECT_GROUP =
             """SELECT id, revision, add_members, send_messages, edit_info, pin_messages, invite_link_approval,
                 has_state, name, description, avatar_attachment_id, timer_seconds, group_key, distribution_id, status,
-                sender_key_sent_to, invite_link_id FROM groups"""
+                sender_key_sent_to, invite_link_id, block_screenshotters FROM groups"""
 
         fun Cursor.stringOrNull(index: Int): String? = if (isNull(index)) null else getString(index)
 
@@ -261,6 +287,7 @@ class GroupDao internal constructor(
                 status = GroupStatus.fromSql(stringOrNull(Col.STATUS)),
                 senderKeySentTo = stringOrNull(Col.SENT_TO)?.split("\n")?.filter { it.isNotEmpty() }?.toSet().orEmpty(),
                 inviteLinkId = stringOrNull(Col.LINK),
+                blockScreenshotters = getInt(Col.BLOCK_SCREENSHOTTERS) != 0,
             )
         }
     }
@@ -284,5 +311,6 @@ class GroupDao internal constructor(
         const val STATUS = 14
         const val SENT_TO = 15
         const val LINK = 16
+        const val BLOCK_SCREENSHOTTERS = 17
     }
 }

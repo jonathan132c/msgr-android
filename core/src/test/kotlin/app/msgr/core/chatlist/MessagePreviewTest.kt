@@ -162,4 +162,37 @@ class MessagePreviewTest {
         assertEquals(MessageKind.MembersAdded, MessageKind.fromSql("members_added"), "members_added")
         assertEquals(MessageKind.Unsupported, MessageKind.fromSql("members_removed"), "an unknown kind")
     }
+
+    /**
+     * MSGR-33.9-ANDROID: unlike a timer change, a screenshot-policy row IS the chat-list preview, reading exactly as
+     * the conversation's row does — "You …" for this device's own row, "<Name> …" for an incoming one, the group's
+     * own sentence for a member's system row.
+     */
+    @Test
+    fun `a screenshot policy row previews as its own sentence`() {
+        val on = row(MessageKind.ScreenshotPolicy, body = "true")
+        val off = row(MessageKind.ScreenshotPolicy, body = "false")
+        val group = row(MessageKind.GroupScreenshotPolicy, body = "true")
+
+        assertEquals("You required screenshot blocking", line(on), "own row, on")
+        assertEquals("You stopped requiring screenshot blocking", line(off), "own row, off")
+        assertEquals("Mara requires screenshot blocking", line(on, sender = "Mara"), "incoming, on")
+        assertEquals("Mara stopped requiring screenshot blocking", line(off, sender = "Mara"), "incoming, off")
+        assertEquals(
+            "Screenshot blocking is now required in this group",
+            line(group, sender = "Tenants Union"),
+            "a group's system row",
+        )
+        assertEquals("You required screenshot blocking", line(group), "the admin's own group row")
+    }
+
+    @Test
+    fun `the screenshot kinds are stored as their own kinds`() {
+        assertEquals(MessageKind.ScreenshotPolicy, MessageKind.fromSql("screenshot_policy"), "screenshot_policy")
+        assertEquals(
+            MessageKind.GroupScreenshotPolicy,
+            MessageKind.fromSql("group_screenshot_policy"),
+            "group_screenshot_policy",
+        )
+    }
 }

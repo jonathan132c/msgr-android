@@ -17,6 +17,9 @@ import app.msgr.core.registration.HttpMethod
 import app.msgr.core.registration.HttpRequest
 import app.msgr.core.registration.HttpResponse
 import app.msgr.core.registration.HttpTransport
+import app.msgr.core.screenshots.InMemoryScreenshotPolicyStore
+import app.msgr.core.screenshots.ScreenshotInbound
+import app.msgr.core.screenshots.ScreenshotLockFeedback
 import app.msgr.core.store.TofuInMemorySignalProtocolStore
 import app.msgr.core.stories.InMemoryStoryStore
 import app.msgr.core.stories.StoryReceiver
@@ -496,6 +499,17 @@ class Party(
     val stories = InMemoryStoryStore()
     val storyGroups = InMemoryGroupStore(messages)
     var storiesOn = true
+
+    /** MSGR-33.9-ANDROID: this device's screenshot-privacy state and its Block screenshots setting (on: unlocked). */
+    val screenshots = InMemoryScreenshotPolicyStore()
+    var blockScreenshots: Boolean? = true
+
+    /**
+     * What a CHANGED peer requirement triggers; nothing unless a test points it at [lockFeedback], so the many suites
+     * that count requests never see an unasked screenshotLock.
+     */
+    var onTheirsChanged: (String) -> Unit = {}
+    val lockFeedback = ScreenshotLockFeedback(messages, screenshots, sender, clock, { blockScreenshots }, logger)
     val receiver =
         MessageReceiver(
             protocol,
@@ -513,8 +527,9 @@ class Party(
             stories = StoryReceiver(stories, messages, storyGroups, { storiesOn }, logger),
             // MSGR-23.5-ANDROID: an incoming story reply's quote is resolved against this device's stories table.
             ownStory = { author, timestamp -> stories.find(author, timestamp) },
+            screenshots = ScreenshotInbound(messages, screenshots, aci, { onTheirsChanged(it) }, logger),
         )
-    val outbox = Outbox(messages, sender, aci, clock, profileKeys = profileKeys)
+    val outbox = Outbox(messages, sender, aci, clock, screenshots, profileKeys = profileKeys)
 
     init {
         relay.register(aci, deviceId, registrationId)

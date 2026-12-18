@@ -55,6 +55,7 @@ import app.msgr.core.groups.GroupInfoState
  * and dialogs: [state] comes from :core's GroupInfoRules, [inviteUrl] is the shareable link once one exists, and every
  * decision goes to [actions]. Every row is one semantics node at least 44dp tall.
  */
+@Suppress("LongParameterList")
 @Composable
 fun GroupInfoScreen(
     state: GroupInfoState,
@@ -62,6 +63,7 @@ fun GroupInfoScreen(
     actions: GroupInfoActions,
     modifier: Modifier = Modifier,
     disband: DisbandUi = DisbandUi(),
+    screenshots: GroupScreenshotUi = GroupScreenshotUi(),
 ) {
     LazyColumn(
         modifier =
@@ -75,7 +77,7 @@ fun GroupInfoScreen(
         item(key = "header") { Header(state.editEnabled, actions) }
         item(key = "identity") { Identity(state) }
         item(key = "chips") { ActionChips(actions) }
-        item(key = "permissions") { PermissionsSection(state, actions) }
+        item(key = "permissions") { PermissionsSection(state, actions, screenshots) }
         item(key = "card") { LinkAndTimerCard(state, inviteUrl, actions) }
         item(key = "members") { MembersHeader(state.canAddMembers, actions::onAddMembers) }
         if (state.pendingRequests.isNotEmpty()) item(key = "requests") { RequestsRow(state.pendingRequests, actions) }

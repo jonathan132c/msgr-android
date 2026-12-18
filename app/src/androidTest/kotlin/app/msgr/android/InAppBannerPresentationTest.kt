@@ -268,6 +268,7 @@ class InAppBannerPresentationTest {
                 body = SECRET,
                 previews = false,
                 fallbackTitle = TITLE,
+                chatLocked = false,
             )
         model = sample().copy(latestText = arrival.text)
         showCard()

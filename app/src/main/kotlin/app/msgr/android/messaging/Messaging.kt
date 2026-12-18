@@ -47,6 +47,7 @@ import app.msgr.core.profile.ProfileStore
 import app.msgr.core.profile.StoreProfileKeyShare
 import app.msgr.core.safety.SafetyNumbers
 import app.msgr.core.store.IdentityVerificationStore
+import app.msgr.core.stories.StoryListStore
 import app.msgr.core.stories.StoryReplies
 import app.msgr.core.stories.StoryStore
 import kotlinx.coroutines.CancellationException
@@ -115,14 +116,18 @@ object Messaging {
         val app = context.applicationContext
         val self = withContext(Dispatchers.IO) { DeviceCredentialStore.get(app).load() } ?: return null
         val db = withContext(MsgrDb.dispatcher) { MsgrDb.get(app) }
-        return building.withLock {
-            runtime?.takeIf { it.db === db && it.selfAci == self.aci }
-                ?: build(app, db, self.aci, self.deviceId).also {
-                    runtime?.close()
-                    runtime = it
-                    // MSGR-5.2-ANDROID: the expiry job runs while a runtime lives, however it was first asked for.
-                    ExpiryRunner.start(app)
-                }
+        // On IO, like protocolWork's lock (MSGR-23.8-ANDROID): a composition caller whose dispatcher stops mid-build
+        // must not leave the build lock held for every later get.
+        return withContext(Dispatchers.IO) {
+            building.withLock {
+                runtime?.takeIf { it.db === db && it.selfAci == self.aci }
+                    ?: build(app, db, self.aci, self.deviceId).also {
+                        runtime?.close()
+                        runtime = it
+                        // MSGR-5.2-ANDROID: the expiry job runs while a runtime lives, however it was first asked for.
+                        ExpiryRunner.start(app)
+                    }
+            }
         }
     }
 
@@ -266,7 +271,19 @@ object Messaging {
             nicknames = Nicknames(nicknameStore, { sender.syncNickname(it) }, clock, MsgrLogger),
             storiesOn = settings::stories,
             awaitStories = settings::awaitStories,
-            storyPublishing = StoryPublishing(app, db, selfAci, sender, settings::stories, clock),
+            // MSGR-23.8-ANDROID: the one story send path: 1:1 through the sender, a group through GroupRuntime's one
+            // sender-key send, a custom list's people from msgr.db (hopped like every store).
+            storyPublishing =
+            StoryPublishing(
+                app,
+                db,
+                selfAci,
+                sender,
+                groups::sendStory,
+                dbHopping(StoryListStore::class.java, db.storyLists, MsgrDb.dispatcher),
+                settings::stories,
+                clock,
+            ),
             storyReplies =
             StoryReplyRuntime(
                 StoryReplies(messages, outbox, sender, storyStore, selfAci, clock, MsgrLogger),
@@ -334,11 +351,15 @@ object Messaging {
         return ProfileRuntime(store, client, MsgrBlobs(), EncryptedAvatarStore(app), selfAci, scope, clock)
     }
 
-    /** Runs blocking protocol/outbox [block] on IO under the one protocol lock. */
+    /**
+     * Runs blocking protocol/outbox [block] on IO under the one protocol lock, taken and released on IO
+     * (MSGR-23.8-ANDROID): never held across a resume onto the caller's dispatcher, so a UI-scoped caller whose
+     * dispatcher stops cannot keep the process's sends waiting on it.
+     */
     // detekt InjectDispatcher: the network + protocol leg always belongs on IO; the store hops are the proxies' job.
     @Suppress("InjectDispatcher")
-    internal suspend fun <T> protocolWork(block: () -> T): T = PreKeySync.mutex.withLock {
-        withContext(Dispatchers.IO) { block() }
+    internal suspend fun <T> protocolWork(block: () -> T): T = withContext(Dispatchers.IO) {
+        PreKeySync.mutex.withLock { block() }
     }
 
     /**

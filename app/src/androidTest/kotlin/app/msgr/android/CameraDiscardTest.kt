@@ -1,5 +1,6 @@
 package app.msgr.android
 
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.ui.camera.CameraTags
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -24,9 +26,14 @@ import org.junit.runner.RunWith
  * silently, so the first test is red on the base. Every wait is on the effect's own node or file, bounded.
  */
 @RunWith(AndroidJUnit4::class)
+@OptIn(ExperimentalTestApi::class)
 class CameraDiscardTest {
     private val camera = FakeCameraRule()
-    private val compose = createAndroidComposeRule<MainActivity>()
+
+    // Queue effect resumptions so the test clock drains composition on the main thread. With the default unconfined
+    // effect dispatcher, an effect returning from an IO hop resumed the recomposer on that worker, and the review's
+    // SecureWindow dispose (clearFlags) threw CalledFromWrongThreadException (MSGR-23.8-ANDROID gate, twice).
+    private val compose = createAndroidComposeRule<MainActivity>(effectContext = StandardTestDispatcher())
 
     @get:Rule
     val rules: RuleChain =

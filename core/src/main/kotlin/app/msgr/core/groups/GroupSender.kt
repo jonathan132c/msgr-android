@@ -202,11 +202,15 @@ class GroupSender(
 
     /**
      * Every item's `type` for [content]: a typing indicator is [EnvelopeType.TYPING] — the relay's push wake reads only
-     * this tag and wakes no one for it (MSGR-3.19-ANDROID, extended to the group route by MSGR-3.21-ANDROID); anything
-     * else stays [EnvelopeType.CIPHERTEXT]. Receivers route a group envelope by its groupId, never by this tag.
+     * this tag and wakes no one for it (MSGR-3.19-ANDROID, extended to the group route by MSGR-3.21-ANDROID); a story
+     * is [EnvelopeType.STORY], as on the 1:1 route (MSGR-23.8-ANDROID); anything else stays
+     * [EnvelopeType.CIPHERTEXT]. Receivers route a group envelope by its groupId, never by this tag.
      */
     private fun envelopeType(content: Content): String = when (content) {
         is Content.Typing -> EnvelopeType.TYPING
+        // MSGR-23.8-ANDROID: a group story carries the same `story` tag a 1:1 story does; receivers still route a
+        // group envelope by its groupId.
+        is Content.Story -> EnvelopeType.STORY
         else -> EnvelopeType.CIPHERTEXT
     }
 

@@ -43,7 +43,7 @@ class MsgrMigrationsTest {
     fun `0003 settings through 0022 the group disband tables, contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals((1..23).toList(), versions, "shipped versions $versions")
+        assertEquals((1..24).toList(), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
         val fifth = MsgrMigrations.ALL[4]
@@ -81,8 +81,27 @@ class MsgrMigrationsTest {
         assertEquals(MsgrMigrations.STORY_QUOTES_EXPIRY_INDEX, twentieth, "twentieth migration $twentieth")
         val twentyFirst = MsgrMigrations.ALL[20]
         assertEquals(MsgrMigrations.CONVERSATION_BACKGROUNDS, twentyFirst, "twenty-first migration $twentyFirst")
-        assertEquals(MsgrMigrations.ATTACHMENT_SEND_EXPIRY, last, "last migration $last")
-        assertEquals(23, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        assertEquals(MsgrMigrations.ATTACHMENT_SEND_EXPIRY, MsgrMigrations.ALL[22], "0023 stays where it shipped")
+        assertEquals(MsgrMigrations.STORY_LISTS, last, "last migration $last")
+        assertEquals(24, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+    }
+
+    /**
+     * MSGR-23.8-ANDROID: custom story lists as a NEW table, the people only as a JSON array inside SQLCipher; one
+     * CREATE TABLE that seeds nothing and edits no shipped migration.
+     */
+    @Test
+    fun `0024 creates story_lists with a name and its acis as json without touching an older migration`() {
+        val statements = RecordingSql().also { MsgrMigrations.STORY_LISTS.apply(it) }.statements
+        val ddl = statements.single().replace(Regex("\\s+"), " ")
+
+        assertEquals(
+            "CREATE TABLE story_lists (id TEXT PRIMARY KEY, name TEXT NOT NULL, acis_json TEXT NOT NULL)",
+            ddl,
+            "0024 ran $statements",
+        )
+        assertEquals(24, MsgrMigrations.STORY_LISTS.version, "0024's version")
+        assertTrue(statementsBefore(24).none { "story_lists" in it }, "an older migration was edited")
     }
 
     /**

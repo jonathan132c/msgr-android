@@ -223,9 +223,16 @@ private fun DirectSendButton(
     row: ConversationRow?,
     onSend: (ConversationRow) -> Unit,
 ) {
-    val enabled = row != null && !state.sending
+    val enabled = row != null && !state.sending && !state.held
     val shape = RoundedCornerShape(CameraSendDimens.sendRadius)
-    val label = stringResource(if (state.sending) R.string.camera_send_sending else R.string.camera_send_direct)
+    val label =
+        stringResource(
+            when {
+                state.sending -> R.string.camera_send_sending
+                state.held -> R.string.camera_send_finding_faces
+                else -> R.string.camera_send_direct
+            },
+        )
     // The raised fill with muted ink until the conversation resolved; the accent fade from then on (also sending).
     val filled = row != null
     val ink = if (filled) MsgrColors.onAccent else MsgrColors.muted
@@ -246,7 +253,7 @@ private fun DirectSendButton(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = CameraSendDimens.sendStyle, color = ink)
-        if (state.sending) {
+        if (state.sending || state.held) {
             CircularProgressIndicator(
                 modifier = Modifier.size(CameraSendDimens.progress).testTag(CameraTags.SEND_PROGRESS),
                 color = ink,

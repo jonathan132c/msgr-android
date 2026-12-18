@@ -30,7 +30,9 @@ Only executed receipts establish an acceptance criterion; the lane's gate and ac
 - **HD with My story.** The strip runs in place before the story post, so an HD send also posts original-size bytes to
   My story. HD with View once is allowed.
 - **Seeding race.** The stored default is read off the main thread after the review opens; a Send tapped before the
-  read lands goes with HD off (visible in the toggle). `seedHd` never overrides a tap or a send under way.
+  read lands goes with HD off (visible in the toggle). `seedHd` never overrides a tap or a send under way. Until
+  MSGR-11.254-ANDROID the read itself ran on Main (`MsgrSettingsStore.load` hops only for the first open); it now runs
+  on IO, see docs/evidence/msgr-11-254-android.md.
 - **Contract.** `contracts/msgr-31-7-android.yaml` is a consumer-only record (no `exposes`, no `dependsOn`: the server's
   `/v1/config` publishes no record).
 

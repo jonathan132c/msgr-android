@@ -146,14 +146,10 @@ class CameraConversationSendFlowTest {
         relay.failMessagePut = true
         photoReview()
         compose.onNodeWithTag(CameraTags.MESSAGE_FIELD).performTextInput(CAPTION)
-        // The outbox's PUT takes the protocol lock the launch's pre-key pool generation holds (past 10 s on the
-        // emulator): settle it first, so the wait below measures the send.
-        relay.mailbox.awaitSharePreKeyRefresh()
         compose.onNodeWithTag(CameraTags.SEND_BUTTON).performClick()
 
-        // Read on the main thread while the send navigates away (see awaitNodeOnMain).
-        compose.awaitNodeOnMain(hasTestTag(ConversationTags.LIST))
-        compose.awaitNoNodeOnMain(hasTestTag(CameraTags.REVIEW))
+        compose.awaitNode(hasTestTag(ConversationTags.LIST))
+        compose.awaitNoNode(hasTestTag(CameraTags.REVIEW))
         // An attempt reached the relay and was refused: the stored row is Sending and the conversation shows it so.
         compose.waitUntil(ASYNC_TIMEOUT_MS) { messagePuts().isNotEmpty() }
         val sending = checkNotNull(storedPhoto()) { "no photo row stored for Mara" }

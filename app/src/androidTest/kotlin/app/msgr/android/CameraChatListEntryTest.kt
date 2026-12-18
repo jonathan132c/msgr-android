@@ -96,10 +96,8 @@ class CameraChatListEntryTest {
         relay.mailbox.awaitSharePreKeyRefresh()
         send.performClick()
 
-        // Read on the main thread: a test-thread read overlapping the navigation's draws tripped Compose's
-        // SnapshotStateObserver thread check here.
-        compose.awaitNodeOnMain(heading("Chats"))
-        compose.awaitNoNodeOnMain(hasTestTag(CameraTags.REVIEW))
+        compose.awaitNode(heading("Chats"))
+        compose.awaitNoNode(hasTestTag(CameraTags.REVIEW))
         compose.waitUntil(ASYNC_TIMEOUT_MS) { relay.submitted.size == 1 }
         assertEquals("one message, to Mara", 1, relay.submitted.size)
     }

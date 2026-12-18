@@ -374,7 +374,7 @@ fun ComposeTestRule.openCameraFromConversation(id: String) {
  * Waits (bounded) until a node matching [matcher] exists, reading the merged semantics tree on the MAIN thread.
  * [awaitNode] reads it from the test thread, and Compose 1.8 observes that read: when it overlaps a main-thread draw,
  * as it can while a camera send navigates away, Compose throws "Detected multithreaded access to
- * SnapshotStateObserver" (the gate's red at CameraChatListEntryTest's post-send "Chats" wait). Reads only the
+ * SnapshotStateObserver". Used by CameraStoriesEntryTest's post-send waits. Reads only the
  * activity's own window, so use it for nodes outside dialogs and popups.
  */
 fun AndroidComposeTestRule<*, out ComponentActivity>.awaitNodeOnMain(matcher: SemanticsMatcher) {

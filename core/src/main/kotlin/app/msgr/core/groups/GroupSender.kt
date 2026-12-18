@@ -18,6 +18,16 @@ import org.signal.libsignal.protocol.state.SignalProtocolStore
 import java.util.Base64
 
 /**
+ * The ONE group send rule, shared by [GroupSender.canSend] and the story composer's "Send to" rows: [aci] may send to
+ * [record] now — it is active, and sendMessages admits [aci]'s role.
+ */
+fun canSendToGroup(
+    record: GroupRecord,
+    aci: String,
+): Boolean = record.status == GroupStatus.Active &&
+    record.permissions.allows(GroupPermission.SendMessages, record.roleOf(aci))
+
+/**
  * Sender-key group messaging, sending side (MSGR-6.2-ANDROID), all cryptography libsignal's:
  *
  * - [distribute]: every active member that does not yet hold this device's sender key for the group's current
@@ -130,8 +140,7 @@ class GroupSender(
     }
 
     /** True when this device may send to [record] now: active, and sendMessages admits its role. */
-    fun canSend(record: GroupRecord): Boolean = record.status == GroupStatus.Active &&
-        record.permissions.allows(GroupPermission.SendMessages, record.roleOf(selfAci))
+    fun canSend(record: GroupRecord): Boolean = canSendToGroup(record, selfAci)
 
     private fun attempt(
         record: GroupRecord,
@@ -202,11 +211,15 @@ class GroupSender(
 
     /**
      * Every item's `type` for [content]: a typing indicator is [EnvelopeType.TYPING] — the relay's push wake reads only
-     * this tag and wakes no one for it (MSGR-3.19-ANDROID, extended to the group route by MSGR-3.21-ANDROID); anything
-     * else stays [EnvelopeType.CIPHERTEXT]. Receivers route a group envelope by its groupId, never by this tag.
+     * this tag and wakes no one for it (MSGR-3.19-ANDROID, extended to the group route by MSGR-3.21-ANDROID); a story
+     * is [EnvelopeType.STORY], as on the 1:1 route (MSGR-23.8-ANDROID); anything else stays
+     * [EnvelopeType.CIPHERTEXT]. Receivers route a group envelope by its groupId, never by this tag.
      */
     private fun envelopeType(content: Content): String = when (content) {
         is Content.Typing -> EnvelopeType.TYPING
+        // MSGR-23.8-ANDROID: a group story carries the same `story` tag a 1:1 story does; receivers still route a
+        // group envelope by its groupId.
+        is Content.Story -> EnvelopeType.STORY
         else -> EnvelopeType.CIPHERTEXT
     }
 

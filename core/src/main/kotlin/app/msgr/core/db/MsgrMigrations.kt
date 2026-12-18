@@ -400,6 +400,16 @@ object MsgrMigrations {
             ).forEach { db.execSQL(it) }
         }
 
+    /**
+     * Custom story lists (MSGR-23.8-ANDROID): a name and a JSON array of the accounts a list holds. Local only — inside
+     * SQLCipher, never sent, synced, archived or logged. Recipients are re-derived at send time, so the array is never
+     * trusted as an audience.
+     */
+    val STORY_LISTS =
+        Migration(25) { db ->
+            db.execSQL("CREATE TABLE story_lists (id TEXT PRIMARY KEY, name TEXT NOT NULL, acis_json TEXT NOT NULL)")
+        }
+
     /** Every migration, in order; what the app's database opens with. */
     val ALL: List<Migration> =
         listOf(
@@ -427,5 +437,6 @@ object MsgrMigrations {
             GROUP_DISBAND,
             ATTACHMENT_SEND_EXPIRY,
             SCREENSHOT_PRIVACY,
+            STORY_LISTS,
         )
 }

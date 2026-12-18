@@ -1954,6 +1954,31 @@ between them. "<B>" is B's profile name.
 8. (iOS B, optional) B reacts with the heart that carries U+FE0F (the emoji keyboard's): A reads "loves". B reacts with
    a skin-toned thumbs-up (e.g. medium): A reads "liked".
 
+## MSGR-23.8-ANDROID — New story (two phones, TalkBack, the artboard)
+
+Local tests prove the screen's semantics and measured Post, the Ocean canvas pixel, the posted document Mara's session
+decrypts, a custom list's storage and delivery, the GPS strip on the upload path, the 30 s / 31 s video rule and the
+group send over a fake relay. They cannot prove what a second real phone shows, what TalkBack says, how the screen
+compares with design/msgr/StoryCompose.dc.html, or that iOS and desktop open a story whose group envelope is tagged
+`story` (the tag is cross-repo: msgr-server lists it for the group item, iOS and desktop receivers are not provable
+from this repo). Not yet run; nothing here is claimed by local checks. Phone A with this build and chats with B and C
+(phones with msgr iOS or desktop where available), plus a group "Tenants Union" holding A, B and C.
+1. On A open Stories, tap New text story: the New story screen opens on Text. Type "Moving day is Sunday. Pizza for
+   anyone with a dolly.", tap Font style three times (Body, Mono, Display) and pick Ocean. Compare the spacing, the
+   canvas colour, the swatch ring and the Send to card with the artboard at 390 x 844.
+2. Post with My story: A is back on Stories; B and C see a new story from A within a minute, in the chosen colour and
+   font; a blocked contact and an unaccepted request see nothing.
+3. New custom list: name it "Close friends", pick B only, Save: the row reads "Custom list · 1 person" and is selected.
+   Post: only B receives it; C does not.
+4. Post a story to "Tenants Union": every member sees it as a group story; check it on an iOS and a desktop member.
+5. Photo: pick a photo taken with location on. B downloads it from the story: no location in its details. A video over
+   30 seconds shows "Videos can be up to 30 seconds" and cannot be posted; one of 30 seconds previews without sound.
+6. Turn airplane mode on, Post: "Couldn't post. Check your connection." and the text is still there; with the network
+   back, Post sends it once.
+7. Type a few words and tap Cancel, then Back: "Discard this story?" both times; Keep editing keeps the text.
+8. Turn TalkBack on: the tabs read "Text, tab", the swatches read "Moss, radio button, selected", Font style reads its
+   current font, Post reads "Post, button" and "Posting" while it sends.
+
 ## MSGR-33.9-ANDROID — screenshot privacy between real phones, a real relay and iOS/desktop (pending)
 
 Local tests prove the codec bytes, the stored requirements, the sent and received documents, the lock card, the banner,

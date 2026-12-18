@@ -14,6 +14,7 @@ import app.msgr.android.ui.camera.CameraReviewRoute
 import app.msgr.android.ui.camera.CameraRoute
 import app.msgr.android.ui.chatlist.ChatListRoute
 import app.msgr.core.camera.CameraDestination
+import app.msgr.core.stories.StoryComposeTab
 
 /**
  * The camera and its review (MSGR-31.3-ANDROID, the review replaced by MSGR-31.19-ANDROID's review and send),
@@ -142,7 +143,9 @@ internal fun NavGraphBuilder.chatListDestination(
             onOpenCamera = {
                 navController.navigate(cameraRoute(CameraDestination.ChatList)) { launchSingleTop = true }
             },
-            onOpenPhotos = { navController.navigate(MsgrRoutes.STORY_MEDIA) { launchSingleTop = true } },
+            onOpenPhotos = {
+                navController.navigate(storyComposeRoute(StoryComposeTab.Photo)) { launchSingleTop = true }
+            },
         )
     }
 }

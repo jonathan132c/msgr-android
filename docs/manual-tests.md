@@ -1955,3 +1955,31 @@ from this repo). Not yet run; nothing here is claimed by local checks. Phone A w
 7. Type a few words and tap Cancel, then Back: "Discard this story?" both times; Keep editing keeps the text.
 8. Turn TalkBack on: the tabs read "Text, tab", the swatches read "Moss, radio button, selected", Font style reads its
    current font, Post reads "Post, button" and "Posting" while it sends.
+
+## MSGR-17.13-ANDROID — ten force-stop relaunch loops on the main-thread compose rule
+
+Status: pending (not yet run; local checks do not establish it)
+
+The dispose crash (`SlotWriter.moveSlotGapTo` ArrayIndexOutOfBoundsException from `CompositionImpl.dispose` while
+MainActivity is destroyed) was intermittent (about 4 of 38 lane receipts) and was not reproduced locally, so the
+fix (the force-stop proofs' `verify` halves and MainActivityDisposeTest on `mainThreadComposeRule()`) is proven only
+by repetition on the managed device. See docs/evidence/msgr-17-13-android.md.
+1. On an otherwise idle host, run `./gradlew --console=plain :app:forceStopRelaunch` ten times in a row.
+   Expected: every run's receipt reads `force_stop_relaunch: green`; no `moveSlotGapTo` in any logcat.
+2. Record the ten receipts (or their summary lines) under docs/evidence/msgr-17-13-android.md.
+
+## MSGR-17.14-ANDROID — per-test timeout with a blocking test
+
+Status: pending (not yet run; local checks do not establish it)
+
+`app/build.gradle.kts` sets `testInstrumentationRunnerArguments["timeout_msec"] = "180000"`. A test that blocks forever
+cannot be committed, so this proof is run by hand on the managed device, and the probe is deleted afterwards.
+1. Add `app/src/androidTest/kotlin/app/msgr/android/PerTestTimeoutProbeTest.kt` with the two methods in
+   docs/evidence/msgr-17-14-android.md: `a_blocksForever` (blocks on a latch that is never released) and
+   `b_runsAfterTheBlockedTest` (asserts that `a_blocksForever` started). Use `@FixMethodOrder(NAME_ASCENDING)`.
+2. Run `./gradlew mediumPhoneApi35DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.PerTestTimeoutProbeTest --console=plain`.
+   Expected: `a_blocksForever` FAILED with `TestTimedOutException: test timed out after 180000 milliseconds` after
+   about 3 minutes, `b_runsAfterTheBlockedTest` passes, and the run ends with exit 1 (it does not hang).
+3. Delete `timeout_msec` locally and run step 2 again. Expected: no `FAILED` line, and the run sits in
+   `a_blocksForever` until you cancel it. Restore the line.
+4. Delete `PerTestTimeoutProbeTest.kt`. `git status` shows no probe file.

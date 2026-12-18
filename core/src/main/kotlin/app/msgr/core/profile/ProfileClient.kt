@@ -31,17 +31,23 @@ class ProfileUpload(
     val nameCiphertext: ByteArray,
     val aboutCiphertext: ByteArray,
     val avatarKey: String?,
+    /** MSGR-33.6: the sealed screenshot flag ([ProfileFlags]); null OMITS the key, the relay keeps its stored one. */
+    val flagsCiphertext: ByteArray?,
 ) {
-    override fun toString(): String = "ProfileUpload(avatar=${avatarKey != null})"
+    override fun toString(): String = "ProfileUpload(avatar=${avatarKey != null}, flags=${flagsCiphertext != null})"
 }
 
-/** A profile as GET /profile/{aci} served it: still ciphertext, plus the presigned https avatar GET when set. */
+/**
+ * A profile as GET /profile/{aci} served it: still ciphertext, plus the presigned https avatar GET when set and the
+ * sealed screenshot flag ([ProfileFlags]) when the owner's primary device published one.
+ */
 class FetchedProfile(
     val nameCiphertext: ByteArray,
     val aboutCiphertext: ByteArray,
     val avatarUrl: String?,
+    val flagsCiphertext: ByteArray?,
 ) {
-    override fun toString(): String = "FetchedProfile(avatar=${avatarUrl != null})"
+    override fun toString(): String = "FetchedProfile(avatar=${avatarUrl != null}, flags=${flagsCiphertext != null})"
 }
 
 /** Where to PUT an encrypted avatar: the object [avatarKey] to claim in PUT /profile, its [uploadUrl] and headers. */
@@ -97,7 +103,12 @@ class DefaultProfileClient(
     override fun put(upload: ProfileUpload): ProfileResult<Unit> {
         val body =
             RegistrationJson.encodeToString(
-                PutProfileRequest(b64(upload.nameCiphertext), b64(upload.aboutCiphertext), upload.avatarKey),
+                PutProfileRequest(
+                    b64(upload.nameCiphertext),
+                    b64(upload.aboutCiphertext),
+                    upload.avatarKey,
+                    upload.flagsCiphertext?.let { b64(it) },
+                ),
             )
         return call(HttpMethod.PUT, PATH, body) { response ->
             if (response.status in HTTP_OK) ProfileResult.Success(Unit) else common(response.status)
@@ -144,7 +155,9 @@ class DefaultProfileClient(
         val about = unb64(profile.aboutCiphertext) ?: return invalid()
         val url = profile.avatarUrl
         if (url != null && !url.startsWith(HTTPS)) return invalid()
-        return ProfileResult.Success(FetchedProfile(name, about, url))
+        // MSGR-33.6: an unreadable flag value is no flag (no dot); it never fails the profile, so the name still opens.
+        val flags = profile.flagsCiphertext?.let { unb64(it) }
+        return ProfileResult.Success(FetchedProfile(name, about, url, flags))
     }
 
     private fun invalid(): ProfileFailure {

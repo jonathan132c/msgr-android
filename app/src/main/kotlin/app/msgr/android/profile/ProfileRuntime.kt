@@ -35,9 +35,14 @@ class ProfileRuntime internal constructor(
     private val selfAci: String,
     private val scope: CoroutineScope,
     private val clock: () -> Long,
+    /**
+     * The screenshot flag this device may publish (MSGR-33.6-ANDROID): true allowed, false blocked, null when it is not
+     * this device's to write (a linked device) or the setting is not read yet — which omits the key.
+     */
+    flags: () -> Boolean?,
 ) {
     private val sync = ProfileSync(client, store, blobs, avatars, clock, MsgrLogger)
-    private val publisher = ProfilePublisher(client, blobs, store, selfAci, avatars, MsgrLogger)
+    private val publisher = ProfilePublisher(client, blobs, store, selfAci, flags, avatars, MsgrLogger)
 
     /**
      * A peer shared [key] in a received message (MessageReceiver's onProfileKey, under the protocol lock): stored now,
@@ -139,6 +144,26 @@ class ProfileRuntime internal constructor(
         about: String,
         avatar: AvatarChange,
     ): PublishResult = publisher.publish(name, about, avatar)
+
+    /**
+     * Re-PUTs the stored profile with this device's current screenshot flag on [scope]'s IO threads
+     * (MSGR-33.6-ANDROID), for the launch and for every change of Block screenshots; nothing goes out before a
+     * profile was saved or on a linked device. The outcome is logged by event name only (never the flag); never throws.
+     */
+    fun publishFlags() {
+        scope.launch {
+            try {
+                publisher.publishFlags()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (
+                // detekt TooGenericExceptionCaught: SQLCipher, Keystore or I/O; logged, never thrown at the process.
+                @Suppress("TooGenericExceptionCaught") e: Exception,
+            ) {
+                MsgrLogger.error(TAG, "profile_flags_publish_failed", e)
+            }
+        }
+    }
 
     /** This account's id, whose avatar [avatars] caches under its own name. */
     val ownAci: String get() = selfAci

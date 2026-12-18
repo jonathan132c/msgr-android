@@ -1,0 +1,45 @@
+# MSGR-33.6-ANDROID — the profile flag: `flagsCiphertext` on PUT /v1/profile and GET /v1/profile/{aci}. This client is
+# the CONSUMER of the field (msgr-server's MSGR-33.2-SERVER owns the route); it writes and reads it, nothing else.
+#
+# Producer truth on this side (core/.../profile/ProfileFlags.kt; wire models ProfileWire.kt `PutProfileRequest` and
+# `ProfileResponse`; client ProfileClient.kt):
+#   PUT /v1/profile body: {nameCiphertext, aboutCiphertext, avatarKey?, flagsCiphertext?}
+#     flagsCiphertext = standard padded base64 of a 61-byte value, present ONLY from the primary device (deviceId 1),
+#     at launch and whenever Block screenshots changes; OMITTED (the key absent, never null) from a linked device and
+#     from a primary whose setting is not read yet. PUT still requires nameCiphertext and aboutCiphertext, so a flags
+#     publish re-seals the stored name and about; it sends nothing before a profile was ever saved.
+#   value = 0x01 || 12-byte nonce || AES-256-GCM(canonical JSON {"screenshotsAllowed":true|false} zero-padded to 32
+#           bytes) || 16-byte tag; key = HKDF-SHA256(profile key, empty salt, info "msgr-profile-v1/flags", 32); NO AAD.
+#   Not the name/about/avatar scheme (info "msgr-profile-v1:<field>", AAD field||0||aci); the vector in
+#   docs/content-schema.md ("Flags") pins both, and is shared with MSGR-33.2-SERVER, MSGR-33.7-IOS and MSGR-33.8-DESKTOP.
+#
+# Consumer side (msgr-server, read-only reference — NOT edited by this ticket): src/profiles/routes.ts accepts the
+# optional flagsCiphertext on PUT (4 KiB cap), keeps the stored value when a PUT omits it, and returns it on GET only
+# when stored. This client opens a served value with the contact's profile key and shows the warning dot only for a
+# value that opens to {"screenshotsAllowed":true}; absent, undecodable, tampered, another key's or false shows none, and
+# a value that does not decode never fails the profile (the name still opens).
+#
+# Pinned by core/src/test/kotlin/app/msgr/core/profile/: ProfileFlagsTest (vectors, tamper matrix, docs vector),
+# ProfileClientTest (wire body without the key unchanged; with it; GET parses or ignores it), ProfileFlagsPublishTest
+# (off -> opens true, on -> opens false, linked device never carries the key, omitted keeps the stored value, no
+# profile -> no request, name edit and flags publish serialized), ProfileFlagsSyncTest (peer read and store).
+# The live round trip against a deployed relay is a pending manual step (docs/manual-tests.md).
+key: MSGR-33.6-ANDROID
+
+exposes:
+  - name: put-profile-flags-ciphertext
+    type: mock
+    spec:
+      fields: [flagsCiphertext]
+      wire:
+        flagsCiphertext: {name: flagsCiphertext, nullable: false, optional: true}
+  - name: get-profile-flags-ciphertext
+    type: mock
+    spec:
+      fields: [flagsCiphertext]
+      wire:
+        flagsCiphertext: {name: flagsCiphertext, nullable: false, optional: true}
+
+# MSGR-33.2-SERVER publishes no contract record in the instance store, and preflight refuses a dependsOn naming an
+# unpublished contract, so nothing is declared as a dependency. The producer half is cited above by file and symbol.
+dependsOn: []

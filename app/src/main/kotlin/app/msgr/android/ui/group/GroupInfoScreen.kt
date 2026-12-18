@@ -54,7 +54,12 @@ import app.msgr.core.groups.GroupInfoState
  * admin, "Disband group" (MSGR-33.3-ANDROID; its progress and failure in [disband]). Stateless but for its own menus
  * and dialogs: [state] comes from :core's GroupInfoRules, [inviteUrl] is the shareable link once one exists, and every
  * decision goes to [actions]. Every row is one semantics node at least 44dp tall.
+ *
+ * MSGR-33.6-ANDROID: [screenshotsAllowed] holds the accounts whose primary device allows screenshots; their member rows
+ * carry the warning dot on the avatar. This account's own row and the group's own avatar never do.
  */
+// detekt LongParameterList: the state, its link and actions, the modifier and the two optional overlays (disband,
+// screenshot flags), each a separate input of one stateless screen.
 @Suppress("LongParameterList")
 @Composable
 fun GroupInfoScreen(
@@ -63,6 +68,7 @@ fun GroupInfoScreen(
     actions: GroupInfoActions,
     modifier: Modifier = Modifier,
     disband: DisbandUi = DisbandUi(),
+    screenshotsAllowed: Set<String> = emptySet(),
     screenshots: GroupScreenshotUi = GroupScreenshotUi(),
 ) {
     LazyColumn(
@@ -81,7 +87,9 @@ fun GroupInfoScreen(
         item(key = "card") { LinkAndTimerCard(state, inviteUrl, actions) }
         item(key = "members") { MembersHeader(state.canAddMembers, actions::onAddMembers) }
         if (state.pendingRequests.isNotEmpty()) item(key = "requests") { RequestsRow(state.pendingRequests, actions) }
-        items(state.members, key = { it.aci }) { member -> MemberRow(member, actions) }
+        items(state.members, key = { it.aci }) { member ->
+            MemberRow(member, actions, screenshotsAllowed = !member.self && member.aci in screenshotsAllowed)
+        }
         if (state.canLeave) item(key = "leave") { LeaveButton(state.title, actions::onLeave) }
         if (state.canDisband) item(key = "disband") { DisbandButton(state.title, disband.busy, actions::onDisband) }
     }

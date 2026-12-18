@@ -30,6 +30,9 @@ class FakeProfileServer {
     val profiles = mutableMapOf<String, String>()
     val objects = mutableMapOf<String, ByteArray>()
 
+    /** Each account's stored flagsCiphertext (base64): kept when a later PUT omits it, served by GET only when set. */
+    val flags = mutableMapOf<String, String>()
+
     /** Every object-store GET, by its URL (signature included). */
     val blobGets = mutableListOf<String>()
     private var minted = 0
@@ -73,12 +76,18 @@ class FakeProfileServer {
         request: HttpRequest,
     ): HttpResponse = when {
         request.method == HttpMethod.PUT && request.path == "/profile" -> {
-            profiles[caller] = checkNotNull(request.jsonBody)
+            val body = checkNotNull(request.jsonBody)
+            profiles[caller] = body
+            // MSGR-33.2-SERVER: a PUT that omits flagsCiphertext keeps the stored value; one with it replaces it.
+            (Json.parseToJsonElement(body) as JsonObject)["flagsCiphertext"]?.jsonPrimitive?.content?.let {
+                flags[caller] = it
+            }
             HttpResponse(204, "")
         }
         request.method == HttpMethod.GET && request.path.startsWith("/profile/") -> {
-            val body = profiles[request.path.removePrefix("/profile/")]
-            body?.let { HttpResponse(200, served(it)) } ?: HttpResponse(404, """{"error":{"code":"NOT_FOUND"}}""")
+            val aci = request.path.removePrefix("/profile/")
+            profiles[aci]?.let { HttpResponse(200, served(it, flags[aci])) }
+                ?: HttpResponse(404, """{"error":{"code":"NOT_FOUND"}}""")
         }
         request.method == HttpMethod.POST && request.path == "/profile/avatar/upload-url" -> {
             val length = Json.parseToJsonElement(checkNotNull(request.jsonBody)) as JsonObject
@@ -97,12 +106,16 @@ class FakeProfileServer {
      * What GET serves for a stored PUT body: the ciphertexts, an identity key, and the avatar as a presigned URL —
      * signed anew on every GET, like the real server's, so only the object path identifies the picture.
      */
-    private fun served(stored: String): String {
+    private fun served(
+        stored: String,
+        flagsCiphertext: String?,
+    ): String {
         val body = Json.parseToJsonElement(stored) as JsonObject
         return buildJsonObject {
             put("nameCiphertext", body.getValue("nameCiphertext"))
             put("aboutCiphertext", body.getValue("aboutCiphertext"))
             put("identityKey", "BQ==")
+            flagsCiphertext?.let { put("flagsCiphertext", it) }
             body["avatarKey"]?.jsonPrimitive?.content?.let { put("avatarUrl", "$BLOB_BASE$it?X-Signature=${signed++}") }
         }.toString()
     }

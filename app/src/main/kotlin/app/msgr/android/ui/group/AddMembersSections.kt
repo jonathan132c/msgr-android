@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -51,10 +52,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import app.msgr.android.R
 import app.msgr.android.ui.theme.ALREADY_MEMBER_ALPHA
+import app.msgr.android.ui.theme.LocalScreenshotFlags
 import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.PersonAvatar
 import app.msgr.android.ui.theme.VerifiedBadge
 import app.msgr.android.ui.theme.accentFillOr
 import app.msgr.android.ui.theme.addMembersBarBottom
@@ -227,7 +230,12 @@ internal fun SelectedChips(
                     horizontalArrangement = Arrangement.spacedBy(MsgrDimens.chipGap),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    PersonTile(chip.initials, MsgrDimens.addMembersChipTile, MsgrDimens.addMembersChipTileCorner)
+                    PersonTile(
+                        chip.initials,
+                        MsgrDimens.addMembersChipTile,
+                        MsgrDimens.addMembersChipTileCorner,
+                        chip.aci in LocalScreenshotFlags.current,
+                    )
                     Text(chip.shortName, style = MsgrTypography.body, color = MsgrColors.text)
                     Icon(
                         GroupIcons.remove,
@@ -325,7 +333,8 @@ internal fun PersonRow(
         // MSGR-30.2-ANDROID: the chat list's badge placement, scaled to this tile; the wrapper does not clip it.
         Box {
             val tile = MsgrDimens.addMembersTile
-            PersonTile(row.initials, tile, MsgrDimens.addMembersTileCorner)
+            val allowed = row.aci in LocalScreenshotFlags.current
+            PersonTile(row.initials, tile, MsgrDimens.addMembersTileCorner, allowed)
             if (row.verified) {
                 val overhang = MsgrDimens.verifiedBadgeOffsetOn(tile)
                 VerifiedBadge(
@@ -382,17 +391,21 @@ internal fun PersonTile(
     initials: String,
     size: Dp,
     corner: Dp,
+    screenshotsAllowed: Boolean = false,
 ) {
-    Box(
-        modifier =
-        Modifier
-            .size(size)
-            .clip(RoundedCornerShape(corner))
-            .background(MsgrColors.memberAvatarTile)
-            .clearAndSetSemantics {},
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(initials, style = MsgrTypography.initials, color = MsgrColors.memberAvatarText)
+    // MSGR-33.6-ANDROID: the shared PersonAvatar; the dot sits beside the tile, outside its cleared semantics.
+    PersonAvatar(size = size, screenshotsAllowed = screenshotsAllowed) {
+        Box(
+            modifier =
+            Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(corner))
+                .background(MsgrColors.memberAvatarTile)
+                .clearAndSetSemantics {},
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(initials, style = MsgrTypography.initials, color = MsgrColors.memberAvatarText)
+        }
     }
 }
 

@@ -249,6 +249,30 @@ Test vector (ProfileCipherTest checks it): profile key = bytes `0x00 0x01 … 0x
 - `about` = "Coffee first." → 541 bytes, SHA-256 `6b6a2b193179f3d4666e66b3b4d0b5a65f8d677c06a8bc756a402accf55cf5b0`.
 - `avatar` = bytes `ff d8 ff d9` → `01777777777777777777777777967274a5b7a97a9012c8132c22c75cb40e9615a7` (33 bytes).
 
+#### Flags (MSGR-33.6-ANDROID; identical in MSGR-33.2-SERVER, MSGR-33.7-IOS and MSGR-33.8-DESKTOP)
+
+One more profile field, `flagsCiphertext`, carries whether the account's **primary device** (deviceId 1) allows
+screenshots (its Block screenshots setting off). `core/.../profile/ProfileFlags.kt` implements it; it is **not** a
+`ProfileField` and does **not** follow the name/about/avatar derivation above.
+
+1. Key: `HKDF-SHA256(ikm = profile key, salt = empty, info = UTF-8 "msgr-profile-v1/flags", length 32)` — note the
+   `/`, not the `:` of the three fields above.
+2. Plaintext: canonical JSON `{"screenshotsAllowed":true}` or `{"screenshotsAllowed":false}`, UTF-8, zero-padded to
+   exactly **32** bytes.
+3. Ciphertext: `0x01` ‖ 12-byte nonce ‖ AES-256-GCM ‖ 16-byte tag = **61** bytes, with **no AAD** (unlike the fields
+   above), sent as standard padded base64 in `PUT /v1/profile`'s optional `flagsCiphertext`.
+4. Only the primary device writes it — at launch and whenever its Block screenshots setting changes. A linked device
+   never sends the key. The relay keeps the stored value when a `PUT /v1/profile` omits it, and `GET /v1/profile/{aci}`
+   returns it only when stored.
+5. A reader shows the warning dot only when the value opens (right key, right length, a canonical document) to
+   `screenshotsAllowed: true`; absent, unreadable, tampered or `false` shows none.
+
+Test vector (ProfileFlagsTest checks it): profile key = 32 bytes of `0x11`, nonce = 12 bytes of `0x22`.
+
+- Field key: `b3e30dadc8f72c5589a137d39a1d243ad60abee4257c5179bdb19f353f787ee7`.
+- `true`: `ASIiIiIiIiIiIiIiIvq9mvSpXiHLI6Efj/Mgg0XHAxicJJqc/FlBVBTpQKZfvZWg2BTkpVjr5jqzrQWpqw==`.
+- `false`: `ASIiIiIiIiIiIiIiIvq9mvSpXiHLI6Efj/Mgg0XHAxicJJqO70BXTGnpQKZfCnFCtSrUh5mGHTmNTkTEtA==`.
+
 ### Group state (MSGR-6.2-ANDROID; iOS MSGR-6.3-IOS)
 
 A group's name, description, avatar pointer and disappearing-message timer are never readable by the relay. They are

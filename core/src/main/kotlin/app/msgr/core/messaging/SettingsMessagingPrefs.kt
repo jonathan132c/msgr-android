@@ -23,8 +23,9 @@ class SettingsMessagingPrefs private constructor(
     override fun typingIndicators(): Boolean = current.value.typingIndicators
 
     /**
-     * MSGR-33.9-ANDROID: the Block screenshots setting as last stored, from the same follower (so never null once
-     * followed): what this device's lock state for a chat is computed from.
+     * MSGR-33.6-ANDROID / MSGR-33.9-ANDROID: the Block screenshots setting as last stored, from the same follower (so
+     * never null once followed): the screenshot flag's live read, and what this device's lock state for a chat is
+     * computed from.
      */
     fun blockScreenshots(): Boolean = current.value.blockScreenshots
 

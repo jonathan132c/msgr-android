@@ -45,6 +45,7 @@ import app.msgr.core.profile.DefaultProfileClient
 import app.msgr.core.profile.NicknameStore
 import app.msgr.core.profile.Nicknames
 import app.msgr.core.profile.ProfileStore
+import app.msgr.core.profile.ScreenshotFlagSync
 import app.msgr.core.profile.StoreProfileKeyShare
 import app.msgr.core.safety.SafetyNumbers
 import app.msgr.core.screenshots.ScreenshotInbound
@@ -71,6 +72,7 @@ import kotlinx.coroutines.withContext
 import org.signal.libsignal.protocol.SignalProtocolAddress
 import org.signal.libsignal.protocol.state.SignalProtocolStore
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * The process-wide messaging runtime (MSGR-3.6-ANDROID): :core's MessageSender, MessageReceiver, Outbox and typing
@@ -168,15 +170,27 @@ object Messaging {
         val settingsScope = settingsScope()
         // MSGR-20.4-ANDROID: Privacy's In-app sounds switch is followed in the same scope, read by every in-app tone;
         // MSGR-11.137-ANDROID: both followers share ONE subscription to the settings table.
-        val settings = followMessagingSettings(db.privacy, settingsScope)
+        // MSGR-33.6-ANDROID: the primary device (selfDeviceId, from the stored credential — never relayed) publishes
+        // its Block screenshots setting as the profile's screenshot flag at launch and on every change, from the SAME
+        // shared follower; the profile runtime reads the last value that follower reported, and a linked device or
+        // an unread setting reads null, which omits the key from every PUT.
         val clock: () -> Long = System::currentTimeMillis
+        val lastBlockScreenshots = AtomicReference<Boolean?>(null)
+        val profiles =
+            profileRuntime(app, db, selfAci, clock) {
+                ScreenshotFlagSync.flagFor(selfDeviceId, lastBlockScreenshots.get())
+            }
+        val settings =
+            followMessagingSettings(db.privacy, settingsScope, selfDeviceId) { blocked ->
+                lastBlockScreenshots.set(blocked)
+                profiles.publishFlags()
+            }
         // MSGR-7.2-ANDROID: own linked devices get a sentSync copy of each sent message (LinkedDevices' list); a
         // sibling serving no keys is asked again once per GET /devices, not on every send (MSGR-11.31).
         val linked = LinkedDevices.ownDevices
         val selfSync = SelfSync(selfAci, selfDeviceId, linked::deviceIds, linked::generation)
         val sender = MessageSender(protocol, MsgrHttp, MsgrLogger, blockedPeers(messages), selfSync)
         val typing = TypingState(clock).also { it.onChange = { typingChanges.update { v -> v + 1 } } }
-        val profiles = profileRuntime(app, db, selfAci, clock)
         // MSGR-23.2-ANDROID: one story gate for the 1:1 and group paths, reading the Stories switch live.
         val stories = storyReceiver(db, messages, settings::stories)
         // MSGR-23.5-ANDROID: story replies are resolved against the same table, hopped like every store.
@@ -359,10 +373,11 @@ object Messaging {
         db: MsgrDb,
         selfAci: String,
         clock: () -> Long,
+        flags: () -> Boolean?,
     ): ProfileRuntime {
         val store = dbHopping(ProfileStore::class.java, db.profiles, MsgrDb.dispatcher)
         val client = DefaultProfileClient(MsgrHttp, selfAci, MsgrLogger)
-        return ProfileRuntime(store, client, MsgrBlobs(), EncryptedAvatarStore(app), selfAci, scope, clock)
+        return ProfileRuntime(store, client, MsgrBlobs(), EncryptedAvatarStore(app), selfAci, scope, clock, flags)
     }
 
     /**

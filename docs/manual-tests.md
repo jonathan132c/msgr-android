@@ -2054,3 +2054,26 @@ TalkBack's explore-by-touch lands on or says. On a physical phone with TalkBack 
    area.
 3. Turn Blur faces on over a photo with no face in it (a wall). Expected: TalkBack announces "No faces found. Drag over
    a face to blur it." once, without a focus move, and Send is not held. Turn Blur faces off. Expected: the line goes.
+
+## MSGR-33.6-ANDROID — the screenshot warning dot between two phones on a relay running MSGR-33.2-SERVER (pending)
+
+Status: pending (not yet run; local checks do not establish it)
+
+The unit tests prove the byte contract (ProfileFlagsTest against the ticket's vectors), that the primary device's PUT
+carries a flag that opens to the inverse of Block screenshots (ProfileFlagsPublishTest over a fake relay) and that every
+surface draws the dot from the stored flag (ScreenshotWarningDotTest, ScreenshotWarningDotRouteTest). They cannot show
+the live round trip through a deployed relay: that the server really stores `flagsCiphertext`, keeps it across a PUT that
+omits it, and serves it to a contact. Needs a relay running MSGR-33.2-SERVER. Two phones, A and B, each the primary
+device of its account, in a 1:1 chat where each has shared its profile key; both have saved a profile (the flag is only
+published once a profile exists). Block screenshots is on A's Settings, Privacy.
+1. A: Block screenshots off. B opens the chat list, the chat with A, A's contact profile, and a group both are in (Group
+   info's member list): A's avatar shows a small red dot at its top-left corner on each, and A's own avatar in
+   Settings, Profile shows it too. A group's avatar and Note to Self never show one.
+2. B keeps Group info open. A switches Block screenshots on. After B's profile refresh (reopen the chat, or wait for the
+   next foreground) the dot is gone from every surface on B, without B reopening the screen it was on.
+3. A switches it off again: the dot returns on B the same way.
+4. Link a tablet to A's account (linked device, deviceId 2). On the tablet flip Block screenshots both ways and edit
+   the profile name: B's dot still follows the phone's setting only (a linked device never writes the flag), and a name
+   edit on the tablet does not clear it (the relay keeps the stored value when a PUT omits it).
+5. A has never saved a profile (fresh account): B shows no dot for A until A saves one.
+6. With TalkBack on, B focuses A's chat-list row: the row reads "Allows screenshots" as part of its description.

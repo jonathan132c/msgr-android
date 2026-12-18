@@ -35,10 +35,12 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import app.msgr.android.R
+import app.msgr.android.ui.theme.LocalScreenshotFlags
 import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.PersonAvatar
 import app.msgr.android.ui.theme.accentButtonColors
 import app.msgr.android.ui.theme.accentFill
 import app.msgr.android.ui.theme.accentFillBrush
@@ -158,16 +160,22 @@ private fun CandidateRow(
         horizontalArrangement = Arrangement.spacedBy(MsgrDimens.groupRowGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier =
-            Modifier
-                .size(MsgrDimens.memberAvatarSize)
-                .clip(RoundedCornerShape(MsgrDimens.memberAvatarCorner))
-                .background(MsgrColors.memberAvatarTile),
-            contentAlignment = Alignment.Center,
+        // MSGR-33.6-ANDROID: the shared PersonAvatar, so a candidate who allows screenshots carries the warning dot.
+        PersonAvatar(
+            size = MsgrDimens.memberAvatarSize,
+            screenshotsAllowed = candidate.aci in LocalScreenshotFlags.current,
         ) {
-            val initials = ChatListFormat.initials(candidate.name)
-            Text(initials, style = MsgrTypography.initials, color = MsgrColors.memberAvatarText)
+            Box(
+                modifier =
+                Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(MsgrDimens.memberAvatarCorner))
+                    .background(MsgrColors.memberAvatarTile),
+                contentAlignment = Alignment.Center,
+            ) {
+                val initials = ChatListFormat.initials(candidate.name)
+                Text(initials, style = MsgrTypography.initials, color = MsgrColors.memberAvatarText)
+            }
         }
         Text(candidate.name, style = MsgrTypography.bodyStrong, color = MsgrColors.text, modifier = Modifier.weight(1f))
         // Add members' drawn box: a checked box is the accent fade, which Material's Checkbox cannot take.

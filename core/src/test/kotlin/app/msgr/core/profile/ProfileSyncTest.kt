@@ -43,6 +43,7 @@ class ProfileSyncTest {
         server.blobs(),
         aStore,
         A,
+        { null },
     ).publish("Ada Lovelace", "Analytical engines", avatar)
 
     private fun bSync(): ProfileSync {
@@ -136,7 +137,7 @@ class ProfileSyncTest {
     @Test
     fun `an over-long name is refused before any request`() {
         val result =
-            ProfilePublisher(DefaultProfileClient(server.transport(A), A), server.blobs(), aStore, A)
+            ProfilePublisher(DefaultProfileClient(server.transport(A), A), server.blobs(), aStore, A, { null })
                 .publish("x".repeat(129), "")
 
         assertEquals(PublishResult.TooLong(ProfileField.Name), result, "publish -> $result")

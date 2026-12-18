@@ -294,6 +294,43 @@ class ProfileDaoTest {
         assertEquals("avatar versions", mapOf(PEER to 3L), db().profiles.avatarVersions.first())
     }
 
+    /**
+     * MSGR-33.6-ANDROID: a contact's screenshot flag (migration 0024) defaults to none, round-trips with the profile it
+     * was fetched with, is replaced by the next fetch, and the set the UI reads re-emits on every write.
+     */
+    @Test
+    fun theScreenshotFlagDefaultsOffRoundTripsWithTheProfileAndFeedsTheSet() = runBlocking {
+        val profiles = db().profiles
+        onDb { it.profiles.setContactProfile(OTHER, "Grace", null, null, 6L) }
+        assertEquals("a contact stored without a flag", false, onDb { it.profiles.contact(OTHER)?.screenshotsAllowed })
+        assertEquals("flag set before any contact", emptySet<String>(), profiles.screenshotFlags.first())
+
+        onDb { it.profiles.setContactProfile(PEER, "Ada", null, null, 7L, screenshotsAllowed = true) }
+
+        assertEquals("flag round trip", true, onDb { it.profiles.contact(PEER)?.screenshotsAllowed })
+        assertEquals("the set holds only the flagged contact", setOf(PEER), profiles.screenshotFlags.first())
+
+        onDb { it.profiles.setContactProfile(PEER, "Ada", null, null, 8L, screenshotsAllowed = false) }
+        assertEquals("the next fetch replaces it", emptySet<String>(), profiles.screenshotFlags.first())
+    }
+
+    /** MSGR-33.6-ANDROID: setting a flag writes only an existing row, announces only a real change, creates none. */
+    @Test
+    fun clearingAScreenshotFlagWritesOnlyAnExistingRowAndOnlyWhenItChanges() = runBlocking {
+        onDb { it.profiles.setContactProfile(PEER, "Ada", null, null, 7L, screenshotsAllowed = true) }
+        val before = db().profiles.writes.value
+
+        onDb { it.profiles.setContactScreenshotsAllowed(OTHER, false) }
+        onDb { it.profiles.setContactScreenshotsAllowed(PEER, true) }
+        assertEquals("no row for OTHER was created", null, onDb { it.profiles.contact(OTHER) })
+        assertEquals("a write that changes nothing announces nothing", before, db().profiles.writes.value)
+
+        onDb { it.profiles.setContactScreenshotsAllowed(PEER, false) }
+        assertEquals("the flag cleared", false, onDb { it.profiles.contact(PEER)?.screenshotsAllowed })
+        assertEquals("one announcement for the change", before + 1, db().profiles.writes.value)
+        assertEquals("the profile itself is untouched", "Ada", onDb { it.profiles.contact(PEER)?.name })
+    }
+
     @Test
     fun theSelfProfileIsStoredAndReEmitted() = runBlocking {
         val profile = SelfProfile("Ada", "Engines", "avatars/$SELF/AAAAAAAAAAAAAAAAAAAAAA", "x")

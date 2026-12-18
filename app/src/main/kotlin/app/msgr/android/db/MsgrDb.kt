@@ -88,6 +88,12 @@ class MsgrDb private constructor(
      */
     val nicknames: SqlNicknameStore = SqlNicknameStore(sql, profiles)
 
+    /**
+     * Screenshot privacy (MSGR-33.9-ANDROID): both people's requirements per direct chat, the lock state each of the
+     * peer's devices reported and the one this device last sent — the screenshot_* tables' only writer.
+     */
+    val screenshots: SqlScreenshotPolicyStore = SqlScreenshotPolicyStore(sql)
+
     /** The received stories (MSGR-23.2-ANDROID): the stories table's only writer, on [dispatcher] like the rest. */
     val stories: StoryDao = StoryDao(sql)
 

@@ -141,6 +141,8 @@ data class GroupRecord(
     val permissions: GroupPermissions = GroupPermissions(),
     val state: GroupState? = null,
     val inviteLinkApproval: Boolean = false,
+    /** MSGR-33.9-ANDROID: the relay's plaintext flag — members must block screenshots to open this group. */
+    val blockScreenshotters: Boolean = false,
     val key: ByteArray? = null,
     val distributionId: UUID = GroupDistribution.initialId(id),
     val status: GroupStatus = GroupStatus.Active,
@@ -161,6 +163,8 @@ data class GroupRecord(
     /** The conversation title: the decrypted name, or [UNTITLED] until the key arrives. */
     val title: String get() = state?.name?.takeIf { it.isNotBlank() } ?: UNTITLED
 
+    // detekt CyclomaticComplexMethod: one field-by-field comparison; the record has a key, so no generated equals.
+    @Suppress("CyclomaticComplexMethod")
     override fun equals(other: Any?): Boolean = other is GroupRecord &&
         id == other.id &&
         revision == other.revision &&
@@ -168,6 +172,7 @@ data class GroupRecord(
         permissions == other.permissions &&
         state == other.state &&
         inviteLinkApproval == other.inviteLinkApproval &&
+        blockScreenshotters == other.blockScreenshotters &&
         (key?.let { k -> other.key?.contentEquals(k) == true } ?: (other.key == null)) &&
         distributionId == other.distributionId &&
         status == other.status &&

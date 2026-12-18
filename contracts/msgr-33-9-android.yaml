@@ -1,0 +1,76 @@
+# MSGR-33.9-ANDROID — screenshot privacy, the Android consumer/producer record. Parts 1, 3, 5 and 6 of the contract are
+# normative text in docs/content-schema.md "Screenshot privacy" (identical in MSGR-33.10-IOS, MSGR-33.11-DESKTOP and
+# MSGR-33.16-IOS); part 4, the relay's group flag, belongs to MSGR-33.2-SERVER and is only CONSUMED here.
+#
+# Producer truth (core/src/main/kotlin/app/msgr/core/content/ContentCodec.kt, ScreenshotJson.kt, Content.kt):
+#   screenshotPolicy: {"blockScreenshotters":<bool>,"kind":"screenshotPolicy","timestamp":<ms>,"v":1}  (sorted keys)
+#   screenshotLock:   {"kind":"screenshotLock","locked":<bool>,"timestamp":<ms>,"v":1}                 (sorted keys)
+#   text:             the optional `"blockScreenshotters":true`, written LAST and only when true; a present value that is
+#                     not a boolean reads as absent (the text still reads — never Unsupported).
+#   Every field of the two new kinds is required and must have its type; anything else is Unsupported as a whole.
+#   Vectors: docs/content-schema.md screenshot-policy, screenshot-policy-off, screenshot-lock, text-block-screenshotters
+#   (encode), screenshot-policy-without-flag, screenshot-policy-non-boolean, screenshot-lock-without-locked (decode-only)
+#   and text-block-screenshotters-non-boolean (decode-to-text), all checked by ContentSchemaVectorsTest.
+#
+# Direct chat: a screenshotPolicy goes 1:1 to the peer's devices (envelope type `ciphertext`) and, wrapped as the
+#   inner document of a sentSync, to this account's other devices. A screenshotLock goes 1:1 to the peer's devices only —
+#   never a sentSync, never to the own aci, never in a group. Each person controls only their own requirement; newest
+#   timestamp wins per chat and per direction (per sending device for a lock report).
+#
+# Group (consumed from MSGR-33.2-SERVER): GET /v1/groups/{id} returns a plaintext boolean `blockScreenshotters`
+#   (absent reads false); POST /v1/groups and PATCH /v1/groups/{id} accept it (admin only, 403 for anyone else whatever
+#   editInfo says); a change bumps `revision`. This client PATCHes {"revision":<n>,"blockScreenshotters":<bool>} and shows
+#   a 403 as "Only admins can change this" without saving anything.
+key: MSGR-33.9-ANDROID
+
+exposes:
+  - name: content-document-screenshot-policy
+    type: mock
+    spec:
+      fields: [v, kind, blockScreenshotters, timestamp]
+      kinds:
+        screenshotPolicy: [blockScreenshotters, timestamp]
+      vectors: [screenshot-policy, screenshot-policy-off, screenshot-policy-without-flag, screenshot-policy-non-boolean]
+      wire:
+        v: {name: v, nullable: false, optional: false}
+        kind: {name: kind, nullable: false, optional: false}
+        blockScreenshotters: {name: blockScreenshotters, nullable: false, optional: false}
+        timestamp: {name: timestamp, nullable: false, optional: false}
+  - name: content-document-screenshot-lock
+    type: mock
+    spec:
+      fields: [v, kind, locked, timestamp]
+      kinds:
+        screenshotLock: [locked, timestamp]
+      vectors: [screenshot-lock, screenshot-lock-without-locked]
+      wire:
+        v: {name: v, nullable: false, optional: false}
+        kind: {name: kind, nullable: false, optional: false}
+        locked: {name: locked, nullable: false, optional: false}
+        timestamp: {name: timestamp, nullable: false, optional: false}
+  - name: content-document-text-block-screenshotters
+    type: mock
+    spec:
+      fields: [blockScreenshotters]
+      kinds:
+        text: [blockScreenshotters]
+      vectors: [text-block-screenshotters, text-block-screenshotters-non-boolean]
+      wire:
+        blockScreenshotters: {name: blockScreenshotters, nullable: false, optional: true}
+
+# The relay's group flag is MSGR-33.2-SERVER's (provider of the three records below): this client reads it on
+# GET /v1/groups/{id} and writes it with POST/PATCH /v1/groups. Until that ticket ships a relay omits the field, which
+# decodes as false (the group lock never triggers) — pinned by GroupResponse's default and the migration's DEFAULT 0.
+# A non-admin's change is a 403, shown as "Only admins can change this" with nothing saved.
+dependsOn:
+  - name: msgr-server-patch-group-request-v1
+    requires:
+      fields: [revision, blockScreenshotters]
+      wire:
+        revision: {name: revision, nullable: false, optional: false}
+        blockScreenshotters: {name: blockScreenshotters, nullable: false, optional: true}
+  - name: msgr-server-group-record-response-v1
+    requires:
+      fields: [id, revision, blockScreenshotters]
+      wire:
+        blockScreenshotters: {name: blockScreenshotters, nullable: false, optional: true}

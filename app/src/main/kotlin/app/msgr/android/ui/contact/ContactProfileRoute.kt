@@ -49,7 +49,7 @@ import kotlinx.coroutines.launch
 // detekt LongMethod: the body is the one ContactProfileActions object over the destination's state.
 // LongParameterList: one navigation callback per row the profile opens; onMessage, load and safetyNumberChanged are
 // defaulted seams (MSGR-11.90-ANDROID: the latter two let a test hold or fail the open and the safety-number check).
-@Suppress("LongMethod", "LongParameterList")
+@Suppress("LongMethod", "LongParameterList", "CyclomaticComplexMethod")
 @Composable
 fun ContactProfileRoute(
     conversationId: String,
@@ -114,6 +114,23 @@ fun ContactProfileRoute(
         scope.launch { Messaging.guarded(event) { call(ready, aci) } }
     }
 
+    // MSGR-33.9-ANDROID: "Require screenshot blocking" is this account's stored requirement, so a toggle made on
+    // another of its devices shows here too; a toggle is store-only and queues one policy for the outbox runner.
+    val screenshotsRequired by remember(runtime, peer) {
+        val aci = peer
+        val ready = runtime
+        if (aci != null && ready != null) ready.screenshots.mine(aci) else emptyFlow()
+    }.collectAsState(initial = false)
+
+    fun screenshots(
+        event: String,
+        call: suspend (MessagingRuntime, String) -> Boolean,
+    ) {
+        val ready = runtime ?: return
+        val aci = peer ?: return
+        scope.launch { Messaging.guarded(event) { call(ready, aci) } }
+    }
+
     if (loaded == null) {
         ContactProfileStatus(failed = loadFailed, onBack = onBack, onRetry = { if (loadFailed) attempt += 1 })
         return
@@ -143,6 +160,12 @@ fun ContactProfileRoute(
                 val dao = conversations ?: return
                 val row = conversation ?: return
                 scope.launch { Messaging.guarded("contact_mute_failed") { dao.setMuted(row.id, !row.muted) } }
+            }
+
+            override fun onToggleScreenshots(required: Boolean) {
+                screenshots("contact_screenshots_failed") { ready, aci ->
+                    ready.screenshots.setRequirement(context, conversationId, aci, required)
+                }
             }
 
             override fun onBlock() = request("contact_block_failed") { ready, aci -> ready.actions.block(aci) }
@@ -176,6 +199,7 @@ fun ContactProfileRoute(
             nickname = contact?.nickname,
             nicknamedName = contact?.nicknameIdentityName,
             nicknamePreviewTitle = contact?.titleWithoutNickname ?: ContactTitle.UNKNOWN,
+            screenshotsRequired = screenshotsRequired,
         ),
         actions = actions,
     )

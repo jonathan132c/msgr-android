@@ -127,6 +127,8 @@ class ContactProfileRouteTest {
                     ContactProfileTags.PROFILE_NAME,
                     ContactProfileTags.USERNAME,
                     ContactProfileTags.TIMER,
+                    // MSGR-33.9-ANDROID: "Require screenshot blocking" sits right below "Disappearing messages".
+                    ContactProfileTags.SCREENSHOTS,
                     ContactProfileTags.VERIFY,
                     ContactProfileTags.MUTE,
                     ContactProfileTags.BLOCK,

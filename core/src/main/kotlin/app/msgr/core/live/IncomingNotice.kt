@@ -23,13 +23,20 @@ sealed interface IncomingNotice {
          * The notice for a message from [senderTitle] reading [body]: [Generic] whenever [appLock] is on (MSGR-3.8:
          * a locked app shows nothing of the conversation), whenever [previews] is off (MSGR-3.11-ANDROID: the
          * notification_previews setting), and whenever the message has no text to show (MSGR-3.11-ANDROID: an
-         * attachment or other body-less message never posts an empty detailed notification); otherwise [Detailed].
+         * attachment or other body-less message never posts an empty detailed notification), and whenever the chat is
+         * [locked] on this phone (MSGR-33.9-ANDROID: it requires screenshot blocking while this phone allows
+         * screenshots, or the setting is not read yet — no sender text, no message text); otherwise [Detailed].
+         * [locked] is REQUIRED, so a caller cannot leave a chat's lock out of a notification by omission.
          */
         fun noticeFor(
             appLock: Boolean,
             previews: Boolean,
             senderTitle: String,
             body: String?,
-        ): IncomingNotice = if (appLock || !previews || body.isNullOrBlank()) Generic else Detailed(senderTitle, body)
+            locked: Boolean,
+        ): IncomingNotice {
+            val hidden = appLock || locked || !previews
+            return if (hidden || body.isNullOrBlank()) Generic else Detailed(senderTitle, body)
+        }
     }
 }

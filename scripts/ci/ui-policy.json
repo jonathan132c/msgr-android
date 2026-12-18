@@ -39,9 +39,18 @@
     "app.msgr.android.SqlLinkPreviewStoreContractTest",
     "app.msgr.android.SqlMessageActionStoreContractTest",
     "app.msgr.android.SqlMessageExpiryContractTest",
-    "app.msgr.android.SqlMessageStoreContractTest"
+    "app.msgr.android.SqlMessageStoreContractTest",
+    "app.msgr.android.SqlScreenshotPolicyStoreContractTest"
   ],
   "features": [
+    {
+      "paths": [
+        "app/src/main/kotlin/app/msgr/android/**/*Screenshot*.kt"
+      ],
+      "tests": [
+        "app.msgr.android.*Screenshot*"
+      ]
+    },
     {
       "paths": [
         "app/src/main/kotlin/app/msgr/android/ui/theme/TimeGapsDimens.kt"

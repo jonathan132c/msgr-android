@@ -1,9 +1,13 @@
 package app.msgr.android
 
 import android.os.Process
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import app.msgr.android.db.MsgrDb
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.withContext
 import org.junit.AssumptionViolatedException
 import org.junit.rules.TestRule
@@ -23,6 +27,26 @@ const val FORCE_STOP_PHASE_ARGUMENT = "msgr.forceStop"
 
 /** How long `stage` holds the app open for the host's force-stop; the driver kills it within seconds. */
 const val FORCE_STOP_WAIT_S = 90L
+
+/**
+ * MSGR-17.13-ANDROID: a compose rule whose composition and effect coroutines run on a queued [StandardTestDispatcher]
+ * that the test clock drains on the main thread (PrivacyFlagSecureTest's setting). The plain v1 rule runs them on an
+ * UnconfinedTestDispatcher, which continues an effect on whatever thread finished its last suspension (an IO or
+ * msgr.db worker), so app code after a `withContext` can do Compose/View work off the main thread — the suspected
+ * source of the slot table that later crashes MainActivity's dispose (docs/evidence/msgr-17-13-android.md).
+ */
+@OptIn(ExperimentalTestApi::class)
+fun mainThreadComposeRule(): ComposeTestRule = createEmptyComposeRule(effectContext = StandardTestDispatcher())
+
+/**
+ * The force-stop proofs' compose rule: [mainThreadComposeRule] for `verify`, the half that closes MainActivity, where
+ * the dispose crash surfaced. `stage` ends in a kill, not a dispose, and keeps the v1 rule: its performScrollTo taps
+ * do not drain under a queued dispatcher on Compose 1.8.3 (PrivacyFlagSecureTest), and its flow is unchanged.
+ */
+fun forceStopComposeRule(): ComposeTestRule {
+    val phase = InstrumentationRegistry.getArguments().getString(FORCE_STOP_PHASE_ARGUMENT)
+    return if (phase == "verify") mainThreadComposeRule() else createEmptyComposeRule()
+}
 
 /** A proof's pid marker under noBackupFilesDir: the stage process's pid, read by the host and by `verify`. */
 fun forceStopPidFile(name: String): File = File(targetContext().noBackupFilesDir, name)

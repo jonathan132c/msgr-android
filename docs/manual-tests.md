@@ -1931,6 +1931,18 @@ between them. "<B>" is B's profile name.
 8. (iOS B, optional) B reacts with the heart that carries U+FE0F (the emoji keyboard's): A reads "loves". B reacts with
    a skin-toned thumbs-up (e.g. medium): A reads "liked".
 
+## MSGR-17.13-ANDROID — ten force-stop relaunch loops on the main-thread compose rule
+
+Status: pending (not yet run; local checks do not establish it)
+
+The dispose crash (`SlotWriter.moveSlotGapTo` ArrayIndexOutOfBoundsException from `CompositionImpl.dispose` while
+MainActivity is destroyed) was intermittent (about 4 of 38 lane receipts) and was not reproduced locally, so the
+fix (the force-stop proofs' `verify` halves and MainActivityDisposeTest on `mainThreadComposeRule()`) is proven only
+by repetition on the managed device. See docs/evidence/msgr-17-13-android.md.
+1. On an otherwise idle host, run `./gradlew --console=plain :app:forceStopRelaunch` ten times in a row.
+   Expected: every run's receipt reads `force_stop_relaunch: green`; no `moveSlotGapTo` in any logcat.
+2. Record the ten receipts (or their summary lines) under docs/evidence/msgr-17-13-android.md.
+
 ## MSGR-17.14-ANDROID — per-test timeout with a blocking test
 
 Status: pending (not yet run; local checks do not establish it)

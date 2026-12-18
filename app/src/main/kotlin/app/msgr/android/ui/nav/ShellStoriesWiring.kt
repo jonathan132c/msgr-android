@@ -10,37 +10,74 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavDestination
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.composable
+import androidx.navigation.navArgument
+import app.msgr.android.log.MsgrLogger
 import app.msgr.android.ui.stories.StoriesActions
 import app.msgr.android.ui.stories.StoriesRoute
-import app.msgr.android.ui.stories.StoryMediaCompose
+import app.msgr.android.ui.stories.StoryComposeRoute
 import app.msgr.android.ui.stories.StoryViewerRoute
 import app.msgr.core.camera.CameraDestination
+import app.msgr.core.stories.StoryComposeTab
 
 // Shell pieces added by MSGR-23.2-ANDROID: the Stories tab, and the Stories switch's hold on the tab bar.
+
+/** The New story route (MSGR-23.8-ANDROID) opened on [tab]. */
+internal fun storyComposeRoute(tab: StoryComposeTab): String = "stories/compose?tab=${tab.token}"
+
+/**
+ * A posted story closes to the Stories tab: back to it when it is on the stack, else (the chat list's Photos entry)
+ * switching to it.
+ */
+private fun NavHostController.closeToStories() {
+    if (!popBackStack(MsgrRoutes.STORIES, inclusive = false)) navigateToTab(TopLevelTab.Stories)
+}
 
 /** Stories rows and the always-secure full-screen viewer share the shell's real navigation stack. */
 internal fun NavGraphBuilder.storiesDestinations(navController: NavHostController) {
     composable(MsgrRoutes.STORIES) {
         StoriesRoute(
             actions = StoriesActions(
-                onNewPhotoStory = { navController.navigate(MsgrRoutes.STORY_MEDIA) },
+                onNewTextStory = { navController.navigate(storyComposeRoute(StoryComposeTab.Text)) },
+                onNewPhotoStory = { navController.navigate(storyComposeRoute(StoryComposeTab.Photo)) },
                 // MSGR-31.21-ANDROID: the one camera route, told it came from Stories (its review is unchanged here).
                 onCamera = { navController.navigate(cameraRoute(CameraDestination.Stories)) },
-                onMyStory = { navController.navigate(MsgrRoutes.STORY_MEDIA) },
+                onMyStory = { navController.navigate(storyComposeRoute(StoryComposeTab.Text)) },
                 onOpen = { id -> navController.navigate(MsgrRoutes.STORY_VIEWER.replace("{rowId}", Uri.encode(id))) },
             ),
         )
     }
-    composable(MsgrRoutes.STORY_MEDIA) {
-        StoryMediaCompose(
-            captureId = null,
-            onClose = { navController.popBackStack() },
-            onPosted = { navController.popBackStack() },
-        )
+    composable(
+        MsgrRoutes.STORY_COMPOSE,
+        arguments = listOf(
+            navArgument(MsgrRoutes.STORY_COMPOSE_TAB_ARG) {
+                type = NavType.StringType
+                defaultValue = StoryComposeTab.Text.token
+            },
+        ),
+    ) { entry ->
+        val token = entry.arguments?.getString(MsgrRoutes.STORY_COMPOSE_TAB_ARG)
+        val tab = StoryComposeTab.parse(token)
+        if (tab == null) {
+            // An unknown tab token is refused loudly, never defaulted: log its name and leave the screen.
+            LaunchedEffect(token) {
+                MsgrLogger.warn("msgr.stories", "story_compose_tab_invalid")
+                navController.popBackStack()
+            }
+        } else {
+            StoryComposeRoute(
+                tab = tab,
+                captureId = null,
+                onClose = { navController.popBackStack() },
+                onPosted = { navController.closeToStories() },
+            )
+        }
     }
     composable(MsgrRoutes.STORY_CAPTURE) { entry ->
-        StoryMediaCompose(
+        // The same screen with the capture preloaded into Photo or Video; a post returns to where the camera began.
+        StoryComposeRoute(
+            tab = StoryComposeTab.Photo,
             captureId = entry.arguments?.getString(MsgrRoutes.STORY_CAPTURE_ARG),
             onClose = { navController.popBackStack() },
             onPosted = { navController.popBackStack(MsgrRoutes.CAMERA, inclusive = true) },

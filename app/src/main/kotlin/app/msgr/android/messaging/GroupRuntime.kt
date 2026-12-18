@@ -81,6 +81,15 @@ class GroupRuntime internal constructor(
         Messaging.guarded("group_typing_send_failed") { act { sender.send(groupId, content, content.timestamp) } }
     }
 
+    /**
+     * MSGR-23.8-ANDROID: [story] to [groupId] as ONE sender-key send ([GroupSender.send], which tags every item
+     * `story`), under the protocol lock. True when the relay took it; a refusal (not allowed, left, offline) is false.
+     */
+    suspend fun sendStory(
+        groupId: String,
+        story: Content.Story,
+    ): Boolean = act { sender.send(groupId, story, story.timestamp) } == GroupOutcome.Done
+
     /** Group [groupId] as stored, re-emitted after every write. */
     fun observe(groupId: String): Flow<GroupRecord?> = dao.observe(groupId)
 

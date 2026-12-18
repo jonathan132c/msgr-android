@@ -95,13 +95,20 @@ internal val FULL_SCREEN_ROUTES =
         MsgrRoutes.SETTINGS_LINK_DEVICE,
         MsgrRoutes.CALL,
         MsgrRoutes.STORY_VIEWER,
-        MsgrRoutes.STORY_MEDIA,
+        MsgrRoutes.STORY_COMPOSE,
         MsgrRoutes.STORY_CAPTURE,
     )
 
 /** Full-screen routes that draw under the system bars and pad for them themselves (no Scaffold insets). */
 private val EDGE_TO_EDGE_ROUTES =
-    setOf(MsgrRoutes.CALL, MsgrRoutes.STORY_VIEWER, MsgrRoutes.CAMERA, MsgrRoutes.CAMERA_REVIEW)
+    setOf(
+        MsgrRoutes.CALL,
+        MsgrRoutes.STORY_VIEWER,
+        MsgrRoutes.STORY_COMPOSE,
+        MsgrRoutes.STORY_CAPTURE,
+        MsgrRoutes.CAMERA,
+        MsgrRoutes.CAMERA_REVIEW,
+    )
 
 /** Route strings for every destination; later tickets fill the stubs without touching [MsgrNavHost]. */
 object MsgrRoutes {
@@ -109,7 +116,10 @@ object MsgrRoutes {
     const val CALLS = "calls"
     const val STORIES = "stories"
     const val STORY_VIEWER = "stories/view/{rowId}"
-    const val STORY_MEDIA = "stories/compose"
+
+    /** New story (MSGR-23.8-ANDROID): `?tab=` is text, photo or video; an absent one is text. */
+    const val STORY_COMPOSE = "stories/compose?tab={tab}"
+    const val STORY_COMPOSE_TAB_ARG = "tab"
     const val STORY_CAPTURE = "stories/compose/{storyCapture}"
     const val STORY_CAPTURE_ARG = "storyCapture"
     const val STORY_ROW_ARG = "rowId"

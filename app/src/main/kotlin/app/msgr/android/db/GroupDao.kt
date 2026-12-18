@@ -47,6 +47,9 @@ class GroupDao internal constructor(
     /** Group [id] as stored, re-emitted after every write (the Group info screen and the group composer). */
     fun observe(id: String): Flow<GroupRecord?> = version.map { withContext(MsgrDb.dispatcher) { group(id) } }
 
+    /** Every stored group, re-read only after a group write (MSGR-23.8: the story composer's Send to rows). */
+    fun observeAll(): Flow<List<GroupRecord>> = version.map { withContext(MsgrDb.dispatcher) { groups() } }
+
     /** The ids of the groups whose screenshot requirement is on (MSGR-33.9-ANDROID), re-read after every write. */
     val blockingGroups: Flow<Set<String>> =
         version

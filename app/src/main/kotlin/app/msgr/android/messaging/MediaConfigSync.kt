@@ -12,10 +12,12 @@ import app.msgr.core.config.ConfigClient
 import app.msgr.core.config.HdDefaultCache
 import app.msgr.core.config.HdDefaults
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** [HdDefaultCache] over the per-device settings (MSGR-31.7-ANDROID): the last fetched `media.hdDefault`, or absent. */
 internal class SettingsHdDefaultCache(
@@ -126,9 +128,16 @@ object MediaConfigSync {
         false
     }
 
-    /** The stored default (what a review screen starts from): the last fetched value, else off. No request. */
-    suspend fun hdDefault(context: Context): Boolean {
-        val cached = MsgrSettingsStore.load(context).mediaHdDefault()
-        return HdDefaults.resolve(fetched = null, cached = cached)
-    }
+    /**
+     * The stored default (what a review screen starts from): the last fetched value, else off. No request. The
+     * settings file is opened and read on IO (Keystore IPC and decryption), never on the caller's thread: SeedHdDefault
+     * calls this from a Main-dispatched LaunchedEffect (MSGR-11.254-ANDROID).
+     */
+    suspend fun hdDefault(context: Context): Boolean = hdDefault { MsgrSettingsStore.get(context) }
+
+    /** [hdDefault] over a store source, with the dispatcher the read runs on named so a test can observe it. */
+    internal suspend fun hdDefault(
+        io: CoroutineDispatcher = Dispatchers.IO,
+        store: () -> MsgrSettingsStore,
+    ): Boolean = withContext(io) { HdDefaults.resolve(fetched = null, cached = store().mediaHdDefault()) }
 }

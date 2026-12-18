@@ -311,9 +311,15 @@ class MessageSender(
         deviceId: Int,
     ): SendFailure? = fetchBundles(ownAci, "$deviceId", own = true)
 
-    /** The kinds a linked device must see as sent: never receipts, typing, or a sentSync (which would loop). */
+    /**
+     * The kinds a linked device must see as sent: never receipts, typing, or a sentSync (which would loop). A
+     * [Content.ScreenshotPolicy] (MSGR-33.9-ANDROID) is this account's own requirement, so its siblings learn it; a
+     * [Content.ScreenshotLock] is one device's state and is never synced.
+     */
     private fun isSynced(content: Content): Boolean = when (content) {
-        is Content.Text, is Content.Reaction, is Content.Edit, is Content.Pin, is Content.TimerUpdate -> true
+        is Content.Text, is Content.Reaction, is Content.Edit, is Content.Pin, is Content.TimerUpdate,
+        is Content.ScreenshotPolicy,
+        -> true
         else -> false
     }
 

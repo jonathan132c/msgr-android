@@ -73,9 +73,9 @@ class InAppBannerGateTest {
     fun `previews on carry the text, previews off or no text carry none`() {
         val row = ConversationRow(id = MARA, title = "Mara Okafor", peerAci = PEER)
 
-        val on = InAppBannerGate.arrival(row, body = "coffee at 4?", previews = true, fallbackTitle = "msgr")
-        val off = InAppBannerGate.arrival(row, body = "coffee at 4?", previews = false, fallbackTitle = "msgr")
-        val blank = InAppBannerGate.arrival(row, body = " ", previews = true, fallbackTitle = "msgr")
+        val on = arrivalOf(row, body = "coffee at 4?", previews = true)
+        val off = arrivalOf(row, body = "coffee at 4?", previews = false)
+        val blank = arrivalOf(row, body = " ", previews = true)
 
         assertEquals("coffee at 4?", on.text, "previews on")
         assertNull(off.text, "previews off")
@@ -83,6 +83,35 @@ class InAppBannerGateTest {
         assertEquals("Mara Okafor", off.title, "previews off keeps the name as the title")
         assertEquals(PEER, on.peerAci, "a direct chat's peer, for its picture")
     }
+
+    /** MSGR-33.9-ANDROID: a chat locked on this phone shows neither the text nor the sender, previews on or not. */
+    @Test
+    fun `a locked chat's banner carries no text and not the sender's name`() {
+        val row = ConversationRow(id = MARA, title = "Mara Okafor", peerAci = PEER)
+
+        val locked = arrivalOf(row, body = "meet at nine", previews = true, chatLocked = true)
+        val control = arrivalOf(row, body = "meet at nine", previews = true, chatLocked = false)
+
+        assertNull(locked.text, "a locked chat's banner text")
+        assertEquals("msgr", locked.title, "a locked chat's banner title")
+        assertEquals("meet at nine", control.text, "the unlocked control separates the lock from the previews switch")
+        assertEquals("Mara Okafor", control.title, "the unlocked control's title")
+    }
+
+    private fun arrivalOf(
+        row: ConversationRow,
+        body: String?,
+        previews: Boolean,
+        chatLocked: Boolean = false,
+        titleOverride: String? = null,
+    ) = InAppBannerGate.arrival(
+        row,
+        body = body,
+        previews = previews,
+        fallbackTitle = "msgr",
+        chatLocked = chatLocked,
+        titleOverride = titleOverride,
+    )
 
     @Test
     fun `the arrival reads the chat's kind, mute, mention and title`() {
@@ -96,8 +125,8 @@ class InAppBannerGateTest {
             )
         val untitled = ConversationRow(id = DAD, title = null)
 
-        val fromGroup = InAppBannerGate.arrival(group, body = "@you", previews = true, fallbackTitle = "msgr")
-        val fromUntitled = InAppBannerGate.arrival(untitled, body = "hi", previews = true, fallbackTitle = "msgr")
+        val fromGroup = arrivalOf(group, body = "@you", previews = true)
+        val fromUntitled = arrivalOf(untitled, body = "hi", previews = true)
 
         assertTrue(fromGroup.isGroup && fromGroup.muted && fromGroup.mentionsSelf, "group, muted, mention")
         assertNull(fromGroup.peerAci, "a group has no single peer picture")
@@ -110,21 +139,8 @@ class InAppBannerGateTest {
         val nicknamed = ConversationRow(id = MARA, title = "Coach M", peerAci = PEER)
 
         val reaction =
-            InAppBannerGate.arrival(
-                nicknamed,
-                body = "Mara Okafor liked your comment",
-                previews = true,
-                fallbackTitle = "msgr",
-                titleOverride = "Mara Okafor",
-            )
-        val blank =
-            InAppBannerGate.arrival(
-                nicknamed,
-                body = "hi",
-                previews = true,
-                fallbackTitle = "msgr",
-                titleOverride = " ",
-            )
+            arrivalOf(nicknamed, "Mara Okafor liked your comment", previews = true, titleOverride = "Mara Okafor")
+        val blank = arrivalOf(nicknamed, body = "hi", previews = true, titleOverride = " ")
 
         assertEquals("Mara Okafor", reaction.title, "the reactor's profile name, as the notification")
         assertEquals("Mara Okafor liked your comment", reaction.text, "the composed reaction text")

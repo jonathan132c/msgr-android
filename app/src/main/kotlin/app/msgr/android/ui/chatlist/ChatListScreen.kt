@@ -85,6 +85,12 @@ data class ChatListUi(
     val undoName: String? = null,
     /** MSGR-22.1-ANDROID: the rows showing typing now, by row id, already gated (:core ChatListTyping.labels). */
     val typing: Map<String, TypingLabel> = emptyMap(),
+    /**
+     * MSGR-33.9-ANDROID: the ids of the rows locked on this phone (the chat requires screenshot blocking and
+     * screenshots are allowed). Such a row shows "Locked: screenshots allowed" instead of its preview, draft and
+     * typing, keeps its title and avatar, and is searched by title only. [ChatListRoute] computes it from msgr.db.
+     */
+    val locked: Set<String> = emptySet(),
 )
 
 /**
@@ -230,7 +236,8 @@ fun ChatListScreen(
             if (rows != null) {
                 val requests = ChatListFilter.requestCount(rows)
                 if (requests > 0) RequestBanner(requests, onClick = actions::onOpenRequests)
-                val visible = ChatListFilter.visible(rows, ui.filter, ui.query)
+                // MSGR-33.9-ANDROID: a locked row is searched by its title only.
+                val visible = ChatListFilter.visible(rows, ui.filter, ui.query, ui.locked)
                 val hasChats = rows.any { !it.request && !it.blocked }
                 if (hasChats) {
                     // The New-message FAB floats over the list's end; this lets the last row's time and badge clear it
@@ -252,6 +259,7 @@ fun ChatListScreen(
                                 formatter = formatter,
                                 actions = actions.row,
                                 motionEnabled = motionEnabled,
+                                locked = row.id in ui.locked,
                                 photo = row.peerAci?.let { photo(it) },
                                 typing = ui.typing[row.id],
                             )

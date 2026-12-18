@@ -46,6 +46,22 @@ class NotificationGateTest {
     }
 
     /**
+     * MSGR-33.9-ANDROID AC9: a screenshotPolicy that changed a requirement and a screenshotLock report are state, never
+     * a received message — neither is a candidate, in the background or with an activity resumed (the banner's rule).
+     */
+    @Test
+    fun `a screenshot policy or lock outcome is never a candidate`() {
+        listOf(
+            EnvelopeOutcome.Ack(ReceiveResult.ScreenshotPolicyUpdated),
+            EnvelopeOutcome.Ack(ReceiveResult.ScreenshotLockUpdated),
+        ).forEach { outcome ->
+            assertNull(NotificationGate.candidate(outcome, foreground = false), "background candidate for $outcome")
+            assertNull(NotificationGate.candidate(outcome, foreground = true), "foreground candidate for $outcome")
+            assertNull(NotificationGate.reactionCandidate(outcome, foreground = false), "reaction for $outcome")
+        }
+    }
+
+    /**
      * MSGR-3.21-ANDROID: a typing start or stop (1:1 or in-group) answers TypingUpdated, an unknown group's typing
      * Ignored, a malformed in-group document Unsupported — none is a received message, so none may become a candidate.
      */

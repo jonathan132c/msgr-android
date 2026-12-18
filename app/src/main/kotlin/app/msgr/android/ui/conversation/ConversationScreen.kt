@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -94,34 +95,59 @@ fun ConversationScreen(
                 .testTag(ConversationTags.ROOT),
         ) {
             ConversationHeader(state, actions)
-            state.pinned?.let { PinnedBannerRow(it, actions) }
-            MessageList(state, format, actions, Modifier.weight(1f)) { backgroundOptions = true }
-            state.notice?.let { Notice(it) }
-            val group = state.group
-            when {
-                // MSGR-5.6-ANDROID: a request has no composer until Accept; a blocked chat has none at all.
-                state.requestState is RequestState.Blocked ->
-                    BlockedBar(state.title, (state.requestState as RequestState.Blocked).reported)
-                state.requestState == RequestState.Request -> RequestBar(state.title, actions)
-                // MSGR-2.6-ANDROID: a verified contact's new key blocks sending until the user accepts it.
-                state.safetyNumberChanged -> SafetyNumberGate(state.title, actions)
-                // MSGR-6.2-ANDROID: a group's composer gives way to its reason when this account may not send.
-                group != null && group.composer != GroupComposerMode.Open -> GroupComposerNotice(group.composer)
-                else -> {
-                    group?.let { MentionPicker(composer, it, actions) }
-                    Composer(composer, state, actions)
-                }
+            val lock = state.screenshotLock
+            if (lock != null) {
+                // MSGR-33.9-ANDROID: locked on this phone — the header and the card, no list, notice or composer.
+                ScreenshotLockCard(lock, state.title, actions, Modifier.weight(1f))
+            } else {
+                ConversationBody(state, composer, actions, format, Modifier.weight(1f)) { backgroundOptions = true }
             }
         }
         // MSGR-5.6-ANDROID: the long-press menu over everything but the viewers.
         state.menu?.let { MessageMenu(it, actions) }
-        if (backgroundOptions) {
+        if (backgroundOptions && state.screenshotLock == null) {
             ChatBackgroundSheet(state.chatBackground != null, actions) { backgroundOptions = false }
         }
         // MSGR-5.8-ANDROID: a normal photo's zoomable viewer, in this same window, so the list keeps its place.
         state.imageOpen?.let { ImageViewer(it, actions) }
         // MSGR-5.4-ANDROID: the view-once viewer covers the whole screen, in this same window.
         state.viewOnceOpen?.let { ViewOnceViewer(it, state.images, actions) }
+    }
+}
+
+/**
+ * What sits under the header of an open (not locked) conversation: the pinned banner, the message list, a notice, and
+ * the composer — or its replacement (request, blocked, safety-number gate, group notice). While the peer reports being
+ * locked out of this chat (MSGR-33.9-ANDROID) a banner sits directly above the composer, which stays composed.
+ */
+@Suppress("LongParameterList")
+@Composable
+private fun ColumnScope.ConversationBody(
+    state: ConversationUiState,
+    composer: ComposerState,
+    actions: ConversationActions,
+    format: ConversationFormat,
+    modifier: Modifier,
+    onBackgroundOptions: () -> Unit,
+) {
+    state.pinned?.let { PinnedBannerRow(it, actions) }
+    MessageList(state, format, actions, modifier, onBackgroundOptions)
+    state.notice?.let { Notice(it) }
+    val group = state.group
+    when {
+        // MSGR-5.6-ANDROID: a request has no composer until Accept; a blocked chat has none at all.
+        state.requestState is RequestState.Blocked ->
+            BlockedBar(state.title, (state.requestState as RequestState.Blocked).reported)
+        state.requestState == RequestState.Request -> RequestBar(state.title, actions)
+        // MSGR-2.6-ANDROID: a verified contact's new key blocks sending until the user accepts it.
+        state.safetyNumberChanged -> SafetyNumberGate(state.title, actions)
+        // MSGR-6.2-ANDROID: a group's composer gives way to its reason when this account may not send.
+        group != null && group.composer != GroupComposerMode.Open -> GroupComposerNotice(group.composer)
+        else -> {
+            group?.let { MentionPicker(composer, it, actions) }
+            if (state.peerLocked) ScreenshotPeerBanner(state.title)
+            Composer(composer, state, actions)
+        }
     }
 }
 

@@ -374,6 +374,9 @@ private fun SettingsCard(
             tag = ContactProfileTags.TIMER,
             onClick = actions::onOpenTimer,
         )
+        // MSGR-33.9-ANDROID: below "Disappearing messages", above Verify.
+        RowRule()
+        ScreenshotRequirementRow(state.screenshotsRequired, actions::onToggleScreenshots)
         RowRule()
         LinkRow(
             label = stringResource(R.string.safety_number_open),

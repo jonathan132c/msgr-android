@@ -4,6 +4,7 @@ import app.msgr.core.calls.CallOutcome
 import app.msgr.core.calls.CallRecord
 import app.msgr.core.messaging.MessageKind
 import app.msgr.core.messaging.MessageRow
+import app.msgr.core.screenshots.ScreenshotPrivacy
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -34,6 +35,10 @@ data class MessagePreviewLine(
  * - a call row (MSGR-8.2-ANDROID) → [PreviewKind.MissedCall] or [PreviewKind.EndedCall] ("Voice call · 1:05"), or
  *   (MSGR-8.7-ANDROID) the text "Declined voice call" / "Unanswered voice call".
  *
+ * - a screenshot-privacy row (MSGR-33.9-ANDROID) → [PreviewKind.Text] with the row's own sentence
+ *   ([ScreenshotPrivacy.sentence]: "You required screenshot blocking", "<Name> requires …", the group's), as the
+ *   ticket asks, unlike a timer change.
+ *
  * A timer change, a safety-number change notice (MSGR-2.6-ANDROID) and a "You added …" row (MSGR-6.4-ANDROID) have
  * no preview (null): none of them ever replaces the last message's line.
  */
@@ -50,6 +55,8 @@ object MessagePreview {
     private val MENTION_META = buildJsonObject { put("mention", true) }.toString()
 
     /** The preview [row] gives; [senderName] names an incoming row's sender (null for this device's own messages). */
+    // detekt CyclomaticComplexMethod: one `when` over every message kind — the preview rule's table.
+    @Suppress("CyclomaticComplexMethod")
     fun of(
         row: MessageRow,
         senderName: String?,
@@ -59,6 +66,13 @@ object MessagePreview {
         MessageKind.MembersAdded -> null
         // MSGR-23.5-ANDROID: a story reaction is a system row, like MembersAdded: never the chat-list preview.
         MessageKind.StoryReaction -> null
+        // MSGR-33.9-ANDROID: the screenshot rows' preview is the row's own sentence (the ticket asks for it, unlike a
+        // timer change); a null [senderName] is this account's own row.
+        MessageKind.ScreenshotPolicy, MessageKind.GroupScreenshotPolicy ->
+            MessagePreviewLine(
+                PreviewKind.Text,
+                ScreenshotPrivacy.sentence(row.kind, ScreenshotPrivacy.requiredOf(row.body), senderName),
+            )
         MessageKind.Text ->
             if (row.mentionsSelf) {
                 MessagePreviewLine(PreviewKind.Text, MENTION_PREFIX + row.body.orEmpty(), MENTION_META)

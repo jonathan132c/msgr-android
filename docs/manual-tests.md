@@ -1956,6 +1956,35 @@ from this repo). Not yet run; nothing here is claimed by local checks. Phone A w
 8. Turn TalkBack on: the tabs read "Text, tab", the swatches read "Moss, radio button, selected", Font style reads its
    current font, Post reads "Post, button" and "Posting" while it sends.
 
+## MSGR-33.9-ANDROID — screenshot privacy between real phones, a real relay and iOS/desktop (pending)
+
+Local tests prove the codec bytes, the stored requirements, the sent and received documents, the lock card, the banner,
+the chat-list row and the notification text over fakes and a local relay; the group half only against FakeGroupServer
+and a TLS stub, because MSGR-33.2-SERVER (Blocked By) is not known to be deployed. Nothing below has been run; none of it
+is claimed by the local checks. Phones A and B with this build (A with a linked tablet A2), a third contact C, a relay
+running MSGR-33.2-SERVER, and — for step 8 — an iOS build of MSGR-33.10-IOS and a desktop build of MSGR-33.11-DESKTOP.
+1. 1:1 lock and banner. On A open B's profile, switch "Require screenshot blocking" on. A's chat gets the row "You
+   required screenshot blocking". On B (Block screenshots OFF) the chat list row for A reads "Locked: screenshots
+   allowed", A's text shows no preview, the notification reads "New message" with no name, and opening the chat shows the
+   lock card; on A the banner "<B> can't read this chat until they turn on Block screenshots." sits above the composer and
+   A can still send. Tap "Turn on Block screenshots" on B: the chat opens at once, the banner on A goes, and A's earlier
+   texts show.
+2. Linked device. A2 shows the row "You required screenshot blocking" without A2 having toggled anything, and A2's later
+   texts carry the requirement (B relearns it after clearing app data).
+3. Stopping. A switches it off: B's chat shows "<A> stopped requiring screenshot blocking" and unlocks with the setting
+   still off; no notification is raised for either document.
+4. Staleness. Switch it on/off quickly on A with B offline in between; B ends with the newest state and one row per change.
+5. Group. With an admin phone switch the group's "Require screenshot blocking" on; a member phone (Block screenshots off)
+   shows "Screenshot blocking is now required in this group" on its next fetch and locks the group; its Group info
+   switch is disabled with "Only admins can change this", and Search / Mentions list nothing for the group. A relay that
+   answers 403 to the admin's PATCH puts the switch back and shows the same words.
+6. Read receipts and countdowns. With a locked chat and a disappearing-message timer, receive a message on B: no read
+   receipt reaches the sender and no countdown starts until B unlocks the chat.
+7. Fresh install. Reinstall B and open A's chat once: A's banner state is corrected (one screenshotLock after the first
+   evaluation), and a second open sends nothing more.
+8. Interop. Repeat 1 and 3 between this build and the iOS and desktop builds in both directions; the documents decrypt
+   to the vectors in docs/content-schema.md (screenshot-policy, screenshot-lock, text-block-screenshotters).
+
 ## MSGR-17.13-ANDROID — ten force-stop relaunch loops on the main-thread compose rule
 
 Status: pending (not yet run; local checks do not establish it)

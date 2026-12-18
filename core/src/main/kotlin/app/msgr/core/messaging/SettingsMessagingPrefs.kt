@@ -19,6 +19,9 @@ class SettingsMessagingPrefs private constructor(
 
     override fun typingIndicators(): Boolean = current.value.typingIndicators
 
+    /** MSGR-33.6-ANDROID: Block screenshots as last stored — the screenshot flag's live read. */
+    fun blockScreenshots(): Boolean = current.value.blockScreenshots
+
     /** MSGR-23.2-ANDROID: the Stories switch as last stored — the story gate's live read. */
     fun stories(): Boolean = current.value.stories
 

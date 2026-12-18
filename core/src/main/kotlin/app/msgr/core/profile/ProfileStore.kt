@@ -41,6 +41,12 @@ data class ContactProfile(
      * row), null when none is set; local and synced only to this account's own devices, never archived or logged.
      */
     val nickname: String? = null,
+    /**
+     * Whether their PRIMARY device allows screenshots (MSGR-33.6-ANDROID): true only when the profile fetch carried a
+     * flag that [ProfileFlags.open] read as `screenshotsAllowed: true`. False when absent, unreadable or false; the
+     * warning dot shows on true alone (contacts.screenshots_allowed).
+     */
+    val screenshotsAllowed: Boolean = false,
 ) {
     /** The cached avatar as [ProfileStore.setContactProfile] takes it, or null when none is cached. */
     val storedAvatar: StoredAvatar? get() = avatarFile?.let { StoredAvatar(it, avatarId, avatarAt) }
@@ -103,13 +109,26 @@ interface ProfileStore {
         key: ProfileKey,
     ): Boolean
 
-    /** Stores [aci]'s decrypted profile, fetched at [fetchedAt]; [avatar] null clears the cached avatar. */
+    /**
+     * Stores [aci]'s decrypted profile, fetched at [fetchedAt]; [avatar] null clears the cached avatar.
+     * [screenshotsAllowed] (MSGR-33.6-ANDROID) is the opened flag of THIS fetch — ProfileSync always passes it, so a
+     * profile fetched without a readable flag stores false.
+     */
+    // detekt LongParameterList: one profile fetch's whole result; grouping it would split the stores' one write.
+    @Suppress("LongParameterList")
     fun setContactProfile(
         aci: String,
         name: String,
         about: String?,
         avatar: StoredAvatar?,
         fetchedAt: Long,
+        screenshotsAllowed: Boolean = false,
+    )
+
+    /** Sets [aci]'s stored screenshot flag; writes only an existing contact row, never creates one. */
+    fun setContactScreenshotsAllowed(
+        aci: String,
+        allowed: Boolean,
     )
 
     /** True until this device's profile key has been delivered to [aci] in a sent message. */
@@ -185,6 +204,7 @@ class InMemoryProfileStore(
         about: String?,
         avatar: StoredAvatar?,
         fetchedAt: Long,
+        screenshotsAllowed: Boolean,
     ) {
         contacts[aci] =
             row(aci).copy(
@@ -194,8 +214,16 @@ class InMemoryProfileStore(
                 avatarId = avatar?.id,
                 avatarAt = avatar?.at,
                 fetchedAt = fetchedAt,
+                screenshotsAllowed = screenshotsAllowed,
             )
         this.fetchedAt[aci] = fetchedAt
+    }
+
+    override fun setContactScreenshotsAllowed(
+        aci: String,
+        allowed: Boolean,
+    ) {
+        contacts[aci]?.let { contacts[aci] = it.copy(screenshotsAllowed = allowed) }
     }
 
     override fun needsKeyShare(aci: String): Boolean = !row(aci).keyShared

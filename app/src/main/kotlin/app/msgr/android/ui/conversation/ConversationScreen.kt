@@ -50,6 +50,7 @@ import app.msgr.android.ui.theme.MinTouchTarget
 import app.msgr.android.ui.theme.MsgrColors
 import app.msgr.android.ui.theme.MsgrDimens
 import app.msgr.android.ui.theme.MsgrTypography
+import app.msgr.android.ui.theme.PersonAvatar
 import app.msgr.android.ui.theme.VerifiedBadge
 import app.msgr.android.ui.theme.headerButtonPress
 import app.msgr.android.ui.theme.neutralFillBrush
@@ -154,7 +155,7 @@ private fun ConversationHeader(
             horizontalArrangement = Arrangement.spacedBy(MsgrDimens.conversationHeaderGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AvatarTile(state.title, state.peerAvatar)
+            AvatarTile(state.title, state.peerAvatar, state.peerScreenshotsAllowed)
             TitleColumn(state, actions::onOpenTimer, Modifier.weight(1f))
         }
         // MSGR-27.20-ANDROID: the three actions are one group with their own, tighter gap.
@@ -179,34 +180,42 @@ private fun ConversationHeader(
 /**
  * The 40dp header tile: the peer's profile picture when one is decoded (MSGR-2.14-ANDROID), else their initials,
  * accent on the artboard's dark olive. The picture is decorative — the name beside it is the heading TalkBack reads.
+ * MSGR-33.6-ANDROID: the shared [PersonAvatar] adds the warning dot when [screenshotsAllowed] (never for a group).
  */
 @Composable
 private fun AvatarTile(
     title: String,
     photo: ImageBitmap?,
+    screenshotsAllowed: Boolean,
 ) {
-    Box(
-        modifier =
-        Modifier
-            .size(MsgrDimens.conversationAvatarSize)
-            .clip(RoundedCornerShape(MsgrDimens.conversationAvatarCorner))
-            .background(MsgrColors.avatarTile),
-        contentAlignment = Alignment.Center,
+    PersonAvatar(
+        size = MsgrDimens.conversationAvatarSize,
+        screenshotsAllowed = screenshotsAllowed,
+        modifier = Modifier.testTag(ConversationTags.HEADER_AVATAR),
     ) {
-        if (photo != null) {
-            Image(
-                bitmap = photo,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().testTag(ConversationTags.HEADER_AVATAR_PHOTO),
-            )
-        } else {
-            Text(
-                text = ChatListFormat.initials(title),
-                style = MsgrTypography.initials,
-                color = MsgrColors.accent,
-                modifier = Modifier.testTag(ConversationTags.HEADER_AVATAR_INITIALS),
-            )
+        Box(
+            modifier =
+            Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(MsgrDimens.conversationAvatarCorner))
+                .background(MsgrColors.avatarTile),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (photo != null) {
+                Image(
+                    bitmap = photo,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().testTag(ConversationTags.HEADER_AVATAR_PHOTO),
+                )
+            } else {
+                Text(
+                    text = ChatListFormat.initials(title),
+                    style = MsgrTypography.initials,
+                    color = MsgrColors.accent,
+                    modifier = Modifier.testTag(ConversationTags.HEADER_AVATAR_INITIALS),
+                )
+            }
         }
     }
 }

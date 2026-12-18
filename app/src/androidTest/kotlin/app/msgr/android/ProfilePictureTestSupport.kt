@@ -256,7 +256,7 @@ class ProfileClientA(
 
     /** Publishes A's name and [avatar] change, as Settings → Profile's Save does. */
     fun publish(avatar: AvatarChange): PublishResult {
-        val publisher = ProfilePublisher(DefaultProfileClient(transport, aci), blobs, store, aci)
+        val publisher = ProfilePublisher(DefaultProfileClient(transport, aci), blobs, store, aci, { null })
         return publisher.publish(NAME, "", avatar)
     }
 

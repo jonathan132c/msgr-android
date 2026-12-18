@@ -20,6 +20,7 @@ import app.msgr.android.BuildConfig
 import app.msgr.android.R
 import app.msgr.android.messaging.Messaging
 import app.msgr.android.messaging.MessagingRuntime
+import app.msgr.android.profile.rememberScreenshotFlags
 import app.msgr.android.ui.conversation.rememberContactTitles
 import app.msgr.android.ui.registration.SecureWindow
 import app.msgr.core.groups.GroupFailure
@@ -58,6 +59,8 @@ fun GroupInfoRoute(
     val record by remember(runtime, groupId) { runtime?.groups?.observe(groupId) ?: emptyFlow() }
         .collectAsState(initial = null)
     val names = rememberContactTitles()
+    // MSGR-33.6-ANDROID: member rows of people who allow screenshots carry the dot; follows msgr.db while open.
+    val screenshotFlags = rememberScreenshotFlags()
     LaunchedEffect(runtime, groupId) {
         val groups = runtime?.groups ?: return@LaunchedEffect
         Messaging.guarded("group_refresh_failed") { groups.refresh(groupId) }
@@ -87,6 +90,7 @@ fun GroupInfoRoute(
     GroupInfoScreen(
         state = state,
         inviteUrl = inviteUrl,
+        screenshotsAllowed = screenshotFlags,
         actions =
         object : GroupInfoActions {
             override fun onBack() = back()

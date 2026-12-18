@@ -67,46 +67,65 @@ class ProfileSync(
     fun fetchContact(aci: String): ProfileSyncResult {
         val fetched =
             when (val result = client.get(aci)) {
-                is ProfileResult.Success -> result.value ?: return ProfileSyncResult.NotFound
+                is ProfileResult.Success -> result.value ?: return notFound(aci)
                 is ProfileFailure -> {
                     logger?.warn(TAG, "profile_fetch_failed")
+                    // MSGR-33.6: a failed GET proves nothing about the flag, so a held one stays as it was.
                     return ProfileSyncResult.Failed(result)
                 }
             }
         val contact = store.contact(aci)
-        val key = contact?.profileKey ?: return ProfileSyncResult.Undecryptable
+        val key = contact?.profileKey ?: return clearedFlag(aci)
         val name =
             (ProfileCipher.decryptText(key, aci, ProfileField.Name, fetched.nameCiphertext) as? ProfileDecrypt.Text)
                 ?.value
         if (name == null) {
             logger?.warn(TAG, "profile_undecryptable")
-            return ProfileSyncResult.Undecryptable
+            return clearedFlag(aci)
         }
         val about =
             (ProfileCipher.decryptText(key, aci, ProfileField.About, fetched.aboutCiphertext) as? ProfileDecrypt.Text)
                 ?.value
         val now = clock()
-        val held = contact.storedAvatar
-        val avatar =
-            when (val url = fetched.avatarUrl) {
-                null -> {
-                    avatars.delete(aci)
-                    null
-                }
-                else -> {
-                    val id = avatarId(url)
-                    // MSGR-2.14-ANDROID review: the same picture as the cached one is neither downloaded nor rewritten,
-                    // and keeps its replacement time — the decoded-avatar cache's version — so it is not decoded anew.
-                    // A cached file that has gone is downloaded again.
-                    if (held != null && held.id == id && avatars.contains(aci)) {
-                        held
-                    } else {
-                        fetchAvatar(aci, key, url)?.let { StoredAvatar(it, id, now) } ?: held
-                    }
-                }
-            }
-        store.setContactProfile(aci, name, about, avatar, now)
+        val avatar = resolveAvatar(aci, key, fetched.avatarUrl, contact.storedAvatar, now)
+        // MSGR-33.6: the dot shows only for a flag that opens, under this contact's key, to screenshotsAllowed: true.
+        val screenshotsAllowed = fetched.flagsCiphertext?.let { ProfileFlags.open(key, it) } == true
+        store.setContactProfile(aci, name, about, avatar, now, screenshotsAllowed)
         return ProfileSyncResult.Updated
+    }
+
+    /** The avatar to store: none without a URL, the held one when it is the same picture, else the downloaded one. */
+    private fun resolveAvatar(
+        aci: String,
+        key: ProfileKey,
+        url: String?,
+        held: StoredAvatar?,
+        now: Long,
+    ): StoredAvatar? {
+        val id = url?.let(::avatarId)
+        return when {
+            url == null -> {
+                avatars.delete(aci)
+                null
+            }
+            // MSGR-2.14-ANDROID review: the same picture as the cached one is neither downloaded nor rewritten, and
+            // keeps its replacement time — the decoded-avatar cache's version — so it is not decoded anew. A cached
+            // file that has gone is downloaded again.
+            held != null && held.id == id && avatars.contains(aci) -> held
+            else -> fetchAvatar(aci, key, url)?.let { StoredAvatar(it, id, now) } ?: held
+        }
+    }
+
+    /** What the profile no longer (or never did) proves — no key, an unopenable name — drops a held flag. */
+    private fun clearedFlag(aci: String): ProfileSyncResult {
+        store.setContactScreenshotsAllowed(aci, false)
+        return ProfileSyncResult.Undecryptable
+    }
+
+    /** The account has no profile (404): nothing is stored, and a held flag is dropped with it. */
+    private fun notFound(aci: String): ProfileSyncResult {
+        store.setContactScreenshotsAllowed(aci, false)
+        return ProfileSyncResult.NotFound
     }
 
     // detekt ReturnCount: each failed step (no response, a refused GET, no tag match) is its own early null.

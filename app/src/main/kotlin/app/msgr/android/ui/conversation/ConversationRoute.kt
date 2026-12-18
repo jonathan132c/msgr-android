@@ -23,6 +23,7 @@ import app.msgr.android.log.MsgrLogger
 import app.msgr.android.messaging.Messaging
 import app.msgr.android.messaging.MessagingRuntime
 import app.msgr.android.notify.MessageSounds
+import app.msgr.android.profile.rememberPeerScreenshotsAllowed
 import app.msgr.android.ui.chatlist.rememberConversationDao
 import app.msgr.android.ui.chatlist.rememberTypingSnapshot
 import app.msgr.android.ui.registration.SecureWindow
@@ -140,6 +141,8 @@ fun ConversationRoute(
     val safetyNumberChanged = gate.changed
     // MSGR-2.14-ANDROID: the header's picture; opening the conversation refetches a due profile.
     val peerAvatar = rememberPeerAvatar(runtime, peerAci)
+    // MSGR-33.6-ANDROID: the header's warning dot follows the peer's stored flag; a group or Note to Self has none.
+    val peerScreenshotsAllowed = rememberPeerScreenshotsAllowed(conversation?.kind, peerAci)
     val attachments = rememberAttachmentController({ runtime }, { conversation })
     // MSGR-6.2-ANDROID: a group conversation's composer mode and "@" candidates, named by contact titles.
     val names = rememberContactTitles()
@@ -376,6 +379,7 @@ fun ConversationRoute(
             // MSGR-8.7-ANDROID: the one call policy, shared with the Calls tab's callback buttons.
             callsEnabled = CallPolicy.canCall(conversation, safetyNumberChanged),
             peerAvatar = peerAvatar,
+            peerScreenshotsAllowed = peerScreenshotsAllowed,
             chatBackground = background.image,
             // The same test onReachedOldest uses: a full window may have older rows behind it (MSGR-34.1-ANDROID).
             olderMessagesMayExist = messages.size >= queriedWindow,

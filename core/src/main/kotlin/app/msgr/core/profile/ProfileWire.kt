@@ -14,8 +14,10 @@ internal data class PutProfileRequest(
     val nameCiphertext: String,
     val aboutCiphertext: String,
     val avatarKey: String? = null,
+    /** MSGR-33.6: the sealed primary-device screenshot flag; null is OMITTED from the body (encodeDefaults is off). */
+    val flagsCiphertext: String? = null,
 ) {
-    override fun toString(): String = "PutProfileRequest(avatar=${avatarKey != null})"
+    override fun toString(): String = "PutProfileRequest(avatar=${avatarKey != null}, flags=${flagsCiphertext != null})"
 }
 
 /** GET /profile/{aci} reply: ciphertext only (plus the public identity key, unused here) and a presigned avatar GET. */
@@ -25,6 +27,8 @@ internal data class ProfileResponse(
     val aboutCiphertext: String,
     val identityKey: String? = null,
     val avatarUrl: String? = null,
+    /** MSGR-33.6: the stored sealed flag, served only when the owner's primary device published one. */
+    val flagsCiphertext: String? = null,
 ) {
     override fun toString(): String = "ProfileResponse(avatar=${avatarUrl != null})"
 }

@@ -74,6 +74,7 @@ class ProfilePictureSyncTest {
         server.blobs(),
         aStore,
         A,
+        { null },
     ).publish("Ada Lovelace", "Analytical engines", avatar)
 
     private val bSync =

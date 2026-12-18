@@ -85,6 +85,11 @@ data class ChatListUi(
     val undoName: String? = null,
     /** MSGR-22.1-ANDROID: the rows showing typing now, by row id, already gated (:core ChatListTyping.labels). */
     val typing: Map<String, TypingLabel> = emptyMap(),
+    /**
+     * MSGR-33.6-ANDROID: the ids of the rows whose person allows screenshots — already gated by :core's
+     * ScreenshotWarning (a direct chat whose stored flag opened to true), so a group or Note to Self is never in it.
+     */
+    val screenshotsAllowed: Set<String> = emptySet(),
 )
 
 /**
@@ -254,6 +259,7 @@ fun ChatListScreen(
                                 motionEnabled = motionEnabled,
                                 photo = row.peerAci?.let { photo(it) },
                                 typing = ui.typing[row.id],
+                                screenshotsAllowed = row.id in ui.screenshotsAllowed,
                             )
                         }
                     }

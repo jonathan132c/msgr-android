@@ -12,6 +12,8 @@ data class ContactProfileUiState(
     val profileName: String? = null,
     val username: String? = null,
     val avatar: ImageBitmap? = null,
+    /** MSGR-33.6-ANDROID: the contact's primary device allows screenshots, so the avatar carries the warning dot. */
+    val screenshotsAllowed: Boolean = false,
     val verified: Boolean = false,
     val timerSeconds: Int = 0,
     val muted: Boolean = false,

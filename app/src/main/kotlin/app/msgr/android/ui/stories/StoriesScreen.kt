@@ -86,6 +86,8 @@ data class StoryRowUi(
     val label: String,
     val tint: Color,
     val ink: Color,
+    /** MSGR-33.6-ANDROID: a PERSON row whose primary device allows screenshots; never a group story's row. */
+    val screenshotsAllowed: Boolean = false,
 )
 
 /**
@@ -272,6 +274,7 @@ private fun StoryRow(
             tint = row.tint,
             ink = row.ink,
             fresh = fresh,
+            screenshotsAllowed = row.screenshotsAllowed,
         )
         NameAndMeta(name = row.title, meta = row.meta)
     }

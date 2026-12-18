@@ -34,6 +34,12 @@ sealed interface PublishResult {
     /** The avatar would encrypt to more than the server's 1 MiB; refused before any request. */
     data object AvatarTooLarge : PublishResult
 
+    /** [ProfilePublisher.publishFlags] with no published profile yet: nothing to re-PUT, so no request (MSGR-33.6). */
+    data object NoProfile : PublishResult
+
+    /** [ProfilePublisher.publishFlags] on a device that never writes the flag (linked, or the setting unreadable). */
+    data object NotPrimary : PublishResult
+
     /** A request failed; nothing local changed. */
     data class Failed(
         val failure: ProfileFailure,
@@ -49,21 +55,64 @@ sealed interface PublishResult {
  *
  * Blocking; run it off the main thread. Logs event names only, never a name or about text.
  */
+// detekt LongParameterList: the collaborators of one publish pipeline (client, blobs, store, id, flag, cache, logger).
+@Suppress("LongParameterList")
 class ProfilePublisher(
     private val client: ProfileClient,
     private val blobs: BlobTransport,
     private val store: ProfileStore,
     private val selfAci: String,
+    /**
+     * The screenshot flag this device may publish (MSGR-33.6-ANDROID): true = screenshots allowed, false = blocked,
+     * null = not this device's to write (a linked device, or an unreadable setting), which OMITS the key from the PUT.
+     * Read fresh inside every publish, never cached.
+     */
+    private val flags: () -> Boolean?,
     private val avatars: AvatarCache? = null,
     private val logger: Logger? = null,
 ) {
+    /** Serializes [publish] and [publishFlags]: a flags re-PUT must read the name AFTER an edit in flight stored it. */
+    private val lock = Any()
+
     /** Encrypts and publishes [name], [about] and the [avatar] change; see [PublishResult]. */
-    // detekt ReturnCount: a guard-clause sequence; each early return is one typed result.
-    @Suppress("ReturnCount")
     fun publish(
         name: String,
         about: String,
         avatar: AvatarChange = AvatarChange.Keep,
+    ): PublishResult = synchronized(lock) { publishLocked(name, about, avatar) }
+
+    /**
+     * Re-PUTs the stored profile with this device's current flag (MSGR-33.6-ANDROID): PUT /profile requires the name
+     * and about, so they are sealed again from [ProfileStore.selfProfile] with fresh nonces and the previous
+     * avatarKey. [PublishResult.NoProfile] before a profile was ever saved and [PublishResult.NotPrimary] when [flags]
+     * is null; both send nothing. Event names only; the flag's value is never logged.
+     */
+    // detekt ReturnCount: a guard-clause sequence; each early return is one typed result.
+    @Suppress("ReturnCount")
+    fun publishFlags(): PublishResult = synchronized(lock) {
+        val flag = flags() ?: return PublishResult.NotPrimary
+        val current = store.selfProfile()
+        if (current == null) {
+            logger?.info(TAG, "profile_flags_skipped_no_profile")
+            return PublishResult.NoProfile
+        }
+        if (!ProfileCipher.fits(ProfileField.Name, current.name)) return PublishResult.TooLong(ProfileField.Name)
+        if (!ProfileCipher.fits(ProfileField.About, current.about)) return PublishResult.TooLong(ProfileField.About)
+        val put = client.put(upload(store.selfProfileKey(), current.name, current.about, current.avatarKey, flag))
+        if (put is ProfileFailure) {
+            logger?.warn(TAG, "profile_flags_publish_failed")
+            return PublishResult.Failed(put)
+        }
+        logger?.info(TAG, "profile_flags_published")
+        PublishResult.Published
+    }
+
+    // detekt ReturnCount: a guard-clause sequence; each early return is one typed result.
+    @Suppress("ReturnCount")
+    private fun publishLocked(
+        name: String,
+        about: String,
+        avatar: AvatarChange,
     ): PublishResult {
         if (!ProfileCipher.fits(ProfileField.Name, name)) return PublishResult.TooLong(ProfileField.Name)
         if (!ProfileCipher.fits(ProfileField.About, about)) return PublishResult.TooLong(ProfileField.About)
@@ -77,13 +126,7 @@ class ProfilePublisher(
                 is Uploaded.Key -> resolved.avatarKey
                 is Uploaded.Failed -> return PublishResult.Failed(resolved.failure)
             }
-        val upload =
-            ProfileUpload(
-                nameCiphertext = ProfileCipher.encryptText(key, selfAci, ProfileField.Name, name),
-                aboutCiphertext = ProfileCipher.encryptText(key, selfAci, ProfileField.About, about),
-                avatarKey = avatarKey,
-            )
-        val put = client.put(upload)
+        val put = client.put(upload(key, name, about, avatarKey, flags()))
         if (put is ProfileFailure) {
             logger?.warn(TAG, "profile_publish_failed")
             return PublishResult.Failed(put)
@@ -98,6 +141,20 @@ class ProfilePublisher(
         logger?.info(TAG, "profile_published")
         return PublishResult.Published
     }
+
+    /** The PUT body: both texts sealed anew and, on a primary device, the sealed flag; no number field exists. */
+    private fun upload(
+        key: ProfileKey,
+        name: String,
+        about: String,
+        avatarKey: String?,
+        flag: Boolean?,
+    ) = ProfileUpload(
+        nameCiphertext = ProfileCipher.encryptText(key, selfAci, ProfileField.Name, name),
+        aboutCiphertext = ProfileCipher.encryptText(key, selfAci, ProfileField.About, about),
+        avatarKey = avatarKey,
+        flagsCiphertext = flag?.let { ProfileFlags.seal(key, it) },
+    )
 
     /** The avatarKey the PUT claims: the previous one, none, or a freshly uploaded one. */
     private fun avatarKey(

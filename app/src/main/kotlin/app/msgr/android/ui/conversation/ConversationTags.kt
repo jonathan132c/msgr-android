@@ -25,6 +25,9 @@ object ConversationTags {
      */
     const val OPEN_PROFILE = "conversation.openProfile"
 
+    /** The header's avatar wrapper (MSGR-33.6-ANDROID), the box the screenshot warning dot is anchored to. */
+    const val HEADER_AVATAR = "conversation.headerAvatar"
+
     /** The header tile's profile picture (MSGR-2.14-ANDROID), present only while the peer's avatar is shown. */
     const val HEADER_AVATAR_PHOTO = "conversation.headerAvatarPhoto"
 

@@ -20,6 +20,7 @@ import app.msgr.android.ui.theme.MsgrTheme
 import app.msgr.core.profile.AvatarChange
 import app.msgr.core.profile.ProfileCipher
 import app.msgr.core.profile.ProfileDecrypt
+import app.msgr.core.profile.ProfileFlags
 import app.msgr.core.profile.ProfileSyncResult
 import app.msgr.core.profile.PublishResult
 import app.msgr.core.profile.StoredAvatar
@@ -30,6 +31,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -37,6 +39,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
+import java.util.Base64
 
 /**
  * MSGR-2.14-ANDROID AC1 and AC2, a driven two-client flow against a local relay ([ProfileRelayRule]): client A is
@@ -208,10 +211,16 @@ class ProfilePictureFlowTest {
         assertArrayEquals("the object opens to the picture", jpeg, (opened as? ProfileDecrypt.Bytes)?.bytes)
 
         val body = JSONObject(String(profile.body))
+        // MSGR-33.6: the app is the account's primary device, so its PUT also carries the sealed screenshot flag.
         assertEquals(
             "PUT /v1/profile's fields (no number)",
-            setOf("nameCiphertext", "aboutCiphertext", "avatarKey"),
+            setOf("nameCiphertext", "aboutCiphertext", "avatarKey", "flagsCiphertext"),
             body.keys().asSequence().toSet(),
+        )
+        val flags = Base64.getDecoder().decode(body.getString("flagsCiphertext"))
+        assertNotNull(
+            "the flag opens under the app's profile key",
+            ProfileFlags.open(onMsgrDb { it.profiles.selfProfileKey() }, flags),
         )
         val avatarKey = body.getString("avatarKey")
         assertEquals("PUT /v1/profile names the uploaded object", blob.path.removePrefix(BLOBS_PATH), avatarKey)

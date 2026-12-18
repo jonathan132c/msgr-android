@@ -103,7 +103,7 @@ class ProfileKeyShareTest {
                 bProfiles.setContactProfileKey(source, key)
             }
         val published =
-            ProfilePublisher(DefaultProfileClient(server.transport(A), A), server.blobs(), aProfiles, A)
+            ProfilePublisher(DefaultProfileClient(server.transport(A), A), server.blobs(), aProfiles, A, { null })
                 .publish("Ada Lovelace", "")
         assertEquals(PublishResult.Published, published, "A's publish")
         val bClient = DefaultProfileClient(server.transport(B), B)

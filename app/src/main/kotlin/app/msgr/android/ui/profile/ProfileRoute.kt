@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -17,13 +18,16 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import app.msgr.android.R
+import app.msgr.android.device.DeviceCredentialStore
 import app.msgr.android.log.MsgrLogger
 import app.msgr.android.messaging.Messaging
 import app.msgr.android.messaging.MessagingRuntime
 import app.msgr.android.profile.AvatarImage
+import app.msgr.android.ui.nav.rememberBlockScreenshots
 import app.msgr.android.ui.registration.SecureWindow
 import app.msgr.core.profile.AvatarChange
 import app.msgr.core.profile.PublishResult
+import app.msgr.core.profile.ScreenshotFlagSync
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -139,6 +143,7 @@ fun ProfileRoute(
             notice = notice?.let { stringResource(it) },
             loading = loading,
             unavailable = unavailable,
+            screenshotsAllowed = rememberOwnScreenshotsAllowed(io),
         ),
         actions = actions,
     )
@@ -163,6 +168,23 @@ private suspend fun load(
             runtime.profiles.avatars.read(runtime.selfAci)?.let(AvatarImage::decode)?.asImageBitmap()
         }
     Loaded(runtime, self?.name.orEmpty(), self?.about.orEmpty(), avatar.takeIf { self?.avatarKey != null })
+}
+
+/**
+ * Whether the user's own avatar shows the warning dot peers see (MSGR-33.6-ANDROID): this device's Block screenshots
+ * setting off, and only on the primary device (the id from the stored credential, read on [io]), whose setting is the
+ * published flag. False until both have been read, so an unread setting never shows a dot.
+ */
+@Composable
+private fun rememberOwnScreenshotsAllowed(io: CoroutineDispatcher): Boolean {
+    val context = LocalContext.current.applicationContext
+    val deviceId by produceState<Int?>(initialValue = null, context) {
+        value = guarded("own_device_id_failed") {
+            withContext(io) { DeviceCredentialStore.get(context).load()?.deviceId }
+        }
+    }
+    val blockScreenshots = rememberBlockScreenshots()
+    return deviceId?.let { ScreenshotFlagSync.flagFor(it, blockScreenshots) } == true
 }
 
 private suspend fun publish(

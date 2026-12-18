@@ -10,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.core.app.ActivityOptionsCompat
@@ -120,9 +121,12 @@ abstract class CameraStoriesGraphTest {
 
     protected fun awaitRoute(expected: String) = compose.waitUntil(ASYNC_TIMEOUT_MS) { route() == expected }
 
-    /** Waits for the Stories screen's New photo story button and taps it once. */
+    /**
+     * Waits for the Stories screen's New photo story button to be ENABLED and taps it once: while msgr.db opens,
+     * StoriesRoute draws the header with its buttons disabled, and a tap there navigates nowhere.
+     */
     protected fun tapNewPhotoStory() {
-        val button = described("New photo story") and hasClickAction()
+        val button = described("New photo story") and hasClickAction() and isEnabled()
         compose.awaitNode(button)
         compose.onNode(button).performClick()
     }

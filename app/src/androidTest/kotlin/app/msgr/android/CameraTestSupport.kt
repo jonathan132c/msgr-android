@@ -20,6 +20,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.performClick
@@ -346,13 +347,14 @@ fun ComposeTestRule.openCameraFromChatList() {
 
 /**
  * MSGR-31.11-ANDROID: opens the Stories tab (once its tab item has appeared), taps its "New photo story" button and
- * waits for the camera's controls. One tap: there is no Camera/Photos menu to choose from.
+ * waits for the camera's controls. One tap: there is no Camera/Photos menu to choose from. The button is awaited
+ * ENABLED: while msgr.db opens, StoriesRoute draws it disabled and a tap there navigates nowhere.
  */
 fun ComposeTestRule.openCameraFromStories() {
     awaitNode(tabNode("Stories"))
     onNode(tabNode("Stories")).performClick()
     awaitNode(heading("Stories"))
-    val newPhoto = described("New photo story") and hasClickAction()
+    val newPhoto = described("New photo story") and hasClickAction() and isEnabled()
     awaitNode(newPhoto)
     onNode(newPhoto).performClick()
     awaitNode(hasTestTag(CameraTags.SCREEN))

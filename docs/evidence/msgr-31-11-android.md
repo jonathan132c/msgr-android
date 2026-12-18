@@ -96,8 +96,8 @@ saturated), so no red is claimed. Run each against the new tests before relying 
 - **Repair round 6.** The gate's focused `instrumented` phase (`python3 scripts/ci/ui-tests.py --mode focused ...
   mediumPhoneApi35DebugAndroidTest`) timed out at its 6600 s budget (exit 124; `build/ui-selection.json`
   complete=false, exitCode=null) after 170 of 385 selected tests with 0 failed. It was not completed, so it proves
-  neither green nor red. The 385 come from the existing `app.msgr.android.Camera*` rule that this change's camera main
-  files match; the policy is unchanged.
+  neither green nor red. The 385 came from the existing `app.msgr.android.Camera*` rule that this change's camera main
+  files matched; at that round the policy had no narrower rule for them (added in repair round 13, below).
 
 - **Repair round 11 (auto-fix attempt 7).** The previous round's lane gate went red only in the `instrumented` phase's
   `:app:forceStopRelaunch` finalizer. In `build/force-stop-relaunch.json`, OnboardingForceStopTest's (MSGR-3.17)
@@ -117,13 +117,12 @@ saturated), so no red is claimed. Run each against the new tests before relying 
   prove, so they are reverted: all three classes are byte-identical to `origin/main` again. The claims about them
   recorded in earlier rounds are withdrawn; any flake they addressed belongs to a separate ticket. CameraTestSupport.kt
   keeps `openCameraFromStories` and the `awaitNodeOnMain` / `awaitNoNodeOnMain` / `existsOnMain` helpers, whose only
-  callers are now the new CameraStories* classes. `scripts/ci/ui-policy.json` is unchanged: the gate's focused
-  selection is about 87 classes and 385 tests, because the existing `app.msgr.android.Camera*` rule matches this
-  change's camera main files, and it timed out at its 6600 s budget (exit 124, 170 tests run, 0 failed) — a gate
-  throughput limit, not a red test, and not a lane-gate receipt. AC5 for the instrumented tests this change touches is
-  evidenced by the narrow run below, made through the build queue on this tree (`test_lifecycle.py run --resource
-  device`, phase `ac5-narrow-instrumented`), together with the check, changed-unit, detekt-fixture and r8 phases' exit-0
-  receipts: `./gradlew --console=plain :app:compileDebugUnitTestKotlin :app:compileDebugAndroidTestKotlin
+  callers are now the new CameraStories* classes. At this round `scripts/ci/ui-policy.json` carried only the
+  Stories rule above, so the gate's focused selection was still about 87 classes and 385 tests: the existing
+  `app.msgr.android.Camera*` rule matched this change's camera main files. That phase timed out at its 6600 s budget
+  (exit 124, 170 tests run, 0 failed). This was a gate throughput limit, not a red test, and it is not a lane-gate
+  receipt. The narrow run below was made through the build queue on this tree (`test_lifecycle.py run --resource
+  device`, phase `ac5-narrow-instrumented`): `./gradlew --console=plain :app:compileDebugUnitTestKotlin :app:compileDebugAndroidTestKotlin
   :app:ktlintCheck :app:detekt mediumPhoneApi35DebugAndroidTest -x :app:forceStopRelaunch
   -Pandroid.testInstrumentationRunnerArguments.class=` over CameraStoriesEntryTest, CameraStoriesViewOnceTest,
   CameraStoriesPickerTest, CameraStoriesNavigationTest, CameraNavigationTest, CameraChatListEntryTest and
@@ -133,10 +132,51 @@ saturated), so no red is claimed. Run each against the new tests before relying 
   sets' compiles in the same invocation; report under `app/build/reports/androidTests/managedDevice/debug/allDevices/`).
   This is a narrow run, not the gate's full focused selection and not a lane-gate receipt.
 
+- **Repair round 13 (auto-fix attempt 9, AC5 gate).** `scripts/ci/ui-policy.json` gains a camera send-path rule,
+  ordered before the `Camera*` rule (the first matching rule wins). It covers exactly the four camera main files this
+  change edits: `ui/camera/CameraRoute.kt`, `CameraSendState.kt`, `CameraReviewScreen.kt` and
+  `ui/nav/ShellCameraWiring.kt`. Those now select `CameraStories*`, CameraNavigationTest, CameraChatListEntryTest,
+  CameraConversationSendFlowTest, CameraSendScreenTest, CameraSendFlowTest, CameraReviewScreenTest and
+  CameraConversationReviewScreenTest, and every selector matches a class. The rest of `ui/camera/**` still selects
+  `Camera*`. `ui-tests.py --mode focused --plan-only` went from 87 classes (385 tests) before the rule to 49 classes
+  (248 tests) after it. Of those, 46 tests are camera tests; the rest are the policy's smoke and always classes and the
+  Stories rule. The gaps the plan lists (`test-inventory-needs-policy-update`, and `unmapped-or-shared` for :core,
+  JVM-test and androidTest-support paths) were already present before this round and keep focused mode. The first
+  real run of the phase on this tree (`test_lifecycle.py run --resource device`, phase `ac5-gate-instrumented`)
+  started `248 tests` and stopped at the first failure (55/248). CameraStoriesPickerTest's Stories case timed out
+  waiting for the camera screen. Run alone, CameraStoriesPickerTest + CameraStoriesNavigationTest failed 2 of 4. Both
+  failures were in the Stories cases (`awaitRoute(CAMERA)` / `awaitNode(CameraTags.SCREEN)`, 10 s),
+  and the chat list control case passed. Cause: while msgr.db opens, `StoriesRoute` draws `StoriesScreen(ui = null)`
+  with no actions, so New photo story is present but disabled, and the tap navigated nowhere. The tests now wait for
+  the button to be enabled (`isEnabled()`) before tapping. This applies in CameraStoriesGraphSupport's
+  `tapNewPhotoStory` and in CameraTestSupport's `openCameraFromStories`, which CameraStoriesEntryTest uses. Production
+  code is unchanged. The gate's focused `instrumented` phase was then run on this tree to the end through the build
+  queue: `python3 scripts/ci/ui-tests.py --mode focused --receipt build/ui-selection.json -- ./gradlew
+  mediumPhoneApi35DebugAndroidTest --console=plain`. It printed `Starting 248 tests on mediumPhoneApi35_0` and
+  `Finished 248 tests` with 0 failed. The `:app:forceStopRelaunch` finalizer printed `force_stop_relaunch: green`, and
+  the build ended `BUILD SUCCESSFUL in 7m 49s` with exit 0. `build/ui-selection.json` records `complete: true`,
+  `exitCode: 0` and `executionState: completed`. That is AC5's instrumented phase completing green on this tree,
+  well inside its 6600 s budget.
+
+- **Repair round 14 (auto-fix attempt 4, coverage of the camera send-path rule).** Review found that the round-13 rule
+  had dropped tests that drive these four files directly: the review screen's consumers (View once, HD, the edit and
+  text toolbars, system bars, and the `Camera*` classes using CameraEditTestSupport) and the camera screen's photo
+  picker button (`onPickPhoto`, which this change hands to the story composer). Before this round, the
+  `--plan-only` run selected none of CameraViewOnceScreenTest, CameraViewOncePressTest, CameraHdScreenTest,
+  CameraHdPressTest, CameraEditToolbarTest, CameraTextToolbarTest or CameraSystemBarsTest. The rule now also selects
+  CameraScreenTest, CameraRecordingScreenTest, `CameraViewOnce*`, `CameraHd*`, `CameraEdit*`, `CameraText*` and
+  CameraSystemBarsTest: 29 camera classes and 68 classes in total. The rest of `Camera*` stays out because it tests
+  capture, the viewfinder's permission, QR, cache and discard paths, and this change does not edit them. The gate's
+  focused `instrumented` phase then ran to the end on this tree through the build queue (`python3 scripts/ci/ui-tests.py
+  --mode focused --receipt build/ui-selection.json -- ./gradlew mediumPhoneApi35DebugAndroidTest --console=plain`):
+  `mediumPhoneApi35 Tests 346/346 completed. (0 skipped) (0 failed)`, `force_stop_relaunch: green`,
+  `BUILD SUCCESSFUL in 10m 22s`, exit 0. The test/test_ui_*.py policy pins also passed (35 tests OK).
+
 ## Status
 
 The instrumented runs need the Gradle managed device `mediumPhoneApi35`, which the build queue serialises (one android
 unit). The original implementation step could not take that unit, so its pre-change reds are not claimed; the review
-rounds above record the runs made since. The lane gate's `instrumented` phase (focused mode, selected through the
-`scripts/ci/ui-policy.json` entry) runs them too. Real-device checks (a second phone seeing the story, TalkBack, the
+rounds above record the runs made since. The lane gate's `instrumented` phase (focused mode) selects them through the
+two `scripts/ci/ui-policy.json` rules this change adds: the camera send-path rule (repair round 13) and the Stories
+rule. Its result on this tree is recorded in repair round 13. Real-device checks (a second phone seeing the story, TalkBack, the
 artboard comparison) are pending in docs/manual-tests.md.

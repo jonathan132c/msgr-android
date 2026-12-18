@@ -204,6 +204,26 @@ class StoryPublishTest {
     }
 
     @Test
+    fun `a send the hop did not run is not reached, so a retry still delivers to those peers`() {
+        var on = true
+        // The app's hop with the Stories switch turned off after the first send.
+        val hop = StoryProtocolHop { send -> if (on) send().also { on = false } else null }
+        val switched = StoryPublisher(ME, me.sender, { _, _ -> error("group path") }, lists, clock, hop)
+        val publication = textStory()
+        val conversations = me.messages.allConversations()
+
+        val first = runBlocking { switched.publish(publication, conversations) }
+        on = true
+        val retry = StoryPublisher(ME, me.sender, { _, _ -> false }, lists, clock)
+        val second = runBlocking { retry.publish(publication, conversations) }
+
+        assertEquals(StoryPublishResult.Failed(StoryPublishFailure.Delivery), first, "the round the switch went off in")
+        assertTrue(second is StoryPublishResult.Posted, "the retry $second")
+        assertEquals(setOf(A, B, C), puts().toSet(), "every peer got the story across both rounds: ${puts()}")
+        assertEquals(3, puts().size, "nobody sent twice: ${puts()}")
+    }
+
+    @Test
     fun `a failed upload sends nothing and a later retry uploads again`() {
         var attempts = 0
         val failing = StoryMediaUpload { null.also { attempts++ } }

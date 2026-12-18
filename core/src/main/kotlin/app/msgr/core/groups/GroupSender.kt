@@ -18,6 +18,16 @@ import org.signal.libsignal.protocol.state.SignalProtocolStore
 import java.util.Base64
 
 /**
+ * The ONE group send rule, shared by [GroupSender.canSend] and the story composer's "Send to" rows: [aci] may send to
+ * [record] now — it is active, and sendMessages admits [aci]'s role.
+ */
+fun canSendToGroup(
+    record: GroupRecord,
+    aci: String,
+): Boolean = record.status == GroupStatus.Active &&
+    record.permissions.allows(GroupPermission.SendMessages, record.roleOf(aci))
+
+/**
  * Sender-key group messaging, sending side (MSGR-6.2-ANDROID), all cryptography libsignal's:
  *
  * - [distribute]: every active member that does not yet hold this device's sender key for the group's current
@@ -130,8 +140,7 @@ class GroupSender(
     }
 
     /** True when this device may send to [record] now: active, and sendMessages admits its role. */
-    fun canSend(record: GroupRecord): Boolean = record.status == GroupStatus.Active &&
-        record.permissions.allows(GroupPermission.SendMessages, record.roleOf(selfAci))
+    fun canSend(record: GroupRecord): Boolean = canSendToGroup(record, selfAci)
 
     private fun attempt(
         record: GroupRecord,

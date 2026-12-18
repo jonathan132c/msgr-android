@@ -53,8 +53,11 @@ fun interface GroupStorySend {
 
 /** Runs one 1:1 story send where the protocol may be touched (the app: under its lock; tests: directly). */
 fun interface StoryProtocolHop {
-    /** Runs [send] and returns its result. */
-    suspend fun run(send: () -> SendResult): SendResult
+    /**
+     * Runs [send] and returns its result, or null when it did not run it (the app: Stories switched off meanwhile).
+     * Null is never "reached", so a retry still sends to that peer.
+     */
+    suspend fun run(send: () -> SendResult): SendResult?
 
     /** The hop with no lock. */
     companion object {

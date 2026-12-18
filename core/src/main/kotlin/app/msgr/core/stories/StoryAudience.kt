@@ -2,9 +2,8 @@ package app.msgr.core.stories
 
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
-import app.msgr.core.groups.GroupPermission
 import app.msgr.core.groups.GroupRecord
-import app.msgr.core.groups.GroupStatus
+import app.msgr.core.groups.canSendToGroup
 
 /** Who a story goes to (MSGR-23.8-ANDROID): the "Send to" card's three kinds of row. */
 sealed interface Audience {
@@ -62,12 +61,11 @@ object StoryAudience {
         }
     }
 
-    /** True when this account may post to [record] now: it is active and sendMessages admits its role. */
+    /** True when this account may post to [record] now: the group send path's own rule, [canSendToGroup]. */
     fun canPostToGroup(
         record: GroupRecord,
         selfAci: String,
-    ): Boolean = record.status == GroupStatus.Active &&
-        record.permissions.allows(GroupPermission.SendMessages, record.roleOf(selfAci))
+    ): Boolean = canSendToGroup(record, selfAci)
 
     /**
      * The "Send to" card's rows: My story first (the default), then one per custom list (its stored people), then one

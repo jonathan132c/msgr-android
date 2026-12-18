@@ -24,7 +24,6 @@ import androidx.compose.ui.platform.LocalContext
 import app.msgr.android.attachments.CaptureStore
 import app.msgr.android.attachments.ImageSanitizer
 import app.msgr.android.attachments.StoryClipDuration
-import app.msgr.android.db.MsgrDb
 import app.msgr.android.messaging.Messaging
 import app.msgr.android.messaging.MessagingRuntime
 import app.msgr.android.messaging.StoryMediaInput
@@ -67,12 +66,9 @@ fun StoryComposeRoute(
     SecureWindow()
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    val state =
-        remember(captureId) {
-            val capture = captureId?.let { StoryMediaInput.Capture(it) }
-            val start = if (capture == null) tab else captureTab(context, capture)
-            StoryComposeState(start, capture)
-        }
+    // A capture's tab needs a disk stat: resolved on io, never during composition on the main thread.
+    val start = rememberStartTab(tab, captureId, io) ?: return
+    val state = remember(captureId) { StoryComposeState(start, captureId?.let { StoryMediaInput.Capture(it) }) }
     var confirmingDiscard by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
     val data = rememberStoryComposeData()
@@ -228,11 +224,10 @@ private fun rememberStoryComposeData(): StoryComposeData {
     val conversations by remember(dao) { dao?.conversations ?: emptyFlow() }.collectAsState(initial = emptyList())
     val lists by remember(runtime) { runtime?.db?.storyLists?.changes ?: emptyFlow() }
         .collectAsState(initial = emptyList())
-    val groups by produceState(emptyList<GroupRecord>(), runtime, conversations) {
+    // Re-read only after a group write: a conversation write (an incoming preview) changes no group record.
+    val groups by produceState(emptyList<GroupRecord>(), runtime) {
         val ready = runtime ?: return@produceState
-        value = Messaging.guarded("story_compose_groups_failed") {
-            withContext(MsgrDb.dispatcher) { ready.db.groups.groups() }
-        }.orEmpty()
+        Messaging.guarded("story_compose_groups_failed") { ready.db.groups.observeAll().collect { value = it } }
     }
     return StoryComposeData(runtime, conversations, lists, groups)
 }
@@ -268,7 +263,21 @@ private fun draftOf(state: StoryComposeState): StoryDraft.Text? = if (state.tab 
     null
 }
 
-/** A capture opens on the tab its media belongs to. */
+/** The tab the screen opens on: [tab], or for [captureId] the tab its media belongs to — null until that is read. */
+@Composable
+private fun rememberStartTab(
+    tab: StoryComposeTab,
+    captureId: String?,
+    io: CoroutineDispatcher,
+): StoryComposeTab? {
+    val context = LocalContext.current.applicationContext
+    val resolved by produceState(if (captureId == null) tab else null, tab, captureId) {
+        if (captureId != null) value = withContext(io) { captureTab(context, StoryMediaInput.Capture(captureId)) }
+    }
+    return resolved
+}
+
+/** A capture opens on the tab its media belongs to. Reads the disk: call off the main thread. */
 private fun captureTab(
     context: Context,
     capture: StoryMediaInput.Capture,

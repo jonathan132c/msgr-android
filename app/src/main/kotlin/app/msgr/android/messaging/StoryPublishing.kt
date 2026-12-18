@@ -18,7 +18,6 @@ import app.msgr.core.attachments.AttachmentUploader
 import app.msgr.core.content.AttachmentPointer
 import app.msgr.core.content.Content
 import app.msgr.core.messaging.ContentSender
-import app.msgr.core.messaging.SendResult
 import app.msgr.core.stories.Audience
 import app.msgr.core.stories.GroupStorySend
 import app.msgr.core.stories.StoredStory
@@ -74,8 +73,9 @@ class StoryPublishing internal constructor(
             { id, story -> enabled() && groupSend.send(id, story) },
             lists,
             clock,
-            // Under the protocol lock like every send; a Stories switch turned off meanwhile sends nothing more.
-            StoryProtocolHop { send -> Messaging.protocolWork { if (enabled()) send() else SendResult.Blocked } },
+            // Under the protocol lock like every send; a Stories switch turned off meanwhile sends nothing more, and
+            // null (not Blocked) keeps that peer unreached, so a later retry still delivers to it.
+            StoryProtocolHop { send -> Messaging.protocolWork { if (enabled()) send() else null } },
             MsgrLogger,
         )
 

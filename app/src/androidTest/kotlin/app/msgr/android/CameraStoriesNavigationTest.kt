@@ -34,7 +34,7 @@ class CameraStoriesNavigationTest : CameraStoriesGraphTest() {
             entry?.arguments?.getString(CameraDestination.ARG),
         )
         assertEquals("the entry beneath the camera", MsgrRoutes.STORIES, visits.last().previous)
-        assertFalse("the composer was opened: $visits", visits.any { it.route == MsgrRoutes.STORY_MEDIA })
+        assertFalse("the composer was opened: $visits", visits.any { it.route == MsgrRoutes.STORY_COMPOSE })
         assertEquals("the route sequence", listOf(MsgrRoutes.STORIES, MsgrRoutes.CAMERA), visits.map { it.route })
     }
 

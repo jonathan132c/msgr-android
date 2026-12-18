@@ -19,9 +19,8 @@ import org.junit.runner.RunWith
 /**
  * MSGR-31.11-ANDROID AC3, over the production Stories and camera destinations under a recording photo-picker stand-in:
  * in the camera opened from the Stories tab's New photo story button, the photo picker button hands off to the story
- * composer's picker (an ImageAndVideo request, the composer's own; the camera's is ImageOnly), the composer
- * REPLACES the camera, no review route is ever reached and no capture is written, and cancelling the picker lands on the Stories
- * tab. The control case, the chat list's camera, still opens the camera's own ImageOnly picker and stays on the camera
+ * composer's picker (the New story screen's Photo tab, MSGR-23.8-ANDROID, asks for the photo at once), the composer
+ * REPLACES the camera (Stories beneath it), no review route is ever reached and no capture is written. The control case, the chat list's camera, still opens the camera's own ImageOnly picker and stays on the camera
  * (green on the base).
  */
 @RunWith(AndroidJUnit4::class)
@@ -39,17 +38,18 @@ class CameraStoriesPickerTest : CameraStoriesGraphTest() {
         compose.onNode(pickerButton).performClick()
 
         compose.waitUntil(ASYNC_TIMEOUT_MS) { picker.requests.size == 1 }
-        // The composer's cancel (the stub's answer) lands on Stories: the camera is not beneath it.
-        awaitRoute(MsgrRoutes.STORIES)
+        // MSGR-23.8-ANDROID's New story screen on its Photo tab asked for the photo (ImageOnly); a cancelled pick
+        // leaves that screen open, and the camera is not beneath it.
+        awaitRoute(MsgrRoutes.STORY_COMPOSE)
         val request = picker.pickRequests().single()
-        assertEquals("the composer's own launcher", PickVisualMedia.ImageAndVideo, request.mediaType)
+        assertEquals("the composer's photo launcher", PickVisualMedia.ImageOnly, request.mediaType)
         val routes = visits.map { it.route }
         assertEquals(
             "route sequence: $visits",
-            listOf(MsgrRoutes.STORIES, MsgrRoutes.CAMERA, MsgrRoutes.STORY_MEDIA, MsgrRoutes.STORIES),
+            listOf(MsgrRoutes.STORIES, MsgrRoutes.CAMERA, MsgrRoutes.STORY_COMPOSE),
             routes,
         )
-        val composer = visits.single { it.route == MsgrRoutes.STORY_MEDIA }
+        val composer = visits.single { it.route == MsgrRoutes.STORY_COMPOSE }
         assertEquals("the composer sits on Stories, the camera popped", MsgrRoutes.STORIES, composer.previous)
         assertFalse("a review route was reached: $visits", routes.contains(MsgrRoutes.CAMERA_REVIEW))
         assertTrue("the capture cache is not empty: ${captureFiles()}", captureFiles().isEmpty())
@@ -69,6 +69,6 @@ class CameraStoriesPickerTest : CameraStoriesGraphTest() {
         assertEquals("the camera's own launcher", PickVisualMedia.ImageOnly, picker.pickRequests().single().mediaType)
         compose.waitForIdle()
         assertEquals("the camera stays", MsgrRoutes.CAMERA, route())
-        assertFalse("the composer was reached: $visits", visits.any { it.route == MsgrRoutes.STORY_MEDIA })
+        assertFalse("the composer was reached: $visits", visits.any { it.route == MsgrRoutes.STORY_COMPOSE })
     }
 }

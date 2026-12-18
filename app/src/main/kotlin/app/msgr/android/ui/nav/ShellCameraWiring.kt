@@ -74,10 +74,10 @@ internal fun NavGraphBuilder.cameraDestinations(navController: NavHostController
 /**
  * The Stories camera's photo picker button (MSGR-31.11-ANDROID): the story composer's own route (its picker opens at
  * once) REPLACES the camera, so the composer's Close and Post both land back on the Stories tab with no camera left
- * bound. No new route: [MsgrRoutes.STORY_MEDIA] is the one the My story card opens.
+ * bound. No new route: the New story screen's Photo tab (MSGR-23.8-ANDROID), which opens its picker at once.
  */
 private fun storyComposerHandOff(navController: NavHostController): () -> Unit = {
-    navController.navigate(MsgrRoutes.STORY_MEDIA) {
+    navController.navigate(storyComposeRoute(StoryComposeTab.Photo)) {
         popUpTo(MsgrRoutes.CAMERA) { inclusive = true }
         launchSingleTop = true
     }

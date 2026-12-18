@@ -1930,3 +1930,19 @@ between them. "<B>" is B's profile name.
 7. A's lock screen shows only "msgr" / "New message" for each of steps 1 to 4.
 8. (iOS B, optional) B reacts with the heart that carries U+FE0F (the emoji keyboard's): A reads "loves". B reacts with
    a skin-toned thumbs-up (e.g. medium): A reads "liked".
+
+## MSGR-17.14-ANDROID — per-test timeout with a blocking test
+
+Status: pending (not yet run; local checks do not establish it)
+
+`app/build.gradle.kts` sets `testInstrumentationRunnerArguments["timeout_msec"] = "180000"`. A test that blocks forever
+cannot be committed, so this proof is run by hand on the managed device, and the probe is deleted afterwards.
+1. Add `app/src/androidTest/kotlin/app/msgr/android/PerTestTimeoutProbeTest.kt` with the two methods in
+   docs/evidence/msgr-17-14-android.md: `a_blocksForever` (blocks on a latch that is never released) and
+   `b_runsAfterTheBlockedTest` (asserts that `a_blocksForever` started). Use `@FixMethodOrder(NAME_ASCENDING)`.
+2. Run `./gradlew mediumPhoneApi35DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.msgr.android.PerTestTimeoutProbeTest --console=plain`.
+   Expected: `a_blocksForever` FAILED with `TestTimedOutException: test timed out after 180000 milliseconds` after
+   about 3 minutes, `b_runsAfterTheBlockedTest` passes, and the run ends with exit 1 (it does not hang).
+3. Delete `timeout_msec` locally and run step 2 again. Expected: no `FAILED` line, and the run sits in
+   `a_blocksForever` until you cancel it. Restore the line.
+4. Delete `PerTestTimeoutProbeTest.kt`. `git status` shows no probe file.

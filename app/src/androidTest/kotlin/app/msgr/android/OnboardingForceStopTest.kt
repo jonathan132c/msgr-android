@@ -5,7 +5,6 @@ import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -44,7 +43,7 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class OnboardingForceStopTest {
-    private val compose = createEmptyComposeRule()
+    private val compose = forceStopComposeRule()
     private val relay = OnboardingRelayRule()
     private val quietRelay = TlsRegistrationServer(emptyMap())
 

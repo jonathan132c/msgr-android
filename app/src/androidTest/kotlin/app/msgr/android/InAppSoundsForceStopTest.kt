@@ -7,7 +7,6 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isOff
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -46,7 +45,7 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class InAppSoundsForceStopTest {
-    private val compose = createEmptyComposeRule()
+    private val compose = forceStopComposeRule()
 
     @get:Rule
     val rules: RuleChain =
@@ -111,7 +110,9 @@ class InAppSoundsForceStopTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             compose.openPrivacy()
             await("In-app sounds switch loaded after the relaunch", inAppSounds and isEnabled())
-            compose.onNode(inAppSounds).performScrollTo().assertIsOff()
+            // No performScrollTo: verify runs on the queued dispatcher (forceStopComposeRule), where Compose 1.8.3's
+            // scroll loop does not drain; Privacy is a plain scrolling Column, so the row's switch state is readable.
+            compose.onNode(inAppSounds).assertIsOff()
 
             // The runtime build starts this process's follower of in_app_sounds (Messaging.build); until then the
             // gate reads its default, on — so off here is the stored value reaching the tones in the new process.

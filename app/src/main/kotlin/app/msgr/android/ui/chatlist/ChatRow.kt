@@ -83,12 +83,21 @@ internal fun ChatRow(
     formatter: ChatTimeFormatter,
     actions: ChatRowActions,
     motionEnabled: Boolean,
+    locked: Boolean,
     photo: ImageBitmap? = null,
     typing: TypingLabel? = null,
     screenshotsAllowed: Boolean = false,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-    val description = typing?.let { typingRowDescription(row, formatter, typingText(it)) }
+    // MSGR-33.9-ANDROID: a locked chat shows "Locked: screenshots allowed" in place of its preview, draft and typing,
+    // and its description never names any of them — only what the row still shows (title, time, badge).
+    val shownTyping = typing.takeUnless { locked }
+    val description =
+        if (locked) {
+            typingRowDescription(row, formatter, stringResource(R.string.screenshot_chat_locked_preview))
+        } else {
+            shownTyping?.let { typingRowDescription(row, formatter, typingText(it)) }
+        }
     // MSGR-27.2-ANDROID: the row's presses also grow its accent badge.
     val interactions = remember { MutableInteractionSource() }
     Box {
@@ -115,7 +124,7 @@ internal fun ChatRow(
                 verticalArrangement = Arrangement.spacedBy(MsgrDimens.chatRowLineGap),
             ) {
                 TitleLine(row, formatter)
-                PreviewLine(row, typing, motionEnabled, interactions)
+                PreviewLine(row, shownTyping, locked, motionEnabled, interactions)
             }
         }
         RowMenu(row = row, folders = folders, expanded = menuOpen, onClose = { menuOpen = false }, actions = actions)
@@ -246,6 +255,7 @@ private fun TitleLine(
 private fun PreviewLine(
     row: ConversationRow,
     typing: TypingLabel?,
+    locked: Boolean,
     motion: Boolean,
     press: InteractionSource,
 ) {
@@ -256,10 +266,20 @@ private fun PreviewLine(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // MSGR-31.19-ANDROID: the newest message still sending (or not sent) is marked before its preview.
-        ChatListFormat.statusMark(row)?.takeIf { typing == null }?.let { StatusMarkIcon(it, row.id) }
+        ChatListFormat.statusMark(row)?.takeIf { typing == null && !locked }?.let { StatusMarkIcon(it, row.id) }
         // MSGR-22.1-ANDROID: typing replaces the preview (draft included) until the entry clears, then it returns.
         val swap = Modifier.swapIn(key = typing != null, motionEnabled = motion)
-        if (typing != null) {
+        if (locked) {
+            // MSGR-33.9-ANDROID: the preview, the draft and any typing are content this phone may not show.
+            Text(
+                text = stringResource(R.string.screenshot_chat_locked_preview),
+                style = MsgrTypography.body,
+                color = MsgrColors.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).testTag(ChatListTags.LOCKED_PREVIEW),
+            )
+        } else if (typing != null) {
             TypingPreview(label = typing, motionEnabled = motion, modifier = swap)
         } else {
             Text(

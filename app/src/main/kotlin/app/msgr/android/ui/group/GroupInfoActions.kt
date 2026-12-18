@@ -28,6 +28,9 @@ interface GroupInfoActions {
     /** The invite link's admin-approval switch. */
     fun onApproval(on: Boolean)
 
+    /** The Permissions card's "Require screenshot blocking" switch (MSGR-33.9-ANDROID; admins only). */
+    fun onBlockScreenshotters(on: Boolean) = Unit
+
     /** "Create link": mint a new invite link. */
     fun onCreateLink()
 

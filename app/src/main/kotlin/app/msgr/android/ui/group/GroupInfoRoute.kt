@@ -68,6 +68,9 @@ fun GroupInfoRoute(
     var panel by remember { mutableStateOf<GroupPanel?>(null) }
     var problem by remember { mutableStateOf(false) }
     var disband by remember { mutableStateOf(DisbandUi()) }
+    // MSGR-33.9-ANDROID: the screenshot switch shows the picked value while its PATCH is in flight, and the relay's 403
+    // puts it back and says why under the switch's own tag — never the generic ProblemDialog.
+    var screenshots by remember { mutableStateOf(GroupScreenshotUi()) }
     val scope = rememberCoroutineScope()
     val group = record ?: return
     val selfAci = runtime?.selfAci ?: return
@@ -113,6 +116,24 @@ fun GroupInfoRoute(
             ) = act { groups.setPermission(groupId, permission, level) }
 
             override fun onApproval(on: Boolean) = act { groups.setInviteLinkApproval(groupId, on) }
+
+            override fun onBlockScreenshotters(on: Boolean) {
+                val ready = runtime ?: return
+                screenshots = GroupScreenshotUi(on = on)
+                scope.launch {
+                    val outcome =
+                        Messaging.guarded("group_screenshots_failed") {
+                            ready.groups.setBlockScreenshotters(groupId, on)
+                        }
+                    // The switch always returns to the stored flag, which follows a PATCH that went through.
+                    screenshots =
+                        when {
+                            outcome is GroupOutcome.Patched -> GroupScreenshotUi()
+                            outcome == GroupFailure.NotAllowed -> GroupScreenshotUi(refused = true)
+                            else -> GroupScreenshotUi().also { problem = true }
+                        }
+                }
+            }
 
             override fun onCreateLink() = act { groups.createInviteLink(groupId) }
 
@@ -160,6 +181,7 @@ fun GroupInfoRoute(
             }
         },
         disband = disband,
+        screenshots = screenshots,
     )
     GroupPanels(
         panel = panel,

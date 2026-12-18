@@ -11,6 +11,7 @@ import app.msgr.core.profile.ProfileSync
 import app.msgr.core.profile.ProfileSyncResult
 import app.msgr.core.profile.PublishResult
 import app.msgr.core.profile.StoreProfileKeyShare
+import app.msgr.core.screenshots.InMemoryScreenshotPolicyStore
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -40,6 +41,7 @@ class ProfileKeyShareTest {
                 },
                 A,
                 clock,
+                InMemoryScreenshotPolicyStore(),
                 profileKeys = StoreProfileKeyShare(profiles),
             )
 
@@ -70,6 +72,7 @@ class ProfileKeyShareTest {
                 },
                 A,
                 clock,
+                InMemoryScreenshotPolicyStore(),
                 profileKeys = StoreProfileKeyShare(profiles),
             )
         val pointer =

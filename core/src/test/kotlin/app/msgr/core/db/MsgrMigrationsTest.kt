@@ -43,7 +43,7 @@ class MsgrMigrationsTest {
     fun `0003 settings through 0022 the group disband tables, contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals((1..24).toList(), versions, "shipped versions $versions")
+        assertEquals((1..25).toList(), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
         val fifth = MsgrMigrations.ALL[4]
@@ -81,26 +81,56 @@ class MsgrMigrationsTest {
         assertEquals(MsgrMigrations.STORY_QUOTES_EXPIRY_INDEX, twentieth, "twentieth migration $twentieth")
         val twentyFirst = MsgrMigrations.ALL[20]
         assertEquals(MsgrMigrations.CONVERSATION_BACKGROUNDS, twentyFirst, "twenty-first migration $twentyFirst")
-        assertEquals(MsgrMigrations.ATTACHMENT_SEND_EXPIRY, MsgrMigrations.ALL[22], "twenty-third migration")
+        assertEquals(MsgrMigrations.ATTACHMENT_SEND_EXPIRY, MsgrMigrations.ALL[22], "23rd migration")
+        assertEquals(MsgrMigrations.SCREENSHOT_PRIVACY, MsgrMigrations.ALL[23], "24th migration")
         assertEquals(MsgrMigrations.CONTACT_SCREENSHOTS_ALLOWED, last, "last migration $last")
-        assertEquals(24, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        assertEquals(25, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
     }
 
     /**
      * MSGR-33.6-ANDROID: a contact's screenshot flag is ONE new NOT NULL column defaulting to 0, so an existing contact
-     * shows no dot until its profile is fetched again; no shipped migration is edited.
+     * shows no dot until its profile is fetched again; numbered after MSGR-33.9's shipped 0024, editing none.
      */
     @Test
-    fun `0024 adds contacts screenshots_allowed defaulting to 0 without touching an older migration`() {
+    fun `0025 adds contacts screenshots_allowed defaulting to 0 without touching an older migration`() {
         val statements = RecordingSql().also { MsgrMigrations.CONTACT_SCREENSHOTS_ALLOWED.apply(it) }.statements
 
         assertEquals(
             listOf("ALTER TABLE contacts ADD COLUMN screenshots_allowed INTEGER NOT NULL DEFAULT 0"),
             statements,
-            "0024 ran $statements",
+            "0025 ran $statements",
         )
-        assertEquals(24, MsgrMigrations.CONTACT_SCREENSHOTS_ALLOWED.version, "0024's version")
-        assertTrue(statementsBefore(24).none { "screenshots_allowed" in it }, "an older migration was edited")
+        assertEquals(25, MsgrMigrations.CONTACT_SCREENSHOTS_ALLOWED.version, "0025's version")
+        assertTrue(statementsBefore(25).none { "screenshots_allowed" in it }, "an older migration was edited")
+    }
+
+    /**
+     * MSGR-33.9-ANDROID: screenshot privacy as three NEW tables plus one defaulted column on groups; nothing a shipped
+     * migration created is edited.
+     */
+    @Test
+    fun `0024 creates the screenshot tables and the groups flag without touching an older migration`() {
+        val statements = RecordingSql().also { MsgrMigrations.SCREENSHOT_PRIVACY.apply(it) }.statements
+        val ddl = statements.map { it.replace(Regex("\\s+"), " ").trim() }
+
+        assertEquals(4, ddl.size, "0024 ran $statements")
+        assertEquals(24, MsgrMigrations.SCREENSHOT_PRIVACY.version, "0024's version")
+        val requirements = ddl.single { it.startsWith("CREATE TABLE screenshot_requirements (") }
+        listOf(
+            "direction TEXT NOT NULL CHECK (direction IN ('mine', 'theirs'))",
+            "required INTEGER NOT NULL",
+            "PRIMARY KEY (peer_aci, direction)",
+        ).forEach { assertTrue(it in requirements, "screenshot_requirements lacks '$it': $requirements") }
+        val reports = ddl.single { it.startsWith("CREATE TABLE screenshot_lock_reports (") }
+        assertTrue("PRIMARY KEY (peer_aci, device_id)" in reports, "lock reports are not keyed per peer device: $ddl")
+        val sent = "CREATE TABLE screenshot_lock_sent (peer_aci TEXT PRIMARY KEY, locked INTEGER NOT NULL)"
+        assertTrue(sent in ddl, "$ddl")
+        assertTrue(
+            "ALTER TABLE groups ADD COLUMN block_screenshotters INTEGER NOT NULL DEFAULT 0" in ddl,
+            "no defaulted groups column in $ddl",
+        )
+        val older = statementsBefore(24).filter { "screenshot" in it || "block_screenshotters" in it }
+        assertTrue(older.isEmpty(), "an older migration was edited: $older")
     }
 
     /**

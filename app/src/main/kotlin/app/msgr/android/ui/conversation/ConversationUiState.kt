@@ -133,6 +133,13 @@ data class ConversationUiState(
      * available" once the quoted story's expiry passed. Injected so a test pins it.
      */
     val clock: () -> Long = System::currentTimeMillis,
+    /**
+     * Set while this phone allows screenshots in a chat that requires them blocked (MSGR-33.9-ANDROID): the screen then
+     * draws the header and the lock card and NOTHING else — no list, notice, banner, composer or viewer.
+     */
+    val screenshotLock: ScreenshotLock? = null,
+    /** Any of the peer's devices reports being locked out of this chat: a banner above the composer, which stays. */
+    val peerLocked: Boolean = false,
 ) {
     /** A count only: the title and messages must not reach a log line by accident. */
     override fun toString(): String = "ConversationUiState(messages=${messages.size})"
@@ -423,4 +430,7 @@ interface ConversationActions {
 
     /** "Remove chat background": restore this chat's default background. */
     fun onRemoveChatBackground() = Unit
+
+    /** The lock card's "Turn on Block screenshots" (MSGR-33.9-ANDROID): switch the setting on and unlock the chat. */
+    fun onTurnOnBlockScreenshots() = Unit
 }

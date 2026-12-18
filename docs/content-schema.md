@@ -38,6 +38,12 @@ Implementation: `core/src/main/kotlin/app/msgr/core/content/` (`Content`, `Conte
 | `nicknameSync` | `timestamp`, `peerAci` (lowercase UUID), `nickname` (`""` = removed) — all three required, none nullable |
 | `story` | `timestamp`, exactly one of `text: {body, background, font}` or `attachment` (one pointer, below), optional `caption`, optional `link: {url}` (https only), optional `groupId` (as for `groupKey`) |
 | `groupDisband` | `groupId` (as for `groupKey`), `timestamp` — both required; a sorted-key document (`groupId`, `kind`, `timestamp`, `v`), "Group state" below |
+| `screenshotPolicy` | `blockScreenshotters` (boolean), `timestamp` — both required; a sorted-key document (`blockScreenshotters`, `kind`, `timestamp`, `v`), "Screenshot privacy" below |
+| `screenshotLock` | `locked` (boolean), `timestamp` — both required; a sorted-key document (`kind`, `locked`, `timestamp`, `v`), "Screenshot privacy" below |
+
+A `text` document also carries the optional boolean `blockScreenshotters` (MSGR-33.9-ANDROID), written **after** every
+other optional field of the text and **only when `true`** ("Screenshot privacy" below). A present value that is not a
+boolean reads as absent — it never makes the text Unsupported.
 
 `story` (MSGR-23.2-ANDROID; iOS MSGR-23.3-IOS and desktop MSGR-23.4-DESKTOP read the same bytes) is sent under envelope
 type **`story`** whatever libsignal's message type (a receiver reads either form by its bytes, as for `call`).
@@ -309,6 +315,44 @@ meeting notes","timerSeconds":2419200}` (98 bytes) under the key 32 × `0x55` wi
 b8e5658809a9dd8f3c5f3d99b53b959f8ba1cf796c9646a13ef7cad6f4cfaecff617d315fba63590233c0f1199dbf60a
 189e17cf20b3335249af5d5b0afff32c61b6281ba14cedd537270643
 ```
+
+### Screenshot privacy (MSGR-33.9-ANDROID; the contract MSGR-33.10-IOS, MSGR-33.11-DESKTOP and MSGR-33.16-IOS share)
+
+Parts 1, 3, 5 and 6 of the screenshot-privacy contract, normative and identical in every client (part 4, the relay's
+group flag, is MSGR-33.2-SERVER's `blockScreenshotters` on `GET`/`POST`/`PATCH /v1/groups`, admin only, 403 otherwise).
+
+1. A device allows screenshots when its Block screenshots setting is off; a desktop allows them when the OS gives it no
+   content protection (MSGR-33.12-DESKTOP).
+3. Direct chat: the content document `{"blockScreenshotters":true,"kind":"screenshotPolicy","timestamp":<ms>,"v":1}`
+   (or false) states the SENDER's requirement of the other person; it goes 1:1 to the peer's devices and as a sentSync
+   to the sender's own other devices. A receiver keeps the newest by timestamp per chat and per direction; each person
+   controls only their own requirement and can never clear the other's. While the requirement is on, every outgoing
+   text in that chat also carries `"blockScreenshotters":true`, so a peer that lost its state relearns it; a text
+   without the field never clears it. A screenshotPolicy never shows a notification; the only row it shows is part 6's
+   system row. Vector: `{"blockScreenshotters":true,"kind":"screenshotPolicy","timestamp":1800000000000,"v":1}`.
+5. Lock: a device that allows screenshots shows a locked chat when the peer's requirement is on (direct) or the group's
+   flag is on, and renders no message content, preview or notification text for it until the device stops allowing
+   screenshots.
+6. Telling both people: (a) Direct chat: a screenshotPolicy that changes the stored requirement inserts one centred
+   system row, styled like the disappearing-messages row: on the sender's own devices (including through sentSync) You
+   required screenshot blocking or You stopped requiring screenshot blocking; on the peer's devices `<Name>` requires
+   screenshot blocking or `<Name>` stopped requiring screenshot blocking. A stale or unchanged document, and a text
+   that relearns the requirement, insert no row. (b) Group: when a fetched group's blockScreenshotters changes, insert
+   Screenshot blocking is now required in this group or Screenshot blocking is no longer required in this group; the
+   admin who changed it sees the You ... rows of (a) instead. (c) Lock feedback, direct chats only: whenever a device's
+   lock state for a direct chat (part 5) differs from the last state it sent for that chat, including the first
+   evaluation after install, it sends the content document
+   `{"kind":"screenshotLock","locked":true,"timestamp":<ms>,"v":1}` (or false) 1:1 to the peer's devices, never as a
+   sentSync and never in a group. A receiver keeps the newest by timestamp per sending device. While any of the peer's
+   devices last reported locked: true, the chat shows a banner above the composer `<Name>` can't read this chat until
+   they turn on Block screenshots. and sending still works. A screenshotLock never shows a message row or
+   notification. Vector: `{"kind":"screenshotLock","locked":true,"timestamp":1800000000000,"v":1}`.
+
+Byte rules: both documents are written with their keys in ascending order, like `groupDisband`; every field is required
+and must be a JSON boolean (`blockScreenshotters`, `locked`) or integer (`timestamp`) — a missing or mistyped field makes
+the document Unsupported, so nothing half-read is applied. A text's `blockScreenshotters` is written only when `true`,
+after the text's other optional fields; a non-boolean value is read as absent. Both new kinds go under envelope type
+`ciphertext`.
 
 ### Secure backups
 
@@ -622,6 +666,40 @@ contract's sorted-key form (`groupId`, `kind`, `timestamp`, `v`). 104 bytes of J
 {"groupId":"00000000-0000-4000-8000-0000000000aa","kind":"groupDisband","timestamp":1800000000000,"v":1}
 ```
 
+### `screenshot-policy`
+
+MSGR-33.9-ANDROID: the sender requires the peer to block screenshots, in the sorted-key form. 86 bytes of JSON, padded
+to 160 bytes.
+
+```json vector=screenshot-policy bytes=86 padded=160
+{"blockScreenshotters":true,"kind":"screenshotPolicy","timestamp":1800000000000,"v":1}
+```
+
+### `screenshot-policy-off`
+
+The same document stopping the requirement. 87 bytes of JSON, padded to 160 bytes.
+
+```json vector=screenshot-policy-off bytes=87 padded=160
+{"blockScreenshotters":false,"kind":"screenshotPolicy","timestamp":1800000000000,"v":1}
+```
+
+### `screenshot-lock`
+
+This device allows screenshots in a chat that requires blocking them. 71 bytes of JSON, padded to 160 bytes.
+
+```json vector=screenshot-lock bytes=71 padded=160
+{"kind":"screenshotLock","locked":true,"timestamp":1800000000000,"v":1}
+```
+
+### `text-block-screenshotters`
+
+A text sent while the sender's requirement is on: `blockScreenshotters` after the body, written only when `true`.
+86 bytes of JSON, padded to 160 bytes.
+
+```json vector=text-block-screenshotters bytes=86 padded=160
+{"v":1,"kind":"text","timestamp":1700000000000,"body":"hi","blockScreenshotters":true}
+```
+
 ### `reaction`
 
 A 👍 on the message `2a1f6c0e-…` sent at 1700000000000 (`targetTimestamp`, then `targetAuthorAci`, `emoji`,
@@ -822,6 +900,31 @@ A story whose `link.url` is not https (MSGR-23.2-ANDROID): rejected as a whole, 
 {"v":1,"kind":"story","timestamp":1767225600000,"text":{"body":"x","background":"#3E6B14","font":"body"},"link":{"url":"http://example.org"}}
 ```
 
+### `screenshot-policy-without-flag`
+
+A screenshotPolicy with no `blockScreenshotters` (MSGR-33.9-ANDROID): every field is required, so it is rejected —
+never read as a requirement being cleared.
+
+```json vector=screenshot-policy-without-flag decode=unsupported kind=screenshotPolicy
+{"kind":"screenshotPolicy","timestamp":1800000000000,"v":1}
+```
+
+### `screenshot-policy-non-boolean`
+
+A screenshotPolicy whose `blockScreenshotters` is the string "true": rejected as a whole.
+
+```json vector=screenshot-policy-non-boolean decode=unsupported kind=screenshotPolicy
+{"blockScreenshotters":"true","kind":"screenshotPolicy","timestamp":1800000000000,"v":1}
+```
+
+### `screenshot-lock-without-locked`
+
+A screenshotLock with no `locked`: rejected as a whole, never read as an unlock.
+
+```json vector=screenshot-lock-without-locked decode=unsupported kind=screenshotLock
+{"kind":"screenshotLock","timestamp":1800000000000,"v":1}
+```
+
 ## Decode-to-text vectors
 
 These must read as the readable `text` shown — never Unsupported — though they are not canonical (re-encoding them
@@ -834,6 +937,15 @@ ignored and the preview reads as `url` + `title`.
 
 ```json vector=text-link-preview-unknown-keys decode=text
 {"v":1,"kind":"text","timestamp":1700000000000,"body":"https://example.org","linkPreview":{"url":"https://example.org","title":"Example","siteName":"Example Org"},"futureField":1}
+```
+
+### `text-block-screenshotters-non-boolean`
+
+A text whose `blockScreenshotters` is the string "yes" (MSGR-33.9-ANDROID): the field reads as absent and the text
+still reads — a bad field never hides a message.
+
+```json vector=text-block-screenshotters-non-boolean decode=text
+{"v":1,"kind":"text","timestamp":1700000000000,"body":"hi","blockScreenshotters":"yes"}
 ```
 
 ### `text-link-preview-invalid`

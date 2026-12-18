@@ -3,8 +3,11 @@ package app.msgr.core.messaging
 import app.msgr.core.settings.PrivacySettings
 import app.msgr.core.settings.Settings
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 /**
@@ -19,8 +22,15 @@ class SettingsMessagingPrefs private constructor(
 
     override fun typingIndicators(): Boolean = current.value.typingIndicators
 
-    /** MSGR-33.6-ANDROID: Block screenshots as last stored — the screenshot flag's live read. */
+    /**
+     * MSGR-33.6-ANDROID / MSGR-33.9-ANDROID: the Block screenshots setting as last stored, from the same follower (so
+     * never null once followed): the screenshot flag's live read, and what this device's lock state for a chat is
+     * computed from.
+     */
     fun blockScreenshots(): Boolean = current.value.blockScreenshots
+
+    /** Every distinct value of [blockScreenshots], the current one first, from the same follower. */
+    val blockScreenshotsChanges: Flow<Boolean> = current.map { it.blockScreenshots }.distinctUntilChanged()
 
     /** MSGR-23.2-ANDROID: the Stories switch as last stored — the story gate's live read. */
     fun stories(): Boolean = current.value.stories

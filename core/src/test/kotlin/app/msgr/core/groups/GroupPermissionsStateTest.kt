@@ -131,6 +131,27 @@ class GroupPermissionsStateTest {
         assertFalse(GroupInfoRules.state(left, ADMIN).canDisband, "an admin of a group this device left")
     }
 
+    /**
+     * MSGR-33.9-ANDROID AC3: the screenshot switch is enabled for an admin of an active group only — editInfo open to
+     * members does not enable it for a member (the relay's PATCH rule), and the flag shows through either way.
+     */
+    @Test
+    fun `canChangeScreenshots is true only for an admin of an active group, whatever editInfo says`() {
+        val open = record(GroupPermissions().with(GroupPermission.EditInfo, PermissionLevel.Members))
+        val group = open.copy(blockScreenshotters = true)
+
+        val admin = GroupInfoRules.state(group, ADMIN)
+        val member = GroupInfoRules.state(group, MEMBER)
+
+        assertTrue(admin.canChangeScreenshots, "an admin of an active group")
+        assertFalse(member.canChangeScreenshots, "a member with editInfo open to members (edit ${member.editEnabled})")
+        assertTrue(member.editEnabled, "the member case must be one editInfo admits")
+        assertTrue(member.blockScreenshotters && admin.blockScreenshotters, "the flag shows for both")
+        val left = group.copy(status = GroupStatus.Left)
+        assertFalse(GroupInfoRules.state(left, ADMIN).canChangeScreenshots, "an admin of a group this device left")
+        assertFalse(GroupInfoRules.state(open, ADMIN).blockScreenshotters, "the default flag")
+    }
+
     @Test
     fun `a member's admin-only actions are refused with no request, and the timer write goes into the group state`() {
         val transport = RecordingTransport(FakeGroupServer.ok("""{"revision":4}"""))

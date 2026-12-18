@@ -74,7 +74,7 @@ import kotlinx.coroutines.withContext
 // LongMethod: the body is one ConversationActions object literal over the destination's state (1:1 and,
 // MSGR-6.2-ANDROID, group); its attachment and MSGR-5.6 halves already live in AttachmentController and
 // MessageActionsController.
-@Suppress("LongParameterList", "LongMethod")
+@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 @OptIn(ExperimentalCoroutinesApi::class)
 @Composable
 fun ConversationRoute(
@@ -114,7 +114,12 @@ fun ConversationRoute(
     val extras by remember(messageDao, conversationId) {
         messageDao?.let { dao -> window.flatMapLatest { dao.observeExtras(conversationId, it) } } ?: emptyFlow()
     }.collectAsState(initial = ConversationExtras())
-    val resumed = rememberResumed(lifecycle, conversationId)
+    // MSGR-33.9-ANDROID: locked on this phone (screenshot blocking required, screenshots allowed): the screen draws the
+    // header and a card, the route feeds it no rows, and the chat never counts as on screen — so no read receipt is
+    // sent and no disappearing-message countdown starts for content the user cannot see.
+    val screenshot = rememberScreenshotChat(conversation)
+    val unlocked = screenshot.lock == null
+    val resumed = rememberResumed(lifecycle, conversationId, unlocked)
     val peerTyping = rememberPeerTyping(runtime, conversation?.peerAci)
     var composer by remember(conversationId) { mutableStateOf(ComposerState()) }
     val scope = rememberCoroutineScope()
@@ -164,10 +169,17 @@ fun ConversationRoute(
 
     // On screen and something new (or unread) arrived: mark it read, sending the read receipt the setting allows.
     // Keyed on the request flag too: Accepting a request (MSGR-5.6-ANDROID) is when its messages may be read.
-    LaunchedEffect(runtime, conversation?.unreadCount, conversation?.request, resumed) {
+    LaunchedEffect(runtime, conversation?.unreadCount, conversation?.request, resumed, unlocked) {
         val row = conversation ?: return@LaunchedEffect
         val ready = runtime ?: return@LaunchedEffect
-        if (resumed && row.unreadCount > 0) markOnScreen(ready, row)
+        if (resumed && unlocked && row.unreadCount > 0) markOnScreen(ready, row)
+    }
+
+    // MSGR-33.9-ANDROID: opening a direct chat re-evaluates this phone's lock state for it (sent only when it changed).
+    LaunchedEffect(runtime, peerAci, conversation?.kind) {
+        val ready = runtime ?: return@LaunchedEffect
+        val peer = peerAci ?: return@LaunchedEffect
+        if (conversation?.kind == ConversationKind.Direct) ready.screenshots.evaluate(peer)
     }
 
     // MSGR-5.8-ANDROID: the open photo follows its message in msgr.db — re-read on every write, and once the runtime is
@@ -320,6 +332,9 @@ fun ConversationRoute(
 
             override fun onRemoveChatBackground() = background.remove()
 
+            // MSGR-33.9-ANDROID: the lock card's button switches Block screenshots on, which unlocks this chat at once.
+            override fun onTurnOnBlockScreenshots() = screenshot.turnOn()
+
             override fun onPin(
                 message: MessageRow,
                 unpin: Boolean,
@@ -383,7 +398,7 @@ fun ConversationRoute(
             chatBackground = background.image,
             // The same test onReachedOldest uses: a full window may have older rows behind it (MSGR-34.1-ANDROID).
             olderMessagesMayExist = messages.size >= queriedWindow,
-        ),
+        ).withScreenshots(screenshot),
         composer =
         composer.copy(
             attachMenuOpen = attachments.menuOpen,
@@ -478,14 +493,18 @@ private fun requestState(
 private fun rememberResumed(
     lifecycle: Lifecycle,
     conversationId: String,
+    unlocked: Boolean,
 ): Boolean {
     var resumed by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+    // MSGR-33.9-ANDROID: a chat locked on this phone is never the one on screen, so nothing arriving is read.
+    val visibleAllowed by rememberUpdatedState(unlocked)
     DisposableEffect(lifecycle, conversationId) {
         val observer =
             LifecycleEventObserver { _, event ->
                 resumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
                 when (event) {
-                    Lifecycle.Event.ON_RESUME -> Messaging.setVisibleConversation(conversationId)
+                    Lifecycle.Event.ON_RESUME ->
+                        Messaging.setVisibleConversation(conversationId.takeIf { visibleAllowed })
                     Lifecycle.Event.ON_PAUSE -> Messaging.setVisibleConversation(null)
                     else -> Unit
                 }
@@ -495,6 +514,10 @@ private fun rememberResumed(
             lifecycle.removeObserver(observer)
             if (Messaging.visibleConversation.value == conversationId) Messaging.setVisibleConversation(null)
         }
+    }
+    // The lock can change while resumed (the setting flipped, a policy arrived): follow it.
+    LaunchedEffect(resumed, unlocked, conversationId) {
+        if (resumed) Messaging.setVisibleConversation(conversationId.takeIf { unlocked })
     }
     return resumed
 }

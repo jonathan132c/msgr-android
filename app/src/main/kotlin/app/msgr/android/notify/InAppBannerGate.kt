@@ -91,18 +91,35 @@ internal object InAppBannerGate {
      * conversation's preview_meta `mention` the group receiver just wrote, and the text follows the
      * notification_previews setting ([previews]) through the SAME [IncomingNotice] rule MessageNotifier uses. The app
      * lock is passed as off: a locked app never shows a banner ([shows]), and an unlocked one is already on screen.
+     *
+     * MSGR-33.9-ANDROID: [chatLocked] (the chat requires screenshot blocking while this phone allows screenshots, or
+     * the setting is unread) shows no text and — as the banner can be screenshotted — [fallbackTitle] as its title, so
+     * the sender's name is not shown either. Required, so no caller can leave a chat's lock out by omission.
      */
+    @Suppress("LongParameterList")
     fun arrival(
         conversation: ConversationRow,
         body: String?,
         previews: Boolean,
         fallbackTitle: String,
+        chatLocked: Boolean,
         titleOverride: String? = null,
     ): BannerArrival {
         val title =
-            titleOverride?.takeIf { it.isNotBlank() }
-                ?: ChatListFormat.displayTitle(conversation).ifBlank { fallbackTitle }
-        val notice = IncomingNotice.noticeFor(appLock = false, previews = previews, senderTitle = title, body = body)
+            when {
+                chatLocked -> fallbackTitle
+                else ->
+                    titleOverride?.takeIf { it.isNotBlank() }
+                        ?: ChatListFormat.displayTitle(conversation).ifBlank { fallbackTitle }
+            }
+        val notice =
+            IncomingNotice.noticeFor(
+                appLock = false,
+                previews = previews,
+                senderTitle = title,
+                body = body,
+                locked = chatLocked,
+            )
         return BannerArrival(
             conversationId = conversation.id,
             title = title,

@@ -3,7 +3,11 @@ package app.msgr.core.messaging
 import app.msgr.core.content.Content
 import app.msgr.core.content.LinkPreview
 import app.msgr.core.content.Quote
+import app.msgr.core.profile.ProfileKey
 import app.msgr.core.profile.ProfileKeyShare
+import app.msgr.core.screenshots.RequirementDirection
+import app.msgr.core.screenshots.ScreenshotPolicyStore
+import app.msgr.core.screenshots.ScreenshotPrivacy
 import java.util.UUID
 
 /**
@@ -40,13 +44,19 @@ import java.util.UUID
  * under the lock.
  */
 // detekt TooManyFunctions: one enqueue per message shape (text, preview text, story reply, timer, attachment) over the
-// one schedule; splitting them would split the schedule the class exists to own.
-@Suppress("TooManyFunctions")
+// one schedule; splitting them would split the schedule the class exists to own. LongParameterList: the outbox's
+// collaborators — store, sender, clock, the screenshot requirements (required), profile key share, file deleter.
+@Suppress("TooManyFunctions", "LongParameterList")
 class Outbox(
     private val messages: MessageStore,
     private val sender: ContentSender,
     private val selfAci: String,
     private val clock: () -> Long,
+    /**
+     * MSGR-33.9-ANDROID: this account's screenshot requirement of each peer. REQUIRED, never defaulted: a text sent
+     * without it would silently stop re-asserting the requirement it exists to carry.
+     */
+    private val screenshots: ScreenshotPolicyStore,
     /**
      * Shares this account's profile key in the first document sent to each peer (MSGR-2.8-ANDROID); null sends none.
      * Asked on EVERY attempt and told only after [SendResult.Sent], so a failed or retried first message still
@@ -150,6 +160,37 @@ class Outbox(
         return queue(row)
     }
 
+    /**
+     * The user turned this account's screenshot requirement of [peerAci] [required] in [conversationId]
+     * (MSGR-33.9-ANDROID): the stored 'mine' changes at once, ONE outgoing [MessageKind.ScreenshotPolicy] row
+     * ("You required screenshot blocking") records it, and that row is queued so exactly one screenshotPolicy reaches
+     * the peer's devices (and, as a sentSync, this account's others), retried on the outbox schedule like a text — a
+     * failed send never loses an "off". Its timestamp is `max(now, stored + 1)`, so a newer decision always outranks an
+     * older one even on a clock that stood still. Returns null, sending nothing, when the requirement already reads
+     * [required].
+     */
+    fun changeScreenshotPolicy(
+        conversationId: String,
+        peerAci: String,
+        required: Boolean,
+    ): MessageRow? {
+        val stored = screenshots.requirement(peerAci, RequirementDirection.Mine)
+        if ((stored?.required ?: false) == required) return null
+        val at = maxOf(clock(), (stored?.updatedAt ?: Long.MIN_VALUE) + 1)
+        screenshots.applyRequirement(peerAci, RequirementDirection.Mine, required, at)
+        val row =
+            MessageRow(
+                id = UUID.randomUUID().toString(),
+                conversationId = conversationId,
+                senderAci = selfAci,
+                sentAt = at,
+                body = ScreenshotPrivacy.body(required),
+                status = MessageStatus.Sending,
+                kind = MessageKind.ScreenshotPolicy,
+            )
+        return queue(row)
+    }
+
     /** The timer [conversationId] has now (0 when it is gone). */
     private fun timerOf(conversationId: String): Int = messages.conversation(conversationId)?.expireTimerSeconds ?: 0
 
@@ -228,28 +269,10 @@ class Outbox(
         // A timer change carries no profile key: the key travels with the first text or attachment. Neither does a Note
         // to Self (MSGR-3.20-ANDROID): this account holds its own key, and recording it as "shared" with itself would
         // write a contact row for the own aci.
-        val profileKey =
-            profileKeys?.takeIf { row.kind != MessageKind.TimerUpdate && peer != selfAci }?.keyFor(peer)
-        val content =
-            when (row.kind) {
-                in ATTACHMENT_KINDS -> {
-                    val pointers = row.attachments.sortedBy { it.index }.map { it.pointer }
-                    // MSGR-31.19-ANDROID: a captioned photo or video travels with its caption; a voice row's body
-                    // is its duration in ms, which is not a caption and never goes on the wire.
-                    Content.Attachment(row.sentAt, pointers, timer, profileKey, attachmentCaption(row.kind, row.body))
-                }
-                MessageKind.TimerUpdate -> Content.TimerUpdate(row.sentAt, row.body?.toIntOrNull() ?: 0)
-                else ->
-                    Content.Text(
-                        row.sentAt,
-                        row.body.orEmpty(),
-                        row.quote,
-                        timer,
-                        profileKey,
-                        linkPreview = LinkPreviewRows.content(row),
-                        storyContext = row.storyQuote?.context,
-                    )
-            }
+        // MSGR-33.9-ANDROID: nor does a screenshot policy.
+        val carriesKey = row.kind != MessageKind.TimerUpdate && row.kind != MessageKind.ScreenshotPolicy
+        val profileKey = profileKeys?.takeIf { carriesKey && peer != selfAci }?.keyFor(peer)
+        val content = contentOf(row, peer, timer, profileKey)
         val result = sender.send(peer, content, row.sentAt)
         if (result == SendResult.Blocked) {
             // MSGR-5.6-ANDROID: a blocked peer is never retried; the message fails now, and tap-to-retry fails again.
@@ -279,6 +302,46 @@ class Outbox(
             messages.putOutbox(entry.copy(attempts = failures, nextAttemptAt = maxOf(now, clock()) + gap))
         }
     }
+
+    /** The content document [row] sends to [peer], by its kind. */
+    private fun contentOf(
+        row: MessageRow,
+        peer: String,
+        timer: Int?,
+        profileKey: ProfileKey?,
+    ): Content = when (row.kind) {
+        in ATTACHMENT_KINDS -> {
+            val pointers = row.attachments.sortedBy { it.index }.map { it.pointer }
+            // MSGR-31.19-ANDROID: a captioned photo or video travels with its caption; a voice row's body is its
+            // duration in ms, which is not a caption and never goes on the wire.
+            Content.Attachment(row.sentAt, pointers, timer, profileKey, attachmentCaption(row.kind, row.body))
+        }
+        MessageKind.TimerUpdate -> Content.TimerUpdate(row.sentAt, row.body?.toIntOrNull() ?: 0)
+        // MSGR-33.9-ANDROID: the screenshot requirement as it was when the toggle was made.
+        MessageKind.ScreenshotPolicy -> Content.ScreenshotPolicy(row.sentAt, ScreenshotPrivacy.requiredOf(row.body))
+        else -> textOf(row, peer, timer, profileKey)
+    }
+
+    /**
+     * The text document [row] sends to [peer]. MSGR-33.9-ANDROID: it carries `blockScreenshotters` while this
+     * account's requirement of [peer] is on, read AT ATTEMPT TIME — a retry after the user turned it off must not
+     * re-assert it, and one after it was turned on must.
+     */
+    private fun textOf(
+        row: MessageRow,
+        peer: String,
+        timer: Int?,
+        profileKey: ProfileKey?,
+    ) = Content.Text(
+        row.sentAt,
+        row.body.orEmpty(),
+        row.quote,
+        timer,
+        profileKey,
+        linkPreview = LinkPreviewRows.content(row),
+        storyContext = row.storyQuote?.context,
+        blockScreenshotters = screenshots.mine(peer),
+    )
 
     /** Hands [row]'s encrypted outbox files to [deleteOutboxFile]: its send is over, so nothing reads them again. */
     private fun deleteOutboxFiles(row: MessageRow) {

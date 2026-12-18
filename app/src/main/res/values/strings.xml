@@ -928,4 +928,14 @@
         <item quantity="one">%d update</item>
         <item quantity="other">%d updates</item>
     </plurals>
+    <!-- MSGR-33.9-ANDROID: screenshot privacy. The wording is the ticket's, byte for byte (apostrophes escaped). -->
+    <string name="screenshot_require_title">Require screenshot blocking</string>
+    <string name="screenshot_require_caption">People whose device allows screenshots can\'t open this chat until they turn on Block screenshots.</string>
+    <string name="screenshot_admins_only">Only admins can change this</string>
+    <string name="screenshot_lock_title">Screenshots are allowed on this phone</string>
+    <string name="screenshot_lock_direct">%1$s only shares this chat with devices that block screenshots.</string>
+    <string name="screenshot_lock_group">This group\'s admins only share it with devices that block screenshots.</string>
+    <string name="screenshot_lock_turn_on">Turn on Block screenshots</string>
+    <string name="screenshot_peer_locked_banner">%1$s can\'t read this chat until they turn on Block screenshots.</string>
+    <string name="screenshot_chat_locked_preview">Locked: screenshots allowed</string>
 </resources>

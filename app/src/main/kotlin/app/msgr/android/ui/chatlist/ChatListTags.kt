@@ -83,4 +83,7 @@ object ChatListTags {
 
     /** A row's normal preview text (or its "Draft: …"), present while it is not showing typing. */
     const val PREVIEW_TEXT = "chatlist.preview.text"
+
+    /** A locked row's "Locked: screenshots allowed", shown in place of its preview (MSGR-33.9-ANDROID). */
+    const val LOCKED_PREVIEW = "chatlist.preview.locked"
 }

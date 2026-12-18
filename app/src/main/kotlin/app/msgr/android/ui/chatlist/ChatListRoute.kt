@@ -73,6 +73,8 @@ fun ChatListRoute(
     // a Note to Self the user deleted (MSGR-11.88-ANDROID). MSGR-22.1-ANDROID: it also holds the shared typing map.
     val runtime = rememberMessagingRuntime(context)
     val typing = rememberChatListTyping(runtime, rows)
+    // MSGR-33.9-ANDROID: rows locked on this phone show "Locked: screenshots allowed" instead of a preview.
+    val locked = rememberLockedChats(rows)
     val removal = rememberConversationRemoval(context, runtime)
     // MSGR-33.6-ANDROID: the rows whose person's stored flag opened to true; follows msgr.db, so the dot comes and goes
     // while the list is open. Gated by :core's one rule: a group or Note to Self is never in it.
@@ -144,6 +146,7 @@ fun ChatListRoute(
             undoName = menu.pending?.deleted?.name,
             typing = typing,
             screenshotsAllowed = screenshotsAllowed,
+            locked = locked,
         )
     ReportFolderMenu(drawn = openMenuFolder(ui) != null, menu = menu, onChange = onFolderMenuChange)
     ChatListScreen(

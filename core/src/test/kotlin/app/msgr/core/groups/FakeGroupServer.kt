@@ -33,6 +33,9 @@ class FakeGroupServer(
     ) {
         /** The current invite link id, once an admin minted one. */
         var linkId: String? = null
+
+        /** MSGR-33.2-SERVER's plaintext flag (default false): members must block screenshots. Admin-only to change. */
+        var blockScreenshotters: Boolean = false
     }
 
     /** Every group, by id. */
@@ -100,6 +103,7 @@ class FakeGroupServer(
         val id = UUID.randomUUID().toString()
         val state = Base64.getDecoder().decode(body.stateCiphertext)
         groups[id] = Group(id, 1, members, body.permissions, state, body.inviteLinkApproval ?: false)
+        groups.getValue(id).blockScreenshotters = body.blockScreenshotters ?: false
         return ok(GroupsJson.encodeToString(CreateGroupResponse(id, 1)))
     }
 
@@ -117,6 +121,7 @@ class FakeGroupServer(
                 group.permissions,
                 Base64.getEncoder().encodeToString(group.state),
                 group.approval,
+                group.blockScreenshotters,
             )
         return ok(GroupsJson.encodeToString(reply))
     }
@@ -133,6 +138,8 @@ class FakeGroupServer(
         val admin = role == GroupRole.Admin
         val levels = checkNotNull(group.permissions.toPermissions())
         if ((body.permissions != null || body.inviteLinkApproval != null) && !admin) return FORBIDDEN
+        // MSGR-33.2-SERVER: the screenshot flag is admin-only whatever editInfo says (403 for anyone else).
+        if (body.blockScreenshotters != null && !admin) return FORBIDDEN
         if (body.stateCiphertext != null && !levels.allows(GroupPermission.EditInfo, role)) return FORBIDDEN
         body.members?.let { roster ->
             val next = roster.associate { it.aci to checkNotNull(GroupRole.fromWire(it.role)) }
@@ -143,6 +150,7 @@ class FakeGroupServer(
         body.permissions?.let { group.permissions = it }
         body.stateCiphertext?.let { group.state = Base64.getDecoder().decode(it) }
         body.inviteLinkApproval?.let { group.approval = it }
+        body.blockScreenshotters?.let { group.blockScreenshotters = it }
         group.revision += 1
         return ok("""{"revision":${group.revision}}""")
     }

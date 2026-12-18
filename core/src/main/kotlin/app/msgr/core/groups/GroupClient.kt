@@ -71,6 +71,7 @@ class GroupClient(
                 permissions,
                 state,
                 group.inviteLinkApproval,
+                group.blockScreenshotters,
             ),
         )
     }
@@ -101,6 +102,7 @@ class GroupClient(
                     permissions = sending.permissions?.toWire(),
                     stateCiphertext = sending.stateCiphertext?.let(::b64),
                     inviteLinkApproval = sending.inviteLinkApproval,
+                    blockScreenshotters = sending.blockScreenshotters,
                 )
             val response =
                 execute(HttpMethod.PATCH, "$GROUPS/$groupId", GroupsJson.encodeToString(body)) ?: return offline()

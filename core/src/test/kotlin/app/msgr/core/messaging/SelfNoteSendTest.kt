@@ -9,6 +9,7 @@ import app.msgr.core.devices.OwnDevices
 import app.msgr.core.profile.ProfileKey
 import app.msgr.core.profile.ProfileKeyShare
 import app.msgr.core.registration.HttpMethod
+import app.msgr.core.screenshots.InMemoryScreenshotPolicyStore
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -79,7 +80,7 @@ class SelfNoteSendTest {
                     asked += "shared $peerAci"
                 }
             }
-        val outbox = Outbox(phone.messages, sender, OWN, clock, keys)
+        val outbox = Outbox(phone.messages, sender, OWN, clock, InMemoryScreenshotPolicyStore(), keys)
         val conversation = phone.messages.directConversation(OWN, now)
         val row = outbox.enqueue(conversation.id, "remember the keys")
         now += Outbox.ATTEMPT_AT_MS.first()

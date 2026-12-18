@@ -95,6 +95,7 @@ internal fun SectionTitle(
 internal fun PermissionsSection(
     state: GroupInfoState,
     actions: GroupInfoActions,
+    screenshots: GroupScreenshotUi = GroupScreenshotUi(),
 ) {
     Column {
         SectionTitle(stringResource(R.string.group_permissions))
@@ -103,6 +104,14 @@ internal fun PermissionsSection(
                 if (index > 0) RowRule()
                 PermissionRow(row, actions)
             }
+            // MSGR-33.9-ANDROID: the group's screenshot requirement; a switch for admins, disabled for members.
+            RowRule()
+            GroupScreenshotRow(
+                stored = state.blockScreenshotters,
+                canChange = state.canChangeScreenshots,
+                ui = screenshots,
+                onToggle = actions::onBlockScreenshotters,
+            )
         }
     }
 }

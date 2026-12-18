@@ -61,6 +61,7 @@ import app.msgr.core.groups.GroupInfoState
 // detekt LongParameterList: the state, its link and actions, the modifier and the two optional overlays (disband,
 // screenshot flags), each a separate input of one stateless screen.
 @Suppress("LongParameterList")
+@Suppress("LongParameterList")
 @Composable
 fun GroupInfoScreen(
     state: GroupInfoState,
@@ -69,6 +70,7 @@ fun GroupInfoScreen(
     modifier: Modifier = Modifier,
     disband: DisbandUi = DisbandUi(),
     screenshotsAllowed: Set<String> = emptySet(),
+    screenshots: GroupScreenshotUi = GroupScreenshotUi(),
 ) {
     LazyColumn(
         modifier =
@@ -82,7 +84,7 @@ fun GroupInfoScreen(
         item(key = "header") { Header(state.editEnabled, actions) }
         item(key = "identity") { Identity(state) }
         item(key = "chips") { ActionChips(actions) }
-        item(key = "permissions") { PermissionsSection(state, actions) }
+        item(key = "permissions") { PermissionsSection(state, actions, screenshots) }
         item(key = "card") { LinkAndTimerCard(state, inviteUrl, actions) }
         item(key = "members") { MembersHeader(state.canAddMembers, actions::onAddMembers) }
         if (state.pendingRequests.isNotEmpty()) item(key = "requests") { RequestsRow(state.pendingRequests, actions) }

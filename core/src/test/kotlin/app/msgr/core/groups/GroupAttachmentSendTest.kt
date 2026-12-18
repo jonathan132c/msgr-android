@@ -58,7 +58,8 @@ class GroupAttachmentSendTest {
     private val deletedOutboxFiles = mutableListOf<String>()
     private val discardedLocal = mutableListOf<String>()
 
-    private val outbox = Outbox(a.party.messages, a.party.sender, A, clock) { deletedOutboxFiles += it }
+    private val outbox =
+        Outbox(a.party.messages, a.party.sender, A, clock, a.party.screenshots) { deletedOutboxFiles += it }
     private val delivery =
         AttachmentDelivery(
             outbox,

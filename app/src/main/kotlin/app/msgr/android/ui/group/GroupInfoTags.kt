@@ -32,6 +32,15 @@ object GroupInfoTags {
     const val DISBAND_ERROR = "group_disband_error"
     const val CHOOSER = "group_permission_chooser"
 
+    /** The Permissions card's "Require screenshot blocking" switch row and its two reasons (MSGR-33.9-ANDROID). */
+    const val SCREENSHOTS = "group_screenshots"
+
+    /** "Only admins can change this" under a member's disabled switch. */
+    const val SCREENSHOTS_ADMINS_ONLY = "group_screenshots_admins_only"
+
+    /** The same words under an admin's switch after the relay refused its change (403). */
+    const val SCREENSHOTS_REFUSED = "group_screenshots_refused"
+
     /** A Permissions row, by its [app.msgr.core.groups.GroupPermission] name. */
     fun permission(name: String): String = "group_permission_$name"
 

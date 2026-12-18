@@ -30,8 +30,8 @@ import java.util.Base64
  */
 // detekt TooManyFunctions / ReturnCount: one object owns the whole byte contract, and its readers are guard-clause
 // parsers — each missing or mistyped field returns early, which is what turns a bad document into Unsupported.
-// CyclomaticComplexMethod: toJson is one `when` over every kind, which is the byte contract's table in code.
-@Suppress("TooManyFunctions", "ReturnCount", "CyclomaticComplexMethod")
+// CyclomaticComplexMethod / LongMethod: toJson is one `when` over every kind, the byte contract's table in code.
+@Suppress("TooManyFunctions", "ReturnCount", "CyclomaticComplexMethod", "LongMethod")
 object ContentCodec {
     /** The only document version this build writes and reads. */
     const val VERSION = 1
@@ -62,6 +62,10 @@ object ContentCodec {
     /** MSGR-33.13-ANDROID: an admin disbanded a group; confirmed by GET /groups/{id} before anything is wiped. */
     const val KIND_GROUP_DISBAND = "groupDisband"
 
+    /** MSGR-33.9-ANDROID: a direct chat's screenshot requirement, and one device's lock feedback for it. */
+    const val KIND_SCREENSHOT_POLICY = "screenshotPolicy"
+    const val KIND_SCREENSHOT_LOCK = "screenshotLock"
+
     /** A group key is exactly this many bytes (AES-256). */
     const val GROUP_KEY_BYTES = 32
 
@@ -75,8 +79,11 @@ object ContentCodec {
         // (StoryReplyJson); MSGR-33.13-ANDROID: so is a groupDisband, the disband contract's form; MSGR-6.14-ANDROID:
         // and a group attachment, MSGR-6.12-IOS's form.
         val groupAttachment = content is Content.Attachment && content.groupId != null
+        // MSGR-33.9-ANDROID: the two screenshot kinds are sorted-key documents too.
+        val screenshot = content is Content.ScreenshotPolicy || content is Content.ScreenshotLock
         val sorted = StoryReplyJson.isSorted(content) || content is Content.GroupDisband || groupAttachment
-        return (if (sorted) StoryReplyJson.sortKeys(json) else json).toString()
+        val sortedKeys = sorted || screenshot
+        return (if (sortedKeys) StoryReplyJson.sortKeys(json) else json).toString()
     }
 
     /** Reads a decrypted, padded document: trailing zero bytes are stripped first. */
@@ -141,6 +148,8 @@ object ContentCodec {
                 content.linkPreview?.let { put(LinkPreviewJson.KEY, LinkPreviewJson.write(it)) }
                 content.profileKey?.let { put(PROFILE_KEY, it.toBase64()) }
                 content.storyContext?.let { put(StoryReplyJson.STORY_CONTEXT, StoryReplyJson.write(it)) }
+                // MSGR-33.9-ANDROID: after every other optional field, and only when true.
+                if (content.blockScreenshotters) put(ScreenshotJson.TEXT_KEY, true)
             }
             is Content.Receipt -> {
                 put("kind", KIND_RECEIPT)
@@ -176,6 +185,14 @@ object ContentCodec {
                 content.profileKey?.let { put(PROFILE_KEY, it.toBase64()) }
             }
             is Content.GroupKey, is Content.SenderKeyDistribution, is Content.GroupDisband -> putGroupDocument(content)
+            is Content.ScreenshotPolicy -> {
+                put("kind", KIND_SCREENSHOT_POLICY)
+                with(ScreenshotJson) { putPolicy(content) }
+            }
+            is Content.ScreenshotLock -> {
+                put("kind", KIND_SCREENSHOT_LOCK)
+                with(ScreenshotJson) { putLock(content) }
+            }
             // MSGR-5.6's kinds, 8.2's call, 18.4's nicknameSync, 23.2's story and Unsupported (throws): one helper
             // keeps this dispatch flat.
             is Content.Reaction, is Content.Edit, is Content.Pin, is Content.Call, is Content.Story,
@@ -278,6 +295,8 @@ object ContentCodec {
         KIND_NICKNAME_SYNC -> NicknameSyncJson.read(document)
         KIND_STORY -> StoryJson.read(document)
         KIND_GROUP_DISBAND -> GroupDisbandJson.read(document)
+        KIND_SCREENSHOT_POLICY -> ScreenshotJson.readPolicy(document)
+        KIND_SCREENSHOT_LOCK -> ScreenshotJson.readLock(document)
         else -> null
     }
 
@@ -330,7 +349,19 @@ object ContentCodec {
                 StoryReplyJson.ContextRead.Invalid -> return null
                 is StoryReplyJson.ContextRead.Present -> read.context
             }
-        return Content.Text(timestamp, body, quote, timer, profileKey(document), mentions(document), preview, story)
+        // MSGR-33.9-ANDROID: a non-boolean blockScreenshotters reads as absent, never an Unsupported text.
+        val blocks = ScreenshotJson.readTextFlag(document)
+        return Content.Text(
+            timestamp,
+            body,
+            quote,
+            timer,
+            profileKey(document),
+            mentions(document),
+            preview,
+            story,
+            blockScreenshotters = blocks,
+        )
     }
 
     /**

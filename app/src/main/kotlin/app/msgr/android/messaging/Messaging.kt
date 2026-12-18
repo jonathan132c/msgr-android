@@ -52,6 +52,7 @@ import app.msgr.core.screenshots.ScreenshotInbound
 import app.msgr.core.screenshots.ScreenshotLockFeedback
 import app.msgr.core.screenshots.ScreenshotPolicyStore
 import app.msgr.core.store.IdentityVerificationStore
+import app.msgr.core.stories.StoryListStore
 import app.msgr.core.stories.StoryReplies
 import app.msgr.core.stories.StoryStore
 import kotlinx.coroutines.CancellationException
@@ -298,7 +299,19 @@ object Messaging {
             nicknames = Nicknames(nicknameStore, { sender.syncNickname(it) }, clock, MsgrLogger),
             storiesOn = settings::stories,
             awaitStories = settings::awaitStories,
-            storyPublishing = StoryPublishing(app, db, selfAci, sender, settings::stories, clock),
+            // MSGR-23.8-ANDROID: the one story send path: 1:1 through the sender, a group through GroupRuntime's one
+            // sender-key send, a custom list's people from msgr.db (hopped like every store).
+            storyPublishing =
+            StoryPublishing(
+                app,
+                db,
+                selfAci,
+                sender,
+                groups::sendStory,
+                dbHopping(StoryListStore::class.java, db.storyLists, MsgrDb.dispatcher),
+                settings::stories,
+                clock,
+            ),
             storyReplies =
             StoryReplyRuntime(
                 StoryReplies(messages, outbox, sender, storyStore, selfAci, clock, MsgrLogger),

@@ -309,6 +309,25 @@
         "app.msgr.android.ProfileScreenTest",
         "app.msgr.android.Stories*"
       ]
+    },
+    {
+      "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/stories/**",
+        "app/src/main/kotlin/app/msgr/android/ui/theme/StoryCompose*.kt",
+        "app/src/main/kotlin/app/msgr/android/ui/nav/ShellStoriesWiring.kt",
+        "app/src/main/kotlin/app/msgr/android/messaging/StoryPublishing.kt",
+        "app/src/main/kotlin/app/msgr/android/db/StoryListDao.kt",
+        "app/src/main/kotlin/app/msgr/android/attachments/StoryClipDuration.kt"
+      ],
+      "tests": [
+        "app.msgr.android.StoryCompose*",
+        "app.msgr.android.StoryCustomList*",
+        "app.msgr.android.SqlStoryListStoreContractTest",
+        "app.msgr.android.MyStory*",
+        "app.msgr.android.OwnStoryMedia*",
+        "app.msgr.android.Stories*",
+        "app.msgr.android.CameraSendFlowTest"
+      ]
     }
   ],
   "safePaths": [

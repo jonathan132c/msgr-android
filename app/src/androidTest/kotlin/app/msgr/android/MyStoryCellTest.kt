@@ -4,7 +4,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -12,6 +11,7 @@ import app.msgr.android.db.MsgrDb
 import app.msgr.android.messaging.StoryExpiryRunner
 import app.msgr.android.ui.nav.MsgrRoutes
 import app.msgr.android.ui.stories.StoriesTags
+import app.msgr.android.ui.stories.StoryComposeTags
 import app.msgr.android.ui.stories.StoryViewerTags
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -82,9 +82,11 @@ class MyStoryCellTest : MyStoryDeviceTest() {
         assertTrue("accent on the placeholder ring ${samples.map { Integer.toHexString(it) }}", samples.none { channelsNear(it, accent(), RING_SLACK) })
 
         compose.onNode(hasTestTag(StoriesTags.MY_STORY)).performClick()
-        awaitRoute(MsgrRoutes.STORY_MEDIA)
-        compose.waitUntil(ASYNC_TIMEOUT_MS) { picker.requests.size == 1 }
-        compose.waitUntil(ASYNC_TIMEOUT_MS) { exists(hasText("Send to")) }
+        // MSGR-23.8-ANDROID: the card opens the New story screen on its Text tab; no picker is asked for.
+        awaitRoute(MsgrRoutes.STORY_COMPOSE)
+        assertEquals("tab argument", "text", composeTab())
+        compose.waitUntil(ASYNC_TIMEOUT_MS) { exists(hasTestTag(StoryComposeTags.SEND_TO)) }
+        assertEquals("picker requests", 0, picker.requests.size)
     }
 
     @Test
@@ -131,10 +133,11 @@ class MyStoryCellTest : MyStoryDeviceTest() {
         assertTrue("the tap point ${card.topLeft + tap} lies on the image $image", card.topLeft.x + tap.x > image.right)
 
         compose.onNode(hasTestTag(StoriesTags.MY_STORY)).performTouchInput { click(tap) }
-        awaitRoute(MsgrRoutes.STORY_MEDIA)
-        compose.waitUntil(ASYNC_TIMEOUT_MS) { picker.requests.size == 1 }
+        awaitRoute(MsgrRoutes.STORY_COMPOSE)
+        compose.waitUntil(ASYNC_TIMEOUT_MS) { exists(hasTestTag(StoryComposeTags.SEND_TO)) }
         assertFalse("the viewer opened", exists(hasTestTag(StoryViewerTags.ROOT)))
-        assertEquals("destination", MsgrRoutes.STORY_MEDIA, route())
+        assertEquals("destination", MsgrRoutes.STORY_COMPOSE, route())
+        assertEquals("tab argument", "text", composeTab())
     }
 
     private fun centrePixel(): Int {

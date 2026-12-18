@@ -97,6 +97,9 @@ class MsgrDb private constructor(
     /** The received stories (MSGR-23.2-ANDROID): the stories table's only writer, on [dispatcher] like the rest. */
     val stories: StoryDao = StoryDao(sql)
 
+    /** The custom story lists (MSGR-23.8-ANDROID): the story_lists table's only writer, on [dispatcher]. */
+    val storyLists: StoryListDao = StoryListDao(sql)
+
     /**
      * Each conversation's chat background (MSGR-29.1-ANDROID): the conversation_backgrounds table's only writer; a
      * deleted conversation's row goes in [conversations]' delete transaction.

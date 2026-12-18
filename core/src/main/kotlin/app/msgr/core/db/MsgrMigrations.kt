@@ -401,13 +401,23 @@ object MsgrMigrations {
         }
 
     /**
+     * Custom story lists (MSGR-23.8-ANDROID): a name and a JSON array of the accounts a list holds. Local only — inside
+     * SQLCipher, never sent, synced, archived or logged. Recipients are re-derived at send time, so the array is never
+     * trusted as an audience.
+     */
+    val STORY_LISTS =
+        Migration(25) { db ->
+            db.execSQL("CREATE TABLE story_lists (id TEXT PRIMARY KEY, name TEXT NOT NULL, acis_json TEXT NOT NULL)")
+        }
+
+    /**
      * MSGR-33.6-ANDROID: whether a contact's primary device allows screenshots, as ProfileSync opened it from the
      * contact's profile flag (1 only for a flag that opened to `screenshotsAllowed: true`). NOT NULL DEFAULT 0, so
-     * every existing contact starts as "no dot" until its profile is fetched again. Numbered after 0024 (MSGR-33.9's
-     * screenshot privacy, already shipped); no shipped migration is edited.
+     * every existing contact starts as "no dot" until its profile is fetched again. Numbered after 0025 (MSGR-23.8's
+     * story lists, already shipped); no shipped migration is edited.
      */
     val CONTACT_SCREENSHOTS_ALLOWED =
-        Migration(25) { db ->
+        Migration(26) { db ->
             db.execSQL("ALTER TABLE contacts ADD COLUMN screenshots_allowed INTEGER NOT NULL DEFAULT 0")
         }
 
@@ -438,6 +448,7 @@ object MsgrMigrations {
             GROUP_DISBAND,
             ATTACHMENT_SEND_EXPIRY,
             SCREENSHOT_PRIVACY,
+            STORY_LISTS,
             CONTACT_SCREENSHOTS_ALLOWED,
         )
 }

@@ -61,7 +61,6 @@ import app.msgr.core.groups.GroupInfoState
 // detekt LongParameterList: the state, its link and actions, the modifier and the two optional overlays (disband,
 // screenshot flags), each a separate input of one stateless screen.
 @Suppress("LongParameterList")
-@Suppress("LongParameterList")
 @Composable
 fun GroupInfoScreen(
     state: GroupInfoState,

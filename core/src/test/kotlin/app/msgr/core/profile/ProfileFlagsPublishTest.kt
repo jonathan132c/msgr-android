@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test
 import java.util.Base64
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 /**
@@ -131,6 +132,55 @@ class ProfileFlagsPublishTest {
         assertEquals("Ada Lovelace", (opened as ProfileDecrypt.Text).value, "re-sealed name")
     }
 
+    /**
+     * Review (PR #210): a name, about or picture changed on another device and never seen by this phone's local row
+     * must survive the primary's flags PUT — the texts come from the relay, not from [ProfileStore.selfProfile].
+     */
+    @Test
+    fun `a flags put keeps the name, about and avatar another device published`() = following { scope ->
+        seedProfile()
+        val tabletAvatar = "avatars/$A/${"T".repeat(22)}"
+        val tabletStore = InMemoryProfileStore(store.selfProfileKey())
+        tabletStore.setSelfProfile(SelfProfile("Old", "Old", tabletAvatar))
+        val tablet =
+            ProfilePublisher(DefaultProfileClient(server.transport(A), A), server.blobs(), tabletStore, A, { null })
+        assertEquals(PublishResult.Published, tablet.publish("Countess", "Edited on the tablet"), "tablet edit")
+
+        start(Settings(MapStorage()), deviceId = 1, scope)
+
+        val body = Json.parseToJsonElement(checkNotNull(puts().last().jsonBody)) as JsonObject
+        assertEquals(2, puts().size, "requests ${puts()}")
+        assertEquals("Countess", nameOf(puts().last()), "name re-sealed by the primary's flags PUT")
+        val about = Base64.getDecoder().decode(body.getValue("aboutCiphertext").jsonPrimitive.content)
+        val openedAbout = ProfileCipher.decryptText(store.selfProfileKey(), A, ProfileField.About, about)
+        assertEquals("Edited on the tablet", (openedAbout as ProfileDecrypt.Text).value, "about re-sealed")
+        assertEquals(tabletAvatar, body.getValue("avatarKey").jsonPrimitive.content, "avatarKey re-claimed")
+        assertEquals(true, opened(puts().last()), "the primary's flag")
+    }
+
+    @Test
+    fun `a relaunch whose flag the relay already holds sends no PUT`() = following { scope ->
+        seedProfile()
+        val first = start(Settings(MapStorage()), deviceId = 1, scope)
+        assertEquals(1, puts().size, "first launch requests ${puts()}")
+
+        assertEquals(PublishResult.Unchanged, first.publishFlags(), "the same flag again")
+        assertEquals(1, puts().size, "requests after an unchanged flag ${puts()}")
+    }
+
+    @Test
+    fun `a relay profile this key cannot open is never overwritten`() = following { scope ->
+        seedProfile()
+        val otherKey = InMemoryProfileStore()
+        otherKey.setSelfProfile(SelfProfile("Someone", "", null))
+        ProfilePublisher(DefaultProfileClient(server.transport(A), A), server.blobs(), otherKey, A, { null })
+            .publish("Someone", "")
+        val primary = publisher(1, SettingsMessagingPrefs.of(Settings(MapStorage()).privacy.stateIn(scope)))
+
+        assertEquals(PublishResult.Unreadable, primary.publishFlags(), "publishFlags over an unreadable relay profile")
+        assertEquals(1, puts().size, "requests ${puts()}")
+    }
+
     @Test
     fun `a linked device never writes the key, on launch, on a toggle or beside a name edit`() = following { scope ->
         seedProfile()
@@ -226,10 +276,14 @@ class ProfileFlagsPublishTest {
                 }
                 response
             }
-        val publisher = ProfilePublisher(DefaultProfileClient(transport, A), server.blobs(), store, A, { true })
+        val allowed = AtomicBoolean(true)
+        val publisher =
+            ProfilePublisher(DefaultProfileClient(transport, A), server.blobs(), store, A, { allowed.get() })
 
         val edit = thread { publisher.publish("Grace Hopper", "Compilers") }
         check(firstPutSent.await(WAIT_S, TimeUnit.SECONDS)) { "the name edit never reached the relay" }
+        // A toggle after the edit's PUT, so the flags publish has a new value to send (an unchanged one sends nothing).
+        allowed.set(false)
         val flags = thread { publisher.publishFlags() }
         // The edit's PUT is held before the stored name changes: a flags publish that ran now would send the old name.
         val ranBeforeTheEditFinished = secondPutSent.await(NEGATIVE_WAIT_MS, TimeUnit.MILLISECONDS)

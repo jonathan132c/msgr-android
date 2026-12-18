@@ -14,10 +14,16 @@ in this file claims an instrumented run: see "Results" for what ran locally.
    strings byte for byte, which is also the first local proof of the no-AAD half). `ProfileField` therefore has no Flags
    entry (ProfileCipherTest pins exactly name/about/avatar) and ProfileCipher is untouched. The existing name/about/avatar
    divergence from iOS/desktop (`:` vs `/`, AAD) is out of scope and was NOT changed; it is flagged to the controller.
-2. **`PUT /v1/profile` still requires nameCiphertext and aboutCiphertext**, so a flags publish re-PUTs the stored self
-   profile (fresh nonces, stored avatarKey). With no saved profile nothing is sent (`PublishResult.NoProfile`). One lock
-   serializes `publish` and `publishFlags`, and `publishFlags` reads the profile inside it, so it cannot send an old name
-   over an edit in flight (ProfileFlagsPublishTest, red without the lock).
+2. **`PUT /v1/profile` still requires nameCiphertext and aboutCiphertext**, so a flags publish first reads what the relay
+   holds (GET /v1/profile/{self}), opens its name and about under the stored key and re-seals them (fresh nonces) beside
+   the avatarKey its avatar URL serves: a name, about or picture another device published is never reverted to this
+   phone's older `profile_self` row (PR #210 review). The local row's texts are used only when the relay has no
+   profile (404); with no local row at all, nothing is sent and no request made (`PublishResult.NoProfile`). A failed
+   GET sends nothing (`Failed`), a relay flag that already opens to this value sends nothing (`Unchanged`, so a
+   relaunch does not re-PUT), and a relay profile the key cannot open or whose avatar URL names no own avatarKey sends
+   nothing (`Unreadable`). One lock serializes `publish`
+   and `publishFlags`, so it cannot send an old name over an edit in flight (ProfileFlagsPublishTest, red without the
+   lock; the other-device, unchanged and unreadable cases are pinned there too).
 3. **A linked device never writes the key.** The deviceId comes from the stored credential in `Messaging.get`
    (`build(..., selfDeviceId)`), is never relayed, and `ScreenshotFlagSync.flagFor` answers null for any id but 1, which
    omits the key (the raw JSON key check in ProfileFlagsPublishTest) and keeps the relay's stored value.

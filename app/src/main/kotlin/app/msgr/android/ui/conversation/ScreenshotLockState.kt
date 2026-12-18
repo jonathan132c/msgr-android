@@ -96,7 +96,9 @@ internal fun rememberScreenshotChat(conversation: ConversationRow?): ScreenshotC
         }
     }.collectAsState(initial = false)
     val isGroup = kind == ConversationKind.Group
-    val lock = if (conversation == null) null else ScreenshotLockRule.of(requires, setting, isGroup)
+    // A conversation row not read yet is Pending, never open: the message page is collected apart from it and may
+    // arrive first, and nothing of a chat that requires blocking may show before that is known (fail closed).
+    val lock = ScreenshotLockRule.of(requires.takeIf { conversation != null }, setting, isGroup)
     return ScreenshotChat(lock, peerLocked, turnOn = { scope.launch { settings?.setBlockScreenshots(true) } })
 }
 
@@ -123,7 +125,7 @@ private fun requirementFlow(
     id: String?,
 ): Flow<Boolean?> = when {
     db == null || kind == null || id == null -> flowOf(null)
-    kind == ConversationKind.Group -> db.groups.observe(id).map { it?.blockScreenshotters == true }
+    kind == ConversationKind.Group -> db.groups.blocksScreenshottersFlow(id)
     kind == ConversationKind.Direct && peerAci != null -> db.screenshots.theirsFlow(peerAci)
     else -> flowOf(false)
 }

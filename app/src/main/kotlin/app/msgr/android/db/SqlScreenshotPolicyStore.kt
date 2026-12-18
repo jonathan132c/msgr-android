@@ -4,6 +4,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import app.msgr.core.screenshots.RequirementApplied
 import app.msgr.core.screenshots.RequirementDirection
 import app.msgr.core.screenshots.ScreenshotPolicyStore
+import app.msgr.core.screenshots.ScreenshotPrivacy
 import app.msgr.core.screenshots.StoredRequirement
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,7 +20,8 @@ import kotlinx.coroutines.withContext
  * this device last sent). The three tables' ONLY writer. Plain flags and timestamps: nothing here is message content.
  *
  * Blocking, like ProfileDao: every [ScreenshotPolicyStore] call runs on [MsgrDb.dispatcher] (Messaging wraps this class
- * with dbHopping). Every committed write bumps a version counter, which the Flow readers below re-query on — so the
+ * with dbHopping). Every committed write — and only a committed one: a stale, equal or rolled-back write does not —
+ * bumps a version counter, which the Flow readers below re-query on — so the
  * conversation screen, the chat list and the contact profile follow a policy or a lock report the moment it lands.
  */
 @Suppress("TooManyFunctions")
@@ -36,22 +38,36 @@ class SqlScreenshotPolicyStore internal constructor(
         required: Boolean,
         timestamp: Long,
     ): RequirementApplied {
+        val applied =
+            committed {
+                val before = requirement(peerAci, direction)
+                if (before != null && timestamp <= before.updatedAt) return@committed null
+                sql.execSQL(
+                    """INSERT OR REPLACE INTO screenshot_requirements (peer_aci, direction, required, updated_at)
+                        VALUES (?, ?, ?, ?)""",
+                    arrayOf<Any?>(peerAci, direction.sql, if (required) 1 else 0, timestamp),
+                )
+                val changedValue = (before?.required ?: false) != required
+                if (changedValue) RequirementApplied.Changed else RequirementApplied.Unchanged
+            }
+        return applied ?: RequirementApplied.Stale
+    }
+
+    /**
+     * Runs [write] in one transaction and bumps the version counter ONLY when it committed a write: a [write] that
+     * returns null wrote nothing (a stale or equal document) and is rolled back unbumped, and one that throws rolls
+     * back unbumped too — so the Flow readers never re-query msgr.db's single writer for a write that did not happen.
+     */
+    private inline fun <T : Any> committed(write: () -> T?): T? {
         sql.beginTransaction()
-        try {
-            val before = requirement(peerAci, direction)
-            if (before != null && timestamp <= before.updatedAt) return RequirementApplied.Stale
-            sql.execSQL(
-                """INSERT OR REPLACE INTO screenshot_requirements (peer_aci, direction, required, updated_at)
-                    VALUES (?, ?, ?, ?)""",
-                arrayOf<Any?>(peerAci, direction.sql, if (required) 1 else 0, timestamp),
-            )
-            sql.setTransactionSuccessful()
-            val changedValue = (before?.required ?: false) != required
-            return if (changedValue) RequirementApplied.Changed else RequirementApplied.Unchanged
-        } finally {
-            sql.endTransaction()
-            changed()
-        }
+        val result =
+            try {
+                write()?.also { sql.setTransactionSuccessful() }
+            } finally {
+                sql.endTransaction()
+            }
+        if (result != null) changed()
+        return result
     }
 
     override fun requirement(
@@ -68,28 +84,21 @@ class SqlScreenshotPolicyStore internal constructor(
         deviceId: Int,
         locked: Boolean,
         timestamp: Long,
-    ): Boolean {
-        sql.beginTransaction()
-        try {
-            val before =
-                sql
-                    .query(
-                        "SELECT updated_at FROM screenshot_lock_reports WHERE peer_aci = ? AND device_id = ?",
-                        arrayOf<Any?>(peerAci, deviceId),
-                    ).use { if (it.moveToFirst()) it.getLong(0) else null }
-            if (before != null && timestamp <= before) return false
-            sql.execSQL(
-                """INSERT OR REPLACE INTO screenshot_lock_reports (peer_aci, device_id, locked, updated_at)
-                    VALUES (?, ?, ?, ?)""",
-                arrayOf<Any?>(peerAci, deviceId, if (locked) 1 else 0, timestamp),
-            )
-            sql.setTransactionSuccessful()
-            return true
-        } finally {
-            sql.endTransaction()
-            changed()
-        }
-    }
+    ): Boolean = committed {
+        val before =
+            sql
+                .query(
+                    "SELECT updated_at FROM screenshot_lock_reports WHERE peer_aci = ? AND device_id = ?",
+                    arrayOf<Any?>(peerAci, deviceId),
+                ).use { if (it.moveToFirst()) it.getLong(0) else null }
+        if (before != null && timestamp <= before) return@committed null
+        sql.execSQL(
+            """INSERT OR REPLACE INTO screenshot_lock_reports (peer_aci, device_id, locked, updated_at)
+                VALUES (?, ?, ?, ?)""",
+            arrayOf<Any?>(peerAci, deviceId, if (locked) 1 else 0, timestamp),
+        )
+        true
+    } ?: false
 
     override fun peerReportsLocked(peerAci: String): Boolean = sql
         .query(
@@ -127,6 +136,16 @@ class SqlScreenshotPolicyStore internal constructor(
         .query(
             "SELECT peer_aci FROM screenshot_requirements UNION SELECT peer_aci FROM screenshot_lock_sent",
         ).use { cursor -> buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+
+    /**
+     * The [historyPeersNow] whose lock state under [blockScreenshots] differs from the one this device last sent (none
+     * sent counts as different) — the only chats the sweep needs to take the protocol lock for. Blocking: run it on
+     * [MsgrDb.dispatcher].
+     */
+    internal fun peersToTellNow(blockScreenshots: Boolean): Set<String> = historyPeersNow()
+        .filterTo(mutableSetOf()) { peer ->
+            ScreenshotPrivacy.locked(blockScreenshots, theirs(peer)) != lastSentLock(peer)
+        }
 
     /** Whether this account requires [peerAci]'s devices to block screenshots, re-read on every change. */
     fun mineFlow(peerAci: String): Flow<Boolean> = onChange { mine(peerAci) }

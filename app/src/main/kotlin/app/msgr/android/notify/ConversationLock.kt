@@ -14,14 +14,15 @@ import kotlinx.coroutines.withContext
  * [ScreenshotPrivacy.locked]). A locked chat renders no message content, preview or sender text.
  */
 internal object ConversationLock {
-    /** Whether [conversation] itself requires screenshot blocking, read from msgr.db in one short hop. */
+    /** Whether [conversation] itself requires screenshot blocking, read from [db] in one short hop. */
     suspend fun requires(
-        runtime: MessagingRuntime,
+        db: MsgrDb,
         conversation: ConversationRow,
     ): Boolean = withContext(MsgrDb.dispatcher) {
         when (conversation.kind) {
-            ConversationKind.Direct -> conversation.peerAci?.let { runtime.db.screenshots.theirs(it) } == true
-            ConversationKind.Group -> runtime.db.groups.group(conversation.id)?.blockScreenshotters == true
+            ConversationKind.Direct -> conversation.peerAci?.let { db.screenshots.theirs(it) } == true
+            // The one column, not the group record and its roster: this runs for every incoming group message.
+            ConversationKind.Group -> db.groups.blocksScreenshotters(conversation.id)
             ConversationKind.Self -> false
         }
     }
@@ -31,5 +32,5 @@ internal object ConversationLock {
         runtime: MessagingRuntime,
         conversation: ConversationRow,
         blockScreenshots: Boolean?,
-    ): Boolean = ScreenshotPrivacy.locked(blockScreenshots, requires(runtime, conversation))
+    ): Boolean = ScreenshotPrivacy.locked(blockScreenshots, requires(runtime.db, conversation))
 }

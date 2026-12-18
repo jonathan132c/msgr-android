@@ -43,6 +43,22 @@ class ScreenshotPrivacyTest {
     }
 
     @Test
+    fun `an unread requirement set locks every chat of its kind until it is read (fail closed)`() {
+        val mara = ConversationRow(id = "mara", peerAci = "aci-mara")
+        val group = ConversationRow(id = "group", kind = ConversationKind.Group)
+        val self = ConversationRow(id = "self", kind = ConversationKind.Self, peerAci = "aci-me")
+        val rows = listOf(mara, group, self)
+
+        val unread = ScreenshotPrivacy.lockedChats(rows, null, null, blockScreenshots = false)
+        val peersUnread = ScreenshotPrivacy.lockedChats(rows, null, emptySet(), blockScreenshots = false)
+        val blocking = ScreenshotPrivacy.lockedChats(rows, null, null, blockScreenshots = true)
+
+        assertEquals(setOf("mara", "group"), unread, "both sets unread: every direct chat and group is locked")
+        assertEquals(setOf("mara"), peersUnread, "only the peers unread: the direct chats stay locked")
+        assertEquals(emptySet<String>(), blocking, "this phone blocks screenshots: nothing is locked")
+    }
+
+    @Test
     fun `the six sentences read exactly as the ticket words them`() {
         val direct = MessageKind.ScreenshotPolicy
         val group = MessageKind.GroupScreenshotPolicy

@@ -13,6 +13,7 @@ import app.msgr.android.keys.dbHoppingStore
 import app.msgr.android.log.MsgrLogger
 import app.msgr.android.net.MsgrBlobs
 import app.msgr.android.net.MsgrHttp
+import app.msgr.android.notify.LockedNotifications
 import app.msgr.android.profile.EncryptedAvatarStore
 import app.msgr.android.profile.ProfileRuntime
 import app.msgr.core.attachments.AttachmentDownloader
@@ -251,7 +252,11 @@ object Messaging {
             previews = LinkPreviewRuntime(attachments, clock),
             profiles = profiles,
             groups = groups,
-            screenshots = ScreenshotRuntime(db.screenshots, outbox, feedback, settings.blockScreenshotsChanges, scope),
+            screenshots =
+            ScreenshotRuntime(db.screenshots, outbox, feedback, settings.blockScreenshotsChanges, scope).also {
+                // A chat that becomes locked loses the notification text already in the shade.
+                LockedNotifications.follow(app, db, settings.blockScreenshotsChanges, scope)
+            },
             actions = ConversationActionsRuntime.build(messages, sender, selfAci, clock),
             // MSGR-8.2-ANDROID: signaling under the protocol lock, media off it; built here so an offer that wakes the
             // process (socket, mailbox drain or FCM) always has a runtime to ring.

@@ -20,8 +20,9 @@ import app.msgr.android.ui.nav.openSettings as openPrivacySettings
  * The ids of the chat-list rows locked on this phone (MSGR-33.9-ANDROID, part 5), read live from msgr.db: the direct
  * chats whose peer requires screenshot blocking, the groups whose flag is on, and the Block screenshots setting —
  * unread counts as allowing, so a required chat never shows a preview before the setting is known. The rule is :core's
- * [ScreenshotPrivacy.lockedChats]. A requirement that has not been read yet locks nothing (the chat list's own rows
- * come from the same database, so by the time there are rows the requirement follows within a frame).
+ * [ScreenshotPrivacy.lockedChats]. A requirement that has not been read yet (null) fails closed the same way: until
+ * msgr.db has answered, every direct or group row shows the locked line, never its preview, draft or typing — and
+ * stays so if msgr.db cannot be opened at all.
  */
 @Composable
 internal fun rememberLockedChats(rows: List<ConversationRow>?): Set<String> {
@@ -33,8 +34,8 @@ internal fun rememberLockedChats(rows: List<ConversationRow>?): Set<String> {
             }
     }
     val settings by produceState<Settings?>(initialValue = null, context) { value = openPrivacySettings(context) }
-    val peers by remember(db) { db?.screenshots?.requiredPeers ?: flowOf(emptySet()) }.collectAsState(emptySet())
-    val groups by remember(db) { db?.groups?.blockingGroups ?: flowOf(emptySet()) }.collectAsState(emptySet())
+    val peers by remember(db) { db?.screenshots?.requiredPeers ?: flowOf(null) }.collectAsState(null)
+    val groups by remember(db) { db?.groups?.blockingGroups ?: flowOf(null) }.collectAsState(null)
     val setting by remember(settings) {
         settings?.blockScreenshots?.map<Boolean, Boolean?> { it } ?: flowOf(null)
     }.collectAsState(initial = null)

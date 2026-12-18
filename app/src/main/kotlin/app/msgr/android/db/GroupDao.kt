@@ -58,6 +58,19 @@ class GroupDao internal constructor(
                 }
             }.distinctUntilChanged()
 
+    /**
+     * Whether group [id]'s screenshot requirement is on (MSGR-33.9-ANDROID), read as that one column — never the whole
+     * record and its roster. False for a group not on record. Blocking: run it on [MsgrDb.dispatcher].
+     */
+    fun blocksScreenshotters(id: String): Boolean = sql
+        .query("SELECT block_screenshotters FROM groups WHERE id = ?", arrayOf<Any?>(id))
+        .use { it.moveToFirst() && it.getInt(0) != 0 }
+
+    /** [blocksScreenshotters] for group [id], re-read after every write (the conversation screen's lock). */
+    fun blocksScreenshottersFlow(id: String): Flow<Boolean> = version
+        .map { withContext(MsgrDb.dispatcher) { blocksScreenshotters(id) } }
+        .distinctUntilChanged()
+
     override fun group(id: String): GroupRecord? {
         val members =
             sql.query(MEMBERS_SQL, arrayOf<Any?>(id)).use {

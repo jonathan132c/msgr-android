@@ -21,7 +21,9 @@ import kotlinx.coroutines.withContext
  *   screenshot-privacy history ([SqlScreenshotPolicyStore.historyPeersNow]); a chat with none has nothing to correct
  *   there, and a conversation open ([evaluate]) or a changed peer requirement evaluates it anyway, first evaluation
  *   included. The setting is followed through the runtime's ONE settings subscription (MSGR-11.137-ANDROID): no second
- *   collection of the settings table is opened for it.
+ *   collection of the settings table is opened for it. The sweep first picks, in one msgr.db hop off the protocol lock,
+ *   only the chats whose lock state differs from the one last sent; an unchanged chat never takes the protocol lock, so
+ *   a start (an FCM wake included) with nothing to correct does not compete with the mailbox drain.
  */
 class ScreenshotRuntime internal constructor(
     private val dao: SqlScreenshotPolicyStore,
@@ -32,7 +34,7 @@ class ScreenshotRuntime internal constructor(
 ) {
     init {
         scope.launch {
-            blockScreenshotsChanges.collect { Messaging.guarded("screenshot_lock_sweep_failed") { sweep() } }
+            blockScreenshotsChanges.collect { Messaging.guarded("screenshot_lock_sweep_failed") { sweep(it) } }
         }
     }
 
@@ -69,8 +71,8 @@ class ScreenshotRuntime internal constructor(
         Messaging.guarded("screenshot_lock_evaluate_failed") { Messaging.protocolWork { feedback.evaluate(peerAci) } }
     }
 
-    private suspend fun sweep() {
-        val peers = withContext(MsgrDb.dispatcher) { dao.historyPeersNow() }
+    private suspend fun sweep(blockScreenshots: Boolean) {
+        val peers = withContext(MsgrDb.dispatcher) { dao.peersToTellNow(blockScreenshots) }
         peers.forEach { evaluate(it) }
     }
 }

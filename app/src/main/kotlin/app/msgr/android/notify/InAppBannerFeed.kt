@@ -40,7 +40,7 @@ internal object InAppBannerFeed {
         val (conversation, requiresBlock) =
             withContext(MsgrDb.dispatcher) {
                 runtime.conversations.conversationNow(row.conversationId)?.let {
-                    it to ConversationLock.requires(runtime, it)
+                    it to ConversationLock.requires(runtime.db, it)
                 }
             } ?: return false
         val locked = AppLockController.lock.locked.value

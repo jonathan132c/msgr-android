@@ -8,9 +8,6 @@ import android.os.Bundle
 import app.msgr.android.messaging.MessagingRuntime
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.chatlist.ConversationRow
-import app.msgr.core.groups.GroupMember
-import app.msgr.core.groups.GroupRecord
-import app.msgr.core.groups.GroupRole
 import app.msgr.core.messaging.EnvelopeOutcome
 import app.msgr.core.messaging.MessageRow
 import app.msgr.core.messaging.ReceiveResult
@@ -132,9 +129,7 @@ class MessageNotifierScreenshotLockTest {
         Mockito.`when`(runtime.dao.message("g1")).thenReturn(
             MessageRow(id = "g1", conversationId = GROUP, senderAci = PEER, sentAt = 2, body = BODY),
         )
-        Mockito.`when`(runtime.db.groups.group(GROUP)).thenReturn(
-            GroupRecord(GROUP, 1, listOf(GroupMember(SELF, GroupRole.Member)), blockScreenshotters = true),
-        )
+        Mockito.`when`(runtime.db.groups.blocksScreenshotters(GROUP)).thenReturn(true)
         runBlocking { settings.setBlockScreenshots(false) }
 
         runBlocking {
@@ -151,6 +146,60 @@ class MessageNotifierScreenshotLockTest {
         val everything = everyExtra(notification)
         assertFalse("the group's name or the message in $everything", "Tenants" in everything)
     }
+
+    @Test
+    fun `a detailed notification already shown is redacted once its chat becomes locked, and no other chat's is`() {
+        Mockito.`when`(runtime.db.screenshots.theirs(PEER)).thenReturn(false)
+        Mockito.`when`(runtime.db.conversations.conversationNow(CONVERSATION)).thenReturn(
+            ConversationRow(id = CONVERSATION, peerAci = PEER, title = TITLE),
+        )
+        val other = ConversationRow(id = "c2", peerAci = OTHER, title = "Dad")
+        Mockito.`when`(runtime.conversations.conversationNow("c2")).thenReturn(other)
+        Mockito.`when`(runtime.db.conversations.conversationNow("c2")).thenReturn(other)
+        Mockito.`when`(runtime.dao.message("m2")).thenReturn(
+            MessageRow(id = "m2", conversationId = "c2", senderAci = OTHER, sentAt = 3, body = "see you"),
+        )
+        runBlocking {
+            settings.setBlockScreenshots(false)
+            MessageNotifier.onOutcome(context, runtime, STORED, foreground = false)
+            MessageNotifier.onOutcome(
+                context,
+                runtime,
+                EnvelopeOutcome.Ack(ReceiveResult.Stored("m2", startedCountdown = false)),
+                foreground = false,
+            )
+        }
+        assertEquals("detailed before the lock", BODY, textOf(CONVERSATION))
+
+        // Mara now requires blocking (a screenshotPolicy, or a text that relearns it) while this phone allows it.
+        Mockito.`when`(runtime.db.screenshots.theirs(PEER)).thenReturn(true)
+        runBlocking { LockedNotifications.redact(context, runtime.db, blockScreenshots = false) }
+
+        assertEquals("Mara's notification after the lock", "New message", textOf(CONVERSATION))
+        val everything = everyExtra(posted(CONVERSATION))
+        assertFalse("the sender in $everything", TITLE in everything)
+        assertFalse("the message in $everything", BODY in everything)
+        assertEquals("the other chat's notification", "see you", textOf("c2"))
+    }
+
+    @Test
+    fun `turning Block screenshots on leaves a shown notification as it was`() {
+        Mockito.`when`(runtime.db.screenshots.theirs(PEER)).thenReturn(true)
+        Mockito.`when`(runtime.db.conversations.conversationNow(CONVERSATION)).thenReturn(
+            ConversationRow(id = CONVERSATION, peerAci = PEER, title = TITLE),
+        )
+        runBlocking {
+            settings.setBlockScreenshots(true)
+            MessageNotifier.onOutcome(context, runtime, STORED, foreground = false)
+            LockedNotifications.redact(context, runtime.db, blockScreenshots = true)
+        }
+
+        assertEquals("posted text", BODY, textOf(CONVERSATION))
+    }
+
+    private fun posted(tag: String): Notification = manager.activeNotifications.single { it.tag == tag }.notification
+
+    private fun textOf(tag: String): String? = posted(tag).extras.getString(Notification.EXTRA_TEXT)
 
     @Test
     fun `a screenshot policy or lock outcome posts nothing and looks nothing up`() {
@@ -178,6 +227,7 @@ class MessageNotifierScreenshotLockTest {
     private companion object {
         const val SELF = "00000000-0000-4000-8000-00000000000a"
         const val PEER = "00000000-0000-4000-8000-00000000000b"
+        const val OTHER = "00000000-0000-4000-8000-00000000000c"
         const val MESSAGE_ID = "m1"
         const val CONVERSATION = "c1"
         const val GROUP = "group-1"

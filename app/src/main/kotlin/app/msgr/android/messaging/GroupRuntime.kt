@@ -111,6 +111,15 @@ class GroupRuntime internal constructor(
         on: Boolean,
     ): GroupOutcome = act { manager.setInviteLinkApproval(groupId, on) }
 
+    /**
+     * The group's screenshot requirement on or off (MSGR-33.9-ANDROID; admins only — a member is refused before any
+     * request, a relay 403 is [GroupFailure.NotAllowed] with nothing saved).
+     */
+    suspend fun setBlockScreenshotters(
+        groupId: String,
+        on: Boolean,
+    ): GroupOutcome = act { manager.setBlockScreenshotters(groupId, on) }
+
     /** The group's disappearing-message timer, written into the encrypted group state (editInfo). */
     suspend fun setTimer(
         groupId: String,

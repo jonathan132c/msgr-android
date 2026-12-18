@@ -154,4 +154,13 @@ object ConversationTags {
 
     /** The change-chat-background sheet a background long-press opens (MSGR-29.1-ANDROID). */
     const val BACKGROUND_OPTIONS = "conversation.backgroundOptions"
+
+    /** The lock card shown instead of messages and composer while the chat is locked on this phone (MSGR-33.9). */
+    const val SCREENSHOT_LOCK_CARD = "conversation.screenshotLockCard"
+
+    /** The lock card's "Turn on Block screenshots" button. */
+    const val SCREENSHOT_LOCK_BUTTON = "conversation.screenshotLockButton"
+
+    /** The banner directly above the composer while the peer reports locked (MSGR-33.9). */
+    const val SCREENSHOT_BANNER = "conversation.screenshotBanner"
 }

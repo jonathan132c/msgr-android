@@ -58,7 +58,7 @@ object StoryReplyFixture {
         recorder: RecordingSender,
         clock: () -> Long,
     ): Pair<StoryReplies, Outbox> {
-        val outbox = Outbox(party.messages, recorder, party.aci, clock)
+        val outbox = Outbox(party.messages, recorder, party.aci, clock, party.screenshots)
         return StoryReplies(party.messages, outbox, recorder, party.stories, party.aci, clock, party.logger) to outbox
     }
 

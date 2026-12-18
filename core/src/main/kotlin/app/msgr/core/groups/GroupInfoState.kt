@@ -75,6 +75,13 @@ data class GroupInfoState(
      * (MSGR-33.3-ANDROID) — the same rule [GroupDisband.disband] checks before DELETE /groups/{id}.
      */
     val canDisband: Boolean = false,
+    /** MSGR-33.9-ANDROID: the group requires members to block screenshots (the relay's plaintext flag). */
+    val blockScreenshotters: Boolean = false,
+    /**
+     * The Permissions section's screenshot switch is enabled only for an admin of an active group — editInfo does not
+     * matter, like the relay's PATCH rule. A member sees it disabled with "Only admins can change this".
+     */
+    val canChangeScreenshots: Boolean = false,
 )
 
 /** The Group info screen's rules (MSGR-6.2-ANDROID), pure so the permission matrix is unit-tested. */
@@ -138,6 +145,8 @@ object GroupInfoRules {
             composer = composerMode(record, selfAci),
             canAddMembers = active && record.permissions.allows(GroupPermission.AddMembers, role),
             canDisband = admin,
+            blockScreenshotters = record.blockScreenshotters,
+            canChangeScreenshots = admin,
         )
     }
 

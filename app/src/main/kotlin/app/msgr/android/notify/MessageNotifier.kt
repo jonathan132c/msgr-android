@@ -163,15 +163,20 @@ object MessageNotifier {
         val id = NotificationGate.candidate(outcome, foreground) ?: return
         val row = withContext(MsgrDb.dispatcher) { runtime.dao.message(id) } ?: return
         if (!NotificationGate.notifies(row, runtime.selfAci)) return
-        val title = withContext(MsgrDb.dispatcher) { runtime.conversations.conversationNow(row.conversationId)?.title }
+        val conversation = withContext(MsgrDb.dispatcher) { runtime.conversations.conversationNow(row.conversationId) }
         // One snapshot of msgr.db's settings: an FCM-started process has no UI state to ask (MSGR-3.11-ANDROID).
         val privacy = runtime.db.privacy.privacy.first()
+        // MSGR-33.9-ANDROID: a chat locked on this phone shows no sender and no text; one this device cannot read at
+        // all is treated the same way.
+        val locked =
+            conversation == null || ConversationLock.locked(runtime, conversation, privacy.blockScreenshots)
         val notice =
             IncomingNotice.noticeFor(
                 appLock = privacy.appLock,
                 previews = privacy.notificationPreviews,
-                senderTitle = title ?: context.getString(R.string.notification_generic_title),
+                senderTitle = conversation?.title ?: context.getString(R.string.notification_generic_title),
                 body = row.body,
+                locked = locked,
             )
         post(context, row.conversationId, notice)
     }

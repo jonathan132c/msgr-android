@@ -47,6 +47,15 @@ sealed interface ReceiveResult {
      */
     data object NicknameUpdated : ReceiveResult
 
+    /**
+     * A screenshotPolicy (MSGR-33.9-ANDROID) changed a direct chat's stored requirement — the peer's, or this
+     * account's own through a sentSync. Never a notification candidate; the system row, if any, is stored already.
+     */
+    data object ScreenshotPolicyUpdated : ReceiveResult
+
+    /** A screenshotLock (MSGR-33.9-ANDROID) updated one of the peer's devices' reported lock state; no row. */
+    data object ScreenshotLockUpdated : ReceiveResult
+
     /** An unreadable document was stored as "Unsupported message" row [messageId]. */
     data class Unsupported(
         val messageId: String,

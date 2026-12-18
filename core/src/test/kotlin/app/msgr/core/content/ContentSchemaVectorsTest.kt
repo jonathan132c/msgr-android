@@ -143,6 +143,15 @@ class ContentSchemaVectorsTest {
             "sender-key-distribution" to Content.SenderKeyDistribution(GROUP, filler(0x77, 48)),
             // MSGR-33.13-ANDROID: the disband contract's vector, byte for byte, in its sorted-key form.
             "group-disband" to Content.GroupDisband("00000000-0000-4000-8000-0000000000aa", 1_800_000_000_000),
+            // MSGR-33.9-ANDROID: the screenshot-privacy vectors, byte-exact in their sorted-key form.
+            "screenshot-policy" to Content.ScreenshotPolicy(1_800_000_000_000, blockScreenshotters = true),
+            "screenshot-policy-off" to Content.ScreenshotPolicy(1_800_000_000_000, blockScreenshotters = false),
+            "screenshot-lock" to Content.ScreenshotLock(1_800_000_000_000, locked = true),
+            "text-block-screenshotters" to Content.Text(T0, "hi", blockScreenshotters = true),
+            "screenshot-policy-without-flag" to Content.Unsupported("screenshotPolicy"),
+            "screenshot-policy-non-boolean" to Content.Unsupported("screenshotPolicy"),
+            "screenshot-lock-without-locked" to Content.Unsupported("screenshotLock"),
+            "text-block-screenshotters-non-boolean" to Content.Text(T0, "hi"),
             "reaction" to Content.Reaction(T0, A, "\uD83D\uDC4D", remove = false),
             "reaction-remove" to Content.Reaction(T0, A, "\u2764", remove = true),
             "edit" to Content.Edit(T0, "Meet at 6 pm, not 5"),
@@ -261,7 +270,7 @@ class ContentSchemaVectorsTest {
     fun `decode-only vectors read as Unsupported with their kind`() {
         val decodeOnly = vectors.filter { it.attributes["decode"] == "unsupported" }
 
-        assertEquals(8, decodeOnly.size, "decode-only vectors: ${decodeOnly.map { it.name }}")
+        assertEquals(11, decodeOnly.size, "decode-only vectors: ${decodeOnly.map { it.name }}")
         decodeOnly.forEach { vector ->
             val decoded = ContentCodec.decode(ContentCodec.pad(vector.json.toByteArray(Charsets.UTF_8)))
             assertEquals(Content.Unsupported(vector.attributes["kind"]), decoded, "${vector.name} decoded as $decoded")
@@ -278,7 +287,11 @@ class ContentSchemaVectorsTest {
         val readable = vectors.filter { it.attributes["decode"] == "text" }
 
         assertEquals(
-            listOf("text-link-preview-invalid", "text-link-preview-unknown-keys"),
+            listOf(
+                "text-block-screenshotters-non-boolean",
+                "text-link-preview-invalid",
+                "text-link-preview-unknown-keys",
+            ),
             readable.map { it.name }.sorted(),
             "decode-to-text vectors",
         )

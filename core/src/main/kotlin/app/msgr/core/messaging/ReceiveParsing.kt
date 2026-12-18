@@ -71,6 +71,9 @@ internal fun Content.sentAt(
     is Content.SentSync -> timestamp
     is Content.Attachment -> timestamp
     is Content.Story -> timestamp
+    // MSGR-33.9-ANDROID: the screenshot documents carry their own send time (a change notice sorts with it).
+    is Content.ScreenshotPolicy -> timestamp
+    is Content.ScreenshotLock -> timestamp
     is Content.Unsupported -> envelopeTimestamp
     // Typing, receipts, the group documents, reactions, edits, pins, call signaling and account state
     // (MSGR-18.4-ANDROID's nicknameSync) carry no sent time of their own.

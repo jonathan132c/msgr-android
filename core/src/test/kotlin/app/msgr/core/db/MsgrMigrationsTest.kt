@@ -43,7 +43,7 @@ class MsgrMigrationsTest {
     fun `0003 settings through 0022 the group disband tables, contiguous`() {
         val versions = MsgrMigrations.ALL.map { it.version }
 
-        assertEquals((1..23).toList(), versions, "shipped versions $versions")
+        assertEquals((1..24).toList(), versions, "shipped versions $versions")
         assertEquals(MsgrMigrations.SETTINGS, MsgrMigrations.ALL[2], "third migration ${MsgrMigrations.ALL[2]}")
         assertEquals(MsgrMigrations.MESSAGES, MsgrMigrations.ALL[3], "fourth migration ${MsgrMigrations.ALL[3]}")
         val fifth = MsgrMigrations.ALL[4]
@@ -81,8 +81,38 @@ class MsgrMigrationsTest {
         assertEquals(MsgrMigrations.STORY_QUOTES_EXPIRY_INDEX, twentieth, "twentieth migration $twentieth")
         val twentyFirst = MsgrMigrations.ALL[20]
         assertEquals(MsgrMigrations.CONVERSATION_BACKGROUNDS, twentyFirst, "twenty-first migration $twentyFirst")
-        assertEquals(MsgrMigrations.ATTACHMENT_SEND_EXPIRY, last, "last migration $last")
-        assertEquals(23, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+        assertEquals(MsgrMigrations.ATTACHMENT_SEND_EXPIRY, MsgrMigrations.ALL[22], "23rd migration")
+        assertEquals(MsgrMigrations.SCREENSHOT_PRIVACY, last, "last migration $last")
+        assertEquals(24, SchemaMigrator(MsgrMigrations.ALL).latestVersion, "latest version")
+    }
+
+    /**
+     * MSGR-33.9-ANDROID: screenshot privacy as three NEW tables plus one defaulted column on groups; nothing a shipped
+     * migration created is edited.
+     */
+    @Test
+    fun `0024 creates the screenshot tables and the groups flag without touching an older migration`() {
+        val statements = RecordingSql().also { MsgrMigrations.SCREENSHOT_PRIVACY.apply(it) }.statements
+        val ddl = statements.map { it.replace(Regex("\\s+"), " ").trim() }
+
+        assertEquals(4, ddl.size, "0024 ran $statements")
+        assertEquals(24, MsgrMigrations.SCREENSHOT_PRIVACY.version, "0024's version")
+        val requirements = ddl.single { it.startsWith("CREATE TABLE screenshot_requirements (") }
+        listOf(
+            "direction TEXT NOT NULL CHECK (direction IN ('mine', 'theirs'))",
+            "required INTEGER NOT NULL",
+            "PRIMARY KEY (peer_aci, direction)",
+        ).forEach { assertTrue(it in requirements, "screenshot_requirements lacks '$it': $requirements") }
+        val reports = ddl.single { it.startsWith("CREATE TABLE screenshot_lock_reports (") }
+        assertTrue("PRIMARY KEY (peer_aci, device_id)" in reports, "lock reports are not keyed per peer device: $ddl")
+        val sent = "CREATE TABLE screenshot_lock_sent (peer_aci TEXT PRIMARY KEY, locked INTEGER NOT NULL)"
+        assertTrue(sent in ddl, "$ddl")
+        assertTrue(
+            "ALTER TABLE groups ADD COLUMN block_screenshotters INTEGER NOT NULL DEFAULT 0" in ddl,
+            "no defaulted groups column in $ddl",
+        )
+        val older = statementsBefore(24).filter { "screenshot" in it || "block_screenshotters" in it }
+        assertTrue(older.isEmpty(), "an older migration was edited: $older")
     }
 
     /**

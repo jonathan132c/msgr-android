@@ -14,39 +14,61 @@ class ChatListFilterTest {
 
     private fun ids(list: List<ConversationRow>) = list.map { it.id }
 
+    /** No chat is locked (the ordinary case); the lock cases pass their own set. */
+    private fun visible(
+        all: List<ConversationRow>,
+        filter: ChatFilter,
+        query: String,
+        locked: Set<String> = emptySet(),
+    ) = ChatListFilter.visible(all, filter, query, locked)
+
     @Test
     fun `All shows every accepted conversation in order and never a request`() {
-        val shown = ids(ChatListFilter.visible(rows, ChatFilter.All, ""))
+        val shown = ids(visible(rows, ChatFilter.All, ""))
 
         assertEquals(listOf("mara", "dad", "work"), shown, "All showed $shown")
     }
 
     @Test
     fun `Unread drops rows whose unread count is zero`() {
-        val shown = ids(ChatListFilter.visible(rows, ChatFilter.Unread, ""))
+        val shown = ids(visible(rows, ChatFilter.Unread, ""))
 
         assertEquals(listOf("mara"), shown, "Unread showed $shown")
     }
 
     @Test
     fun `a folder chip shows only that folder`() {
-        val shown = ids(ChatListFilter.visible(rows, ChatFilter.Folder("Family"), ""))
+        val shown = ids(visible(rows, ChatFilter.Folder("Family"), ""))
 
         assertEquals(listOf("dad"), shown, "Family showed $shown")
     }
 
     @Test
     fun `search is case-insensitive over title and preview`() {
-        val shown = ids(ChatListFilter.visible(rows, ChatFilter.All, "MARA"))
+        val shown = ids(visible(rows, ChatFilter.All, "MARA"))
 
         assertEquals(listOf("mara", "dad"), shown, "search 'MARA' showed $shown")
     }
 
     @Test
     fun `search matches the rendered preview line, not the stored kind`() {
-        val shown = ids(ChatListFilter.visible(rows, ChatFilter.All, "missed voice"))
+        val shown = ids(visible(rows, ChatFilter.All, "missed voice"))
 
         assertEquals(listOf("work"), shown, "search 'missed voice' showed $shown")
+    }
+
+    /** MSGR-33.9-ANDROID: a locked row is found by its title only; its preview text is not searchable. */
+    @Test
+    fun `a locked row matches by title and never by its preview text`() {
+        val locked = setOf("dad")
+
+        val byPreview = ids(visible(rows, ChatFilter.All, "tamara", locked))
+        val byTitle = ids(visible(rows, ChatFilter.All, "dad", locked))
+        val control = ids(visible(rows, ChatFilter.All, "tamara"))
+
+        assertEquals(emptyList<String>(), byPreview, "a locked row's preview text matched: $byPreview")
+        assertEquals(listOf("dad"), byTitle, "a locked row was not found by title: $byTitle")
+        assertEquals(listOf("dad"), control, "the unlocked control no longer matches its preview: $control")
     }
 
     @Test
@@ -64,8 +86,8 @@ class ChatListFilterTest {
         val all = rows + blocked + blockedRequest
 
         val shown =
-            listOf(ChatFilter.All, ChatFilter.Unread).flatMap { ids(ChatListFilter.visible(all, it, "")) } +
-                ids(ChatListFilter.visible(all, ChatFilter.All, "mara"))
+            listOf(ChatFilter.All, ChatFilter.Unread).flatMap { ids(visible(all, it, "")) } +
+                ids(visible(all, ChatFilter.All, "mara"))
 
         assertEquals(listOf("mara", "dad", "work", "mara", "mara", "dad"), shown, "with blocked rows showed $shown")
         assertEquals(1, ChatListFilter.requestCount(all), "request count with a blocked request")

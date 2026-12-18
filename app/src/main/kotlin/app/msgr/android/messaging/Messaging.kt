@@ -46,6 +46,9 @@ import app.msgr.core.profile.Nicknames
 import app.msgr.core.profile.ProfileStore
 import app.msgr.core.profile.StoreProfileKeyShare
 import app.msgr.core.safety.SafetyNumbers
+import app.msgr.core.screenshots.ScreenshotInbound
+import app.msgr.core.screenshots.ScreenshotLockFeedback
+import app.msgr.core.screenshots.ScreenshotPolicyStore
 import app.msgr.core.store.IdentityVerificationStore
 import app.msgr.core.stories.StoryReplies
 import app.msgr.core.stories.StoryStore
@@ -190,6 +193,10 @@ object Messaging {
             )
         // MSGR-18.4-ANDROID: private nicknames over msgr.db, hopped like every store; a change syncs to own devices.
         val nicknameStore = dbHopping(NicknameStore::class.java, db.nicknames, MsgrDb.dispatcher)
+        // MSGR-33.9-ANDROID: screenshot privacy over msgr.db, hopped like every store; lock feedback and the receive
+        // half share it, and the outbox below reads this account's requirement at every text attempt.
+        val policies = dbHopping(ScreenshotPolicyStore::class.java, db.screenshots, MsgrDb.dispatcher)
+        val feedback = ScreenshotLockFeedback(messages, policies, sender, clock, settings::blockScreenshots, MsgrLogger)
         val receiver =
             MessageReceiver(
                 protocol,
@@ -210,6 +217,7 @@ object Messaging {
                 directDisbandCutoff = { peer ->
                     kotlinx.coroutines.runBlocking(MsgrDb.dispatcher) { db.conversationDeletion.cutoff(peer) }
                 },
+                screenshots = ScreenshotInbound(messages, policies, selfAci, feedback::evaluate, MsgrLogger),
             )
         // MSGR-3.7-ANDROID: the one idempotent door for socket and mailbox envelopes. Guids older than 30 days are
         // pruned once per runtime (each process start, or a reopened database); a failure is logged, never thrown.
@@ -221,7 +229,7 @@ object Messaging {
         val store = EncryptedAttachmentStore(app)
         // MSGR-2.8-ANDROID: the first message to each contact carries this account's profile key.
         val keyShare = StoreProfileKeyShare(profiles.store)
-        val outbox = Outbox(messages, sender, selfAci, clock, keyShare, store::deleteOutboxFile)
+        val outbox = Outbox(messages, sender, selfAci, clock, policies, keyShare, store::deleteOutboxFile)
         // MSGR-6.14-ANDROID: a group's attachments go through the group send path, everything else the Outbox.
         val delivery = AttachmentDelivery(outbox, groups.attachments, store::deleteOutboxFile, store::deleteMessage)
         val attachments = attachmentRuntime(app, messages, delivery, store).also { it.downloadPending() }
@@ -243,6 +251,7 @@ object Messaging {
             previews = LinkPreviewRuntime(attachments, clock),
             profiles = profiles,
             groups = groups,
+            screenshots = ScreenshotRuntime(db.screenshots, outbox, feedback, settings.blockScreenshotsChanges, scope),
             actions = ConversationActionsRuntime.build(messages, sender, selfAci, clock),
             // MSGR-8.2-ANDROID: signaling under the protocol lock, media off it; built here so an offer that wakes the
             // process (socket, mailbox drain or FCM) always has a runtime to ring.
@@ -400,6 +409,8 @@ class MessagingRuntime internal constructor(
     val profiles: ProfileRuntime,
     /** Groups: create, Group info actions, invite links and group sends (MSGR-6.2-ANDROID). */
     val groups: GroupRuntime,
+    /** Screenshot privacy: the 1:1 switch, the live reads and this phone's lock feedback (MSGR-33.9-ANDROID). */
+    val screenshots: ScreenshotRuntime,
     /** Reactions, edits, pins, message requests and blocking (MSGR-5.6-ANDROID). */
     val actions: ConversationActionsRuntime,
     /** 1:1 voice and video calls (MSGR-8.2-ANDROID). */

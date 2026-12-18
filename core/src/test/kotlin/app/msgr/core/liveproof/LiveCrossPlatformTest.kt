@@ -20,6 +20,7 @@ import app.msgr.core.registration.HttpResponse
 import app.msgr.core.registration.HttpTransport
 import app.msgr.core.registration.NewDevice
 import app.msgr.core.registration.RegistrationResult
+import app.msgr.core.screenshots.InMemoryScreenshotPolicyStore
 import app.msgr.core.store.TofuInMemorySignalProtocolStore
 import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -89,7 +90,7 @@ class LiveCrossPlatformTest {
             clock,
         )
         val processor = EnvelopeProcessor(receiver, messages, clock)
-        val outbox = Outbox(messages, sender, credential.aci, clock)
+        val outbox = Outbox(messages, sender, credential.aci, clock, InMemoryScreenshotPolicyStore())
         val conversation = messages.directConversation(peer, clock())
         val sent = outbox.enqueue(conversation.id, "android-to-ios-live")
         outbox.runDue(clock() + Outbox.ATTEMPT_AT_MS.first())
@@ -142,7 +143,7 @@ class LiveCrossPlatformTest {
             clock,
         )
         val processor = EnvelopeProcessor(receiver, messages, clock)
-        val outbox = Outbox(messages, sender, credential.aci, clock)
+        val outbox = Outbox(messages, sender, credential.aci, clock, InMemoryScreenshotPolicyStore())
         val deadline = clock() + PHONE_TIMEOUT_MS
         var replyId: String? = null
         while (clock() < deadline) {

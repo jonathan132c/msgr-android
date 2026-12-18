@@ -72,7 +72,7 @@ class AttachmentSendTest {
         val plaintext = ByteArray(ONE_MIB).also { Random(7).nextBytes(it) }
         val source = Source(ONE_MIB.toLong(), "image/jpeg") { plaintext }
         val deleted = mutableListOf<String>()
-        val outbox = Outbox(alice.messages, alice.sender, ALICE, clock) { name -> deleted += name }
+        val outbox = Outbox(alice.messages, alice.sender, ALICE, clock, alice.screenshots) { name -> deleted += name }
         val conversation = alice.messages.directConversation(BOB, now)
         val uploader = AttachmentUploader(alice.http, alice.blobs, outboxDir)
 
@@ -152,7 +152,7 @@ class AttachmentSendTest {
     fun `a GIF is uploaded as ciphertext only, with image gif carried inside the encrypted envelope alone`() {
         val plaintext = gif(64 * 1024)
         val source = Source(plaintext.size.toLong(), AttachmentPointer.GIF_CONTENT_TYPE) { plaintext }
-        val outbox = Outbox(alice.messages, alice.sender, ALICE, clock) {}
+        val outbox = Outbox(alice.messages, alice.sender, ALICE, clock, alice.screenshots) {}
         val conversation = alice.messages.directConversation(BOB, now)
         val uploader = AttachmentUploader(alice.http, alice.blobs, outboxDir)
 

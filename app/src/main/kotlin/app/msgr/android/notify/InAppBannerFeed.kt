@@ -9,6 +9,7 @@ import app.msgr.core.chatlist.ChatListFormat
 import app.msgr.core.chatlist.ConversationKind
 import app.msgr.core.messaging.EnvelopeOutcome
 import app.msgr.core.messaging.ReceiveResult
+import app.msgr.core.screenshots.ScreenshotPrivacy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
@@ -34,8 +35,14 @@ internal object InAppBannerFeed {
         val id = NotificationGate.candidate(outcome, foreground = false) ?: return false
         val row = withContext(MsgrDb.dispatcher) { runtime.dao.message(id) } ?: return false
         if (!NotificationGate.notifies(row, runtime.selfAci)) return false
-        val conversation =
-            withContext(MsgrDb.dispatcher) { runtime.conversations.conversationNow(row.conversationId) } ?: return false
+        // MSGR-33.9-ANDROID: the chat's screenshot requirement is read in the SAME hop as the conversation (the nested
+        // hop runs inline), so no suspension sits between the privacy read and the final lock re-read (MSGR-11.128).
+        val (conversation, requiresBlock) =
+            withContext(MsgrDb.dispatcher) {
+                runtime.conversations.conversationNow(row.conversationId)?.let {
+                    it to ConversationLock.requires(runtime, it)
+                }
+            } ?: return false
         val locked = AppLockController.lock.locked.value
         // MSGR-20.1-ANDROID: the incoming tone, decided apart from the banner — the open conversation still sounds.
         MessageSounds.get(context).incoming(
@@ -44,15 +51,14 @@ internal object InAppBannerFeed {
             mentionsSelf = ChatListFormat.hasMention(conversation),
             locked = locked,
         )
-        val previews = runtime.db.privacy.privacy
-            .first()
-            .notificationPreviews
+        val privacy = runtime.db.privacy.privacy.first()
         val arrival =
             InAppBannerGate.arrival(
                 conversation = conversation,
                 body = row.body,
-                previews = previews,
+                previews = privacy.notificationPreviews,
                 fallbackTitle = context.getString(R.string.notification_generic_title),
+                chatLocked = ScreenshotPrivacy.locked(privacy.blockScreenshots, requiresBlock),
             )
         // MSGR-11.128-ANDROID: read the lock again, not [locked] — the app may have locked during the privacy read.
         return InAppBannerController.state.offer(arrival, locked = AppLockController.lock.locked.value)
@@ -70,15 +76,16 @@ internal object InAppBannerFeed {
         stored: ReceiveResult.ReactionStored,
     ): Boolean {
         val reaction = ReactionNotice.resolve(context, runtime, stored) ?: return false
-        val previews = runtime.db.privacy.privacy
-            .first()
-            .notificationPreviews
+        val privacy = runtime.db.privacy.privacy.first()
+        val chatLocked = ConversationLock.locked(runtime, reaction.conversation, privacy.blockScreenshots)
+        val genericTitle = context.getString(R.string.notification_generic_title)
         val arrival =
             InAppBannerGate.arrival(
                 conversation = reaction.conversation,
                 body = reaction.text,
-                previews = previews,
-                fallbackTitle = reaction.title,
+                previews = privacy.notificationPreviews,
+                fallbackTitle = if (chatLocked) genericTitle else reaction.title,
+                chatLocked = chatLocked,
                 // The notification's own title (the reactor's profile name first), not the chat's display title.
                 titleOverride = reaction.title,
             )

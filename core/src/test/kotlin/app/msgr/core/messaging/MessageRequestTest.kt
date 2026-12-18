@@ -48,7 +48,10 @@ class MessageRequestTest {
         assertTrue(conversation.request, "the new conversation is not a request")
         assertTrue(selfPuts().isEmpty(), "self sent ${selfPuts().size} batches to the requester")
         assertTrue(stranger.pump().isEmpty(), "the requester received content")
-        assertTrue(ChatListFilter.visible(listOf(conversation), ChatFilter.All, "").isEmpty(), "a request is listed")
+        assertTrue(
+            ChatListFilter.visible(listOf(conversation), ChatFilter.All, "", emptySet()).isEmpty(),
+            "a request is listed",
+        )
         assertEquals(1, ChatListFilter.requestCount(listOf(conversation)), "the request banner's N")
     }
 
@@ -103,7 +106,10 @@ class MessageRequestTest {
         assertEquals(setOf(STRANGER), relay.blocksOf(SELF), "the relay's block list")
         val conversation = checkNotNull(self.messages.conversation(first.conversationId))
         assertTrue(conversation.blocked, "conversations.blocked")
-        assertTrue(ChatListFilter.visible(listOf(conversation), ChatFilter.All, "").isEmpty(), "the row is shown")
+        assertTrue(
+            ChatListFilter.visible(listOf(conversation), ChatFilter.All, "", emptySet()).isEmpty(),
+            "the row is shown",
+        )
         assertEquals(0, ChatListFilter.requestCount(listOf(conversation)), "a blocked request is counted")
         assertEquals(SendResult.Blocked, send, "send to a blocked aci")
         assertEquals(callsBefore, relay.calls.size, "calls made by the refused send: ${relay.calls.drop(callsBefore)}")

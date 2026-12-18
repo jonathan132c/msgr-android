@@ -37,7 +37,8 @@ class CameraBlurNoNetworkTest {
         val photo = BlurPixels.upright(CameraSendFixtures.twoFacesJpeg())
         val sent = TrafficStats.getUidTxBytes(Process.myUid())
 
-        val areas = runBlocking { withTimeout(DETECT_TIMEOUT_MS) { MlKitFaceFinder(timeoutMs = DETECT_TIMEOUT_MS).find(photo) } }
+        val found = runBlocking { withTimeout(DETECT_TIMEOUT_MS) { MlKitFaceFinder(timeoutMs = DETECT_TIMEOUT_MS).find(photo) } }
+        val areas = checkNotNull(found) { "the detector failed or timed out" }
 
         val sentDuring = TrafficStats.getUidTxBytes(Process.myUid()) - sent
         assertEquals("faces found (bytes sent by this uid meanwhile: $sentDuring)", 2, areas.size)

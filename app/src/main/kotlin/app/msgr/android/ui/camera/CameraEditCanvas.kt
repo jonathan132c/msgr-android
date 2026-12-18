@@ -11,10 +11,14 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -43,6 +47,9 @@ import app.msgr.core.camera.NormPoint
 import app.msgr.core.camera.NormRect
 import app.msgr.core.camera.PhotoEdits
 import app.msgr.core.camera.PxPoint
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /**
@@ -76,6 +83,9 @@ internal fun BoxScope.CameraEditOverlay(
         enabled,
         Modifier.fillMaxSize().drawBehind { drawRect(CameraDimens.background) }.padding(bottom = reserved),
     )
+    if (state.blurFailed) {
+        BlurFailedLine(Modifier.align(Alignment.TopCenter).padding(top = CameraSendDimens.blurFailedTop))
+    }
     CameraEditPanel(
         state = state,
         enabled = enabled,
@@ -116,13 +126,23 @@ private fun EditPreview(
     state: CameraEditState,
     enabled: Boolean,
     modifier: Modifier,
+    work: CoroutineDispatcher = Dispatchers.Default,
 ) {
     val cropping = state.tool == EditTool.Crop
     val drawing = state.tool == EditTool.Draw
     val live = remember(state.tool) { mutableStateListOf<NormPoint>() }
     val face = rememberEditTextFace()
-    // The blurred pixels of this photo's areas, cut once per (photo, area): a Draw drag never recomputes a blur.
-    val patches = remember(bitmap) { BlurPatches() }
+    // The blurred pixels of this photo's areas, cut once per (photo, area): a Draw drag never recomputes a blur. They
+    // are cut OFF the main thread (review round 1) and each area shows once its patch is ready; [patchesReady] re-keys
+    // the committed layer then. Removed areas' patches are dropped, and all are recycled when the preview leaves.
+    val patches = remember(bitmap) { BlurPatches(cutOnDraw = false) }
+    DisposableEffect(patches) { onDispose { patches.release() } }
+    val blurRects = state.edits.blurs.map { it.rect }
+    var patchesReady by remember(patches) { mutableIntStateOf(0) }
+    LaunchedEffect(patches, blurRects) {
+        withContext(work) { patches.prepare(bitmap, blurRects) }
+        patchesReady++
+    }
     BoxWithConstraints(modifier = modifier.testTag(CameraTags.EDIT_CANVAS)) {
         val areaW = constraints.maxWidth.toFloat()
         val areaH = constraints.maxHeight.toFloat()
@@ -143,7 +163,7 @@ private fun EditPreview(
         // keys are the WHOLE list's non-text entries (the crop scrim reads the full plan) and the shown geometry.
         val allUnderText = state.edits.entries.filterNot { it is EditEntry.Text }
         val drawCommitted =
-            remember(bitmap, allUnderText, cropping, placement.left, placement.top, fit) {
+            remember(bitmap, allUnderText, cropping, placement.left, placement.top, fit, patchesReady) {
                 committedDraw(bitmap, shownEdits, placement, fullPlan.takeIf { cropping }, patches)
             }
         Canvas(Modifier.fillMaxSize().graphicsLayer(), drawCommitted)

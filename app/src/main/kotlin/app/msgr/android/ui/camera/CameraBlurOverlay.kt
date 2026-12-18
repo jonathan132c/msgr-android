@@ -1,6 +1,7 @@
 package app.msgr.android.ui.camera
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
@@ -9,7 +10,10 @@ import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -28,7 +32,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
@@ -57,9 +63,12 @@ internal fun BlurLayer(
 ) {
     val areas = state.edits.blurs.mapNotNull { blur -> blurBounds(blur.rect, placement)?.let { blur.id to it } }
     val current by rememberUpdatedState(placement)
+    // What a tap must hit: each area grown to the 44dp minimum, as its accessibility node (review round 1).
+    val minTarget = with(LocalDensity.current) { CameraSendDimens.blurAreaMinTarget.toPx() }
+    val targets by rememberUpdatedState(areas.map { (id, bounds) -> id to minTargetBounds(bounds, minTarget) })
     val live = remember { mutableStateOf<Pair<Offset, Offset>?>(null) }
     val interactive = enabled && state.blurOn && state.tool == EditTool.None
-    val gestures = if (interactive) Modifier.blurGestures(state, live) { current } else Modifier
+    val gestures = if (interactive) Modifier.blurGestures(state, live, { targets }) { current } else Modifier
     Box(modifier.then(gestures)) {
         OutlineLayer(areas.map { it.second }, live.value)
         areas.forEach { (id, bounds) -> BlurAreaNode(id, bounds, if (enabled) state else null) }
@@ -95,9 +104,18 @@ private fun OutlineLayer(
 ) {
     Canvas(Modifier.fillMaxSize().graphicsLayer().testTag(CameraTags.EDIT_BLUR_OUTLINE)) {
         areas.forEach { dashedOutline(it, CameraSendDimens.blurOutlineColour) }
-        live?.let { (from, to) -> dashedOutline(Rect(from, to), CameraSendDimens.blurLiveColour) }
+        live?.let { (from, to) -> dashedOutline(dragRect(from, to), CameraSendDimens.blurLiveColour) }
     }
 }
+
+/**
+ * The rectangle a drag from [from] to [to] spans, whichever way it went (review round 1): `Rect(from, to)` keeps the
+ * corners as given, so an up or left drag is inverted and its outline, inflated, would shrink inside the area.
+ */
+internal fun dragRect(
+    from: Offset,
+    to: Offset,
+): Rect = Rect(minOf(from.x, to.x), minOf(from.y, to.y), maxOf(from.x, to.x), maxOf(from.y, to.y))
 
 /** [bounds] outlined as the artboard's dashed line, [CameraSendDimens.blurOutlineOffset] clear of the area. */
 private fun DrawScope.dashedOutline(
@@ -115,7 +133,11 @@ private fun DrawScope.dashedOutline(
     )
 }
 
-/** One area's accessibility node: its measured [bounds], "Blurred area", and "Remove blur" when [state] is given. */
+/**
+ * One area's accessibility node: its measured [bounds] grown to at least [CameraSendDimens.blurAreaMinTarget] per axis
+ * about their centre (review round 1, as a text item's node, MSGR-11.264), "Blurred area", and "Remove blur" when
+ * [state] is given.
+ */
 @Composable
 private fun BlurAreaNode(
     id: Long,
@@ -125,10 +147,11 @@ private fun BlurAreaNode(
     val density = LocalDensity.current
     val description = stringResource(R.string.camera_edit_blur_area)
     val removeLabel = stringResource(R.string.camera_edit_blur_remove)
+    val target = minTargetBounds(bounds, with(density) { CameraSendDimens.blurAreaMinTarget.toPx() })
     Box(
         Modifier
-            .offset { IntOffset(bounds.left.roundToInt(), bounds.top.roundToInt()) }
-            .size(with(density) { bounds.width.toDp() }, with(density) { bounds.height.toDp() })
+            .offset { IntOffset(target.left.roundToInt(), target.top.roundToInt()) }
+            .size(with(density) { target.width.toDp() }, with(density) { target.height.toDp() })
             .semantics {
                 contentDescription = description
                 if (state != null) {
@@ -141,18 +164,49 @@ private fun BlurAreaNode(
     )
 }
 
+/** [bounds] grown to at least [min] pixels on each axis, about the same centre; a larger axis is kept as it is. */
+internal fun minTargetBounds(
+    bounds: Rect,
+    min: Float,
+): Rect {
+    val width = maxOf(bounds.width, min)
+    val height = maxOf(bounds.height, min)
+    val centre = bounds.center
+    return Rect(centre.x - width / 2f, centre.y - height / 2f, centre.x + width / 2f, centre.y + height / 2f)
+}
+
 /**
- * A tap inside an area removes it (the last-added one when they overlap); a drag draws a new area, shown with its
- * dashed outline while the finger is down and added on lift. Every move is consumed, so the review's
- * swipe-down-to-discard never sees a drag made here.
+ * The line over the photo while Blur faces' detection failed or timed out (review round 1): the switch stays on and
+ * says nothing by itself, so this says it, politely, once, as a live region.
+ */
+@Composable
+internal fun BlurFailedLine(modifier: Modifier = Modifier) {
+    Text(
+        text = stringResource(R.string.camera_edit_blur_failed),
+        style = CameraSendDimens.blurFailedStyle,
+        color = CameraSendDimens.toggleOffInk,
+        modifier =
+        modifier
+            .background(CameraSendDimens.toggleOff, RoundedCornerShape(CameraSendDimens.toolRadius))
+            .padding(CameraSendDimens.blurFailedPadding)
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .testTag(CameraTags.EDIT_BLUR_FAILED),
+    )
+}
+
+/**
+ * A tap inside an area's [targets] bounds (the area, at least 44dp a side) removes it (the last-added one when they
+ * overlap); a drag draws a new area, shown with its dashed outline while the finger is down and added on lift. Every
+ * move is consumed, so the review's swipe-down-to-discard never sees a drag made here.
  */
 private fun Modifier.blurGestures(
     state: CameraEditState,
     live: MutableState<Pair<Offset, Offset>?>,
+    targets: () -> List<Pair<Long, Rect>>,
     placement: () -> TextPlacement,
 ): Modifier = pointerInput(state) {
     detectTapGestures { offset ->
-        BlurRules.hit(state.edits, source(placement(), offset))?.let { state.removeBlur(it) }
+        targets().lastOrNull { (_, bounds) -> bounds.contains(offset) }?.let { (id, _) -> state.removeBlur(id) }
     }
 }.pointerInput(state) {
     // The area starts where the finger LANDED (not where it crossed the touch slop) and ends where it lifts.

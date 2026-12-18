@@ -160,6 +160,14 @@ internal object CameraSendDimens {
     /** A dragged area's live outline: the same dashed line while the finger is down. */
     val blurLiveColour = blurOutlineColour
 
+    /** A blurred area's accessibility node is padded to this per axis, as a text item's (review round 1). */
+    val blurAreaMinTarget = MinTouchTarget
+
+    /** The line saying a detection failed (review round 1): the caption field's style on the camera's dark chip. */
+    val blurFailedStyle = fieldStyle
+    val blurFailedPadding = 12.dp
+    val blurFailedTop = 12.dp
+
     /** Stroke colour of [colour]; the one place a [PenColour] becomes a value. */
     fun pen(colour: PenColour): Color = when (colour) {
         PenColour.White -> penWhite

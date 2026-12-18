@@ -31,6 +31,9 @@
     <string name="camera_edit_blur_glyph" translatable="false">◐</string>
     <string name="camera_edit_blur_area">Blurred area</string>
     <string name="camera_edit_blur_remove">Remove blur</string>
+    <!-- Review round 1: Send waits for the detection; a failed or timed-out one is said on the photo. -->
+    <string name="camera_send_finding_faces">Finding faces…</string>
+    <string name="camera_edit_blur_failed">Faces could not be found. Drag over a face to blur it.</string>
     <string name="camera_edit_undo">Undo stroke</string>
     <string name="camera_edit_rotate">Rotate</string>
     <string name="camera_edit_ratio_free">Free</string>

@@ -72,7 +72,21 @@ class CameraEditState(
     var blurGeneration by mutableIntStateOf(0)
         private set
 
-    private var detectedGeneration = -1
+    // Snapshot state, so [detecting] (which holds Send) recomposes the Send button when the answer lands.
+    private var detectedGeneration by mutableIntStateOf(-1)
+
+    /**
+     * True while Blur faces is on and its detection has not answered (review round 1): the review holds Send, so a
+     * photo never leaves with the faces unblurred while the switch reads on.
+     */
+    val detecting: Boolean get() = awaiting(blurGeneration)
+
+    /**
+     * The current detection failed or timed out ([detected] with null): the review says so, the switch stays on so an
+     * area can still be dragged, and turning it off clears it.
+     */
+    var blurFailed by mutableStateOf(false)
+        private set
 
     /** Whether the text entry field is open (the Text tool is on and a keyboard is up for the selected item). */
     var fieldOpen by mutableStateOf(false)
@@ -200,6 +214,7 @@ class CameraEditState(
     fun toggleBlur() {
         if (frozen()) return
         blurGeneration++
+        blurFailed = false
         if (blurOn) {
             blurOn = false
             change(edits.withoutBlurs())
@@ -210,15 +225,17 @@ class CameraEditState(
 
     /**
      * The detector answered for [generation] with [rects] (source-normalized, in detection order): they become detected
-     * blur areas, once, and only while Blur faces is still on for that very generation. Anything else is dropped.
+     * blur areas, once, and only while Blur faces is still on for that very generation. Anything else is dropped. Null
+     * [rects] is a failed or timed-out detection: it answers the generation (Send is free) and sets [blurFailed].
      */
     fun detected(
         generation: Int,
-        rects: List<NormRect>,
+        rects: List<NormRect>?,
     ) {
         if (frozen() || !awaiting(generation)) return
         detectedGeneration = generation
-        if (rects.isNotEmpty()) change(edits.withBlurs(rects, detected = true))
+        blurFailed = rects == null
+        if (!rects.isNullOrEmpty()) change(edits.withBlurs(rects, detected = true))
     }
 
     /** True while Blur faces is on for [generation] and its detection has not been answered yet. */
@@ -258,6 +275,7 @@ class CameraEditState(
         tool = EditTool.None
         selectedText = null
         fieldOpen = false
+        blurFailed = false
         if (blurOn) {
             blurOn = false
             blurGeneration++

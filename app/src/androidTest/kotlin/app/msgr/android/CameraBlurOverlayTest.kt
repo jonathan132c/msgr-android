@@ -205,9 +205,10 @@ class CameraBlurOverlayTest {
         val photo = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
 
         val areas = runBlocking { MlKitFaceFinder(failed, DETECT_BOUND_MS) { throw IOException("detector failed") }.find(photo) }
-        runBlocking { MlKitFaceFinder(clean, DETECT_BOUND_MS) { emptyList() }.find(photo) }
+        val none = runBlocking { MlKitFaceFinder(clean, DETECT_BOUND_MS) { emptyList() }.find(photo) }
 
-        assertEquals("a failure answers no areas", emptyList<NormRect>(), areas)
+        assertEquals("a failure answers null, not an empty list", null, areas)
+        assertEquals("a clean pass answers an empty list", emptyList<NormRect>(), none)
         assertEquals("a failure says so by its event name only", listOf("face_detect_failed"), failed.events)
         assertEquals("a clean empty answer says nothing", emptyList<String>(), clean.events)
     }
@@ -219,7 +220,7 @@ class CameraBlurOverlayTest {
 
         val areas = runBlocking { MlKitFaceFinder(log, TIMEOUT_MS) { awaitCancellation() }.find(photo) }
 
-        assertEquals("a timeout answers no areas", emptyList<NormRect>(), areas)
+        assertEquals("a timeout answers null", null, areas)
         assertEquals("a timeout says so by its event name only", listOf("face_detect_timeout"), log.events)
     }
 

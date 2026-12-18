@@ -49,6 +49,7 @@ object CameraTags {
     const val EDIT_BLUR = "camera.review.edit.blur"
     const val EDIT_BLUR_AREA = "camera.review.edit.blur.area"
     const val EDIT_BLUR_OUTLINE = "camera.review.edit.blur.outline"
+    const val EDIT_BLUR_FAILED = "camera.review.edit.blur.failed"
 
     /** MSGR-11.264-ANDROID, test-only geometry: the text item's glyph box inside its padded accessibility node. */
     const val EDIT_TEXT_GLYPHS = "camera.review.edit.text.glyphs"

@@ -90,7 +90,8 @@ internal object PhotoEditPainter {
         canvas.withClip(0f, 0f, outW.toFloat(), outH.toFloat()) {
             withMatrix(toOutput) {
                 drawBitmap(upright, 0f, 0f, bitmapPaint)
-                edits.blurs.forEach { patches.patch(upright, it.rect).draw(this, bitmapPaint) }
+                // A preview's patch not cut yet is null: that area shows once ready (never cut on the main thread).
+                edits.blurs.forEach { patches.patch(upright, it.rect)?.draw(this, bitmapPaint) }
             }
             scale(scaleX, scaleY)
             edits.entries.forEach { entry ->

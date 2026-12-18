@@ -247,11 +247,12 @@ private fun SendAction(
     onSend: (CaptureSendPlan) -> Unit,
 ) {
     val button = state.button(all)
-    val enabled = button is SendButton.SendTo && !state.sending
+    val enabled = button is SendButton.SendTo && !state.sending && !state.held
     val shape = RoundedCornerShape(CameraSendDimens.sendRadius)
     val label =
         when {
             state.sending -> stringResource(R.string.camera_send_sending)
+            state.held -> stringResource(R.string.camera_send_finding_faces)
             button is SendButton.SendTo -> stringResource(R.string.camera_send_to, button.count)
             else -> stringResource(R.string.camera_send_choose)
         }
@@ -274,7 +275,7 @@ private fun SendAction(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = CameraSendDimens.sendStyle, color = ink)
-        if (state.sending) {
+        if (state.sending || state.held) {
             CircularProgressIndicator(
                 modifier = Modifier.size(CameraSendDimens.progress).testTag(CameraTags.SEND_PROGRESS),
                 color = ink,

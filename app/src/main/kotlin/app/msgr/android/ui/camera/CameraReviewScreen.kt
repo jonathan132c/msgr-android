@@ -121,7 +121,9 @@ fun CameraReviewRoute(
     }
     val state = remember(captureId) { CameraSendState() }
     // MSGR-31.22-ANDROID: one edit list per capture, so a Retake, a Discard or a new capture starts empty.
-    val editState = remember(captureId) { CameraEditState { state.sending } }
+    // MSGR-31.9-ANDROID: Send waits while Blur faces' detection is on its way, so no photo leaves with faces unblurred.
+    val editState =
+        remember(captureId) { CameraEditState { state.sending }.also { e -> state.holdWhile { e.detecting } } }
     val style = CameraStyle(rememberMotionEnabled(), LocalIndication.current)
     // MSGR-31.7-ANDROID: HD starts as the stored server default for EACH capture; a tap changes only this send.
     SeedHdDefault(state, hdDefault)

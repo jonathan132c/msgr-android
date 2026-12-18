@@ -73,3 +73,18 @@ colour and re-encodes it; the committed asset, its sha256 and `twoFacesTruth` ar
   non-consuming drag, no-op removeBlur, Blur missing or exclusive, catalog swapped, a finder that opens a URL, a send
   that drops the edits) were not recorded for the same reason.
 - TalkBack, a real phone's faces, the artboard comparison and the APK-size delta are in docs/manual-tests.md.
+
+## Review round 1 (PR #206)
+
+- Important (Send while detection is in flight): pre-fix red — a JVM probe wiring CameraSendState and CameraEditState as
+  the route does, Blur faces on, `begin` before the detector answered: a plan was returned and the late answer dropped
+  ("sent with blurOn=true and areas=[]"). Fix: `CameraEditState.detecting` holds Send (`CameraSendState.holdWhile` /
+  `held`; the button reads "Finding faces…" with its ring); `FaceFinder.find` answers null on a failure or timeout, which
+  answers the generation, keeps the switch on for dragged areas and shows "Faces could not be found…" (polite live
+  region, `CameraTags.EDIT_BLUR_FAILED`). Pinned by CameraBlurSendHoldTest.
+- Nits: the preview's BlurPatches never cut inside a draw (`cutOnDraw = false`; `prepare` on Dispatchers.Default, each
+  area drawn once ready), drops removed areas' patches and is released on dispose (PhotoEditPainterBlurTest); a blurred
+  area's node and tap target are at least 44dp about its centre, and the live drag outline is normalised
+  (BlurOverlayGeometryTest).
+- Run: those JVM classes plus CameraBlurStateTest/CameraSendStateTest, ktlintCheck, detekt, lintDebug and
+  compileDebugAndroidTestKotlin, green. The instrumented blur classes were not run in this round.

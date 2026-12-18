@@ -186,13 +186,51 @@ class PhotoEditPainterBlurTest {
         val source = photo()
         val patches = BlurPatches()
 
-        val first = patches.patch(source, area)
+        val first = checkNotNull(patches.patch(source, area))
         val again = patches.patch(source, area)
         val other = patches.patch(source, NormRect(0.6f, 0.1f, 0.9f, 0.4f))
 
         assertSame("the same area of the same photo is cut once", first, again)
         assertTrue("another area is another patch", first !== other)
         assertEquals("the patch is the area widened by the blur's reach", true, first.source.contains(first.area))
+    }
+
+    @Test
+    fun `a preview's cache never cuts inside a draw, and draws an area once prepare has cut it`() {
+        val source = photo()
+        val patches = BlurPatches(cutOnDraw = false)
+        val edits = PhotoEdits.None.withBlurs(listOf(area))
+        val inside = outputArea(FlattenPlan.of(source.width, source.height, PhotoEdits.None), area)
+        val plain = render(source, PhotoEdits.None)
+
+        val unprepared = render(source, edits, patches)
+        assertEquals("a draw before prepare cut nothing: ${patches.size}", 0, patches.size)
+        assertEquals("an area not cut yet draws as the photo", 0.0, changedInside(plain, unprepared, inside), 0.0)
+
+        patches.prepare(source, listOf(area))
+        val prepared = render(source, edits, patches)
+
+        assertEquals("prepare cut the one area", 1, patches.size)
+        val changed = changedInside(plain, prepared, inside)
+        assertTrue("the prepared area is blurred: $changed", changed > 0.9)
+    }
+
+    @Test
+    fun `prepare drops the patches of removed areas and release empties the cache`() {
+        val source = photo()
+        val second = NormRect(0.6f, 0.1f, 0.9f, 0.4f)
+        val patches = BlurPatches(cutOnDraw = false)
+        patches.prepare(source, listOf(area, second))
+        val kept = patches.patch(source, second)
+
+        patches.prepare(source, listOf(second))
+
+        assertEquals("only the listed area is held", 1, patches.size)
+        assertEquals("the removed area is gone", null, patches.patch(source, area))
+        assertSame("the listed area is not cut again", kept, patches.patch(source, second))
+        patches.release()
+        assertEquals("release empties the cache", 0, patches.size)
+        assertTrue("release recycles what it held", checkNotNull(kept).bitmap.isRecycled)
     }
 
     @Test
@@ -209,7 +247,7 @@ class PhotoEditPainterBlurTest {
 
         val recut = areas.indices.filter { first[it] !== second[it] }
         assertEquals("areas cut again on the second draw", emptyList<Int>(), recut)
-        val recycled = first.indices.filter { first[it].bitmap.isRecycled }
+        val recycled = first.indices.filter { first[it]?.bitmap?.isRecycled != false }
         assertEquals("patches recycled while still cached or drawn", emptyList<Int>(), recycled)
     }
 }

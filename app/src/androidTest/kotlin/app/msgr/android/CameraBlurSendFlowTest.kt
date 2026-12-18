@@ -65,7 +65,8 @@ class CameraBlurSendFlowTest {
     fun blurredSendArrivesAsTheFlattenedBlurredImageWithNoExifAndNoOtherRequest() {
         val tagged = CameraSendFixtures.taggedTwoFacesJpeg(scratch)
         val upright = BlurPixels.upright(tagged)
-        val areas = runBlocking { withTimeout(DETECT_TIMEOUT_MS) { MlKitFaceFinder(timeoutMs = DETECT_TIMEOUT_MS).find(upright) } }
+        val found = runBlocking { withTimeout(DETECT_TIMEOUT_MS) { MlKitFaceFinder(timeoutMs = DETECT_TIMEOUT_MS).find(upright) } }
+        val areas = checkNotNull(found) { "the detector failed or timed out" }
         assertEquals("faces the detector found on the upright decode", 2, areas.size)
         val edits = PhotoEdits.None.withBlurs(areas)
 

@@ -1,5 +1,6 @@
 package app.msgr.android.ui.camera
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -53,6 +54,11 @@ import kotlin.math.roundToInt
  * while Blur faces is on, no other tool is, and a send is not under way, the gestures: a tap on an area removes it, a
  * drag draws a new one. The blur itself is NOT drawn here: [app.msgr.android.attachments.PhotoEditPainter] paints it
  * into the photo, the same code the send flattens with. [placement] is the geometry the text layer uses.
+ *
+ * MSGR-11.278-ANDROID: an area's node offers "Remove blur" only while the gestures are installed ([interactive]: Blur
+ * faces on, no tool on, no send under way), so TalkBack never offers a removal the touch layer would refuse while Crop,
+ * Draw or Text is on. The caller composes this layer BEFORE the text layer, so a text item's node is a later sibling,
+ * above, and wins explore-by-touch where it overlaps an area's.
  */
 @Composable
 internal fun BlurLayer(
@@ -71,7 +77,7 @@ internal fun BlurLayer(
     val gestures = if (interactive) Modifier.blurGestures(state, live, { targets }) { current } else Modifier
     Box(modifier.then(gestures)) {
         OutlineLayer(areas.map { it.second }, live.value)
-        areas.forEach { (id, bounds) -> BlurAreaNode(id, bounds, if (enabled) state else null) }
+        areas.forEach { (id, bounds) -> BlurAreaNode(id, bounds, if (interactive) state else null) }
     }
 }
 
@@ -136,7 +142,7 @@ private fun DrawScope.dashedOutline(
 /**
  * One area's accessibility node: its measured [bounds] grown to at least [CameraSendDimens.blurAreaMinTarget] per axis
  * about their centre (review round 1, as a text item's node, MSGR-11.264), "Blurred area", and "Remove blur" when
- * [state] is given.
+ * [state] is given (MSGR-11.278: only while the layer is interactive, the same condition as its touch gestures).
  */
 @Composable
 private fun BlurAreaNode(
@@ -176,13 +182,19 @@ internal fun minTargetBounds(
 }
 
 /**
- * The line over the photo while Blur faces' detection failed or timed out (review round 1): the switch stays on and
- * says nothing by itself, so this says it, politely, once, as a live region.
+ * The line over the photo while Blur faces' detection failed or timed out (review round 1,
+ * [CameraTags.EDIT_BLUR_FAILED]) or succeeded and found no face (MSGR-11.278-ANDROID, [CameraTags.EDIT_BLUR_NONE]): the
+ * switch stays on and says nothing by itself, so this says it, politely, once, as a live region. [text] and [tag] tell
+ * the two apart.
  */
 @Composable
-internal fun BlurFailedLine(modifier: Modifier = Modifier) {
+internal fun BlurNoticeLine(
+    @StringRes text: Int,
+    tag: String,
+    modifier: Modifier = Modifier,
+) {
     Text(
-        text = stringResource(R.string.camera_edit_blur_failed),
+        text = stringResource(text),
         style = CameraSendDimens.blurFailedStyle,
         color = CameraSendDimens.toggleOffInk,
         modifier =
@@ -190,7 +202,7 @@ internal fun BlurFailedLine(modifier: Modifier = Modifier) {
             .background(CameraSendDimens.toggleOff, RoundedCornerShape(CameraSendDimens.toolRadius))
             .padding(CameraSendDimens.blurFailedPadding)
             .semantics { liveRegion = LiveRegionMode.Polite }
-            .testTag(CameraTags.EDIT_BLUR_FAILED),
+            .testTag(tag),
     )
 }
 

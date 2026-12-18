@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.withTranslation
+import app.msgr.android.R
 import app.msgr.android.attachments.BlurPatches
 import app.msgr.android.attachments.PhotoEditPainter
 import app.msgr.android.ui.theme.CameraDimens
@@ -83,14 +84,15 @@ internal fun BoxScope.CameraEditOverlay(
         enabled,
         Modifier.fillMaxSize().drawBehind { drawRect(CameraDimens.background) }.padding(bottom = reserved),
     )
-    if (state.blurFailed) {
-        BlurFailedLine(
-            Modifier.align(Alignment.TopCenter).padding(
-                top = CameraSendDimens.blurFailedTop,
-                start = CameraSendDimens.blurFailedSideMargin,
-                end = CameraSendDimens.blurFailedSideMargin,
-            ),
-        )
+    // A failed or timed-out detection and one that found no face are told apart (MSGR-11.278): never both.
+    val notice = Modifier.align(Alignment.TopCenter).padding(
+        top = CameraSendDimens.blurFailedTop,
+        start = CameraSendDimens.blurFailedSideMargin,
+        end = CameraSendDimens.blurFailedSideMargin,
+    )
+    when {
+        state.blurFailed -> BlurNoticeLine(R.string.camera_edit_blur_failed, CameraTags.EDIT_BLUR_FAILED, notice)
+        state.blurNoFaces -> BlurNoticeLine(R.string.camera_edit_blur_none, CameraTags.EDIT_BLUR_NONE, notice)
     }
     CameraEditPanel(
         state = state,
@@ -192,8 +194,10 @@ private fun EditPreview(
                 }
             }
         }
-        if (face != null) TextLayer(state, enabled, face, textPlacement, Modifier.fillMaxSize())
+        // The blur layer BEFORE the text layer (MSGR-11.278): a text item's accessibility node is then a later sibling,
+        // above an overlapping blur area's, and wins explore-by-touch. The crop frame stays last.
         BlurLayer(state, enabled, textPlacement, Modifier.fillMaxSize())
+        if (face != null) TextLayer(state, enabled, face, textPlacement, Modifier.fillMaxSize())
         if (cropping) CropFrame(state, enabled, placement, fullPlan) { currentPlacement }
     }
 }

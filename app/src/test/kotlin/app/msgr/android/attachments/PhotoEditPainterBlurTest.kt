@@ -16,6 +16,7 @@ import app.msgr.core.camera.NormRect
 import app.msgr.core.camera.PenColour
 import app.msgr.core.camera.PenWidth
 import app.msgr.core.camera.PhotoEdits
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -207,7 +208,7 @@ class PhotoEditPainterBlurTest {
         assertEquals("a draw before prepare cut nothing: ${patches.size}", 0, patches.size)
         assertEquals("an area not cut yet draws as the photo", 0.0, changedInside(plain, unprepared, inside), 0.0)
 
-        patches.prepare(source, listOf(area))
+        runBlocking { patches.prepare(source, listOf(area)) }
         val prepared = render(source, edits, patches)
 
         assertEquals("prepare cut the one area", 1, patches.size)
@@ -220,10 +221,10 @@ class PhotoEditPainterBlurTest {
         val source = photo()
         val second = NormRect(0.6f, 0.1f, 0.9f, 0.4f)
         val patches = BlurPatches(cutOnDraw = false)
-        patches.prepare(source, listOf(area, second))
+        runBlocking { patches.prepare(source, listOf(area, second)) }
         val kept = patches.patch(source, second)
 
-        patches.prepare(source, listOf(second))
+        runBlocking { patches.prepare(source, listOf(second)) }
 
         assertEquals("only the listed area is held", 1, patches.size)
         assertEquals("the removed area is gone", null, patches.patch(source, area))

@@ -1,12 +1,16 @@
 package app.msgr.android.keys
 
 import app.msgr.core.keys.MsgrPreKeyStore
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExecutorCoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.jupiter.api.AfterEach
@@ -18,7 +22,9 @@ import java.lang.reflect.Proxy
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.CoroutineContext
 
 /**
  * PreKeySync's refresh must not hold msgr.db's single-writer dispatcher across the blocking HTTP calls
@@ -105,6 +111,33 @@ class RefreshOffDbTest {
             second.await()
             assertEquals(false, overlapped, "second refresh ran inside the first: $overlapped")
         }
+    }
+
+    /**
+     * MSGR-23.8-ANDROID: the lock is the process-wide protocol lock, and one caller (MsgrNavHost's
+     * OpenProtocolDatabase) is a composition effect. Under a compose test rule with a queued effect dispatcher, that
+     * dispatcher is never driven again once the test ends; a lock released only after resuming onto it stayed held
+     * for the rest of the process, and a later class's send (CameraSendEditFlowTest) waited 90 s for it. The release
+     * must not depend on the caller's dispatcher ever running again.
+     */
+    @Test
+    fun `the lock is released even when the caller's dispatcher never runs again`() {
+        val mutex = Mutex()
+        // A dispatcher that only queues: the test runs its first task (the caller's start) and never another.
+        val queued = LinkedBlockingQueue<Runnable>()
+        val stranded =
+            object : CoroutineDispatcher() {
+                override fun dispatch(
+                    context: CoroutineContext,
+                    block: Runnable,
+                ) {
+                    queued.add(block)
+                }
+            }
+        CoroutineScope(stranded).launch { refreshOffDb(mutex, db, { withContext(db) { recordingStore() } }) { } }
+        checkNotNull(queued.poll(LATCH_SECONDS, TimeUnit.SECONDS)) { "the caller never started" }.run()
+        val next = runBlocking { withTimeoutOrNull(DB_CALL_TIMEOUT_MS) { mutex.withLock { "next" } } }
+        assertEquals("next", next, "the next lock holder after a stranded caller: $next")
     }
 
     private fun recordingStore(

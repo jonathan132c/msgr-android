@@ -34,7 +34,7 @@ class AttachmentCaptionTest {
     private val relay = FakeRelay()
     private val alice = Party(ALICE, relay, clock)
     private val bob = Party(BOB, relay, clock)
-    private val outbox = Outbox(alice.messages, alice.sender, ALICE, clock)
+    private val outbox = Outbox(alice.messages, alice.sender, ALICE, clock, alice.screenshots)
 
     private fun uploaded(): StoredAttachment {
         val bytes = ByteArray(SIZE) { it.toByte() }

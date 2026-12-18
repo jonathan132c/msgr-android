@@ -40,6 +40,8 @@ abstract class GroupStoreContractTest {
         ),
         state = GroupState("Tenants Union", "Building updates and meeting notes", "att-1", 604_800),
         inviteLinkApproval = true,
+        // MSGR-33.9-ANDROID: the relay's screenshot flag survives a write and a read (migration 0024's column).
+        blockScreenshotters = true,
         key = ByteArray(GroupStateCipher.KEY_BYTES) { it.toByte() },
         distributionId = UUID.fromString("11111111-2222-4333-8444-555555555555"),
         status = GroupStatus.Active,

@@ -95,6 +95,23 @@ class GroupManager(
         GroupChange(inviteLinkApproval = on) to record.copy(inviteLinkApproval = on)
     }
 
+    /**
+     * Turns the group's screenshot requirement [on] or off (MSGR-33.9-ANDROID; admins only). A non-admin is refused
+     * with [GroupFailure.NotAllowed] before any request; a relay 403 is the same and nothing is saved. Once the PATCH
+     * went through the flag is saved and ONE outgoing "You required screenshot blocking" row is written.
+     */
+    fun setBlockScreenshotters(
+        groupId: String,
+        on: Boolean,
+    ): GroupOutcome {
+        val outcome =
+            change(groupId, admin = true) { record ->
+                GroupChange(blockScreenshotters = on) to record.copy(blockScreenshotters = on)
+            }
+        if (outcome is GroupOutcome.Patched) GroupScreenshotRows.adminRow(messages, groupId, selfAci, on, clock())
+        return outcome
+    }
+
     /** Renames the group and/or changes its description (editInfo). */
     fun editInfo(
         groupId: String,
@@ -346,6 +363,7 @@ class GroupManager(
                 permissions = snapshot.permissions,
                 state = state,
                 inviteLinkApproval = snapshot.inviteLinkApproval,
+                blockScreenshotters = snapshot.blockScreenshotters,
                 key = groupKey,
                 status = status,
                 distributionId = if (removed) GroupDistribution.rotated() else base.distributionId,
@@ -353,6 +371,10 @@ class GroupManager(
             )
         save(record)
         if (removed) logger?.info(TAG, "group_sender_key_rotated")
+        // MSGR-33.9-ANDROID: a fetch that shows the screenshot requirement changed leaves ONE system row.
+        if (GroupScreenshotRows.changed(existing, snapshot.blockScreenshotters)) {
+            GroupScreenshotRows.memberRow(messages, snapshot.id, snapshot.blockScreenshotters, clock())
+        }
         return record
     }
 

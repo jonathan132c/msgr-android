@@ -29,6 +29,8 @@ internal data class CreateGroupRequest(
     val stateCiphertext: String,
     val permissions: WirePermissions,
     val inviteLinkApproval: Boolean? = null,
+    /** MSGR-33.9-ANDROID / MSGR-33.2-SERVER: the group requires members to block screenshots; omitted when null. */
+    val blockScreenshotters: Boolean? = null,
 )
 
 /** POST /groups reply. */
@@ -47,6 +49,11 @@ internal data class GroupResponse(
     val permissions: WirePermissions,
     val stateCiphertext: String,
     val inviteLinkApproval: Boolean,
+    /**
+     * MSGR-33.9-ANDROID: a relay without MSGR-33.2-SERVER omits the field, which reads as not required — the group
+     * lock simply never triggers against it.
+     */
+    val blockScreenshotters: Boolean = false,
 )
 
 /** PATCH /groups/{id} body: [revision] is the one this device last saw; [members] is the FULL replacement roster. */
@@ -57,6 +64,8 @@ internal data class PatchGroupRequest(
     val permissions: WirePermissions? = null,
     val stateCiphertext: String? = null,
     val inviteLinkApproval: Boolean? = null,
+    /** MSGR-33.9-ANDROID: an admin's change of the group's screenshot requirement; omitted when null. */
+    val blockScreenshotters: Boolean? = null,
 )
 
 /** PATCH /groups/{id} reply (200), and the 409's carried current revision. */

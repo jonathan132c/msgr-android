@@ -51,20 +51,56 @@ class GroupWipeUpgradeTest {
     @After
     fun closeDatabase() = db.close()
 
+    /**
+     * Writes the group as a schema-21 build did: today's [GroupDao.putGroup] also writes columns later migrations add
+     * (0024's block_screenshotters), which a database held at 21 does not have yet.
+     */
     private fun group(
         id: String,
         distribution: UUID,
         vararg members: String,
-    ) = groups.putGroup(
-        GroupRecord(
-            id = id,
-            revision = 3,
-            members = members.map { GroupMember(it, if (it == SELF) GroupRole.Admin else GroupRole.Member) },
-            state = GroupState(id),
-            key = ByteArray(32) { 0x22 },
-            distributionId = distribution,
-        ),
-    )
+    ) {
+        val record =
+            GroupRecord(
+                id = id,
+                revision = 3,
+                members = members.map { GroupMember(it, if (it == SELF) GroupRole.Admin else GroupRole.Member) },
+                state = GroupState(id),
+                key = ByteArray(32) { 0x22 },
+                distributionId = distribution,
+            )
+        db.execSQL(
+            """INSERT INTO groups (id, revision, add_members, send_messages, edit_info, pin_messages,
+                invite_link_approval, has_state, name, description, avatar_attachment_id, timer_seconds, group_key,
+                distribution_id, status, sender_key_sent_to, invite_link_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            arrayOf<Any?>(
+                record.id,
+                record.revision,
+                record.permissions.addMembers.wire,
+                record.permissions.sendMessages.wire,
+                record.permissions.editInfo.wire,
+                record.permissions.pinMessages.wire,
+                if (record.inviteLinkApproval) 1 else 0,
+                1,
+                record.state?.name,
+                record.state?.description,
+                record.state?.avatarAttachmentId,
+                record.state?.timerSeconds ?: 0,
+                record.key,
+                record.distributionId.toString(),
+                record.status.sql,
+                null,
+                record.inviteLinkId,
+            ),
+        )
+        record.members.forEachIndexed { position, member ->
+            db.execSQL(
+                "INSERT INTO group_members (group_id, aci, position, role) VALUES (?, ?, ?, ?)",
+                arrayOf<Any?>(record.id, member.aci, position, member.role.wire),
+            )
+        }
+    }
 
     private fun senderKey(
         address: String,

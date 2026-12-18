@@ -37,18 +37,25 @@ sealed class ChatFilter(
  * blocked conversation (MSGR-5.6-ANDROID) is in neither: it is listed only under Privacy → Blocked users.
  */
 object ChatListFilter {
-    /** Accepted (non-request), unblocked conversations matching [filter] and [query], keeping the input order. */
+    /**
+     * Accepted (non-request), unblocked conversations matching [filter] and [query], keeping the input order.
+     *
+     * MSGR-33.9-ANDROID: a row whose id is in [locked] (it requires screenshot blocking while this phone allows
+     * screenshots) is matched by its title ONLY — its preview text is not content this phone may search. [locked] is
+     * REQUIRED so a caller cannot search a locked chat's preview by omission.
+     */
     fun visible(
         rows: List<ConversationRow>,
         filter: ChatFilter,
         query: String,
+        locked: Set<String>,
     ): List<ConversationRow> {
         val needle = query.trim().lowercase(Locale.ROOT)
         return rows
             .asSequence()
             .filter { !it.request && !it.blocked }
             .filter { matches(it, filter) }
-            .filter { needle.isEmpty() || searchText(it).contains(needle) }
+            .filter { needle.isEmpty() || searchText(it, it.id in locked).contains(needle) }
             .toList()
     }
 
@@ -64,9 +71,14 @@ object ChatListFilter {
         is ChatFilter.Folder -> row.folder == filter.name
     }
 
-    // Case-insensitive over what the user sees: the display title and the rendered preview line.
-    private fun searchText(row: ConversationRow): String {
-        val shown = ChatListFormat.displayTitle(row) + "\n" + ChatListFormat.preview(row).text
+    // Case-insensitive over what the user sees: the display title and the rendered preview line (a locked row shows
+    // no preview, so it searches by title alone).
+    private fun searchText(
+        row: ConversationRow,
+        locked: Boolean,
+    ): String {
+        val title = ChatListFormat.displayTitle(row)
+        val shown = if (locked) title else title + "\n" + ChatListFormat.preview(row).text
         return shown.lowercase(Locale.ROOT)
     }
 }

@@ -101,7 +101,10 @@ internal object ReactionNotice {
         val privacy = runtime.db.privacy.privacy
         val initialPrivacy = privacy.first()
         val notice =
-            if (initialPrivacy.appLock || !initialPrivacy.notificationPreviews) {
+            if (initialPrivacy.appLock ||
+                !initialPrivacy.notificationPreviews ||
+                ConversationLock.locked(runtime, conversation, initialPrivacy.blockScreenshots)
+            ) {
                 IncomingNotice.Generic
             } else {
                 val arrival = preview(context, runtime, stored.reactorAci, conversation, target)
@@ -112,6 +115,7 @@ internal object ReactionNotice {
                     previews = currentPrivacy.notificationPreviews,
                     senderTitle = arrival.title,
                     body = arrival.text,
+                    locked = ConversationLock.locked(runtime, conversation, currentPrivacy.blockScreenshots),
                 )
             }
         return conversation.id to notice

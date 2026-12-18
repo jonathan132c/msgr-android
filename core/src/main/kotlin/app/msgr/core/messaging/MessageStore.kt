@@ -90,6 +90,23 @@ enum class MessageKind(
      * archived. No migration (messages.kind is free TEXT); an older build reads it as [Unsupported].
      */
     StoryReaction("story_reaction"),
+
+    /**
+     * A direct chat's screenshot requirement changed (MSGR-33.9-ANDROID): [MessageRow.body] is "true" or "false", the
+     * NEW requirement of [MessageRow.senderAci] of the other person. "You required screenshot blocking" when this
+     * account sent it, "<Name> requires screenshot blocking" otherwise (app.msgr.core.screenshots.ScreenshotPrivacy
+     * owns the sentences). An outgoing one is also what the outbox sends as the screenshotPolicy document. No
+     * migration (messages.kind is free TEXT); never archived by a backup; an older build reads it as [Unsupported].
+     */
+    ScreenshotPolicy("screenshot_policy"),
+
+    /**
+     * A group's screenshot requirement changed (MSGR-33.9-ANDROID): [MessageRow.body] is "true" or "false". The
+     * admin's own device writes it as an outgoing row ("You required screenshot blocking"); every other member's
+     * device writes the system row "Screenshot blocking is now required in this group" when a fetch shows the flag
+     * changed. Never sent, never archived.
+     */
+    GroupScreenshotPolicy("group_screenshot_policy"),
     ;
 
     /** Lookup from the stored TEXT, and the text an unreadable document shows as. */

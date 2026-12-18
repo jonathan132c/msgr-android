@@ -178,6 +178,23 @@ class BackupArchiveTest {
         assertEquals(setOf(T0, T0 + 10, T0 + 11, T0 + 12, T0 + 13), bySentAt.keys, "restored messages")
     }
 
+    /** MSGR-33.9-ANDROID: the two screenshot system rows are never archived (only text, voice, attachment are). */
+    @Test
+    fun `a screenshot policy row, direct or group, is never archived`() {
+        val store = seeded()
+        val policy = MessageKind.ScreenshotPolicy
+        val groupPolicy = MessageKind.GroupScreenshotPolicy
+        check(store.insertMessage(MessageRow("sp", CONVERSATION, PEER, T0 + 300, body = "true", kind = policy), true))
+        val groupRow = MessageRow("gp", CONVERSATION, SELF, T0 + 301, body = "true", kind = groupPolicy)
+        check(store.insertMessage(groupRow, false))
+
+        val messages = archive.records(store, T0 + 500, BackupTier.Free).filterIsInstance<BackupRecord.Message>()
+
+        assertEquals(ORDINARY, messages.size, "archived messages ${messages.map { it.timestamp }}")
+        val screenshotAt = setOf(T0 + 300, T0 + 301)
+        assertTrue(messages.none { it.timestamp in screenshotAt }, "a screenshot row was archived")
+    }
+
     @Test
     fun `the archive holds exactly the ten ordinary messages, every line in a contract shape and no settings`() {
         val store = seeded()

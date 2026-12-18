@@ -163,7 +163,7 @@ class DisappearingMessagesTest {
                 bob.sender.send(peer, content, timestamp)
             }
         mara.messages.setExpireTimer(checkNotNull(mara.messages.findDirectConversation(BOB)).id, 604_800)
-        val outbox = Outbox(bob.messages, recording, BOB, clock)
+        val outbox = Outbox(bob.messages, recording, BOB, clock, bob.screenshots)
 
         val row = outbox.changeTimer(bobChat, 0)
         var next = outbox.runDue(now + Outbox.ATTEMPT_AT_MS.first())

@@ -71,6 +71,8 @@ fun ChatListRoute(
     // a Note to Self the user deleted (MSGR-11.88-ANDROID). MSGR-22.1-ANDROID: it also holds the shared typing map.
     val runtime = rememberMessagingRuntime(context)
     val typing = rememberChatListTyping(runtime, rows)
+    // MSGR-33.9-ANDROID: rows locked on this phone show "Locked: screenshots allowed" instead of a preview.
+    val locked = rememberLockedChats(rows)
     val removal = rememberConversationRemoval(context, runtime)
 
     // A remembered folder that has since gone shows All, but only once the folders have actually loaded.
@@ -134,6 +136,7 @@ fun ChatListRoute(
             confirmDelete = menu.confirming,
             undoName = menu.pending?.deleted?.name,
             typing = typing,
+            locked = locked,
         )
     ReportFolderMenu(drawn = openMenuFolder(ui) != null, menu = menu, onChange = onFolderMenuChange)
     ChatListScreen(

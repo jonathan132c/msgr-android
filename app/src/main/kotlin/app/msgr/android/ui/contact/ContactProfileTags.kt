@@ -8,6 +8,9 @@ object ContactProfileTags {
     const val ROOT = "contact-profile"
     const val VERIFY = "contact-profile-verify"
     const val MUTE = "contact-profile-mute"
+
+    /** The "Require screenshot blocking" switch row (MSGR-33.9-ANDROID). */
+    const val SCREENSHOTS = "contact-profile-screenshots"
     const val TIMER = "contact-profile-timer"
     const val BLOCK = "contact-profile-block"
 

@@ -36,8 +36,39 @@ sealed interface Content {
          * (docs/content-schema.md).
          */
         val storyContext: StoryContext? = null,
+        /**
+         * MSGR-33.9-ANDROID: the sender's screenshot requirement of the receiver was on when this text was sent, so a
+         * peer that lost its state relearns it. Written last and only when true; a text without it never clears a
+         * stored requirement (docs/content-schema.md "Screenshot privacy").
+         */
+        val blockScreenshotters: Boolean = false,
     ) : Content {
         override fun toString(): String = "Text(timestamp=$timestamp, story=${storyContext != null})"
+    }
+
+    /**
+     * MSGR-33.9-ANDROID: the SENDER's requirement of the other person in a direct chat — [blockScreenshotters] true
+     * means "your device must block screenshots to open this chat". Sent 1:1 to the peer's devices and as a sentSync
+     * to the sender's own others; a receiver keeps the newest [timestamp] per chat and direction. Sorted-key form
+     * (docs/content-schema.md `screenshot-policy`); toString prints the timestamp only.
+     */
+    data class ScreenshotPolicy(
+        val timestamp: Long,
+        val blockScreenshotters: Boolean,
+    ) : Content {
+        override fun toString(): String = "ScreenshotPolicy(timestamp=$timestamp)"
+    }
+
+    /**
+     * MSGR-33.9-ANDROID: lock feedback for a direct chat — whether the sending device is [locked] (it allows
+     * screenshots in a chat that requires blocking them). Sent 1:1 to the peer's devices only: never as a sentSync,
+     * never in a group. Sorted-key form (docs/content-schema.md `screenshot-lock`).
+     */
+    data class ScreenshotLock(
+        val timestamp: Long,
+        val locked: Boolean,
+    ) : Content {
+        override fun toString(): String = "ScreenshotLock(timestamp=$timestamp)"
     }
 
     /** A delivery or read receipt for the sender's own messages, named by their [timestamps]. */

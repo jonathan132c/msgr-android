@@ -90,8 +90,9 @@ class CameraSendState(
     }
 
     /**
-     * Applies the default read after the screen opened (the stored value is read off the main thread): only while
-     * the user has not tapped the toggle and no send runs, so a late read never overrides a choice or a send's plan.
+     * Applies the default read after the screen opened (the stored value is read off the main thread: on IO inside
+     * MediaConfigSync.hdDefault, MSGR-11.254-ANDROID): only while the user has not tapped the toggle and no send runs,
+     * so a late read never overrides a choice or a send's plan.
      */
     fun seedHd(default: Boolean) {
         if (!hdTouched && !sending) hd = default

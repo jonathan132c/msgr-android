@@ -110,7 +110,9 @@ class CameraTextAccessibilityTest {
         openField()
 
         awaitHint(true)
-        // Asserted on the one settled read, never on fresh reads taken after it (the keyboard may still be moving them).
+        // Both rects from ONE settled layout: the review's imePadding moves the field while the keyboard animates, so
+        // two separate fetches can read the field mid-animation and the hint once it settled. Asserted on the one
+        // settled read, never on fresh reads taken after it (the keyboard may still be moving them).
         val (shown, pill) = settledPair(::hintBounds, { bounds(CameraTags.EDIT_TEXT_FIELD) }, ::inside)
         assertTrue("the hint $shown lies inside the field $pill", shown.left >= pill.left && shown.right <= pill.right)
         assertTrue("the hint $shown lies inside the field $pill", shown.top >= pill.top && shown.bottom <= pill.bottom)

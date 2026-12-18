@@ -6,6 +6,7 @@ import app.msgr.core.attachments.AttachmentOptions
 import app.msgr.core.camera.CropRatio
 import app.msgr.core.camera.EditEntry
 import app.msgr.core.camera.NormPoint
+import app.msgr.core.camera.NormRect
 import app.msgr.core.camera.PenColour
 import app.msgr.core.camera.PenWidth
 import app.msgr.core.camera.PhotoEdits
@@ -210,8 +211,11 @@ class CaptureSendPipelineTest {
     private val text = EditEntry.Text(1L, "Hi", NormPoint(0.5f, 0.5f), 2f)
 
     @Test
-    fun `a video with crop, rotate or stroke edits is still refused before any burn, strip or encryption`() {
-        listOf(edits, PhotoEdits.None.withText(text).rotated(), PhotoEdits.None.withText(text).withStroke(stroke))
+    fun `a video with crop, rotate, stroke or blur edits is still refused before any burn, strip or encryption`() {
+        // MSGR-31.9-ANDROID: a blur entry is not text, so a clip carrying one (the toolbar never offers it) is refused.
+        val blurred = PhotoEdits.None.withText(text).withBlurs(listOf(NormRect(0.1f, 0.1f, 0.4f, 0.4f)))
+        val inked = PhotoEdits.None.withText(text).withStroke(stroke)
+        listOf(edits, PhotoEdits.None.withText(text).rotated(), inked, blurred)
             .forEach { refused ->
                 val rig = Rig(video = true)
 

@@ -24,11 +24,12 @@ import app.msgr.core.camera.TextSizing
 internal object PhotoEditPainter {
     /**
      * Draws [upright] (the capture turned upright) under [edits] into [canvas], scaled to an [outW] x [outH] area at
-     * the canvas origin: the crop's region, turned by the quarter turns, then every stroke in the order it was drawn,
-     * then every text item ([paintTexts], in [face]). [outW] x [outH] should be [FlattenPlan.outputW] x
-     * [FlattenPlan.outputH] of [upright], up to scale.
+     * the canvas origin: the crop's region, turned by the quarter turns, then every blur area (MSGR-31.9-ANDROID,
+     * hard-clipped to its own pixels, so nothing outside it changes), then every stroke in the order it was drawn, then
+     * every text item ([paintTexts], in [face]): ink and captions stay crisp over a blur. [outW] x [outH] should be
+     * [FlattenPlan.outputW] x [FlattenPlan.outputH] of [upright], up to scale. [patches] caches the blurred pixels.
      */
-    // detekt LongParameterList: the canvas, the photo and its edit list, the output size and the text's face.
+    // detekt LongParameterList: the canvas, the photo and its edits, the output size, the text's face and the cache.
     @Suppress("LongParameterList")
     fun paint(
         canvas: Canvas,
@@ -37,8 +38,9 @@ internal object PhotoEditPainter {
         outW: Int,
         outH: Int,
         face: Typeface,
+        patches: BlurPatches = BlurPatches(),
     ) {
-        paintScaled(canvas, upright, edits, outW, outH) { plan, shortEdge ->
+        paintScaled(canvas, upright, edits, outW, outH, patches) { plan, shortEdge ->
             paintTexts(this, plan, edits, shortEdge, face)
         }
     }
@@ -48,14 +50,17 @@ internal object PhotoEditPainter {
      * and puts the text on its own layer over it ([paintTexts] with the same plan), so a text drag or pinch re-records
      * only the text, never the photo and every stroke.
      */
+    // detekt LongParameterList: paint's own parameters without the face.
+    @Suppress("LongParameterList")
     fun paintUnderText(
         canvas: Canvas,
         upright: Bitmap,
         edits: PhotoEdits,
         outW: Int,
         outH: Int,
+        patches: BlurPatches = BlurPatches(),
     ) {
-        paintScaled(canvas, upright, edits, outW, outH) { _, _ -> }
+        paintScaled(canvas, upright, edits, outW, outH, patches) { _, _ -> }
     }
 
     // detekt LongParameterList: paint's own parameters plus what is drawn last, inside the same clip and scale.
@@ -66,6 +71,7 @@ internal object PhotoEditPainter {
         edits: PhotoEdits,
         outW: Int,
         outH: Int,
+        patches: BlurPatches,
         last: Canvas.(FlattenPlan, Float) -> Unit,
     ) {
         val plan = FlattenPlan.of(upright.width, upright.height, edits)
@@ -80,8 +86,12 @@ internal object PhotoEditPainter {
         val shortEdge = minOf(upright.width, upright.height).toFloat()
         // One Paint and one Path for every stroke of this call (reset per stroke), not one of each per stroke.
         val pen = StrokePen(Paint(Paint.ANTI_ALIAS_FLAG), Path())
+        patches.fit(edits.blurs.size)
         canvas.withClip(0f, 0f, outW.toFloat(), outH.toFloat()) {
-            withMatrix(toOutput) { drawBitmap(upright, 0f, 0f, bitmapPaint) }
+            withMatrix(toOutput) {
+                drawBitmap(upright, 0f, 0f, bitmapPaint)
+                edits.blurs.forEach { patches.patch(upright, it.rect).draw(this, bitmapPaint) }
+            }
             scale(scaleX, scaleY)
             edits.entries.forEach { entry ->
                 if (entry is EditEntry.Stroke) drawStroke(this, plan, entry, shortEdge, pen)

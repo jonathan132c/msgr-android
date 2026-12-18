@@ -1,6 +1,7 @@
 package app.msgr.android
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsEnabled
@@ -8,12 +9,14 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
@@ -39,6 +42,11 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.abs
 
 /**
+ * MSGR-31.9-ANDROID AC4 (the complete four-tool toolbar, CameraSend.dc.html L83/L88): a photo shows "Crop and rotate",
+ * "Draw", "Add text" and "Blur faces" as four Off switches, each MEASURED at least 44dp, in that order 6dp apart at the
+ * top right; Blur faces is its own switch (Crop and Draw leave it on, as the artboard's `blur` apart from `tool`); the
+ * active chip is white and the idle one dark, read from captured pixels; a clip offers no Blur faces.
+ *
  * MSGR-31.22-ANDROID AC4, through MainActivity over the fake camera: a photo's toolbar offers "Crop and rotate" and
  * "Draw" as switches that start Off, exclude each other and are each MEASURED at least 44dp; Draw offers "Undo stroke",
  * disabled before a stroke and enabled after one; a clip shows neither tool and its toolbar slot is empty. Choosing
@@ -68,12 +76,66 @@ class CameraEditToolbarTest {
     private val crop get() = compose.onNode(described("Crop and rotate") and hasTestTag(CameraTags.EDIT_CROP))
     private val draw get() = compose.onNode(described("Draw") and hasTestTag(CameraTags.EDIT_DRAW))
 
+    private val text get() = compose.onNode(described("Add text") and hasTestTag(CameraTags.EDIT_TEXT))
+    private val blur get() = compose.onNode(described("Blur faces") and hasTestTag(CameraTags.EDIT_BLUR))
+
     @Test
-    fun aPhotoShowsBothToolsAsOffSwitchesOfAtLeast44dp() {
+    fun aPhotoShowsFourToolsAsOffSwitchesOfAtLeast44dp() {
         compose.reviewPhotoViaRoute()
 
-        crop.assertIsOff().assertWidthIsAtLeast(44.dp).assertHeightIsAtLeast(44.dp)
-        draw.assertIsOff().assertWidthIsAtLeast(44.dp).assertHeightIsAtLeast(44.dp)
+        listOf(crop, draw, text, blur).forEach { it.assertIsOff().assertWidthIsAtLeast(44.dp).assertHeightIsAtLeast(44.dp) }
+        compose.onNodeWithTag(CameraTags.EDIT_TOOLBAR).onChildren().assertCountEquals(4)
+    }
+
+    @Test
+    fun theFourToolsSitInOrderSixDpApartOnTheDarkChipAtTheTopRight() {
+        compose.reviewPhotoViaRoute()
+
+        val lefts = listOf(crop, draw, text, blur).map { it.getBoundsInRoot().left.value }
+        lefts.zipWithNext().forEach { (a, b) ->
+            assertTrue("each tool sits 44dp + 6dp after the one before it: $lefts", abs((b - a) - 50f) <= 1f)
+        }
+        val toolbar = compose.onNodeWithTag(CameraTags.EDIT_TOOLBAR).getBoundsInRoot()
+        val root = compose.onRoot().getBoundsInRoot()
+        assertTrue("the toolbar's right edge is 12dp from the screen's right: $toolbar in $root", abs((root.right - toolbar.right).value - 12f) <= 1f)
+        val retake = compose.onNode(described("Retake")).getBoundsInRoot()
+        assertTrue("the toolbar sits on Retake's top row: ${toolbar.top} vs ${retake.top}", abs((toolbar.top - retake.top).value) <= 1f)
+    }
+
+    @Test
+    fun blurFacesIsItsOwnSwitchBesideTheExclusiveTools() {
+        compose.reviewPhotoViaRoute()
+
+        blur.performClick()
+        blur.assertIsOn()
+        crop.performClick()
+        crop.assertIsOn()
+        blur.assertIsOn()
+        draw.performClick()
+        draw.assertIsOn()
+        crop.assertIsOff()
+        blur.assertIsOn()
+        blur.performClick()
+        blur.assertIsOff()
+        draw.assertIsOn()
+    }
+
+    @Test
+    fun theActiveBlurChipIsWhiteWithDarkInkAndTheIdleOneIsDark() {
+        compose.reviewPhotoViaRoute()
+        val idle = edgeLuma(blur.captureToImage().asAndroidBitmap())
+
+        blur.performClick()
+        blur.assertIsOn()
+        val active = edgeLuma(blur.captureToImage().asAndroidBitmap())
+
+        assertTrue("the idle chip is the camera's dark chip: luma $idle", idle < 120)
+        assertTrue("the active chip is white .95: luma $active", active > 200)
+    }
+
+    private fun edgeLuma(chip: android.graphics.Bitmap): Int {
+        val pixel = chip.getPixel(chip.width / 8, chip.height / 2)
+        return (android.graphics.Color.red(pixel) + android.graphics.Color.green(pixel) + android.graphics.Color.blue(pixel)) / 3
     }
 
     @Test
@@ -116,6 +178,7 @@ class CameraEditToolbarTest {
         compose.onAllNodesWithContentDescription("Crop and rotate").assertCountEquals(0)
         compose.onAllNodesWithContentDescription("Draw").assertCountEquals(0)
         compose.onAllNodesWithContentDescription("Add text").assertCountEquals(1)
+        compose.onAllNodesWithContentDescription("Blur faces").assertCountEquals(0)
         compose.onNodeWithTag(CameraTags.EDIT_TOOLBAR).onChildren().assertCountEquals(1)
     }
 

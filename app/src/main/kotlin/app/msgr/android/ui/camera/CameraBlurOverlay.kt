@@ -1,0 +1,184 @@
+package app.msgr.android.ui.camera
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import app.msgr.android.R
+import app.msgr.android.ui.theme.CameraSendDimens
+import app.msgr.core.camera.BlurRules
+import app.msgr.core.camera.NormPoint
+import app.msgr.core.camera.NormRect
+import app.msgr.core.camera.PxPoint
+import kotlin.math.roundToInt
+
+/**
+ * Blur faces' touch, drawing and accessibility layer over a preview (MSGR-31.9-ANDROID): every blur area's DASHED
+ * outline (the artboard's `outline:1.5px dashed rgba(255,255,255,.7); outline-offset:4px`, L42) on a layer of its own,
+ * one semantics node per area at its measured bounds ("Blurred area", whose "Remove blur" action removes it), and, only
+ * while Blur faces is on, no other tool is, and a send is not under way, the gestures: a tap on an area removes it, a
+ * drag draws a new one. The blur itself is NOT drawn here: [app.msgr.android.attachments.PhotoEditPainter] paints it
+ * into the photo, the same code the send flattens with. [placement] is the geometry the text layer uses.
+ */
+@Composable
+internal fun BlurLayer(
+    state: CameraEditState,
+    enabled: Boolean,
+    placement: TextPlacement,
+    modifier: Modifier = Modifier,
+) {
+    val areas = state.edits.blurs.mapNotNull { blur -> blurBounds(blur.rect, placement)?.let { blur.id to it } }
+    val current by rememberUpdatedState(placement)
+    val live = remember { mutableStateOf<Pair<Offset, Offset>?>(null) }
+    val interactive = enabled && state.blurOn && state.tool == EditTool.None
+    val gestures = if (interactive) Modifier.blurGestures(state, live) { current } else Modifier
+    Box(modifier.then(gestures)) {
+        OutlineLayer(areas.map { it.second }, live.value)
+        areas.forEach { (id, bounds) -> BlurAreaNode(id, bounds, if (enabled) state else null) }
+    }
+}
+
+/** The area's pixels on screen: [rect] through [placement]'s plan, kept inside the output; null when none is left. */
+internal fun blurBounds(
+    rect: NormRect,
+    placement: TextPlacement,
+): Rect? {
+    val plan = placement.plan
+    val a = plan.toOutput(NormPoint(rect.left, rect.top))
+    val b = plan.toOutput(NormPoint(rect.right, rect.bottom))
+    val left = minOf(a.x, b.x).coerceIn(0f, plan.outputW.toFloat())
+    val right = maxOf(a.x, b.x).coerceIn(0f, plan.outputW.toFloat())
+    val top = minOf(a.y, b.y).coerceIn(0f, plan.outputH.toFloat())
+    val bottom = maxOf(a.y, b.y).coerceIn(0f, plan.outputH.toFloat())
+    if (left >= right || top >= bottom) return null
+    return Rect(
+        placement.left + left * placement.fit,
+        placement.top + top * placement.fit,
+        placement.left + right * placement.fit,
+        placement.top + bottom * placement.fit,
+    )
+}
+
+/** The outlines of [areas] and, while a drag is down, the one it is drawing, on one layer of their own. */
+@Composable
+private fun OutlineLayer(
+    areas: List<Rect>,
+    live: Pair<Offset, Offset>?,
+) {
+    Canvas(Modifier.fillMaxSize().graphicsLayer().testTag(CameraTags.EDIT_BLUR_OUTLINE)) {
+        areas.forEach { dashedOutline(it, CameraSendDimens.blurOutlineColour) }
+        live?.let { (from, to) -> dashedOutline(Rect(from, to), CameraSendDimens.blurLiveColour) }
+    }
+}
+
+/** [bounds] outlined as the artboard's dashed line, [CameraSendDimens.blurOutlineOffset] clear of the area. */
+private fun DrawScope.dashedOutline(
+    bounds: Rect,
+    colour: Color,
+) {
+    val width = CameraSendDimens.blurOutline.toPx()
+    val outline = bounds.inflate(CameraSendDimens.blurOutlineOffset.toPx() + width / 2f)
+    val dash = floatArrayOf(CameraSendDimens.blurDash.toPx(), CameraSendDimens.blurGap.toPx())
+    drawRect(
+        colour,
+        outline.topLeft,
+        outline.size,
+        style = Stroke(width = width, pathEffect = PathEffect.dashPathEffect(dash)),
+    )
+}
+
+/** One area's accessibility node: its measured [bounds], "Blurred area", and "Remove blur" when [state] is given. */
+@Composable
+private fun BlurAreaNode(
+    id: Long,
+    bounds: Rect,
+    state: CameraEditState?,
+) {
+    val density = LocalDensity.current
+    val description = stringResource(R.string.camera_edit_blur_area)
+    val removeLabel = stringResource(R.string.camera_edit_blur_remove)
+    Box(
+        Modifier
+            .offset { IntOffset(bounds.left.roundToInt(), bounds.top.roundToInt()) }
+            .size(with(density) { bounds.width.toDp() }, with(density) { bounds.height.toDp() })
+            .semantics {
+                contentDescription = description
+                if (state != null) {
+                    onClick(label = removeLabel) {
+                        state.removeBlur(id)
+                        true
+                    }
+                }
+            }.testTag(CameraTags.EDIT_BLUR_AREA),
+    )
+}
+
+/**
+ * A tap inside an area removes it (the last-added one when they overlap); a drag draws a new area, shown with its
+ * dashed outline while the finger is down and added on lift. Every move is consumed, so the review's
+ * swipe-down-to-discard never sees a drag made here.
+ */
+private fun Modifier.blurGestures(
+    state: CameraEditState,
+    live: MutableState<Pair<Offset, Offset>?>,
+    placement: () -> TextPlacement,
+): Modifier = pointerInput(state) {
+    detectTapGestures { offset ->
+        BlurRules.hit(state.edits, source(placement(), offset))?.let { state.removeBlur(it) }
+    }
+}.pointerInput(state) {
+    // The area starts where the finger LANDED (not where it crossed the touch slop) and ends where it lifts.
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val slop = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
+        live.value = down.position to slop.position
+        val lifted = drag(slop.id) { change ->
+            change.consume()
+            live.value = down.position to change.position
+        }
+        val end = live.value
+        live.value = null
+        if (lifted && end != null) {
+            val area = BlurRules.fromDrag(source(placement(), end.first), source(placement(), end.second))
+            if (area != null) state.addBlur(area)
+        }
+    }
+}
+
+/** A touch at [at] (preview pixels) as a source-normalized point, held inside the shown image. */
+private fun source(
+    p: TextPlacement,
+    at: Offset,
+): NormPoint {
+    val x = ((at.x - p.left) / p.fit).coerceIn(0f, p.plan.outputW.toFloat())
+    val y = ((at.y - p.top) / p.fit).coerceIn(0f, p.plan.outputH.toFloat())
+    return p.plan.toSource(PxPoint(x, y))
+}

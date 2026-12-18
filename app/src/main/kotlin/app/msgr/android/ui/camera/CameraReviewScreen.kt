@@ -162,7 +162,7 @@ fun CameraReviewRoute(
             }
         },
         // A drag with a tool on draws or crops: only an idle capture asks to discard on a swipe down.
-        onAskDiscard = { if (!state.sending && editState.tool == EditTool.None) asking = true },
+        onAskDiscard = { if (!state.sending && editState.tool == EditTool.None && !editState.blurOn) asking = true },
         tools = { CameraReviewTools(photo, editState, !state.sending, style) },
         editor = { image -> CameraEditOverlay(image, editState, !state.sending, style) },
         video = { m -> key(reloads) { CameraReviewVideoEdits(captureId, store, editState, !state.sending, m, io) } },

@@ -45,6 +45,11 @@ object CameraTags {
     const val EDIT_TEXT_FIELD = "camera.review.edit.text.field"
     const val EDIT_TEXT_ITEM = "camera.review.edit.text.item"
 
+    /** MSGR-31.9-ANDROID: the Blur faces switch, one node per blur area (measured bounds) and its dashed outline. */
+    const val EDIT_BLUR = "camera.review.edit.blur"
+    const val EDIT_BLUR_AREA = "camera.review.edit.blur.area"
+    const val EDIT_BLUR_OUTLINE = "camera.review.edit.blur.outline"
+
     /** MSGR-11.264-ANDROID, test-only geometry: the text item's glyph box inside its padded accessibility node. */
     const val EDIT_TEXT_GLYPHS = "camera.review.edit.text.glyphs"
     const val EDIT_UNDO = "camera.review.edit.undo"

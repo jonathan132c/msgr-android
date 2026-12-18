@@ -125,6 +125,8 @@
         "app/src/main/kotlin/app/msgr/android/attachments/PhotoEditPainter.kt",
         "app/src/main/kotlin/app/msgr/android/attachments/EditTextFace.kt",
         "app/src/main/kotlin/app/msgr/android/attachments/VideoTextBurner.kt",
+        "app/src/main/kotlin/app/msgr/android/attachments/FaceFinder.kt",
+        "app/src/main/kotlin/app/msgr/android/attachments/BlurPatches.kt",
         "app/src/main/kotlin/app/msgr/android/attachments/CaptureDecoding.kt",
         "app/src/main/kotlin/app/msgr/android/messaging/CaptureSendPipeline.kt"
       ],

@@ -26,6 +26,11 @@
     <string name="camera_edit_text_hint">Add text…</string>
     <string name="camera_edit_text_item">%1$s, text on the photo</string>
     <string name="camera_edit_text_item_video">%1$s, text on the video</string>
+    <!-- MSGR-31.9-ANDROID: Blur faces, the fourth switch; the glyph is the artboard's. -->
+    <string name="camera_edit_blur">Blur faces</string>
+    <string name="camera_edit_blur_glyph" translatable="false">◐</string>
+    <string name="camera_edit_blur_area">Blurred area</string>
+    <string name="camera_edit_blur_remove">Remove blur</string>
     <string name="camera_edit_undo">Undo stroke</string>
     <string name="camera_edit_rotate">Rotate</string>
     <string name="camera_edit_ratio_free">Free</string>

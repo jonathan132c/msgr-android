@@ -121,6 +121,11 @@ object MsgrHttp : HttpTransport {
      * Test-only: points this same client at [baseUrl] (already including any path prefix) trusting only the given
      * TLS material, so instrumented tests can serve HTTPS from a local MockWebServer. Cleartext stays refused by
      * network_security_config.xml for every host, so tests must use TLS too. Never called from main code.
+     *
+     * Written under the same lock as [current]'s lazy production endpoint: a background request that found no endpoint
+     * between two tests builds the production client inside that lock, and an unlocked override written meanwhile was
+     * overwritten by it — the whole next test then talked to the real server with its fixture credential, whose 401
+     * on the live socket sent the UI to the re-register screen.
      */
     @VisibleForTesting
     fun overrideForTest(
@@ -128,13 +133,14 @@ object MsgrHttp : HttpTransport {
         sslSocketFactory: SSLSocketFactory,
         trustManager: X509TrustManager,
     ) {
-        endpoint = Endpoint(baseUrl, newClient { it.sslSocketFactory(sslSocketFactory, trustManager) })
+        val override = Endpoint(baseUrl, newClient { it.sslSocketFactory(sslSocketFactory, trustManager) })
+        synchronized(this) { endpoint = override }
     }
 
     /** Test-only: drops any [overrideForTest] endpoint and the auth supplier. */
     @VisibleForTesting
     fun resetForTest() {
-        endpoint = null
+        synchronized(this) { endpoint = null }
         authHeader = { null }
     }
 

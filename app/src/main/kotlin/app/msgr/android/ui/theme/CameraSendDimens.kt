@@ -166,7 +166,15 @@ internal object CameraSendDimens {
     /** The line saying a detection failed (review round 1): the caption field's style on the camera's dark chip. */
     val blurFailedStyle = fieldStyle
     val blurFailedPadding = 12.dp
-    val blurFailedTop = 12.dp
+
+    /**
+     * Below the top row's chips (review round 2): the review is edge to edge and the top row draws over the
+     * 54-98dp band, so 12dp sat under the status bar and behind Retake and the tools.
+     */
+    val blurFailedTop = topRowTop + toolSize + 12.dp
+
+    /** The line's inset from the screen edges, the top row's own side inset (review round 2). */
+    val blurFailedSideMargin = topRowSide
 
     /** Stroke colour of [colour]; the one place a [PenColour] becomes a value. */
     fun pen(colour: PenColour): Color = when (colour) {

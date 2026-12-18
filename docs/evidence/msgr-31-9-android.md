@@ -88,3 +88,14 @@ colour and re-encodes it; the committed asset, its sha256 and `twoFacesTruth` ar
   (BlurOverlayGeometryTest).
 - Run: those JVM classes plus CameraBlurStateTest/CameraSendStateTest, ktlintCheck, detekt, lintDebug and
   compileDebugAndroidTestKotlin, green. The instrumented blur classes were not run in this round.
+
+## Review round 2 (PR #206)
+
+- Important (the detection-failed line under the status bar and behind the top row): the line sat 12dp from the top of
+  the edge-to-edge capture area, under the status bar, and the top row (54dp + 44dp chips, composed after it) covered
+  the 54-98dp band. Pre-fix red: BlurOverlayGeometryTest's new pin, "blurFailedTop = 12.0.dp, the top row ends at
+  98.0.dp". Fix: `blurFailedTop = topRowTop + toolSize + 12.dp` (110dp) and `blurFailedSideMargin = topRowSide` on both
+  sides; tag and live region unchanged. CameraBlurOverlayTest's `theFailedLineSitsBelowTheTopRowAndInsideTheSideMargins`
+  measures it on the production route (a failing finder): top at or below the Blur faces chip, side margins kept.
+- Run: BlurOverlayGeometryTest (green after the fix), ktlintCheck, compileDebugAndroidTestKotlin. The instrumented case
+  runs in the lane's instrumented phase.

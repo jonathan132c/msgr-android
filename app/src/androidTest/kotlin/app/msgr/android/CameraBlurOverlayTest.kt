@@ -224,6 +224,22 @@ class CameraBlurOverlayTest {
         assertEquals("a timeout says so by its event name only", listOf("face_detect_timeout"), log.events)
     }
 
+    /** Review round 2: the failed line sits below the top row's chips and inside the screen's side margins. */
+    @Test
+    fun theFailedLineSitsBelowTheTopRowAndInsideTheSideMargins() {
+        open { null }
+        tapBlur()
+        compose.awaitNode(hasTestTag(CameraTags.EDIT_BLUR_FAILED))
+
+        val line = compose.onNodeWithTag(CameraTags.EDIT_BLUR_FAILED).fetchSemanticsNode().boundsInRoot
+        val chip = compose.onNode(described("Blur faces") and hasTestTag(CameraTags.EDIT_BLUR)).fetchSemanticsNode().boundsInRoot
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val margin = 12f * density - 1f
+        assertTrue("the line's top ${line.top} is below the top row's chip bottom ${chip.bottom}", line.top >= chip.bottom)
+        assertTrue("left edge ${line.left} keeps the side margin in $root", line.left - root.left >= margin)
+        assertTrue("right edge ${line.right} keeps the side margin in $root", root.right - line.right >= margin)
+    }
+
     private fun luma(pixel: Int): Int = (Color.red(pixel) + Color.green(pixel) + Color.blue(pixel)) / 3
 
     /** The number of ink runs and of gap runs BETWEEN ink runs in [row]. */

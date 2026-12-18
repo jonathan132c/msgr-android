@@ -84,7 +84,13 @@ internal fun BoxScope.CameraEditOverlay(
         Modifier.fillMaxSize().drawBehind { drawRect(CameraDimens.background) }.padding(bottom = reserved),
     )
     if (state.blurFailed) {
-        BlurFailedLine(Modifier.align(Alignment.TopCenter).padding(top = CameraSendDimens.blurFailedTop))
+        BlurFailedLine(
+            Modifier.align(Alignment.TopCenter).padding(
+                top = CameraSendDimens.blurFailedTop,
+                start = CameraSendDimens.blurFailedSideMargin,
+                end = CameraSendDimens.blurFailedSideMargin,
+            ),
+        )
     }
     CameraEditPanel(
         state = state,

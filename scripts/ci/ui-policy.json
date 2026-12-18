@@ -140,7 +140,15 @@
         "app.msgr.android.CameraHd*",
         "app.msgr.android.CameraEdit*",
         "app.msgr.android.CameraText*",
-        "app.msgr.android.CameraSystemBarsTest"
+        "app.msgr.android.CameraSystemBarsTest",
+        "app.msgr.android.CameraFlagSecureTest",
+        "app.msgr.android.CameraPermissionTest",
+        "app.msgr.android.CameraQr*",
+        "app.msgr.android.CameraOpenTest",
+        "app.msgr.android.CameraCaptureTest",
+        "app.msgr.android.CameraVideoCaptureTest",
+        "app.msgr.android.CameraCacheTest",
+        "app.msgr.android.CameraDiscardTest"
       ]
     },
     {

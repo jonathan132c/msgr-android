@@ -46,5 +46,44 @@ class CameraPolicyTest(unittest.TestCase):
                 self.assertNotIn(path, [gap["path"] for gap in plan["coverageGaps"]])
 
 
+class StoriesPolicyTest(unittest.TestCase):
+    """select() stops at the first matching rule, so the Stories entry rule must keep the composer and badge suites."""
+
+    STORY_COMPOSER = (
+        "app.msgr.android.StoryComposeScreenTest",
+        "app.msgr.android.SqlStoryListStoreContractTest",
+        "app.msgr.android.CameraSendFlowTest",
+        "app.msgr.android.CameraStoriesEntryTest",
+        "app.msgr.android.CameraNavigationTest",
+    )
+    STORIES_SCREEN_ONLY = (
+        "app.msgr.android.ChatListScreenTest",
+        "app.msgr.android.ConversationScreenTest",
+        "app.msgr.android.ProfileDaoTest",
+        "app.msgr.android.GroupInfoScreenTest",
+    )
+    WIRING = "app/src/main/kotlin/app/msgr/android/ui/nav/ShellStoriesWiring.kt"
+    SCREEN = "app/src/main/kotlin/app/msgr/android/ui/stories/StoriesScreen.kt"
+
+    def _selected(self, path):
+        select = runpy.run_path(str(CI / "ui-tests.py"))["select"]
+        policy = json.loads((CI / "ui-policy.json").read_text())
+        plan = select(ROOT, policy, [("M", path)], "focused")
+        self.assertNotIn(path, [gap["path"] for gap in plan["coverageGaps"]])
+        return plan["selected"]
+
+    def test_both_stories_files_keep_the_story_composer_suites(self):
+        for path in (self.WIRING, self.SCREEN):
+            with self.subTest(path=path):
+                selected = self._selected(path)
+                missing = [name for name in self.STORY_COMPOSER if name not in selected]
+                self.assertEqual([], missing, f"{path} selects {selected}")
+
+    def test_the_stories_screen_keeps_the_ui_stories_badge_suites(self):
+        selected = self._selected(self.SCREEN)
+        missing = [name for name in self.STORIES_SCREEN_ONLY if name not in selected]
+        self.assertEqual([], missing, f"{self.SCREEN} selects {selected}")
+
+
 if __name__ == "__main__":
     unittest.main()

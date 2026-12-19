@@ -3,14 +3,10 @@ package app.msgr.android
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.msgr.android.attachments.ImageSanitizer
 import app.msgr.android.ui.nav.MsgrRoutes
-import app.msgr.android.ui.stories.StoriesTags
 import app.msgr.android.ui.stories.StoryComposeTags
 import app.msgr.core.attachments.AttachmentCipher
 import app.msgr.core.attachments.AttachmentDecryptResult
@@ -46,9 +42,7 @@ class StoryComposeExifTest : StoryComposeDeviceTest() {
         host()
         awaitStoriesReady()
 
-        compose.onNodeWithTag(StoriesTags.NEW_PHOTO).performClick()
-        compose.onNodeWithText("Photos").performClick()
-        awaitRoute(MsgrRoutes.STORY_COMPOSE)
+        openPhotoStoryThroughCamera()
         // Post enables once the picked photo is in (the picker answered, the state holds it).
         compose.waitUntil(ASYNC_TIMEOUT_MS) { exists(hasTestTag(StoryComposeTags.POST) and isEnabled()) }
         tapPost()

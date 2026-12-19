@@ -16,9 +16,9 @@ available for view-once"). The sheet's look is unchanged, so no visual value was
    unchecked, inert and uncounted, `plan` drops a pick that names no row, and `CaptureSendPlan` refuses view-once with a
    story.
 3. **The picker hand-off replaces the camera.** `CameraDestination.picksIntoStoryComposer` (Stories only) makes
-   `ShellCameraWiring` pass `CameraRoute(onPickPhoto = ...)`, which navigates to the existing `STORY_MEDIA` route with
+   `ShellCameraWiring` pass `CameraRoute(onPickPhoto = ...)`, which navigates to MSGR-23.8's `STORY_COMPOSE` route on its Photo tab (`storyComposeRoute(StoryComposeTab.Photo)`, an ImageOnly picker) with
    `popUpTo(CAMERA) { inclusive = true }`. The composer's Close/cancel and Post both land on the Stories tab with no
-   camera left bound. The alternative (keep the camera beneath, cancel returns to it) would need `STORY_MEDIA`'s `onPosted`
+   camera left bound. The alternative (keep the camera beneath, cancel returns to it) would need `STORY_COMPOSE`'s close-to-Stories
    to pop the camera too; the ticket only requires that the composer's picker opens, so the simpler back behaviour was
    chosen. A reviewer who prefers the other can change the one `popUpTo`.
 4. **No new route.** One camera route, three tokens; `CameraNavigationTest` and `CameraStoriesNavigationTest` pin it.
@@ -51,7 +51,7 @@ python3 .claude/hooks/test_lifecycle.py run ... --phase instrumented --resource 
   `CameraStoriesPickerTest` (AC3), `CameraStoriesNavigationTest` (AC4). They use only tags, strings and seams that exist
   on the base, so their pre-fix reds are: AC1/AC4 — the New photo story tap opens the Camera/Photos menu, the camera
   never appears; AC2 — the precondition "My story On / Send to 1" fails (nothing preselected); AC3 — the Stories camera
-  records the camera's own ImageOnly request and never reaches `STORY_MEDIA`.
+  records the camera's own ImageOnly request and never reaches `STORY_COMPOSE`.
 - Pre-fix red runs and post-fix instrumented runs: see the status line below.
 
 ## Mutant reds (JVM) — designed, NOT yet executed
@@ -172,11 +172,30 @@ saturated), so no red is claimed. Run each against the new tests before relying 
   `mediumPhoneApi35 Tests 346/346 completed. (0 skipped) (0 failed)`, `force_stop_relaunch: green`,
   `BUILD SUCCESSFUL in 10m 22s`, exit 0. The test/test_ui_*.py policy pins also passed (35 tests OK).
 
+- **Repair round 15 (the Stories rule hid the existing stories rules).** Review found that `select()` stops at the
+  first matching rule, and the Stories rule sat before the existing `ui/stories/**` rules. So a change to
+  StoriesScreen.kt or ShellStoriesWiring.kt no longer selected `StoryCompose*`, `StoryCustomList*`, `OwnStoryMedia*`,
+  SqlStoryListStoreContractTest or CameraSendFlowTest, and StoriesScreen.kt also lost the badge set (ChatListScreenTest,
+  GroupInfoScreenTest, ...). The new pin, test/test_ui_camera_policy.py `StoriesPolicyTest`, failed 3 times before
+  the fix. Both files were missing StoryComposeScreenTest, SqlStoryListStoreContractTest and CameraSendFlowTest, and
+  StoriesScreen.kt was also missing ChatListScreenTest and GroupInfoScreenTest. The rule is now split into one rule
+  per file, each repeating the selectors its later rules carried. After the split the pins pass, every
+  test/test_ui_*.py file is OK, and `--plan-only` selects the story-composer classes. The docs now name the real
+  hand-off: `STORY_COMPOSE` on its Photo tab with an ImageOnly picker, not `STORY_MEDIA` / ImageAndVideo.
+
+- **Repair round 16 (the story-composer suites the round-15 rule now selects).** With the composer suites selected, the
+  lane gate's focused run went red at `StoryComposeExifTest.aGpsTaggedPhotoStoryUploadsOnceAndTheDecryptedBlobHasNoLocation`
+  and was then killed (453/484). StoryComposeExifTest and StoryComposeFlowTest's three-controls case still tapped New
+  photo story and then the old "Photos" menu item, inside a graph that held only `storiesDestinations`, so the tap now
+  navigated to a camera route the test graph did not have. `StoryComposeDeviceTest` now hosts `cameraDestinations`
+  under `FakeCameraRule`, and both tests reach the Photo tab through `openPhotoStoryThroughCamera()`: New photo story,
+  the camera, its "Choose from your photos" button, then `STORY_COMPOSE`.
+
 ## Status
 
 The instrumented runs need the Gradle managed device `mediumPhoneApi35`, which the build queue serialises (one android
 unit). The original implementation step could not take that unit, so its pre-change reds are not claimed; the review
 rounds above record the runs made since. The lane gate's `instrumented` phase (focused mode) selects them through the
-two `scripts/ci/ui-policy.json` rules this change adds: the camera send-path rule (repair round 13) and the Stories
-rule. Its result on this tree is recorded in repair round 13. Real-device checks (a second phone seeing the story, TalkBack, the
+`scripts/ci/ui-policy.json` rules this change adds: the camera send-path rule (repair round 13) and the two Stories
+rules (repair round 15). Its result on this tree is recorded in repair round 13. Real-device checks (a second phone seeing the story, TalkBack, the
 artboard comparison) are pending in docs/manual-tests.md.

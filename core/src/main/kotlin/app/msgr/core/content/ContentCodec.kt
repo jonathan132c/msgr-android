@@ -66,6 +66,9 @@ object ContentCodec {
     const val KIND_SCREENSHOT_POLICY = "screenshotPolicy"
     const val KIND_SCREENSHOT_LOCK = "screenshotLock"
 
+    /** MSGR-3.22-ANDROID: msgr-desktop's wire name for the own-device copy of a group text (iOS: [KIND_SENT_SYNC]). */
+    const val KIND_GROUP_SENT_SYNC = "groupSentSync"
+
     /** A group key is exactly this many bytes (AES-256). */
     const val GROUP_KEY_BYTES = 32
 
@@ -171,6 +174,13 @@ object ContentCodec {
             is Content.SentSync -> {
                 put("kind", KIND_SENT_SYNC)
                 put("destinationAci", content.destinationAci)
+                put("timestamp", content.timestamp)
+                put("content", nestedDocument(content.content))
+            }
+            is Content.GroupSentSync -> {
+                // iOS's published form (MSGR-6.19-IOS): kind sentSync, a groupId, NO destinationAci.
+                put("kind", KIND_SENT_SYNC)
+                put("groupId", content.groupId)
                 put("timestamp", content.timestamp)
                 put("content", nestedDocument(content.content))
             }
@@ -285,6 +295,7 @@ object ContentCodec {
         KIND_TYPING -> readTyping(document)
         KIND_TIMER_UPDATE -> readTimer(document)
         KIND_SENT_SYNC -> readSentSync(document)
+        KIND_GROUP_SENT_SYNC -> readGroupSentSync(document)
         KIND_ATTACHMENT -> readAttachment(document)
         KIND_GROUP_KEY -> readGroupKey(document)
         KIND_SENDER_KEY_DISTRIBUTION -> readSenderKeyDistribution(document)
@@ -318,7 +329,13 @@ object ContentCodec {
         return if (valid) Content.TimerUpdate(checkNotNull(timestamp), checkNotNull(seconds)) else null
     }
 
+    /**
+     * A `sentSync`. MSGR-3.22-ANDROID: one naming a group — a `groupId` and no destination, iOS's "Group sent sync" —
+     * is a [Content.GroupSentSync]; its `groupId` must be one safe id string or the whole document is unreadable, never
+     * re-read as a 1:1 copy. A valid `groupId` wins over any `destinationAci`, as the producer's contract says.
+     */
     private fun readSentSync(document: JsonObject): Content? {
+        if (document.containsKey("groupId")) return readGroupSentSync(document)
         val destination = document.string("destinationAci")
         val timestamp = document.long("timestamp")
         val inner = document["content"] as? JsonObject
@@ -327,6 +344,14 @@ object ContentCodec {
         } else {
             null
         }
+    }
+
+    /** The group copy: `groupId`, `timestamp` and the nested `content` object, all required. */
+    private fun readGroupSentSync(document: JsonObject): Content? {
+        val groupId = groupId(document) ?: return null
+        val timestamp = document.long("timestamp") ?: return null
+        val inner = document["content"] as? JsonObject ?: return null
+        return Content.GroupSentSync(groupId, timestamp, inner.toString())
     }
 
     private fun readText(document: JsonObject): Content? {

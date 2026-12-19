@@ -5,6 +5,7 @@ import app.msgr.core.content.CallMessageType
 import app.msgr.core.content.Content
 import app.msgr.core.content.ContentCodec
 import app.msgr.core.content.ReceiptType
+import app.msgr.core.content.UnsupportedKinds
 import app.msgr.core.log.Logger
 import app.msgr.core.profile.NicknameStore
 import app.msgr.core.profile.ProfileKey
@@ -38,7 +39,8 @@ import java.util.UUID
  *   an account with no conversation there is no timer to set, so it is [ReceiveResult.Ignored] (MSGR-11.18-ANDROID),
  *   and so is a timer over [ExpiryRules.MAX_TIMER_SECONDS] (MSGR-5.2-ANDROID);
  * - sentSync (only from this account's own devices) → the text as an outgoing row, status sent, counting down from
- *   its sent_at like any outgoing row;
+ *   its sent_at like any outgoing row; a group's copy (MSGR-3.22-ANDROID: iOS's sentSync with a groupId, desktop's
+ *   groupSentSync) → the text as an outgoing row in THAT group, through [OwnSyncInbound] and [GroupInbound];
  * - attachment (MSGR-5.4-ANDROID) → a Voice, ViewOnce or Attachment row with its pointers Pending, stored like a text
  *   (same guid transaction, delivery receipt, read when on screen); the download runs later, outside the protocol lock;
  * - reaction / edit / pin (MSGR-5.6-ANDROID) → [MessageMutations] / [Pins] against a message of the sender's
@@ -55,7 +57,9 @@ import java.util.UUID
  *   story: the text's quote ([StoryQuotes.incoming]), or a [MessageKind.StoryReaction] row ([StoryReactionInbound]);
  * - anything unreadable → an "Unsupported message" row; the envelope is never dropped. From an account with no
  *   conversation the row lands in a new conversation that is a message request, so content no one can read never
- *   adds a chat to the top of the main list (MSGR-11.18-ANDROID).
+ *   adds a chat to the top of the main list (MSGR-11.18-ANDROID). The exception is a document from this account's OWN
+ *   other device (MSGR-3.22-ANDROID: another client's account-state kinds, say), which is acknowledged and stores
+ *   nothing, so Note to Self never fills with rows this account's own devices caused.
  *
  * Groups (MSGR-6.2-ANDROID): an envelope tagged with a group id is a sender-key message and goes to [GroupInbound]
  * undecrypted; the groupKey and senderKeyDistribution documents, which arrive 1:1, are decrypted here and handed over.
@@ -156,7 +160,8 @@ class MessageReceiver(
             is Content.Receipt -> onReceipt(source, content)
             is Content.Typing -> onTyping(source, content, now)
             is Content.TimerUpdate -> onTimer(source, content, now, guid)
-            is Content.SentSync -> onSentSync(source, content, now, guid)
+            is Content.SentSync -> own.onSentSync(source, content, now, guid)
+            is Content.GroupSentSync -> own.onGroupSentSync(source, content, now, guid)
             is Content.Attachment -> onAttachment(source, content, now, guid)
             is Content.GroupKey, is Content.SenderKeyDistribution, is Content.GroupDisband ->
                 onGroupDocument(source, deviceId, content)
@@ -176,7 +181,8 @@ class MessageReceiver(
 
     /**
      * An unreadable document: an "Unsupported message" row ([onUnsupported]) — except an unreadable `story`
-     * (MSGR-23.2-ANDROID: both text and attachment, say), which is acknowledged and dropped with nothing stored.
+     * (MSGR-23.2-ANDROID: both text and attachment, say), which is acknowledged and dropped with nothing stored, and
+     * (MSGR-3.22-ANDROID) any unreadable document from this account's OWN other device, which [OwnSyncInbound] ignores.
      */
     private fun onUnreadable(
         source: String,
@@ -184,10 +190,10 @@ class MessageReceiver(
         sentAt: Long,
         now: Long,
         guid: String,
-    ): ReceiveResult = if (content.kind == ContentCodec.KIND_STORY) {
-        dropStory(StoryRefusal.Unreadable)
-    } else {
-        onUnsupported(source, sentAt, now, guid)
+    ): ReceiveResult = when {
+        content.kind == ContentCodec.KIND_STORY -> dropStory(StoryRefusal.Unreadable)
+        source == selfAci -> own.ignoreUnreadable()
+        else -> onUnsupported(source, content.kind, sentAt, now, guid)
     }
 
     /**
@@ -279,6 +285,7 @@ class MessageReceiver(
         return ReceiveResult.CallSignal(source, call)
     }
 
+    private val own = OwnSyncInbound(messages, selfAci, groups, screenshots, ::wasDisbanded, ::withPreview, logger)
     private val mutations = MessageMutations(messages, clock, logger)
     private val pins = Pins(messages, clock, logger)
     private val storyReactions = StoryReactionInbound(messages, selfAci, ownStory, logger)
@@ -427,7 +434,9 @@ class MessageReceiver(
         now: Long,
         guid: String,
     ): ReceiveResult {
-        if (document.groupId != null) return onUnsupported(source, document.timestamp, now, guid)
+        if (document.groupId != null) {
+            return onUnsupported(source, ContentCodec.KIND_ATTACHMENT, document.timestamp, now, guid)
+        }
         if (ExpiryRules.videoExpired(document, now)) return ReceiveResult.Ignored
         val conversation = messages.directConversation(source, now, request = true)
         val kind = attachmentKind(document)
@@ -583,48 +592,16 @@ class MessageReceiver(
 
     private fun wasDisbanded(peer: String, timestamp: Long): Boolean = timestamp <= (directDisbandCutoff(peer) ?: -1)
 
-    // detekt ReturnCount: the own-device screenshot policy, then the text-only guard, each a typed early result.
-    @Suppress("ReturnCount")
-    private fun onSentSync(
-        source: String,
-        sync: Content.SentSync,
-        now: Long,
-        guid: String,
-    ): ReceiveResult {
-        // Only this account's own other devices may tell it what it sent.
-        val inner = ContentCodec.decodeJson(sync.content)
-        // MSGR-33.9-ANDROID: this account's own screenshot requirement, set on another of its devices.
-        if (source == selfAci && inner is Content.ScreenshotPolicy) {
-            return screenshots?.onSyncedPolicy(sync.destinationAci, inner, now, guid) ?: ReceiveResult.Ignored
-        }
-        if (source != selfAci || inner !is Content.Text || wasDisbanded(sync.destinationAci, inner.timestamp)) {
-            return ReceiveResult.Ignored
-        }
-        val conversation = messages.directConversation(sync.destinationAci, now)
-        val row =
-            MessageRow(
-                id = UUID.randomUUID().toString(),
-                conversationId = conversation.id,
-                senderAci = selfAci,
-                sentAt = inner.timestamp,
-                receivedAt = now,
-                body = inner.body,
-                status = MessageStatus.Sent,
-                quote = inner.quote,
-            ).let { withPreview(it, inner) }.let { ExpiryRules.outgoing(it, inner.expireTimerSeconds) }
-        val stored = messages.insertMessage(row, incoming = false, envelopeGuid = guid)
-        screenshots?.onTextField(RequirementDirection.Mine, sync.destinationAci, inner)
-        // A synced outgoing row counts down from its sent_at at once (MSGR-11.26-ANDROID: the expiry job must hear).
-        return if (stored) ReceiveResult.Stored(row.id, row.expireAt != null) else ReceiveResult.Duplicate
-    }
-
     private fun onUnsupported(
         source: String,
+        kind: String?,
         sentAt: Long,
         now: Long,
         guid: String,
     ): ReceiveResult {
         logger?.warn(TAG, "content_unsupported")
+        // MSGR-3.22-ANDROID: which kind (a closed set, never the peer's own string) — see UnsupportedKinds.
+        logger?.warn(TAG, UnsupportedKinds.event(kind))
         // Never dropped, but from a stranger it only opens a message request, not a main-list chat
         // (MSGR-11.18-ANDROID).
         val conversation =

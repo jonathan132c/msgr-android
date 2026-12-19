@@ -260,6 +260,24 @@ class Peer private constructor(
     }
 
     /**
+     * MSGR-3.22-ANDROID: the delivered-envelope JSON of a RAW document [json] — the bytes another client wrote, which
+     * this build may not be able to read — padded and encrypted 1:1 to this device as a PQXDH pre-key message, tagged
+     * [type]; returns guid to JSON.
+     */
+    @Synchronized
+    fun envelopeOfDocument(
+        json: String,
+        type: String = EnvelopeType.PREKEY,
+    ): Pair<String, String> {
+        SessionBuilder(store, device).process(deviceBundle())
+        val now = System.currentTimeMillis()
+        val ciphertext = SessionCipher(store, device).encrypt(ContentCodec.pad(json.toByteArray()))
+        check(ciphertext.type == CiphertextMessage.PREKEY_TYPE) { "first message type ${ciphertext.type}" }
+        val content = Base64.getEncoder().encodeToString(ciphertext.serialize())
+        return delivered(type, now, content, groupId = null)
+    }
+
+    /**
      * This peer's libsignal SenderKeyDistributionMessage for [distributionId] (MSGR-19.1-ANDROID), as GroupSender
      * creates one: its own sender key, which the app adopts from the senderKeyDistribution document it is sent in.
      */

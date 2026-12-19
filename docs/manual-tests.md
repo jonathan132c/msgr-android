@@ -1922,9 +1922,10 @@ accepted chat between them.
    "Choose who to send to". Pick B: Send reads "Send to 1"; B gets a view-once photo and no story. Turn View once off
    again before sending a third: My story is back on and Send reads "Send to 2".
 4. Turn Stories off in Privacy, turn it on again, open the camera from Stories: My story is checked again.
-5. In the camera opened from Stories tap the photo picker button: the story composer's own picker opens (photos and
-   videos), not the camera's. Pick a photo and post it: A lands on Stories with the story posted and no camera beneath.
-   Cancel the picker: A lands on Stories.
+5. In the camera opened from Stories tap the photo picker button: the New story composer opens on its Photo tab and its
+   own picker opens (an ImageOnly photo picker: photos only), not the camera's. Pick a photo and post it: A lands on
+   Stories with the story posted and no camera beneath. Cancel the picker instead: A stays on the New story composer's
+   Photo tab with no camera beneath it (the composer replaced the camera). Tap Close: A lands on Stories.
 6. From the chat list's Camera the picker button still opens the photo picker into the camera's review, and the review
    still has nothing preselected.
 7. With TalkBack on: New photo story reads as one button that opens the camera; My story's row reads checked; the

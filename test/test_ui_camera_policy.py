@@ -9,7 +9,16 @@ CI = ROOT / "scripts" / "ci"
 
 
 class CameraPolicyTest(unittest.TestCase):
-    """The camera send-path rule must never drop the FLAG_SECURE, permission, QR and capture suites."""
+    """The camera send-path rule must never drop the FLAG_SECURE, permission, QR and capture suites.
+
+    For these four files the rule deliberately equals the whole Camera* family (MSGR-11.281-ANDROID, a MSGR-31.11
+    review nit asked whether that is too wide; it was declined). Repair rounds 14 and 17 found that every narrowing
+    dropped suites that drive these files directly: the review-screen consumers, the picker button, MSGR-31.9's Blur
+    send gate, the metadata strip and the CameraSend*FlowTest classes. The pin below turns red by name if a later edit
+    narrows the rule again. The reason sits here because scripts/ci/ui-policy.json is JSON, and ui-tests.py's
+    inventory() refuses unknown top-level keys, so the policy file can hold no comment. The final selection's
+    instrumented run is recorded in docs/evidence/msgr-11-281-android.md.
+    """
 
     PATHS = (
         "app/src/main/kotlin/app/msgr/android/ui/camera/CameraRoute.kt",
@@ -59,6 +68,8 @@ class CameraPolicyTest(unittest.TestCase):
                 self.assertNotIn(path, [gap["path"] for gap in plan["coverageGaps"]])
 
     def test_the_camera_send_path_drops_no_class_the_camera_family_selects(self):
+        # The rule equals the Camera* family on purpose: every narrowing (repair rounds 14 and 17) dropped suites that
+        # drive these four files directly, so a rule that selects less than the family fails here by class name.
         probe = self._select(self.FAMILY_PROBE)["selected"]
         family = [name for name in probe if name.startswith("app.msgr.android.Camera")]
         self.assertIn("app.msgr.android.CameraBlurOverlayTest", family)

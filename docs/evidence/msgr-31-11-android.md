@@ -8,8 +8,9 @@ available for view-once"). The sheet's look is unchanged, so no visual value was
 
 1. **The dropdown is gone from the Stories header.** `StoriesActions.onNewPhotoStory` navigates
    `cameraRoute(CameraDestination.Stories)` with `launchSingleTop`; `StoriesActions.onCamera` and the `CameraSources`
-   wrapper were removed (the chat list keeps its Camera/Photos menu). The My story card still opens the composer's
-   picker directly (the ticket names the New photo story button only).
+   wrapper were removed (the chat list keeps its Camera/Photos menu). The My story card opens the New story composer
+   on its Text tab (`storyComposeRoute(StoryComposeTab.Text)`, ShellStoriesWiring.kt:48), where no picker launches (the
+   ticket names the New photo story button only; corrected by MSGR-11.281-ANDROID).
 2. **Preselection is a :core rule, not UI state.** `SendSheetRules.preselected(destination)` is the ONE rule (`{ "story" }`
    for Stories, empty otherwise); `CameraSendState(preselected = ...)` seeds its ordinary selection. View once, the Stories
    switch off and the story send path therefore needed no new code: `offered` / `plan` already make a view-once My story
@@ -17,8 +18,8 @@ available for view-once"). The sheet's look is unchanged, so no visual value was
    story.
 3. **The picker hand-off replaces the camera.** `CameraDestination.picksIntoStoryComposer` (Stories only) makes
    `ShellCameraWiring` pass `CameraRoute(onPickPhoto = ...)`, which navigates to MSGR-23.8's `STORY_COMPOSE` route on its Photo tab (`storyComposeRoute(StoryComposeTab.Photo)`, an ImageOnly picker) with
-   `popUpTo(CAMERA) { inclusive = true }`. The composer's Close/cancel and Post both land on the Stories tab with no
-   camera left bound. The alternative (keep the camera beneath, cancel returns to it) would need `STORY_COMPOSE`'s close-to-Stories
+   `popUpTo(CAMERA) { inclusive = true }`. The composer's Close and Post both land on the Stories tab with no
+   camera left bound; a cancelled picker leaves the composer open on its Photo tab (MSGR-11.281-ANDROID). The alternative (keep the camera beneath, cancel returns to it) would need `STORY_COMPOSE`'s close-to-Stories
    to pop the camera too; the ticket only requires that the composer's picker opens, so the simpler back behaviour was
    chosen. A reviewer who prefers the other can change the one `popUpTo`.
 4. **No new route.** One camera route, three tokens; `CameraNavigationTest` and `CameraStoriesNavigationTest` pin it.
@@ -209,5 +210,5 @@ The instrumented runs need the Gradle managed device `mediumPhoneApi35`, which t
 unit). The original implementation step could not take that unit, so its pre-change reds are not claimed; the review
 rounds above record the runs made since. The lane gate's `instrumented` phase (focused mode) selects them through the
 `scripts/ci/ui-policy.json` rules this change adds: the camera send-path rule (repair round 13) and the two Stories
-rules (repair round 15). Its result on this tree is recorded in repair round 13. Real-device checks (a second phone seeing the story, TalkBack, the
+rules (repair round 15). Its result on the final selection is recorded in docs/evidence/msgr-11-281-android.md (repair round 13 ran an earlier, narrower one). Real-device checks (a second phone seeing the story, TalkBack, the
 artboard comparison) are pending in docs/manual-tests.md.

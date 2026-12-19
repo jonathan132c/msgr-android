@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -23,6 +24,7 @@ import androidx.navigation.compose.rememberNavController
 import app.msgr.android.db.MsgrDb
 import app.msgr.android.messaging.StoryExpiryRunner
 import app.msgr.android.ui.nav.MsgrRoutes
+import app.msgr.android.ui.nav.cameraDestinations
 import app.msgr.android.ui.nav.storiesDestinations
 import app.msgr.android.ui.stories.StoriesTags
 import app.msgr.android.ui.stories.StoryComposeTags
@@ -193,6 +195,7 @@ abstract class StoryComposeDeviceTest {
         .around(FreshSettingsRule())
         .around(FreshStoryFilesRule())
         .around(FreshAttachmentsRule())
+        .around(FakeCameraRule())
         .around(compose)
 
     @After
@@ -215,7 +218,11 @@ abstract class StoryComposeDeviceTest {
                 MsgrTheme {
                     val controller = rememberNavController()
                     SideEffect { navigation.set(controller) }
-                    NavHost(controller, startDestination = MsgrRoutes.STORIES) { storiesDestinations(controller) }
+                    NavHost(controller, startDestination = MsgrRoutes.STORIES) {
+                        storiesDestinations(controller)
+                        // MSGR-31.11-ANDROID: New photo story opens the camera, whose picker button hands off here.
+                        cameraDestinations(controller)
+                    }
                 }
             }
         }
@@ -238,6 +245,19 @@ abstract class StoryComposeDeviceTest {
      */
     protected fun awaitStoriesReady() = compose.waitUntil(ASYNC_TIMEOUT_MS) {
         compose.onAllNodes(hasTestTag(StoriesTags.NEW_TEXT) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    /**
+     * Reaches the New story screen's Photo tab the way a user now does (MSGR-31.11-ANDROID): New photo story opens the
+     * fake camera, and its photo picker button hands off to the composer, which asks [picker] for the photo at once.
+     */
+    protected fun openPhotoStoryThroughCamera() {
+        compose.onNodeWithTag(StoriesTags.NEW_PHOTO).performClick()
+        awaitRoute(MsgrRoutes.CAMERA)
+        val pickerButton = described("Choose from your photos") and hasClickAction()
+        compose.awaitNode(pickerButton)
+        compose.onNode(pickerButton).performClick()
+        awaitRoute(MsgrRoutes.STORY_COMPOSE)
     }
 
     /**

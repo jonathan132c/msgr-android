@@ -120,6 +120,43 @@
     },
     {
       "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/camera/CameraRoute.kt",
+        "app/src/main/kotlin/app/msgr/android/ui/camera/CameraSendState.kt",
+        "app/src/main/kotlin/app/msgr/android/ui/camera/CameraReviewScreen.kt",
+        "app/src/main/kotlin/app/msgr/android/ui/nav/ShellCameraWiring.kt"
+      ],
+      "tests": [
+        "app.msgr.android.CameraStories*",
+        "app.msgr.android.CameraNavigationTest",
+        "app.msgr.android.CameraChatListEntryTest",
+        "app.msgr.android.CameraConversationSendFlowTest",
+        "app.msgr.android.CameraSendScreenTest",
+        "app.msgr.android.CameraSend*FlowTest",
+        "app.msgr.android.CameraSendMetadataTest",
+        "app.msgr.android.CameraBlur*",
+        "app.msgr.android.CameraReviewVideoTest",
+        "app.msgr.android.CameraConversationSendingRowTest",
+        "app.msgr.android.CameraReviewScreenTest",
+        "app.msgr.android.CameraConversationReviewScreenTest",
+        "app.msgr.android.CameraScreenTest",
+        "app.msgr.android.CameraRecordingScreenTest",
+        "app.msgr.android.CameraViewOnce*",
+        "app.msgr.android.CameraHd*",
+        "app.msgr.android.CameraEdit*",
+        "app.msgr.android.CameraText*",
+        "app.msgr.android.CameraSystemBarsTest",
+        "app.msgr.android.CameraFlagSecureTest",
+        "app.msgr.android.CameraPermissionTest",
+        "app.msgr.android.CameraQr*",
+        "app.msgr.android.CameraOpenTest",
+        "app.msgr.android.CameraCaptureTest",
+        "app.msgr.android.CameraVideoCaptureTest",
+        "app.msgr.android.CameraCacheTest",
+        "app.msgr.android.CameraDiscardTest"
+      ]
+    },
+    {
+      "paths": [
         "app/src/main/kotlin/app/msgr/android/ui/camera/**",
         "app/src/main/kotlin/app/msgr/android/ui/nav/ShellCameraWiring.kt",
         "app/src/main/kotlin/app/msgr/android/ui/theme/CameraDimens.kt",
@@ -141,6 +178,49 @@
       ],
       "tests": [
         "app.msgr.android.Camera*"
+      ]
+    },
+    {
+      "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/nav/ShellStoriesWiring.kt"
+      ],
+      "tests": [
+        "app.msgr.android.CameraStories*",
+        "app.msgr.android.CameraNavigationTest",
+        "app.msgr.android.Stories*",
+        "app.msgr.android.MyStory*",
+        "app.msgr.android.PressRowSweepTest",
+        "app.msgr.android.StoryCompose*",
+        "app.msgr.android.StoryCustomList*",
+        "app.msgr.android.SqlStoryListStoreContractTest",
+        "app.msgr.android.OwnStoryMedia*",
+        "app.msgr.android.CameraSendFlowTest"
+      ]
+    },
+    {
+      "paths": [
+        "app/src/main/kotlin/app/msgr/android/ui/stories/StoriesScreen.kt"
+      ],
+      "tests": [
+        "app.msgr.android.CameraStories*",
+        "app.msgr.android.CameraNavigationTest",
+        "app.msgr.android.Stories*",
+        "app.msgr.android.MyStory*",
+        "app.msgr.android.PressRowSweepTest",
+        "app.msgr.android.StoryCompose*",
+        "app.msgr.android.StoryCustomList*",
+        "app.msgr.android.SqlStoryListStoreContractTest",
+        "app.msgr.android.OwnStoryMedia*",
+        "app.msgr.android.CameraSendFlowTest",
+        "app.msgr.android.ScreenshotWarningDot*",
+        "app.msgr.android.*ContactProfile*",
+        "app.msgr.android.ProfileDaoTest",
+        "app.msgr.android.GroupInfoScreenTest",
+        "app.msgr.android.ChatListScreenTest",
+        "app.msgr.android.ConversationScreenTest",
+        "app.msgr.android.VerifiedBadge*",
+        "app.msgr.android.AddMembersScreenTest",
+        "app.msgr.android.ProfileScreenTest"
       ]
     },
     {

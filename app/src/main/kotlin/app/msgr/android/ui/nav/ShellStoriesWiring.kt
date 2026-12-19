@@ -40,9 +40,11 @@ internal fun NavGraphBuilder.storiesDestinations(navController: NavHostControlle
         StoriesRoute(
             actions = StoriesActions(
                 onNewTextStory = { navController.navigate(storyComposeRoute(StoryComposeTab.Text)) },
-                onNewPhotoStory = { navController.navigate(storyComposeRoute(StoryComposeTab.Photo)) },
-                // MSGR-31.21-ANDROID: the one camera route, told it came from Stories (its review is unchanged here).
-                onCamera = { navController.navigate(cameraRoute(CameraDestination.Stories)) },
+                // MSGR-31.11-ANDROID: New photo story opens the one camera route, told it came from Stories (its
+                // review starts with My story picked); one camera however fast it is tapped, like the chat list's.
+                onNewPhotoStory = {
+                    navController.navigate(cameraRoute(CameraDestination.Stories)) { launchSingleTop = true }
+                },
                 onMyStory = { navController.navigate(storyComposeRoute(StoryComposeTab.Text)) },
                 onOpen = { id -> navController.navigate(MsgrRoutes.STORY_VIEWER.replace("{rowId}", Uri.encode(id))) },
             ),

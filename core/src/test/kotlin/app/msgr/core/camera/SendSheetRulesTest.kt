@@ -211,6 +211,58 @@ class SendSheetRulesTest {
     }
 
     @Test
+    fun `only the Stories entry starts with My story picked`() {
+        assertEquals(setOf("story"), SendSheetRules.preselected(CameraDestination.Stories), "Stories")
+        assertEquals(emptySet<String>(), SendSheetRules.preselected(CameraDestination.ChatList), "the chat list")
+        assertEquals(
+            emptySet<String>(),
+            SendSheetRules.preselected(CameraDestination.Conversation("mara")),
+            "a conversation",
+        )
+    }
+
+    @Test
+    fun `the Stories preselection alone is a one-recipient story plan and reads Send to 1`() {
+        val all = SendSheetRules.targets(rows, contacts, SELF)
+
+        val plan = SendSheetRules.plan(SendSheetRules.preselected(CameraDestination.Stories), all)
+
+        assertTrue(plan.story, "the plan posts My story")
+        assertEquals(emptyList<String>(), plan.chats.map { it.id }, "no chat")
+        assertEquals(emptyList<SendTarget.Contact>(), plan.contacts, "no contact")
+        assertEquals(1, plan.count, "the count")
+        assertEquals(SendButton.SendTo(1), SendSheetRules.sendButton(plan.count), "the button")
+    }
+
+    @Test
+    fun `view once drops the preselected My story from the plan and Send is disabled until another pick`() {
+        val all = SendSheetRules.targets(rows, contacts, SELF)
+        val picked = SendSheetRules.preselected(CameraDestination.Stories)
+
+        val alone = SendSheetRules.plan(picked, all, viewOnce = true)
+        val withMara = SendSheetRules.plan(picked + "chat:mara", all, viewOnce = true)
+
+        assertEquals(false, alone.story, "view once never posts My story")
+        assertEquals(0, alone.count, "the retained pick counts for nothing")
+        assertEquals(SendButton.Disabled, SendSheetRules.sendButton(alone.count), "Send is disabled")
+        assertEquals(false, withMara.story, "still no story with Mara picked")
+        assertEquals(listOf("mara"), withMara.chats.map { it.id }, "Mara alone")
+        assertEquals(SendButton.SendTo(1), SendSheetRules.sendButton(withMara.count), "Send to 1")
+    }
+
+    @Test
+    fun `with Stories off there is no My story row, so the preselected pick counts nothing`() {
+        // Stories switched off: the review offers the chats only (no My story target).
+        val withoutStory = SendSheetRules.targets(rows, contacts, SELF).filterNot { it == SendTarget.MyStory }
+
+        val plan = SendSheetRules.plan(SendSheetRules.preselected(CameraDestination.Stories), withoutStory)
+
+        assertEquals(false, plan.story, "no row, no story")
+        assertEquals(0, plan.count, "the count")
+        assertEquals(SendButton.Disabled, SendSheetRules.sendButton(plan.count), "the button")
+    }
+
+    @Test
     fun `the chat list marks only a message that is still sending or has failed`() {
         fun mark(status: MessageStatus?) = ChatListFormat.statusMark(mara.copy(lastStatus = status))
 

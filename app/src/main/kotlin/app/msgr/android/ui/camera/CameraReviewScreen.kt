@@ -92,8 +92,9 @@ import kotlinx.coroutines.withContext
  * metadata strip; a swipe down never asks to discard while a tool is on.
  *
  * [destination] (MSGR-31.21-ANDROID) is where the camera was opened from. The chat list's and Stories' camera show the
- * "Send to" sheet; a conversation's camera has no sheet: Send goes to that conversation only ([CameraDirectSendBar]),
- * through the same sender, strip and edit code, and [onSent] / [onDiscarded] return to it.
+ * "Send to" sheet, Stories' with My story picked ([SendSheetRules.preselected], MSGR-31.11-ANDROID); a
+ * conversation's camera has no sheet: Send goes to that conversation only ([CameraDirectSendBar]), through the same
+ * sender, strip and edit code, and [onSent] / [onDiscarded] return to it.
  */
 // detekt LongParameterList: the capture, its three exits, its destination and the three test seams (dispatcher,
 // sender, HD default). LongMethod: it wires one capture's loads, state, sender and slots in one composition
@@ -119,7 +120,7 @@ fun CameraReviewRoute(
     val photo by produceState<ReviewPhoto>(ReviewPhoto.Loading, captureId, reloads) {
         value = withContext(io) { loadCapture(store, captureId) }
     }
-    val state = remember(captureId) { CameraSendState() }
+    val state = remember(captureId) { CameraSendState(preselected = SendSheetRules.preselected(destination)) }
     // MSGR-31.22-ANDROID: one edit list per capture, so a Retake, a Discard or a new capture starts empty.
     // MSGR-31.9-ANDROID: Send waits while Blur faces' detection is on its way, so no photo leaves with faces unblurred.
     val editState =

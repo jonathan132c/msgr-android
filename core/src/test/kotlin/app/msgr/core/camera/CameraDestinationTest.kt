@@ -42,6 +42,14 @@ class CameraDestinationTest {
     }
 
     @Test
+    fun `only the Stories camera hands its photo picker button to the story composer`() {
+        assertTrue(CameraDestination.Stories.picksIntoStoryComposer, "Stories")
+        assertFalse(CameraDestination.ChatList.picksIntoStoryComposer, "the chat list")
+        assertFalse(CameraDestination.Conversation("mara").picksIntoStoryComposer, "a conversation")
+        assertFalse(CameraDestination.Stories.sendsDirect, "Stories still opens the sheet")
+    }
+
+    @Test
     fun `only a conversation sends direct, and a conversation never prints its id`() {
         assertTrue(CameraDestination.Conversation("mara").sendsDirect)
         assertFalse(CameraDestination.ChatList.sendsDirect)

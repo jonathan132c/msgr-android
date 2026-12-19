@@ -152,9 +152,8 @@ class StoryComposeFlowTest : StoryComposeDeviceTest() {
         // Back on the tab, StoriesRoute opens msgr.db again before its controls act.
         awaitStoriesReady()
 
-        compose.onNodeWithTag(StoriesTags.NEW_PHOTO).performClick()
-        compose.onNodeWithText("Photos").performClick()
-        awaitRoute(MsgrRoutes.STORY_COMPOSE)
+        // MSGR-31.11-ANDROID: New photo story opens the camera; its photo picker button lands on the Photo tab.
+        openPhotoStoryThroughCamera()
         assertEquals("New photo story", "photo", composeTab())
         compose.waitUntil(ASYNC_TIMEOUT_MS) { picker.requests.isNotEmpty() }
         assertEquals(

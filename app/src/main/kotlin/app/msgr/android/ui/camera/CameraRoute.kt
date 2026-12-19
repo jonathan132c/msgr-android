@@ -64,7 +64,13 @@ import kotlin.coroutines.resume
  * MSGR-31.13-ANDROID: while the camera is open its frames are also QR-decoded ([CameraSession.setQrListener]); a code
  * shows its chip ([CameraQr]). A username link's chip opens [onOpenContact] with its conversation id, a joined group
  * [onOpenConversation]; a desktop link, a group invite and a safety number open their sheet over the camera.
+ *
+ * [onPickPhoto] (MSGR-31.11-ANDROID) null: the photo picker button opens the camera's own Photo Picker into its review;
+ * set: the button hands off to it instead (Stories: the story composer's picker).
  */
+// detekt LongParameterList: the nav entry, its four exits and the picker hand-off; they are separate callbacks the nav
+// graph wires, and a holder type would only move the same names.
+@Suppress("LongParameterList")
 @Composable
 fun CameraRoute(
     lifecycleOwner: LifecycleOwner,
@@ -72,6 +78,7 @@ fun CameraRoute(
     onCaptured: (String) -> Unit,
     onOpenContact: (String) -> Unit = {},
     onOpenConversation: (String) -> Unit = {},
+    onPickPhoto: (() -> Unit)? = null,
 ) {
     SecureWindow()
     CameraStatusBarIcons()
@@ -87,15 +94,23 @@ fun CameraRoute(
         Box(Modifier.fillMaxSize().background(CameraDimens.background))
         return
     }
-    CameraContent(opening, lifecycleOwner, CameraExits(onClose, onCaptured, onOpenContact, onOpenConversation))
+    CameraContent(
+        opening,
+        lifecycleOwner,
+        CameraExits(onClose, onCaptured, onOpenContact, onOpenConversation, onPickPhoto),
+    )
 }
 
-/** Where the camera leaves to: close, a capture's review, a scanned contact's profile, a joined group's chat. */
+/**
+ * Where the camera leaves to: close, a capture's review, a scanned contact's profile, a joined group's chat, and (when
+ * set) the photo picker button's hand-off.
+ */
 private class CameraExits(
     val close: () -> Unit,
     val captured: (String) -> Unit,
     val contact: (String) -> Unit,
     val conversation: (String) -> Unit,
+    val pick: (() -> Unit)?,
 )
 
 @Composable
@@ -132,7 +147,9 @@ private fun CameraContent(
         rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
             if (uri != null) camera.onPicked(uri)
         }
-    camera.pickPhoto = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    camera.pickPhoto = {
+        leave.pick?.invoke() ?: pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
     // No preview is bound while access is refused; a lens change rebinds. MSGR-11.222-ANDROID: nor under a full-screen
     // QR sheet, unless a photo or video is still in flight (unbinding would end it); closing the sheet binds again.
     val granted = camera.access == CameraAccess.Granted

@@ -11,10 +11,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -193,6 +196,8 @@ class CameraBlurOverlayTest {
 
         assertTrue("no blur on the list after the stop: ${probe.latest.blurs}", probe.latest.blurs.isEmpty())
         areaNodes().assertCountEquals(0)
+        compose.onAllNodesWithTag(CameraTags.EDIT_BLUR_FAILED).assertCountEquals(0)
+        compose.onAllNodesWithTag(CameraTags.EDIT_BLUR_NONE).assertCountEquals(0)
         // The same fake answers once the switch is on again, so the empty list above was the stop, not a dead fake.
         tapBlur()
         awaitAreas(2)
@@ -238,6 +243,42 @@ class CameraBlurOverlayTest {
         assertTrue("the line's top ${line.top} is below the top row's chip bottom ${chip.bottom}", line.top >= chip.bottom)
         assertTrue("left edge ${line.left} keeps the side margin in $root", line.left - root.left >= margin)
         assertTrue("right edge ${line.right} keeps the side margin in $root", root.right - line.right >= margin)
+        compose.onAllNodesWithTag(CameraTags.EDIT_BLUR_NONE).assertCountEquals(0)
+    }
+
+    /**
+     * MSGR-11.278-ANDROID nit 3: a detection that SUCCEEDED and found no face says so, politely, placed like the failed
+     * line; turning the switch off clears it. The text is matched literally, so this compiled and failed before the fix.
+     */
+    @Test
+    fun aDetectionWithNoFacesSaysSo() {
+        open { emptyList() }
+        tapBlur()
+        compose.awaitNode(hasText("No faces found. Drag over a face to blur it."))
+
+        val none = compose.onNodeWithTag(CameraTags.EDIT_BLUR_NONE)
+        assertEquals("polite live region", LiveRegionMode.Polite, none.fetchSemanticsNode().config[SemanticsProperties.LiveRegion])
+        compose.onAllNodesWithTag(CameraTags.EDIT_BLUR_FAILED).assertCountEquals(0)
+        val line = none.fetchSemanticsNode().boundsInRoot
+        val chip = compose.onNode(described("Blur faces") and hasTestTag(CameraTags.EDIT_BLUR)).fetchSemanticsNode().boundsInRoot
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val margin = 12f * density - 1f
+        assertTrue("the line's top ${line.top} is below the chip's bottom ${chip.bottom}", line.top >= chip.bottom)
+        assertTrue("left edge ${line.left} keeps the side margin in $root", line.left - root.left >= margin)
+        assertTrue("right edge ${line.right} keeps the side margin in $root", root.right - line.right >= margin)
+
+        tapBlur()
+        compose.awaitNoNode(hasTestTag(CameraTags.EDIT_BLUR_NONE))
+    }
+
+    /** A TIMEOUT answers null: it is the failed line, never "No faces found". */
+    @Test
+    fun aTimedOutDetectionIsTheFailedLineNotNoFaces() {
+        open(MlKitFaceFinder(RecordingLogger(), TIMEOUT_MS) { awaitCancellation() })
+        tapBlur()
+        compose.awaitNode(hasTestTag(CameraTags.EDIT_BLUR_FAILED))
+
+        compose.onAllNodesWithTag(CameraTags.EDIT_BLUR_NONE).assertCountEquals(0)
     }
 
     private fun luma(pixel: Int): Int = (Color.red(pixel) + Color.green(pixel) + Color.blue(pixel)) / 3

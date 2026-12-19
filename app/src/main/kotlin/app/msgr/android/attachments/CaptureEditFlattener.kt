@@ -63,6 +63,11 @@ internal object CaptureEditFlattener {
      * [edits], blur areas included (MSGR-31.9-ANDROID). The JPEG path above is the only production caller; it is split
      * out so a test reads the exact pixels (JPEG blocking would bleed across a blur area's edge). The caller recycles
      * the result.
+     *
+     * MSGR-11.278-ANDROID: the patches are not kept ([BlurPatches] `keep = false`): each blur area is cut, drawn on
+     * this software Canvas and recycled in turn, so the peak is the upright photo + the output + ONE patch (and that
+     * patch's transient pixel array), not the sum of every area's patch. One area covering most of an original-size
+     * frame is still one bitmap more; an [OutOfMemoryError] there is still an [IOException] ([flatten]).
      */
     @VisibleForTesting
     internal fun renderBitmap(
@@ -73,7 +78,7 @@ internal object CaptureEditFlattener {
     ): Bitmap {
         requireFits(original, maxEdge)
         val upright = decodeCapture(original, maxEdge) ?: throw IOException("decode failed")
-        val patches = BlurPatches()
+        val patches = BlurPatches(keep = false)
         try {
             val plan = FlattenPlan.of(upright.width, upright.height, edits)
             val flat = createBitmap(plan.outputW, plan.outputH)

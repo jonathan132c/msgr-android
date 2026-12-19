@@ -2039,6 +2039,22 @@ cannot be committed, so this proof is run by hand on the managed device, and the
    `a_blocksForever` until you cancel it. Restore the line.
 4. Delete `PerTestTimeoutProbeTest.kt`. `git status` shows no probe file.
 
+## MSGR-11.278-ANDROID — Blur faces and TalkBack
+
+Status: pending (not yet run; local checks do not establish it)
+
+The tests pin the semantics tree (the text item's node is a later sibling than an overlapping blur area's; "Remove blur"
+exists only with Blur faces on and no tool on) and the no-faces line's live-region mode. They cannot show what
+TalkBack's explore-by-touch lands on or says. On a physical phone with TalkBack on:
+1. Open the camera, take a photo, turn on Blur faces over a face, add a text caption over that face. Explore by touch
+   over the caption where it overlaps the blurred area.
+   Expected: TalkBack reads the caption ("<text>, text on the photo"), not "Blurred area".
+2. With the Text tool still on, then with Draw, then with Crop and rotate, explore the blurred area and open its
+   actions. Expected: "Remove blur" is not offered. Turn every tool off. Expected: it is offered again and removes the
+   area.
+3. Turn Blur faces on over a photo with no face in it (a wall). Expected: TalkBack announces "No faces found. Drag over
+   a face to blur it." once, without a focus move, and Send is not held. Turn Blur faces off. Expected: the line goes.
+
 ## MSGR-33.6-ANDROID — the screenshot warning dot between two phones on a relay running MSGR-33.2-SERVER (pending)
 
 Status: pending (not yet run; local checks do not establish it)

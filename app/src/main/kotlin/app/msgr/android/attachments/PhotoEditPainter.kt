@@ -91,7 +91,8 @@ internal object PhotoEditPainter {
             withMatrix(toOutput) {
                 drawBitmap(upright, 0f, 0f, bitmapPaint)
                 // A preview's patch not cut yet is null: that area shows once ready (never cut on the main thread).
-                edits.blurs.forEach { patches.patch(upright, it.rect)?.draw(this, bitmapPaint) }
+                // A flatten's cache keeps nothing (MSGR-11.278): each area is cut, drawn and recycled in turn.
+                edits.blurs.forEach { patches.drawArea(this, bitmapPaint, upright, it.rect) }
             }
             scale(scaleX, scaleY)
             edits.entries.forEach { entry ->

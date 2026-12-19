@@ -106,6 +106,19 @@ sealed interface Content {
     }
 
     /**
+     * The sender's own copy of a message it sent to GROUP [groupId] (MSGR-3.22-ANDROID; iOS MSGR-6.19-IOS "Group sent
+     * sync": kind `sentSync` with a `groupId` and no `destinationAci`; msgr-desktop MSGR-6.20: kind `groupSentSync`).
+     * [content] is the nested group document verbatim. No peer is named, so it can never be filed as a 1:1 chat.
+     */
+    data class GroupSentSync(
+        val groupId: String,
+        val timestamp: Long,
+        val content: String,
+    ) : Content {
+        override fun toString(): String = "GroupSentSync(timestamp=$timestamp)"
+    }
+
+    /**
      * One or more attachments (MSGR-5.4-ANDROID): photos, files, a voice note (contentType audio/mp4 with a duration)
      * or a view-once photo. Each [AttachmentPointer] names an encrypted blob and carries the key that opens it — which
      * is why it only ever travels inside this Signal-encrypted document.

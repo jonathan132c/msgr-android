@@ -45,6 +45,15 @@
   "features": [
     {
       "paths": [
+        "core/src/main/kotlin/app/msgr/core/messaging/OwnSyncInbound.kt",
+        "core/src/main/kotlin/app/msgr/core/content/UnsupportedKinds.kt"
+      ],
+      "tests": [
+        "app.msgr.android.UnsupportedArrivalReproTest"
+      ]
+    },
+    {
+      "paths": [
         "app/src/main/kotlin/app/msgr/android/**/*Screenshot*.kt"
       ],
       "tests": [

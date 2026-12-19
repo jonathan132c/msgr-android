@@ -27,7 +27,8 @@ Implementation: `core/src/main/kotlin/app/msgr/core/content/` (`Content`, `Conte
 | `receipt` | `type` (`"delivery"` or `"read"`), `timestamps` (array of ms) |
 | `typing` | `action` (`"started"` or `"stopped"`), `timestamp`, optional `groupId` (as for `groupKey`) |
 | `timerUpdate` | `timestamp`, `expireTimerSeconds` (0 = off) |
-| `sentSync` | `destinationAci`, `timestamp`, `content` (the original document, verbatim, as a nested object) |
+| `sentSync` | `destinationAci`, `timestamp`, `content` (the original document, verbatim, as a nested object); for a GROUP copy `groupId` (as for `groupKey`) in place of `destinationAci` (MSGR-3.22-ANDROID, "Group sent sync" below) |
+| `groupSentSync` | msgr-desktop's name for the same group copy: `groupId`, `timestamp`, `content` (read only; Android never writes it) |
 | `attachment` | `timestamp`, `attachments` (non-empty array of pointers, below), optional `body` (a caption, MSGR-6.14-ANDROID), optional `expireTimerSeconds`, optional `groupId` (as for `groupKey`; a sorted-key document when present — "Group attachments" below), optional `profileKey` |
 | `groupKey` | `groupId` (1–128 of `A-Z a-z 0-9 _ -`, one path segment), `key` (32 bytes, standard padded base64), `revision` (integer ≥ 0) |
 | `senderKeyDistribution` | `groupId` (as for `groupKey`), `distributionMessage` (libsignal `SenderKeyDistributionMessage.serialize()`, standard padded base64, non-empty) |
@@ -122,6 +123,30 @@ chat and to a group alike, for an ordinary attachment; MSGR-31.20-ANDROID: also 
 image pointer with `viewOnce: true` plus the caption `body`; the receiver stores no body for it and draws none, so
 nothing of the caption outlives the open on this client). A voice note's row body is its duration and is never
 written as a caption, and an attachment with no caption writes no `body` key, so the vectors are unchanged.)
+
+### Group sent sync (MSGR-3.22-ANDROID; iOS MSGR-6.19-IOS owns the contract, desktop MSGR-6.20-DESKTOP its own form)
+
+A linked iOS or desktop device sends its own account's other devices a copy of every group text it sent, because those
+devices never hold the group's sender key. Two producers, one meaning; Android READS both and never writes either to a
+peer (it has no group sync of its own to send):
+
+- **iOS**: a `sentSync` whose `groupId` (one safe id string, the group's lowercase UUID) replaces `destinationAci`,
+  which is ABSENT; keys sorted. A reader that finds a valid `groupId` routes on it and ignores any `destinationAci`.
+- **desktop**: kind `groupSentSync` with `groupId`, `timestamp` and `content`.
+- Either one with a `groupId` that is present but not one safe id string, a missing `timestamp` or a `content` that is
+  not an object is Unsupported as a whole — never re-read as a 1:1 copy. A nested `content` that this build cannot read
+  is not read here at all: the copy is applied only when it is a `text`.
+
+A receiver applies it ONLY from the own aci (a `sync` envelope): a copy of a `text` naming a group the receiver holds,
+not left, with the own account an active member, is stored as ONE outgoing row, status sent, in THAT group's
+conversation, never unread. A copy naming a group the receiver does not hold, or carrying any other document (an
+attachment, a reaction), is acknowledged and stores NOTHING — no row, no placeholder group, no conversation. From any
+other aci it is ignored. See the `sent-sync-group*` vectors.
+
+More generally (a rule, not a kind): a document from the OWN aci that this build cannot read — another client's
+account-state or linked-state kinds such as `readSync`, `deleteSync`, `blockSync`, `folderSync`, `privacySync`,
+`snapshotRequest` — is acknowledged and stores nothing; it never becomes an "Unsupported message" row in Note to Self.
+An unreadable document from any OTHER account is unchanged: one body-less Unsupported row in that account's conversation.
 
 ### Story replies and reactions (MSGR-23.5-ANDROID; iOS MSGR-23.6-IOS owns the send-side bytes)
 
@@ -546,6 +571,30 @@ The sender's own copy of a text for its other devices: `content` is the original
 
 ```json vector=sent-sync bytes=180 padded=320
 {"v":1,"kind":"sentSync","destinationAci":"7c9e2b4d-1a3f-4e5b-8c6d-0f1e2a3b4c5d","timestamp":1700000000000,"content":{"v":1,"kind":"text","timestamp":1700000000000,"body":"there"}}
+```
+
+### `sent-sync-group`
+
+The own copy of a text sent to a GROUP (MSGR-3.22-ANDROID; msgr-ios MSGR-6.19-IOS "Group sent sync"): `groupId` in place of `destinationAci`, which is ABSENT. This is the field order Android writes; 173 bytes of JSON, padded to 320 bytes (147 zero bytes; 640 hex characters).
+
+```json vector=sent-sync-group bytes=173 padded=320
+{"v":1,"kind":"sentSync","groupId":"5e1b8a3c-0d2f-4b6a-9c7e-1f2a3b4c5d6e","timestamp":1700000000000,"content":{"v":1,"kind":"text","timestamp":1700000000000,"body":"there"}}
+```
+
+### `sent-sync-group-ios`
+
+The same document as msgr-ios writes it (keys sorted). Read-only here: Android reads it as the `sent-sync-group` vector.
+
+```json vector=sent-sync-group-ios decode=group-sent-sync
+{"content":{"body":"there","kind":"text","timestamp":1700000000000,"v":1},"groupId":"5e1b8a3c-0d2f-4b6a-9c7e-1f2a3b4c5d6e","kind":"sentSync","timestamp":1700000000000,"v":1}
+```
+
+### `sent-sync-group-desktop`
+
+The same copy as msgr-desktop writes it (MSGR-6.20-DESKTOP): the kind is `groupSentSync`. Read-only here: Android reads it as the `sent-sync-group` vector.
+
+```json vector=sent-sync-group-desktop decode=group-sent-sync
+{"content":{"body":"there","kind":"text","timestamp":1700000000000,"v":1},"groupId":"5e1b8a3c-0d2f-4b6a-9c7e-1f2a3b4c5d6e","kind":"groupSentSync","timestamp":1700000000000,"v":1}
 ```
 
 ### `text-exactly-160`

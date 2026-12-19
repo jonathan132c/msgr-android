@@ -2129,3 +2129,19 @@ published once a profile exists). Block screenshots is on A's Settings, Privacy.
    edit on the tablet does not clear it (the relay keeps the stored value when a PUT omits it).
 5. A has never saved a profile (fresh account): B shows no dot for A until A saves one.
 6. With TalkBack on, B focuses A's chat-list row: the row reads "Allows screenshots" as part of its description.
+
+## MSGR-3.22-ANDROID — no new "Unsupported message" rows from this account's own linked devices (pending)
+
+Local checks prove the receive path for the producers' exact bytes (UnreadableArrivalTest, OwnDeviceSyncReceiveTest,
+ContentSchemaVectorsTest, the instrumented UnsupportedArrivalReproTest). They cannot show that the reporter's real
+device, after updating, stops collecting such rows, nor which of its linked devices sent them; its msgr.db is SQLCipher
+under a Keystore-wrapped key and cannot be read off the device. Not yet run; nothing here is claimed by local checks.
+Rows already stored as Unsupported have no body and are NOT recovered by the update (docs/evidence/msgr-3-22-android.md).
+1. On the reporter's phone: before updating, note whether Note to Self shows "Unsupported message" rows and whether
+   any appeared after a linked iPhone/iPad or desktop sent a group message.
+2. Update to this build. Send a text to a group from a linked iOS or desktop device of the same account: the phone shows
+   it in that group as a sent message (no "Unsupported message" row anywhere, none in Note to Self).
+3. Change a read state or a folder on the linked device (account-state kinds this build does not read): Note to Self
+   gains no new row.
+4. Have a different account send this phone something this build cannot read (an unknown kind): ONE "Unsupported
+   message" row still appears in that sender's conversation (unchanged).

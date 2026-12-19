@@ -236,4 +236,16 @@ interface GroupInbound {
         sourceAci: String,
         document: Content.GroupDisband,
     ): ReceiveResult = ReceiveResult.Ignored
+
+    /**
+     * MSGR-3.22-ANDROID: this account's OWN other device sent [text] to group [groupId] (already checked to come from
+     * the own aci). Stored as an outgoing, sent row in that group's conversation — only for a group on record that this
+     * account is an active member of; any other group is [ReceiveResult.Ignored] with nothing created.
+     */
+    fun onGroupSentSync(
+        groupId: String,
+        text: Content.Text,
+        now: Long,
+        guid: String,
+    ): ReceiveResult = ReceiveResult.Ignored
 }

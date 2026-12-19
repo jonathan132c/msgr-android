@@ -2,6 +2,7 @@ package app.msgr.core.groups
 
 import app.msgr.core.content.Content
 import app.msgr.core.content.ContentCodec
+import app.msgr.core.content.UnsupportedKinds
 import app.msgr.core.log.Logger
 import app.msgr.core.messaging.AttachmentState
 import app.msgr.core.messaging.DecryptFailure
@@ -114,6 +115,40 @@ class GroupReceiver(
         }
         state.onReceived(TypingScope.Group(groupId), sourceAci, document.action, at)
         return ReceiveResult.TypingUpdated
+    }
+
+    /**
+     * MSGR-3.22-ANDROID: the own device's copy of a group text, stored as this account's own sent row in the group's
+     * conversation (status sent, counting down from its sent_at when it has a timer). The group must be on record, not
+     * left, with this account an active member; otherwise nothing is created, so a copy can never open a placeholder
+     * group. A copy already held under the same timestamp is a [ReceiveResult.Duplicate] (the guid is recorded).
+     */
+    override fun onGroupSentSync(
+        groupId: String,
+        text: Content.Text,
+        now: Long,
+        guid: String,
+    ): ReceiveResult {
+        val id = groupId.lowercase()
+        val record = if (store.isWiped(id)) null else store.group(id)
+        if (record == null || record.status == GroupStatus.Left || record.roleOf(selfAci)?.isActive != true) {
+            logger?.info(TAG, "group_sent_copy_unknown_group_ignored")
+            return ReceiveResult.Ignored
+        }
+        val conversation = store.groupConversation(id, record.title, record.state?.timerSeconds ?: 0, now)
+        val row =
+            MessageRow(
+                id = UUID.randomUUID().toString(),
+                conversationId = conversation.id,
+                senderAci = selfAci,
+                sentAt = text.timestamp,
+                receivedAt = now,
+                body = text.body,
+                status = MessageStatus.Sent,
+                quote = text.quote,
+            ).let { ExpiryRules.outgoing(it, text.expireTimerSeconds) }
+        val stored = messages.insertMessage(row, incoming = false, envelopeGuid = guid)
+        return if (stored) ReceiveResult.Stored(row.id, row.expireAt != null) else ReceiveResult.Duplicate
     }
 
     override fun onGroupKey(
@@ -278,6 +313,11 @@ class GroupReceiver(
         // MSGR-22.1-ANDROID: a message from a member ends that member's typing in this group, nowhere else.
         typing?.clear(TypingScope.Group(groupId), source)
         return if (row.kind == MessageKind.Unsupported) {
+            // MSGR-3.22-ANDROID: say it, with the document's kind from the closed UnsupportedKinds set (a readable
+            // document the group path has no row for is tagged `readable`, never its class or content).
+            logger?.warn(TAG, "content_unsupported")
+            val event = (content as? Content.Unsupported)?.let { UnsupportedKinds.event(it.kind) }
+            logger?.warn(TAG, event ?: "content_unsupported_readable")
             ReceiveResult.Unsupported(row.id)
         } else {
             ReceiveResult.Stored(row.id, startedCountdown = false)

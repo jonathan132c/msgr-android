@@ -32,6 +32,8 @@ class ContentSchemaVectorsTest {
         }.toList()
     }
 
+    private val groupCopy = Content.GroupSentSync(GROUP, T0, """{"v":1,"kind":"text","timestamp":$T0,"body":"there"}""")
+
     /** What each encodable vector in the doc must decode to. */
     private val expected: Map<String, Content> =
         mapOf(
@@ -53,6 +55,10 @@ class ContentSchemaVectorsTest {
             "typing-stopped-group" to Content.Typing(TypingAction.Stopped, T0 + 2_000, GROUP),
             "timer-update" to Content.TimerUpdate(T0, 604_800),
             "sent-sync" to Content.SentSync(B, T0, """{"v":1,"kind":"text","timestamp":$T0,"body":"there"}"""),
+            // MSGR-3.22-ANDROID: the own device's copy of a GROUP text; the iOS and desktop forms are decode-only.
+            "sent-sync-group" to groupCopy,
+            "sent-sync-group-ios" to groupCopy,
+            "sent-sync-group-desktop" to groupCopy,
             "text-exactly-160" to Content.Text(T0, "x".repeat(103)),
             "attachment-photo" to
                 Content.Attachment(
@@ -264,6 +270,24 @@ class ContentSchemaVectorsTest {
 
         assertEquals(160, vector.json.toByteArray(Charsets.UTF_8).size, "the vector is not 160 bytes")
         assertEquals(160, ContentCodec.encode(checkNotNull(expected[vector.name])).size, "it was padded")
+    }
+
+    /** MSGR-3.22-ANDROID: iOS's and desktop's group copies read as the same document Android writes. */
+    @Test
+    fun `the iOS and desktop group sent sync vectors decode to the group copy Android writes`() {
+        val copies = vectors.filter { it.attributes["decode"] == "group-sent-sync" }
+
+        val names = copies.map { it.name }.sorted()
+        assertEquals(listOf("sent-sync-group-desktop", "sent-sync-group-ios"), names, "vectors")
+        copies.forEach { vector ->
+            val decoded = ContentCodec.decode(ContentCodec.pad(vector.json.toByteArray(Charsets.UTF_8)))
+            val copy = decoded as? Content.GroupSentSync ?: error("${vector.name} decoded as $decoded")
+            assertEquals(groupCopy.groupId, copy.groupId, "${vector.name} group")
+            assertEquals(groupCopy.timestamp, copy.timestamp, "${vector.name} timestamp")
+            // The nested document keeps the producer's key order, so it is compared as read, not as text.
+            val nested = ContentCodec.decodeJson(copy.content)
+            assertEquals(ContentCodec.decodeJson(groupCopy.content), nested, "${vector.name} nested")
+        }
     }
 
     @Test

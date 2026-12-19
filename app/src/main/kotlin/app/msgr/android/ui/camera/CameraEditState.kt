@@ -88,6 +88,14 @@ class CameraEditState(
     var blurFailed by mutableStateOf(false)
         private set
 
+    /**
+     * The current detection SUCCEEDED and found no face (MSGR-11.278-ANDROID): [detected] with an empty list. Told
+     * apart from [blurFailed] (null, a failure or timeout), so the review says "No faces found" instead of staying
+     * silent; the switch stays on so an area can still be dragged, and turning it off clears it.
+     */
+    var blurNoFaces by mutableStateOf(false)
+        private set
+
     /** Whether the text entry field is open (the Text tool is on and a keyboard is up for the selected item). */
     var fieldOpen by mutableStateOf(false)
         private set
@@ -215,6 +223,7 @@ class CameraEditState(
         if (frozen()) return
         blurGeneration++
         blurFailed = false
+        blurNoFaces = false
         if (blurOn) {
             blurOn = false
             change(edits.withoutBlurs())
@@ -226,7 +235,8 @@ class CameraEditState(
     /**
      * The detector answered for [generation] with [rects] (source-normalized, in detection order): they become detected
      * blur areas, once, and only while Blur faces is still on for that very generation. Anything else is dropped. Null
-     * [rects] is a failed or timed-out detection: it answers the generation (Send is free) and sets [blurFailed].
+     * [rects] is a failed or timed-out detection: it answers the generation (Send is free) and sets [blurFailed]. An
+     * EMPTY list is a detection that succeeded and found nothing: it sets [blurNoFaces] instead.
      */
     fun detected(
         generation: Int,
@@ -235,6 +245,7 @@ class CameraEditState(
         if (frozen() || !awaiting(generation)) return
         detectedGeneration = generation
         blurFailed = rects == null
+        blurNoFaces = rects?.isEmpty() == true
         if (!rects.isNullOrEmpty()) change(edits.withBlurs(rects, detected = true))
     }
 
@@ -276,6 +287,7 @@ class CameraEditState(
         selectedText = null
         fieldOpen = false
         blurFailed = false
+        blurNoFaces = false
         if (blurOn) {
             blurOn = false
             blurGeneration++

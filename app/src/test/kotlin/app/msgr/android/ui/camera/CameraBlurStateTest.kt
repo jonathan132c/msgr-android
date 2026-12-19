@@ -168,6 +168,62 @@ class CameraBlurStateTest {
         assertFalse(state.edits.hasBlur, "a detection still on its way is dropped")
     }
 
+    // MSGR-11.278-ANDROID nit 3: a detection that succeeded and found nothing is told apart from a failed one.
+    @Test
+    fun `an empty answer is no faces found and not a failure`() {
+        val state = CameraEditState()
+        state.toggleBlur()
+
+        state.detected(state.blurGeneration, emptyList())
+
+        assertTrue(state.blurNoFaces, "a successful empty detection says so")
+        assertFalse(state.blurFailed, "and is not the failed line")
+        assertFalse(state.detecting, "the detection is answered, so Send is free")
+    }
+
+    @Test
+    fun `a failed answer is the failed line and not no faces found`() {
+        val state = CameraEditState()
+        state.toggleBlur()
+
+        state.detected(state.blurGeneration, null)
+
+        assertTrue(state.blurFailed, "null is a failure or timeout")
+        assertFalse(state.blurNoFaces, "never both lines")
+    }
+
+    @Test
+    fun `an answer with faces shows neither line, and a stale empty answer changes nothing`() {
+        val state = CameraEditState()
+        state.toggleBlur()
+        val stale = state.blurGeneration
+        state.toggleBlur()
+        state.toggleBlur()
+
+        state.detected(stale, emptyList())
+        assertFalse(state.blurNoFaces, "a stale generation's empty answer is dropped")
+
+        state.detected(state.blurGeneration, listOf(faceA))
+        assertFalse(state.blurNoFaces, "faces found: no no-faces line")
+        assertFalse(state.blurFailed, "faces found: no failed line")
+    }
+
+    @Test
+    fun `turning Blur faces off or a consumed send clears the no faces line`() {
+        val state = CameraEditState()
+        state.toggleBlur()
+        state.detected(state.blurGeneration, emptyList())
+
+        state.toggleBlur()
+        assertFalse(state.blurNoFaces, "off clears it")
+
+        state.toggleBlur()
+        state.detected(state.blurGeneration, emptyList())
+        assertTrue(state.blurNoFaces, "on again, empty again")
+        state.commitConsumed()
+        assertFalse(state.blurNoFaces, "a consumed send clears it")
+    }
+
     @Test
     fun `the probe reports every blur change`() {
         assumeTrue(BuildConfig.DEBUG, "the probe reports in debug builds only")

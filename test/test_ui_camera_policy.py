@@ -33,17 +33,39 @@ class CameraPolicyTest(unittest.TestCase):
         "app.msgr.android.CameraChatListEntryTest",
         "app.msgr.android.CameraConversationSendFlowTest",
         "app.msgr.android.CameraTextAccessibilityTest",
+        # CameraReviewScreen.kt holds MSGR-31.9's Blur faces send gate and the metadata strip.
+        "app.msgr.android.CameraBlurOverlayTest",
+        "app.msgr.android.CameraBlurTextAccessTest",
+        "app.msgr.android.CameraSendMetadataTest",
+        "app.msgr.android.CameraReviewVideoTest",
+        "app.msgr.android.CameraConversationSendingRowTest",
+        "app.msgr.android.CameraSendTextFlowTest",
+        "app.msgr.android.CameraSendViewOnceFlowTest",
     )
+    # Matches only the later ui/camera/** rule, whose selection is the whole Camera* family.
+    FAMILY_PROBE = "app/src/main/kotlin/app/msgr/android/ui/camera/PolicyProbe.kt"
 
-    def test_the_camera_send_path_keeps_its_security_permission_and_qr_suites(self):
+    def _select(self, path):
         select = runpy.run_path(str(CI / "ui-tests.py"))["select"]
         policy = json.loads((CI / "ui-policy.json").read_text())
+        return select(ROOT, policy, [("M", path)], "focused")
+
+    def test_the_camera_send_path_keeps_its_security_permission_and_qr_suites(self):
         for path in self.PATHS:
             with self.subTest(path=path):
-                plan = select(ROOT, policy, [("M", path)], "focused")
+                plan = self._select(path)
                 missing = [name for name in self.REQUIRED if name not in plan["selected"]]
                 self.assertEqual([], missing, f"{path} selects {plan['selected']}")
                 self.assertNotIn(path, [gap["path"] for gap in plan["coverageGaps"]])
+
+    def test_the_camera_send_path_drops_no_class_the_camera_family_selects(self):
+        probe = self._select(self.FAMILY_PROBE)["selected"]
+        family = [name for name in probe if name.startswith("app.msgr.android.Camera")]
+        self.assertIn("app.msgr.android.CameraBlurOverlayTest", family)
+        for path in self.PATHS:
+            with self.subTest(path=path):
+                selected = self._select(path)["selected"]
+                self.assertEqual([], [name for name in family if name not in selected])
 
 
 class StoriesPolicyTest(unittest.TestCase):

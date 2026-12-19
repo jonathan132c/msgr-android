@@ -191,6 +191,18 @@ saturated), so no red is claimed. Run each against the new tests before relying 
   under `FakeCameraRule`, and both tests reach the Photo tab through `openPhotoStoryThroughCamera()`: New photo story,
   the camera, its "Choose from your photos" button, then `STORY_COMPOSE`.
 
+- **Repair round 17 (the camera send-path rule dropped the Blur, metadata and send-flow suites).** Review found that
+  the round-13 rule, ordered before `ui/camera/**` -> `Camera*`, left 14 camera classes unselected for the four files
+  it maps, among them `CameraBlur*` (CameraReviewScreen.kt holds MSGR-31.9's rule that Send waits for Blur faces
+  detection), CameraSendMetadataTest, CameraReviewVideoTest, CameraConversationSendingRowTest and the other
+  `CameraSend*FlowTest` classes. test/test_ui_camera_policy.py now lists representatives of those in `REQUIRED`
+  and adds `test_the_camera_send_path_drops_no_class_the_camera_family_selects`, which compares each path's
+  selection with what a probe path matching only `ui/camera/**` selects. Before the fix,
+  `python3 test/test_ui_camera_policy.py` failed 8 times (4 paths x 2 tests; each path missing the same 14
+  classes, first CameraBlurEndToEndTest). The rule now also selects `CameraSend*FlowTest`, CameraSendMetadataTest,
+  `CameraBlur*`, CameraReviewVideoTest and CameraConversationSendingRowTest; after that the same command reports
+  4 tests OK, and test/test_ui_emoji_policy.py still passes. No instrumented run was made in this round.
+
 ## Status
 
 The instrumented runs need the Gradle managed device `mediumPhoneApi35`, which the build queue serialises (one android

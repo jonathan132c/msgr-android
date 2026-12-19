@@ -405,6 +405,34 @@ Expected observation:
 
 Record: date, both device models + Android versions, app commit, and the msgr-server commit in the PR or release notes.
 
+## MSGR-2.16-ANDROID — profile picture from a portrait camera photo (pending)
+
+Why manual: the instrumented `ProfileAvatarOrientationTest` feeds `AvatarImage.prepare` a built fixture with each EXIF
+orientation. It cannot drive the system Camera app or the photo picker, and it uses neither the real msgr-server nor its
+object store. Status: pending until a human runs it.
+
+Preconditions:
+
+- Two **real devices** A and B with debug builds of this commit, registered against the same msgr-server. A and B have
+  exchanged a message both ways, so each holds the other's profile key.
+
+Actions:
+
+1. On A, open the system **Camera** app, hold the phone upright (portrait), and take a photo.
+2. In msgr on A, open **Settings** → **Profile**, pick the photo just taken from the picker, tap **Save**.
+3. On A, look at the picture on the Profile screen.
+4. On B, open the conversation with A, go back to the chat list, then open the conversation again. If B already had a
+   picture of A, wait more than one hour first (the refresh window).
+
+Expected observation:
+
+- The picture is upright, never turned sideways, on A's Profile screen, in B's conversation header and in A's chat-list
+  row on B.
+
+Record: date, both device models + Android versions, app commit, the msgr-server commit, and the photo's stored EXIF
+Orientation value read with any EXIF viewer. A value of 1 means the camera already wrote upright pixels, so the photo
+does not exercise the fix; take another with a camera that writes Orientation 6.
+
 ## MSGR-5.6-ANDROID — reactions, edits, pins, message requests and blocking between two phones
 
 The unit and instrumented tests prove each rule; this proves the round trip on real devices (A and B, each

@@ -10,7 +10,8 @@ import java.io.IOException
 import java.io.InputStream
 
 /**
- * A picked photo made into a profile avatar (MSGR-2.8-ANDROID): decoded bounded to [MAX_EDGE] px, re-encoded as JPEG
+ * A picked photo made into a profile avatar (MSGR-2.8-ANDROID): decoded bounded to [MAX_EDGE] px, turned upright by its
+ * EXIF orientation (MSGR-2.16-ANDROID), re-encoded as JPEG
  * (pixels only, so every metadata tag — GPS included — is gone, and [ImageSanitizer.requireNoLocation] proves it), and
  * refused when it would still encrypt to more than the server's 1 MiB. In memory only; nothing touches disk.
  */
@@ -27,12 +28,23 @@ object AvatarImage {
 
     private const val QUALITY = 85
 
-    /** The avatar JPEG of the image [open] reads (opened twice); throws IOException when it cannot be one. */
+    /**
+     * The avatar JPEG of the image [open] reads (opened three times: its EXIF orientation, its bounds, its pixels);
+     * throws IOException when it cannot be one. A camera stores unrotated pixels plus an orientation tag, which the
+     * pixels-only re-encode would drop, so the bitmap is turned upright first (MSGR-2.16-ANDROID) by the same step a
+     * sent photo uses, [ImageSanitizer.turnUpright].
+     */
     fun prepare(open: () -> InputStream): ByteArray {
-        val bitmap = AttachmentBitmaps.decode(MAX_EDGE, open)
+        val rotation = ImageSanitizer.rotationDegrees(open)
+        val decoded = AttachmentBitmaps.decode(MAX_EDGE, open) ?: throw IOException("not a usable avatar")
+        val upright = ImageSanitizer.turnUpright(decoded, rotation)
         val out = ByteArrayOutputStream()
-        val written = bitmap?.compress(Bitmap.CompressFormat.JPEG, QUALITY, out) == true
-        bitmap?.recycle()
+        val written =
+            try {
+                upright.compress(Bitmap.CompressFormat.JPEG, QUALITY, out)
+            } finally {
+                upright.recycle()
+            }
         val jpeg = out.toByteArray()
         if (!written || jpeg.size > ProfileCipher.AVATAR_MAX_PLAINTEXT_BYTES) throw IOException("not a usable avatar")
         ImageSanitizer.requireNoLocation(jpeg)

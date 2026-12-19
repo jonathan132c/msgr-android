@@ -107,7 +107,7 @@ object ImageSanitizer {
      * cannot, including when the photo does not fit in memory even at [RETRY_MAX_EDGE].
      */
     fun sanitize(open: () -> InputStream): Sanitized {
-        val rotation = open().use { ExifInterface(it).rotationDegrees }
+        val rotation = rotationDegrees(open)
         // Catching OutOfMemoryError is deliberate (MSGR-11.22-ANDROID): the bitmaps that failed to allocate are this
         // call's own and are released on the way out, so the heap is usable again and one smaller try is safe.
         return try {
@@ -130,7 +130,7 @@ object ImageSanitizer {
      */
     fun sanitizeOriginal(open: () -> InputStream): Sanitized {
         requireFitsOriginal(open)
-        val rotation = open().use { ExifInterface(it).rotationDegrees }
+        val rotation = rotationDegrees(open)
         return try {
             encode(ORIGINAL_EDGE, rotation, open)
         } catch (e: OutOfMemoryError) {
@@ -188,10 +188,17 @@ object ImageSanitizer {
     }
 
     /**
-     * [bitmap] turned by [degrees]. A rotated copy recycles [bitmap] as soon as it exists — or when the copy fails to
-     * allocate — so the two full-size bitmaps never outlive Bitmap.createBitmap (MSGR-11.22-ANDROID).
+     * The clockwise turn the image [open] reads needs to be upright, from its EXIF orientation (0 for none, unknown
+     * or unreadable data). Shared with AvatarImage (MSGR-2.16-ANDROID); opens the image once.
      */
-    private fun turnUpright(
+    internal fun rotationDegrees(open: () -> InputStream): Int = open().use { ExifInterface(it).rotationDegrees }
+
+    /**
+     * [bitmap] turned by [degrees]; [degrees] 0 answers [bitmap] itself. A rotated copy recycles [bitmap] as soon as it
+     * exists — or when the copy fails to allocate — so the two full-size bitmaps never outlive Bitmap.createBitmap
+     * (MSGR-11.22-ANDROID). Shared with AvatarImage (MSGR-2.16-ANDROID).
+     */
+    internal fun turnUpright(
         bitmap: Bitmap,
         degrees: Int,
     ): Bitmap {

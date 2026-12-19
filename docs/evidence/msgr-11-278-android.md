@@ -18,7 +18,11 @@ full nit texts are in the verify findings (`subprojects/boards/MSGR/impl/verify/
 2. **A superseded or cancelled preview prepare keeps blurring and can put back a dropped patch.** `prepare` is now
    `suspend`: a `generation` bumped under the lock by every prepare and by `release()`, `ensureActive()` and a generation
    re-check before each cut, and a store only when still active and current; an unstored cut is recycled (never cached or
-   drawn). The `EditPreview` call site `withContext(work) { patches.prepare(...) }` compiles unchanged.
+   drawn). The `EditPreview` call site `withContext(work) { patches.prepare(...) }` compiles unchanged. Accepted
+   residual (review round 1 nit, stated in `prepare`'s KDoc): the check is per rect, so a cut already started finishes
+   its blur before the prepare stops; a one-area prepare superseded mid-cut still pays for that blur and may briefly
+   overlap the newer prepare's cut on `Dispatchers.Default`. Interrupting inside the blur would need a cancellation hook
+   in :core's `BoxBlur` (shared with the flatten), left out of this fast follow.
 3. **No feedback when detection succeeds but finds no faces.** `CameraEditState.blurNoFaces` (`detected(gen, emptyList())`);
    null stays `blurFailed` (failure or timeout), never both; both cleared by `toggleBlur()` and `commitConsumed()`.
    `BlurFailedLine` became `BlurNoticeLine(text, tag, modifier)` (same style, padding, polite live region, position);
@@ -76,9 +80,16 @@ run: `renderBitmap` back to `BlurPatches()` (peak 4, not 1), the generation chec
 - `:app:ktlintCheck :app:detekt :app:compileDebugUnitTestKotlin :app:compileDebugAndroidTestKotlin`: green after fixing
   five over-long lines in main and two in test (detekt's 120 limit) and one ktlint body-expression wrap.
 - `:app:lintDebug`: green (warnings as errors, the new string used).
-- Not run locally: the instrumented classes (`CameraBlurOverlayTest`, `CameraBlurTextAccessTest`, the regression
-  `Camera*` classes), `app-release-unit`, `coverage` and the other gate phases. The lane's gate runs them;
-  `instrumented` is required because `app/src/main` changed.
+- Instrumented phase, repair round 2 (head 9170c36 plus the staged `BlurPatches.kt` KDoc and this file), the gate's
+  command unfiltered: `python3 scripts/ci/ui-tests.py --mode focused --receipt build/ui-selection.json -- ./gradlew
+  mediumPhoneApi35DebugAndroidTest --console=plain` exited 0: "Finished 392 tests", 0 failed, 0 skipped, then
+  `:app:forceStopRelaunch` green (build/force-stop-relaunch.json), BUILD SUCCESSFUL in 10m 23s. The receipt reads
+  `complete` true, `exitCode` 0, `actualExitCode` 0, `firstFailure` null, `failureInventoryComplete` true. Round 1's
+  red receipt (`exitCode` 1, `actualExitCode` -9, first failure `RegistrationUiTest >
+  aRateLimitedResendDisablesResendCodeAndShowsTryAgainIn`, a registration test this diff does not touch) did not
+  recur; it was not reproduced and its cause is unproven (a flake or the run being killed is the reading, not a
+  finding).
+- Not run locally: `app-release-unit`, `coverage` and the other gate phases. The lane's gate runs them.
 
 TalkBack explore-by-touch is a pending step in docs/manual-tests.md. `scripts/ci/ui-policy.json` is untouched, so
 `res/values/strings_camera_send.xml` is an "unmapped-or-shared" coverage gap in `build/ui-selection.json` (as in

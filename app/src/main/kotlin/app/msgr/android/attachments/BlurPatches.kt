@@ -171,8 +171,15 @@ internal class BlurPatches(
      *
      * MSGR-11.278-ANDROID: a prepare stops when its coroutine is cancelled or a newer [prepare] or [release] has taken
      * over (its generation is no longer current), before each cut and again before each store, so a superseded prepare
-     * neither keeps blurring nor puts back a patch the newer one dropped. A cut that is not stored was never cached or
-     * drawn, so it is recycled at once.
+     * starts no further cut and never puts back a patch the newer one dropped. A cut that is not stored was never
+     * cached or drawn, so it is recycled at once.
+     *
+     * Accepted residual (review round 1): the check is per rect, not inside a cut. A cut already started (its
+     * IntArray, getPixels, [BoxBlur.blur] and createBitmap) runs to its end before the prepare notices, so a one-area
+     * prepare superseded mid-cut still pays for that one blur, and on the multi-threaded work dispatcher it may
+     * overlap the newer prepare's cut, briefly holding two patches. Interrupting the blur passes would need a
+     * cancellation hook in :core's BoxBlur, which the send's flatten shares; the bound is one area's patch per
+     * superseded prepare.
      */
     suspend fun prepare(
         upright: Bitmap,

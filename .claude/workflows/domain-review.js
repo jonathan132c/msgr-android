@@ -33,56 +33,69 @@ const DOMAINS = [
     "key": "core-protocol",
     "paths": [
       "core/",
-      "docs/signal-blueprint.md"
+      "core/src/main/kotlin/app/msgr/core/",
+      "core/src/test/kotlin/app/msgr/core/",
+      "core/src/testFixtures/kotlin/app/msgr/core/",
+      "core/build.gradle.kts"
     ],
-    "desc": "Pure Kotlin/JVM :core module: libsignal-backed messaging, content codec, schema migrations, attachments/backup/profile/group/device/calls/stories domain rules, store seams and their JUnit 5 + testFixtures contract tests."
+    "desc": "Pure-JVM :core module: libsignal-backed messaging, groups, stories, backups, profiles, discovery, calls state machine, schema migrations and their JUnit 5 tests and contract test fixtures (no Android dependency)."
   },
   {
     "key": "android-app",
     "paths": [
-      "app/"
+      "app/src/main/",
+      "app/src/debug/",
+      "app/src/release/",
+      "app/src/test/",
+      "app/src/androidTest/",
+      "app/build.gradle.kts"
     ],
-    "desc": ":app Android shell: Compose UI and navigation, manifest/permissions, SQLCipher msgr.db DAOs and single-writer dispatcher, Keystore credential storage, FLAG_SECURE screens, notifications/push/calls runtimes, resources, JVM and instrumented tests."
+    "desc": ":app Android shell: Compose UI, navigation, MainActivity, manifest/permissions, SQLCipher msgr.db DAOs, Keystore credential storage, FLAG_SECURE screens, notifications, camera/calls/WorkManager runtimes, resources, and JVM + instrumented tests."
   },
   {
     "key": "build-gate",
     "paths": [
-      "settings.gradle.kts",
       "build.gradle.kts",
+      "settings.gradle.kts",
       "gradle.properties",
       "gradle/",
-      "gradlew",
-      "gradlew.bat",
       "config/",
-      "Makefile",
       "coverage-baseline.json",
-      ".github/workflows/",
-      ".gitignore",
-      "README.md"
+      "Makefile",
+      ".claude/gate-plan.json",
+      ".github/workflows/"
     ],
-    "desc": "Gradle build and the gate definition: root/settings build scripts, version catalog, wrapper, gradle.properties, detekt/firebase config, Makefile, coverage baseline, and the GitHub Actions workflows (quality gate, nightly release, UI-regression nightly)."
+    "desc": "Gradle build and gate configuration: version catalog, settings/root build scripts, wrapper, gradle.properties (https-enforced base URLs, host pin), detekt/ktlint/lint config, Firebase placeholder, gate plan and CI workflows."
   },
   {
-    "key": "gate-device-tooling",
+    "key": "gate-tooling",
     "paths": [
-      "scripts/",
+      "scripts/ci/",
+      "scripts/gate/",
+      "scripts/device/",
       "test/"
     ],
-    "desc": "Python/bash gate and device tooling: UI-test selection runner and policy, coverage floors, R8 store-proxy check, detekt signal-fixture pin, host-driven force-stop/relaunch proofs, flake hunt, and their stdlib unittest pins (run by the root uiScheduleCheck)."
+    "desc": "Python/bash gate and device tooling with their stdlib unittest pins: UI-test selection runner and policy, coverage floors, R8 store-proxy check, detekt fixture pin, force-stop/relaunch and upgrade-install proofs, release notes, flake hunt."
   },
   {
     "key": "wire-contracts",
     "paths": [
       "contracts/",
-      "docs/"
+      "docs/content-schema.md",
+      "docs/safety-number.md",
+      "docs/provisioning.md",
+      "docs/link-preview-fixture.json",
+      "docs/manual-tests.md",
+      "docs/evidence/",
+      "docs/third-party.md"
     ],
-    "desc": "Cross-platform wire and byte contracts shared with iOS/server: published contract records plus the content-schema, safety-number and provisioning vector docs that :core tests read, link-preview fixture, manual-test procedures and per-ticket evidence."
+    "desc": "Cross-platform wire and byte contracts shared with iOS/desktop/server: contracts/*.yaml records, content-schema / safety-number / provisioning vector docs read by :core tests, link-preview fixture, manual-test procedures and per-ticket evidence."
   }
 ];
 
 // Quality-gate command string — emitted as a JSON string literal so it is safe
 // regardless of what characters the gate commands contain.
-const GATE_CMDS = "./gradlew build check --console=plain && python3 scripts/gate/r8-store-proxies.py && bash scripts/gate/detekt-fixture.sh && python3 scripts/ci/ui-tests.py --mode focused --receipt build/ui-selection.json -- ./gradlew mediumPhoneApi35DebugAndroidTest --console=plain";
+const GATE_CMDS = "./gradlew build check -x test -x testDebugUnitTest -x testReleaseUnitTest -x unitCoverageReport -x coverageCheck --console=plain && python3 scripts/gate/r8-store-proxies.py && bash scripts/gate/detekt-fixture.sh && ./gradlew --console=plain :core:test && ./gradlew --console=plain :app:testDebugUnitTest && ./gradlew --console=plain :app:testReleaseUnitTest && ./gradlew --console=plain coverageCheck && python3 scripts/ci/ui-tests.py --mode focused --receipt build/ui-selection.json -- ./gradlew mediumPhoneApi35DebugAndroidTest --console=plain";
 
 const FINDINGS_SCHEMA = {
   type: "object",
@@ -143,3 +156,4 @@ const gate = await agent(
 );
 
 return { confirmed, gate, clean: confirmed.length === 0 && gate.passed };
+

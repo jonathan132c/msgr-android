@@ -173,6 +173,11 @@ jobs:
       # <<< gantry gate-plan phases
       - name: Coverage rejection proofs
         run: python3 scripts/ci/coverage.py --self-test
+      # The stdlib pins of the release-notes and force-stop tooling (test/test_nightly_release.py,
+      # test/test_force_stop_*.py) on every event, not only in the nightly release. test_ui_*.py is excluded
+      # because the `check` phase already runs it (root uiScheduleCheck).
+      - name: Gate tooling pins
+        run: python3 -m unittest discover -s test -p 'test_[!u]*.py' -v
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -185,6 +190,7 @@ jobs:
     if: always()
     needs: [checks]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       # The one required aggregate: checks (the whole unit work) must pass on every event, nightly included.
       # There is no UI job to aggregate. Pinned by test/test_ui_schedule.py.

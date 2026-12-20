@@ -62,6 +62,19 @@ def gate_workers():
     return max(2, (os.cpu_count() or 2) // 2)
 
 
+# The registry-lock budget a GATE phase waits (GANTRY_TEST_LOCK_WAIT, read by
+# test_lifecycle_state._lock_wait), DK-65.4-FORGE. The 60s default covers one slow holder
+# (3 x PS_TIMEOUT + REAP_GRACE); it does not cover a QUEUE of them. Reproduced on the operator's
+# host 2026-11-13: three golden suites at once (two fail-opened past the suite lock, as a queued
+# gate does after its wait), load 47 on 16 cores — one run's engine selftest died 'test lifecycle
+# state lock timed out after 60.1s (budget 60s)' and another's quality-gate fixture row came back
+# 125 from its supervised run, each a different infrastructure red with no code at fault. The
+# wait is contention, not a wedge (every holder is bounded), so a gate phase waits five default
+# budgets — still far inside the shortest deadline that wraps an admission (quality-gate's 900s)
+# and LOCK_WAIT_MAX. An uncontended lock is taken on the first try, so a run alone pays nothing.
+GATE_LOCK_WAIT_SECS = 300
+
+
 def gate_environment():
     """THE gate environment (DK-55.2-FORGE): {KEY: VALUE} a gate phase's child env carries on
     top of its launcher's, derived from the running host. Defined HERE, in the lifecycle every
@@ -73,7 +86,8 @@ def gate_environment():
     # window. Keep their FIFO place while native work finishes; execution still has
     # its own deadline and an exhausted queue remains incomplete, never a source red.
     waiting = queue_seconds()
-    return {'GANTRY_GATE_WORKERS': str(gate_workers()), 'TESTQ_RESOURCE_WAIT_MAX': str(waiting)}
+    return {'GANTRY_GATE_WORKERS': str(gate_workers()), 'TESTQ_RESOURCE_WAIT_MAX': str(waiting),
+            'GANTRY_TEST_LOCK_WAIT': str(GATE_LOCK_WAIT_SECS)}
 
 
 def authenticated(root, token, directory, table=None):
@@ -319,8 +333,14 @@ def supervised_run(argv, *, cwd=None, env=None, timeout=900, mode='read', phase=
     ui = ui_producer = None
     ui_refusal = []  # why a canonical UI runner could not be pinned -> receipt `uiRefusal`
     if resource == 'device' and mode == 'read':
-        from test_ui import prepare_ui
-        argv, ui = prepare_ui(argv, cwd, workspace, env, ui_refusal)
+        import test_ui
+        try:
+            argv, ui = test_ui.prepare_ui(argv, cwd, workspace, env, ui_refusal)
+        except getattr(test_ui, 'NarrowRefusal', ()) as refused:  # never unpinned: an incomplete naming why
+            return _finish(argv, dict(outcome='incomplete', complete=False, exitCode=125, reason=str(refused),
+                                      uiRefusal=str(refused), executionStarted=False, workspace=workspace,
+                                      phase=phase, mode=mode, timings={}),
+                           result_path, [b'', str(refused).encode() + b'\n'], capture_output, text)
         if ui and ui.get('version') == 4:
             ui_producer, ui = ui, None  # execution proof; keep opaque device admission
     # A device reservation is exclusive (both units of the pool). A workspace that cannot boot a
@@ -432,6 +452,10 @@ def supervised_run(argv, *, cwd=None, env=None, timeout=900, mode='read', phase=
     if ui_refusal and not result.get('uiRefusal'):  # as observed by THIS controller (a joined unpinned
         # producer has the same post-prepare command key, so it was unpinned in the same window)
         result['uiRefusal'] = '; '.join(ui_refusal)
+    return _finish(argv, result, result_path, output, capture_output, text)
+
+
+def _finish(argv, result, result_path, output, capture_output, text):
     if result_path:
         atomic(Path(result_path), result)
     completed = subprocess.CompletedProcess(argv, result['exitCode'],

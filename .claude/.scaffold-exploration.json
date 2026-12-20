@@ -1,34 +1,41 @@
 {
   "schema_version": 1,
-  "head_sha": "d9f78cdb2de64a4d9dfbe0e7640f027705a085c8",
+  "head_sha": "1e5f39801553d2a720e2dc38b7ceaa21765a7437",
   "exploration": {
     "project_name": "msgr-android",
     "primary_language": "Kotlin",
     "tech_stack": [
       "Kotlin 2.1.21 (JVM target 17, allWarningsAsErrors)",
       "Gradle 8.11.1 wrapper, Kotlin DSL, version catalog gradle/libs.versions.toml",
-      "Android Gradle Plugin 8.9.3 (minSdk 26, compile/targetSdk 35), Gradle Managed Devices (mediumPhoneApi35, narrowPhoneApi35)",
-      "Jetpack Compose (BOM 2025.06.01, Material3, navigation-compose)",
-      "libsignal-android / libsignal-client 0.86.5 (AGPL-3.0)",
+      "Android Gradle Plugin 8.9.3 (minSdk 26, target/compileSdk 35, R8 minify on release, core library desugaring)",
+      "Jetpack Compose (BOM 2025.06.01, Material3, Navigation Compose, Kotlin Compose compiler plugin)",
+      "libsignal-android / libsignal-client 0.86.5 (PQXDH, Double Ratchet, sender keys)",
       "SQLCipher for Android 4.17.0 + androidx.sqlite",
-      "androidx.security-crypto (EncryptedSharedPreferences, EncryptedFile), Android Keystore",
-      "OkHttp 4.12.0 (+ mockwebserver/okhttp-tls in androidTest)",
-      "kotlinx-serialization-json, kotlinx-coroutines",
-      "Firebase Cloud Messaging + google-services plugin",
-      "androidx.work, lifecycle-process, biometric, CameraX + ML Kit barcode, ZXing, exifinterface",
+      "androidx.security security-crypto (EncryptedSharedPreferences, EncryptedFile, Keystore MasterKey)",
+      "OkHttp 4.12.0 (single client, WebSocket)",
+      "kotlinx.serialization-json, kotlinx.coroutines",
+      "Firebase Cloud Messaging (google-services plugin)",
+      "androidx.work (WorkManager)",
+      "CameraX 1.5.3, ML Kit bundled barcode + face detection, ZXing core",
+      "Media3 (ExoPlayer, Transformer, Effect)",
       "Stream prebuilt libwebrtc (1:1 calls)",
-      "JUnit 5 (Jupiter + Vintage), Robolectric, Mockito, AndroidX test runner / Compose UI test",
-      "detekt 1.23.8 (type-resolved), ktlint 1.5.0 via ktlint-gradle, Android lint (warningsAsErrors)",
-      "JaCoCo unit coverage (scripts/ci/coverage.py floors)",
-      "Python 3 stdlib gate/CI helpers (scripts/ci, scripts/gate, scripts/device, test/test_*.py)",
-      "GitHub Actions (claude-quality-gate.yml, android-release.yml, ui-regression-nightly.yml), reactivecircus/android-emulator-runner, Firebase App Distribution",
-      "Makefile convenience targets"
+      "androidx.lifecycle, biometric, exifinterface",
+      "JUnit 5 (JVM unit tests), JUnit 4 + AndroidX Test + Compose UI test (instrumented), Robolectric, Mockito",
+      "Gradle Managed Devices (mediumPhoneApi35, narrowPhoneApi35)",
+      "detekt 1.23.8 (type-resolved) + ktlint (ktlint-gradle 12.3.0), Android lint warningsAsErrors",
+      "JaCoCo unit-coverage floors (scripts/ci/coverage.py)",
+      "Python 3 stdlib gate/device tooling + unittest pins (scripts/, test/)",
+      "GitHub Actions (claude-quality-gate.yml, android-release.yml, ui-regression-nightly.yml), Firebase App Distribution"
     ],
     "quality_gate": {
       "commands": [
-        "./gradlew build check --console=plain",
+        "./gradlew build check -x test -x testDebugUnitTest -x testReleaseUnitTest -x unitCoverageReport -x coverageCheck --console=plain",
         "python3 scripts/gate/r8-store-proxies.py",
         "bash scripts/gate/detekt-fixture.sh",
+        "./gradlew --console=plain :core:test",
+        "./gradlew --console=plain :app:testDebugUnitTest",
+        "./gradlew --console=plain :app:testReleaseUnitTest",
+        "./gradlew --console=plain coverageCheck",
         "python3 scripts/ci/ui-tests.py --mode focused --receipt build/ui-selection.json -- ./gradlew mediumPhoneApi35DebugAndroidTest --console=plain"
       ],
       "wrapper": null
@@ -36,75 +43,87 @@
     "domains": [
       {
         "name": "core-protocol",
-        "description": "Pure Kotlin/JVM :core module: libsignal-backed messaging, content codec, schema migrations, attachments/backup/profile/group/device/calls/stories domain rules, store seams and their JUnit 5 + testFixtures contract tests.",
+        "description": "Pure-JVM :core module: libsignal-backed messaging, groups, stories, backups, profiles, discovery, calls state machine, schema migrations and their JUnit 5 tests and contract test fixtures (no Android dependency).",
         "paths": [
           "core/",
-          "docs/signal-blueprint.md"
+          "core/src/main/kotlin/app/msgr/core/",
+          "core/src/test/kotlin/app/msgr/core/",
+          "core/src/testFixtures/kotlin/app/msgr/core/",
+          "core/build.gradle.kts"
         ]
       },
       {
         "name": "android-app",
-        "description": ":app Android shell: Compose UI and navigation, manifest/permissions, SQLCipher msgr.db DAOs and single-writer dispatcher, Keystore credential storage, FLAG_SECURE screens, notifications/push/calls runtimes, resources, JVM and instrumented tests.",
+        "description": ":app Android shell: Compose UI, navigation, MainActivity, manifest/permissions, SQLCipher msgr.db DAOs, Keystore credential storage, FLAG_SECURE screens, notifications, camera/calls/WorkManager runtimes, resources, and JVM + instrumented tests.",
         "paths": [
-          "app/"
+          "app/src/main/",
+          "app/src/debug/",
+          "app/src/release/",
+          "app/src/test/",
+          "app/src/androidTest/",
+          "app/build.gradle.kts"
         ]
       },
       {
         "name": "build-gate",
-        "description": "Gradle build and the gate definition: root/settings build scripts, version catalog, wrapper, gradle.properties, detekt/firebase config, Makefile, coverage baseline, and the GitHub Actions workflows (quality gate, nightly release, UI-regression nightly).",
+        "description": "Gradle build and gate configuration: version catalog, settings/root build scripts, wrapper, gradle.properties (https-enforced base URLs, host pin), detekt/ktlint/lint config, Firebase placeholder, gate plan and CI workflows.",
         "paths": [
-          "settings.gradle.kts",
           "build.gradle.kts",
+          "settings.gradle.kts",
           "gradle.properties",
           "gradle/",
-          "gradlew",
-          "gradlew.bat",
           "config/",
-          "Makefile",
           "coverage-baseline.json",
-          ".github/workflows/",
-          ".gitignore",
-          "README.md"
+          "Makefile",
+          ".claude/gate-plan.json",
+          ".github/workflows/"
         ]
       },
       {
-        "name": "gate-device-tooling",
-        "description": "Python/bash gate and device tooling: UI-test selection runner and policy, coverage floors, R8 store-proxy check, detekt signal-fixture pin, host-driven force-stop/relaunch proofs, flake hunt, and their stdlib unittest pins (run by the root uiScheduleCheck).",
+        "name": "gate-tooling",
+        "description": "Python/bash gate and device tooling with their stdlib unittest pins: UI-test selection runner and policy, coverage floors, R8 store-proxy check, detekt fixture pin, force-stop/relaunch and upgrade-install proofs, release notes, flake hunt.",
         "paths": [
-          "scripts/",
+          "scripts/ci/",
+          "scripts/gate/",
+          "scripts/device/",
           "test/"
         ]
       },
       {
         "name": "wire-contracts",
-        "description": "Cross-platform wire and byte contracts shared with iOS/server: published contract records plus the content-schema, safety-number and provisioning vector docs that :core tests read, link-preview fixture, manual-test procedures and per-ticket evidence.",
+        "description": "Cross-platform wire and byte contracts shared with iOS/desktop/server: contracts/*.yaml records, content-schema / safety-number / provisioning vector docs read by :core tests, link-preview fixture, manual-test procedures and per-ticket evidence.",
         "paths": [
           "contracts/",
-          "docs/"
+          "docs/content-schema.md",
+          "docs/safety-number.md",
+          "docs/provisioning.md",
+          "docs/link-preview-fixture.json",
+          "docs/manual-tests.md",
+          "docs/evidence/",
+          "docs/third-party.md"
         ]
       }
     ],
     "key_invariants": [
-      "The gate is the four-phase manifest in .claude/gate-plan.json: `./gradlew build check` (compile, :core + :app unit tests, detekt, ktlintCheck, lint warnings-as-errors, debug + release APKs, coverageCheck, uiScheduleCheck), the R8 store-proxy check, the detekt bad-fixture signal pin, and the instrumented managed-device suite; never split `check` into per-task phases, never add -x test, never bypass a red.",
+      "The gate is exactly the phases of .claude/gate-plan.json (check, r8-store-proxies, detekt-fixture, core-unit, app-unit, app-release-unit, coverage, instrumented); a non-zero exit is red -- fix it, never bypass. Hosted CI runs every phase but the suite:\"ui\" instrumented one, rendered between the gantry gate-plan markers and checked by .claude/hooks/gate_contract.py.",
       ":core is plain Kotlin/JVM with NO Android dependency (no android.*/androidx.* imports, no Android plugin); dependency direction is :app -> :core only.",
-      "All message content is end-to-end encrypted on device via libsignal; the server relays ciphertext only. Never hand-roll protocol cryptography.",
-      "Nothing message-related is written to disk in plaintext: msgr.db is SQLCipher keyed by a Keystore-wrapped 32-byte key; attachments are EncryptedFiles; the only exception is the short-lived voice recording, deleted on send/cancel and swept at process start.",
+      "All message content is end-to-end encrypted on device via libsignal; the server only relays ciphertext. Never hand-roll protocol cryptography.",
+      "Nothing message-related is written to disk in plaintext: msgr.db is SQLCipher keyed by a Keystore-wrapped 32-byte key; attachments are EncryptedFiles; only the three documented short-lived media temp files under noBackupFilesDir are allowed -- no fourth plaintext exception without amending the invariant.",
       "Every protocol-store call goes through MsgrDb.withStore (single-writer dispatcher); schema changes are a NEW numbered Migration, never an edit to a shipped one.",
-      "Device credentials live only in Android-Keystore-backed storage (DeviceCredentialStore is the sole reader of msgr.device); the only exception is the in-memory identity key for one device link, sealed before sending, never persisted or logged.",
-      "The manifest permission set is exactly the documented list (INTERNET, biometric, POST_NOTIFICATIONS, CAMERA, RECORD_AUDIO, READ_CONTACTS, call foreground-service/full-screen-intent/audio settings, FCM and androidx.work merged entries, FOREGROUND_SERVICE_DATA_SYNC) and nothing else; android:allowBackup=false and backup/data-extraction rules exclude every domain.",
-      "A push carries no content (only data[\"wake\"] is read); profiles never carry a phone number; contact discovery sends number hashes only, never raw numbers or contact names.",
-      "Sensitive screens set FLAG_SECURE (view-once and image viewers always).",
-      "Kotlin allWarningsAsErrors and Android lint warningsAsErrors stay on; the lint disable list is exactly GradleDependency and AndroidGradlePluginVersion; detekt.yml is never loosened.",
-      "Dependency versions live only in gradle/libs.versions.toml (libs.* accessors, no inline versions); settings.gradle.kts keeps RepositoriesMode.FAIL_ON_PROJECT_REPOS with google() + mavenCentral() only; every new dependency states its license and supply-chain surface.",
-      "JVM/bytecode target is 17 in both modules; toolchain must run on JDK 17-23.",
-      "No android.util.Log / println / System.out outside app.msgr.android.log (detekt ForbiddenMethodCall); log via app.msgr.core.log.Logger with event names only, never message content, SDP, candidates or credentials; release builds log nothing.",
+      "Device credentials (identity keys, registration secrets) live only in Android-Keystore-backed storage; the only exception is the in-memory, sealed identity key read for one device link (MSGR-7.2).",
+      "Permissions are exactly the documented set (INTERNET, biometric, POST_NOTIFICATIONS, CAMERA, RECORD_AUDIO, READ_CONTACTS, call foreground-service/full-screen-intent/audio, FCM and WorkManager merged entries, FOREGROUND_SERVICE_DATA_SYNC) and nothing else; allowBackup=false and backup/data-extraction rules exclude every domain.",
+      "Push carries no content: only data[\"wake\"] is read, then the app fetches and decrypts its mailbox itself.",
+      "Profiles never carry a phone number; contact discovery sends number hashes only, never a raw number or contact name.",
+      "Sensitive screens set FLAG_SECURE (view-once viewer always).",
+      "No android.util.Log / println / System.out outside app.msgr.android.log (detekt ForbiddenMethodCall); log via app.msgr.core.log.Logger with event names only, never message content, SDP, candidates or credentials. Release builds log nothing.",
+      "Kotlin allWarningsAsErrors in both modules and Android lint warningsAsErrors; only GradleDependency and AndroidGradlePluginVersion lint checks may be disabled.",
+      "Dependency versions live only in gradle/libs.versions.toml; settings.gradle.kts uses FAIL_ON_PROJECT_REPOS with google()+mavenCentral() only.",
+      "JVM/bytecode target 17 in both modules; toolchain must run on JDK 17-23.",
       "MSGR_BASE_URL and MSGR_PUBLIC_BASE_URL must be https:// with a host; cleartext traffic is refused for every host, debug included.",
-      "BuildInfo.VERSION is semver (BuildInfoTest) and tracks the app versionName.",
-      "Branding is msgr's own: no Signal name or logos; the client never federates with Signal's servers.",
-      "Cross-platform byte contracts (docs/content-schema.md, safety-number.md, provisioning.md vectors, contracts/*.yaml) are shared with iOS and read by tests; a wire change updates the contract and vectors together.",
-      "Source files above 800 lines fail the gate (500 warns); split rather than grow a capped file (e.g. MsgrDimens.kt).",
-      "Never assert on an asynchronous effect after a fixed sleep; wait on the effect's own bounded signal. A fix test must be red against the pre-fix code.",
-      "local.properties and app/google-services.json stay gitignored and are never committed; a signed release refuses the placeholder Firebase config."
+      "Wire/byte contracts (docs/content-schema.md, safety-number.md, provisioning.md vectors, contracts/*.yaml) are shared with iOS/desktop/server and pinned by :core vector tests -- change them only deliberately and in step.",
+      "Branding is msgr's own; Signal name/marks are never used. libsignal is AGPL-3.0, so msgr stays AGPL-3.0.",
+      "CI workflows are pinned by test/test_ui_schedule.py and test/test_nightly_release.py; local.properties and app/google-services.json are gitignored and must never be committed.",
+      "Never assert on an asynchronous effect after a fixed sleep; wait on the effect's own bounded, named signal."
     ],
     "has_first_class_js": false
   }

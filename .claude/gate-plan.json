@@ -18,7 +18,9 @@
         "unitCoverageReport",
         "-x",
         "coverageCheck",
-        "--console=plain"
+        "--console=plain",
+        "--max-workers=2",
+        "-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8"
       ],
       "cwd": "."
     },
